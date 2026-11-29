@@ -115,7 +115,17 @@ func refusedKeys(t *testing.T) map[string]string {
 	genuine, _, err := ed25519.GenerateKey(nil)
 	require.NoError(t, err)
 	enc := base64.StdEncoding.EncodeToString
+	// Not canonical: y = 2^255-1 (the "y = 2^255-1" case of the key helper's
+	// TestCanonical), which is at or above p. It is not one of the small-order
+	// encodings, and y mod p (18) is on the curve, so the canonical check is
+	// the one that refuses it.
+	nonCanonical := append(bytes.Repeat([]byte{0xff}, 31), 0x7f)
+	require.False(t, ed25519key.Acceptable(nonCanonical))
+	for _, small := range ed25519key.SmallOrderEncodings() {
+		require.NotEqual(t, small, nonCanonical)
+	}
 	keys := map[string]string{
+		"not canonical":     enc(nonCanonical),
 		"off the curve":     enc(ed25519keytest.OffCurve()),
 		"31 bytes":          enc(genuine[:31]),
 		"33 bytes":          enc(append(append([]byte{}, genuine...), 0)),

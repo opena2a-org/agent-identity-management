@@ -204,3 +204,38 @@ func TestKeyReplacementStoresAGenuineKey(t *testing.T) {
 	require.NotNil(t, repo.updated[0].PreviousPublicKey)
 	assert.Equal(t, current, *repo.updated[0].PreviousPublicKey, "the old key is kept as the previous one")
 }
+
+// A registration refused for its key is refused before its proof is checked, so
+// the challenge it names is not used up. That challenge then serves one
+// registration with a genuine key and its proof, and no second one.
+func TestAChallengeNamedInARegistrationRefusedForItsKeyServesOneLaterRegistrationAndNoSecond(t *testing.T) {
+	rig := newProofRig(t, domain.EnforcementModeMonitoring)
+	issued := rig.issue(t)
+	refusedKey := ed25519keytest.OffCurve()
+	require.False(t, ed25519key.Acceptable(refusedKey))
+	refused := base64.StdEncoding.EncodeToString(refusedKey)
+
+	_, err := rig.svc.CreateAgent(context.Background(), &CreateAgentRequest{
+		Name: "refused", DisplayName: "refused", Description: "d", AgentType: domain.AgentTypeLangChain,
+		PublicKey: refused, PossessionProof: &PossessionProof{
+			ChallengeID: issued.ID.String(),
+			Signature:   base64.StdEncoding.EncodeToString(make([]byte, ed25519.SignatureSize)),
+		},
+	}, rig.orgID, rig.userID, nil, nil, "")
+
+	require.ErrorIs(t, err, ErrPublicKeyNotAccepted)
+	assert.Empty(t, rig.agents.stored, "nothing is stored")
+	assert.False(t, rig.store.used(issued.ID), "the refused registration did not use the challenge")
+
+	priv, pub := newKey(t)
+	first := rig.register(t, "first", pub, signed(t, priv, rig.orgID, issued, pub))
+
+	assert.Equal(t, domain.AgentStatusVerified, first.Status, "the challenge serves the genuine registration")
+	assert.Empty(t, first.RegistrationPendingReason)
+	assert.True(t, rig.store.used(issued.ID))
+
+	priv2, pub2 := newKey(t)
+	second := rig.register(t, "second", pub2, signed(t, priv2, rig.orgID, issued, pub2))
+
+	requirePending(t, second, PendingReasonProofUsed)
+}
