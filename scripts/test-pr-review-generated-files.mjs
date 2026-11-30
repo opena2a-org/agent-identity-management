@@ -913,6 +913,7 @@ function assertGateBytesUnchanged(buf) {
     'thinking-budget: "10000"',
     'max-tokens: "16000"',
     'fallback-max-tokens: "8192"',
+    'model: "claude-sonnet-4-6"',
   ]);
   // The over-budget review: the same settings and the request the plan built.
   assert.deepEqual(withInputs(s, 'Run over-budget review'), [
@@ -923,6 +924,7 @@ function assertGateBytesUnchanged(buf) {
     'thinking-budget: "10000"',
     'max-tokens: "16000"',
     'fallback-max-tokens: "8192"',
+    'model: "claude-sonnet-4-6"',
   ]);
   // The over-budget path runs on the action's over-budget exit only, and the
   // resolution and the enforcement run whatever happened before them.
