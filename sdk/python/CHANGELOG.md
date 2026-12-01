@@ -52,6 +52,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - It now stops before any request with one line naming `sdk_credentials.json` and telling the user to run `aim-sdk login` again, instead of a traceback.
 
+### Fixed: `aim-sdk demo --url <server>` registers the demo agent on the server it prints, or on none
+
+- With `--url`, the demo registers on that server when the stored sign-in (and any saved demo agent) is for it; otherwise it stops before any request, exits 1, and names both servers and `aim-sdk login --url <server>`. Before, it printed the `--url` server and registered on the stored sign-in's server, sending that sign-in's token there. Tests: `tests/test_demo_url_registers_on_the_server_it_prints.py`.
+
 ### Added: `aim_sdk.telemetry.guard`, the NanoMind-Guard socket client (stage 2 of #441)
 
 - `NanoMindGuardClient.classify(text)` sends `{"op": "classify", "text": ...}` as one JSON line over the daemon's
