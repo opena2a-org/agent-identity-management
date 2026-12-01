@@ -71,10 +71,12 @@ var readinessClockFields = regexp.MustCompile(`"(checkedAt|latencyMs)":("[^"]*"|
 // With the database and Redis ok and no revocation list read, the body, its
 // checkedAt and each latencyMs normalised, is byte-identical with no SIEM, with
 // a SIEM whose last delivery was refused and with one whose last delivery was
-// accepted, and each answer is 200. An unavailable Redis changes the same
-// body, so the comparison sees a change when there is one. SIEM delivery is
-// read on /metrics (TestSIEMReadyCheckReadsTheForwardersDeliveries).
-func TestHealthReadySIEMStatusByCheck(t *testing.T) {
+// accepted, and each answer is 200. No body names the SIEM, its adapters or
+// its forwarding. An unavailable Redis changes the same body, so the
+// comparison sees a change when there is one. SIEM delivery is read on
+// /metrics, behind the bearer token
+// (TestSIEMReadyCheckReadsTheForwardersDeliveries).
+func TestHealthReadyOmitsSIEMState(t *testing.T) {
 	schema := aim07LoadSchema(t)
 	read := func(checkRedis func(context.Context) error) (int, []byte) {
 		t.Helper()
@@ -116,6 +118,15 @@ func TestHealthReadySIEMStatusByCheck(t *testing.T) {
 			assert.NotContains(t, deps, "siem", "%s: the body carries no siem entry", a.state)
 			assert.Equal(t, false, aim07TopLevel(t, a.body)["degraded"], a.state)
 			assert.Equal(t, string(answers[0].body), string(a.body), "%s: the body is the one with no SIEM", a.state)
+		}
+	})
+
+	t.Run("the body names no SIEM forwarding state", func(t *testing.T) {
+		for _, a := range answers {
+			lower := strings.ToLower(string(a.body))
+			for _, term := range []string{"siem", "splunk", "sentinel", "forward", "collector"} {
+				assert.NotContains(t, lower, term, "%s: the unauthenticated body carries no SIEM forwarding state", a.state)
+			}
 		}
 	})
 
