@@ -86,7 +86,7 @@ The local and server trust scores measure different things.
 | Network controlled | 10% | Egress policy detected |
 | Heartbeat monitored | 10% | ARP runtime heartbeat present |
 
-**Server (9 factors)** answers "is the agent behaving in a way that should still be trusted right now?" Recalculated on the events listed under [Trust-gated capabilities](#trust-gated-capabilities), not on each verification request. Source: [`apps/backend/internal/domain/trust_score.go`](../apps/backend/internal/domain/trust_score.go).
+**Server (9 factors)** answers "is the agent behaving in a way that should still be trusted right now?" Recalculated on the events listed under [Trust-gated capabilities](#trust-gated-capabilities), not on each verification request. Source: [`apps/backend/internal/application/trust_calculator.go`](../apps/backend/internal/application/trust_calculator.go).
 
 | Factor | Weight | Source |
 |---|---|---|
