@@ -20,15 +20,9 @@
 # includes `sdk/**` in the `backend` filter, so the backend build and the
 # container scan do run on these changes.
 
-# infrastructure/docker/Dockerfile.backend does `COPY sdk ./sdk` in the final
-# stage, so sdk changes do change the image. Nothing in the Go backend reads
-# /app/sdk at runtime and nothing embeds it -- measured 2026-08-20, no runtime
-# reference and no go:embed -- so those files ship as inert payload for
-# consumers to read out of the image, never as code the service executes.
-#
-# If that ever stops being true -- the server starts serving, parsing or
-# executing anything under /app/sdk -- delete this line. The claim it rests on
-# is checked by:
-#   grep -rn --include='*.go' -e '"./sdk' -e '/app/sdk' -e 'go:embed.*sdk' apps/backend
-# which must return nothing.
-sdk/**
+# sdk/** is deliberately not exempt. infrastructure/docker/Dockerfile.backend
+# does `COPY sdk ./sdk`, and the Go backend walks that folder at runtime
+# (handlers/sdk_handler.go builds the SDK download from filepath.Join(".", "sdk")),
+# so a change under sdk/ changes what the running service serves. A Go test in
+# that package (sdk_exempt_paths_test.go) fails if the exemption returns while
+# the handler still reads the folder.
