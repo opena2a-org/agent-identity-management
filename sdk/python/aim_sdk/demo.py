@@ -240,6 +240,18 @@ def _sign_in(url_override: Optional[str]) -> Optional[dict]:
         return None
 
 
+def _stored_address_refusal(creds: dict) -> Optional[str]:
+    """The message to print when the stored sign-in's server address is not a
+    string (a number, a list, null after a hand edit or a damaged write), else None."""
+    from .credentials import SDK_CREDENTIALS_FILE
+
+    for key in ("aimUrl", "aim_url"):
+        if key in creds and not isinstance(creds[key], str):
+            return (f"Error: the server address in {SDK_CREDENTIALS_FILE} is not valid. "
+                    "Run `aim-sdk login` again.")
+    return None
+
+
 def _setup(url_override: Optional[str], interactive: bool, delay: float,
            ci: bool = False) -> Optional["_DemoContext"]:
     """
@@ -263,6 +275,11 @@ def _setup(url_override: Optional[str], interactive: bool, delay: float,
         creds = _sign_in(url_override)
         if not creds:
             return None
+
+    refusal = _stored_address_refusal(creds)
+    if refusal:
+        print(refusal)
+        return None
 
     aim_url = (url_override or creds.get("aimUrl") or creds.get("aim_url") or "http://localhost:8080").rstrip("/")
     if has_user_info(aim_url):
@@ -946,6 +963,10 @@ def _cleanup(url_override: Optional[str]) -> int:
     creds = load_sdk_credentials()
     if not creds:
         print("Not authenticated. Run: aim-sdk login")
+        return 1
+    refusal = _stored_address_refusal(creds)
+    if refusal:
+        print(refusal)
         return 1
     aim_url = (url_override or creds.get("aimUrl") or creds.get("aim_url") or "http://localhost:8080").rstrip("/")
     if has_user_info(aim_url):
