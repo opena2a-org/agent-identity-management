@@ -14,6 +14,10 @@ secure() applies (the CI variable unset or empty, and standard input a
 terminal or an IPython kernel) and without --ci; otherwise it prints that it
 needs `aim-sdk login` first and exits 1 before any request.
 
+With --url, the demo registers on that server only: when the stored sign-in,
+or a demo agent saved on this machine, is for another server, it says so and
+exits 1 before any request.
+
 The default run is a bounded, non-interactive pass: it registers (or
 reconnects to) a demo agent, performs a short scripted sequence of actions,
 prints what the dashboard now shows, and exits. `aim-sdk demo --interactive`
@@ -252,6 +256,47 @@ def _stored_address_refusal(creds: dict) -> Optional[str]:
     return None
 
 
+def _shown_address(address) -> str:
+    """A stored server address for a message: never one that may hold a user name or password."""
+    from .cli import _terminal_line
+    from .credentials import may_hold_user_info
+
+    if may_hold_user_info(address):
+        return "a server address with a user name or password (not shown)"
+    return _terminal_line(address)
+
+
+def _another_server(aim_url: str, creds: dict) -> bool:
+    """
+    Whether `aim-sdk demo --url aim_url` would reach a server other than
+    `aim_url`, printed once when it would. Checked before any request.
+
+    secure() obtains and refreshes the stored sign-in's token at the server
+    that sign-in is for (http://localhost:8080 when it stores none), and
+    reconnects to a saved demo agent at the address in that agent's file. The
+    demo registers on `aim_url` only when both are `aim_url`; otherwise it
+    would print `aim_url` and register on the other server, sending it the
+    token.
+    """
+    from .credentials import get_agent_credentials_path, load_agent_credentials
+
+    signed_in_url = str(creds.get("aimUrl") or creds.get("aim_url") or "http://localhost:8080").strip().rstrip("/")
+    if signed_in_url != aim_url:
+        print(f"The sign-in stored on this machine is for {_shown_address(signed_in_url)}, not {aim_url}, "
+              f"so the demo registers no agent and sends that sign-in's token to neither server.")
+        print(f"To run the demo on {aim_url}, sign in to it first: aim-sdk login --url {aim_url}")
+        return True
+
+    saved = load_agent_credentials(DEMO_AGENT_NAME) or {}
+    saved_url = saved.get("aim_url")
+    if saved_url and str(saved_url).strip().rstrip("/") != aim_url:
+        print(f"The demo agent saved in {get_agent_credentials_path(DEMO_AGENT_NAME)} is on "
+              f"{_shown_address(saved_url)}, not {aim_url}, so the demo does not reconnect to it.")
+        print(f"To register a demo agent on {aim_url}, move that file aside and run the demo again.")
+        return True
+    return False
+
+
 def _setup(url_override: Optional[str], interactive: bool, delay: float,
            ci: bool = False) -> Optional["_DemoContext"]:
     """
@@ -284,6 +329,8 @@ def _setup(url_override: Optional[str], interactive: bool, delay: float,
     aim_url = (url_override or creds.get("aimUrl") or creds.get("aim_url") or "http://localhost:8080").rstrip("/")
     if has_user_info(aim_url):
         print(STORED_ADDRESS_HAS_USER_INFO)
+        return None
+    if url_override and _another_server(aim_url, creds):
         return None
     # The dashboard address the sign-in stored names the dashboard of the
     # server it signed in to, so it is used only when the demo runs there.
@@ -320,6 +367,9 @@ Watch your AIM dashboard update in real time as this agent performs actions.
 
         agent = secure(
             DEMO_AGENT_NAME,
+            # With --url, the server printed above, which _another_server
+            # found to be the stored sign-in's; secure() refuses any other.
+            aim_url=aim_url if url_override else None,
             agent_type=AgentType.DEMO,
             capabilities=list(DEMO_CAPABILITIES),
         )

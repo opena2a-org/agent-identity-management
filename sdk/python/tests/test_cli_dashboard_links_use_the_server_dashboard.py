@@ -200,13 +200,22 @@ def test_the_scripted_pass_links_the_agent_and_its_activity_on_that_dashboard(ca
     assert f"{SELF_HOSTED_API}/dashboard" not in out
 
 
+def test_demo_with_url_naming_another_server_prints_no_dashboard(capsys):
+    # The stored sign-in's dashboard is another server's, and the demo does not
+    # run on a server its sign-in is not for
+    # (tests/test_demo_url_registers_on_the_server_it_prints.py).
+    ctx = set_up_demo(SIGN_IN, url_override="http://127.0.0.1:9")
+
+    assert ctx is None
+    assert banner_dashboard_lines(capsys.readouterr().out) == []
+
+
 @pytest.mark.parametrize("creds, url_override, server", [
-    (SIGN_IN, "http://127.0.0.1:9", "http://127.0.0.1:9"),
     ({"aimUrl": SELF_HOSTED_API, "refreshToken": "rt", "accessToken": "at"}, None, SELF_HOSTED_API),
     (dict(SIGN_IN, dashboardUrl="http://FAKE-user:FAKE-password@localhost:3000"), None, SELF_HOSTED_API),
     (dict(SIGN_IN, dashboardUrl="javascript:alert(1)"), None, SELF_HOSTED_API),
     (dict(SIGN_IN, aimUrl="https://aim-api.example.com"), None, "https://aim-api.example.com"),
-], ids=["url-names-another-server", "sign-in-stored-without-the-key", "user-and-password", "javascript",
+], ids=["sign-in-stored-without-the-key", "user-and-password", "javascript",
         "loopback-address-for-a-server-on-another-host"])
 def test_demo_links_to_the_address_derived_from_the_server_otherwise(capsys, creds, url_override, server):
     ctx = set_up_demo(creds, url_override)
