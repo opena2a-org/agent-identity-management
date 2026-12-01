@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added: `aim_sdk.telemetry.interceptors`, the ARP process, network and filesystem interceptors (stage 3 of #441, second slice)
+
+- `ProcessInterceptor`, `NetworkInterceptor` and `FilesystemInterceptor` port the TypeScript interceptors of the same
+  names (`sdk/typescript/src/arp/interceptors`). `start()` wraps `subprocess.Popen.__init__` and `os.system`;
+  `socket.socket.connect` and `connect_ex`; or `builtins.open`, `io.open`, `os.mkdir`, `os.unlink` and `os.remove`.
+  `stop()` puts back exactly what `start()` found. Both are idempotent. Importing the package patches nothing.
+- Each wrapped call reaches the engine as the event the TS interceptor emits (same category, severity, description and
+  data keys: suspicious binaries, adversarial shell pipelines of more than 10 commands, suspicious and non-allowed
+  hosts, sensitive, outside-allowed and excluded paths), and then the original runs with the caller's arguments.
+  Like the TS reference, an interceptor never refuses a call itself. The engine's executor carries out a matched
+  rule's action, and because the Python engine is synchronous it does so before the original is called, so an
+  executor that ends the process stops the operation.
+- An `Exception` raised while observing a call or emitting its event is logged at debug level, and the call runs as if
+  no interceptor were installed. Operations made while an event is being handled on the same thread are not
+  intercepted, so a handler that writes a log file cannot set off events without end.
+- Nothing in the SDK starts an interceptor, and the SDK's default behaviour is unchanged. The module imports the
+  standard library only. Not ported yet: the AI-layer interceptors (`PromptInterceptor`, `MCPProtocolInterceptor`,
+  `A2AProtocolInterceptor`), which need the AI-threat pattern library first.
+- Tests: `tests/test_arp_interceptors.py`, `tests/test_arp_telemetry_seam_isolation.py`.
+
 ### Added: `aim_sdk.telemetry.event_engine`, the ARP event engine (stage 3 of #441, first slice)
 
 - `EventEngine` ports the TypeScript `EventEngine` (L0) and its cross-monitor `CorrelationEngine`

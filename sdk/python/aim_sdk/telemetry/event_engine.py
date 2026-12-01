@@ -15,10 +15,11 @@ What this slice is not
 ----------------------
 Nothing in the SDK constructs an engine: it is not wired into ``secure()``,
 ``perform_action``, ``verify_action`` or any allow/deny path, and it starts no
-monitor and patches no Python primitive. The runtime twin (L1), coordinator
-(L2), monitors, interceptors, an executor that signals processes (the TS
-``EnforcementEngine``) and the drift suite against the TS reference are later
-slices of stage 3.
+monitor and patches no Python primitive. The process, network and filesystem
+interceptors that feed it events are the second slice (``interceptors.py``).
+The runtime twin (L1), coordinator (L2), monitors, the AI-layer interceptors,
+an executor that signals processes (the TS ``EnforcementEngine``) and the drift
+suite against the TS reference are later slices of stage 3.
 
 Differences from the TypeScript reference
 -----------------------------------------

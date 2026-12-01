@@ -7,12 +7,14 @@ AC2: detection output is a telemetry PRODUCER only. It
 never enters ``verify_action`` or any PDP deny path, and the verification
 modules do not import the seam.
 
-AC3: the port stops at the first slice of stage 3. The guard-socket client
+AC3: the port stops at the second slice of stage 3. The guard-socket client
 (stage 2) is the only socket client in the package; the event engine (stage 3,
-L0) is in the package, and there is no interceptor patching of ``builtins`` /
-``subprocess`` / ``socket`` (later in stage 3). The stage boundary is stated in
-the package's own docstring. The guard client's own contract is tested in
-test_telemetry_guard_client.py, the engine's in test_arp_engine_port.py.
+L0) and the process, network and filesystem interceptors are in the package.
+Only the interceptors module patches ``builtins`` / ``io`` / ``os`` /
+``subprocess`` / ``socket``, and nothing else in the SDK starts an interceptor.
+The stage boundary is stated in the package's own docstring. The guard client's
+own contract is tested in test_telemetry_guard_client.py, the engine's in
+test_arp_engine_port.py, the interceptors' in test_arp_interceptors.py.
 
 AC4: the seam is stdlib-only, matching the TS module's zero-runtime-dep posture.
 """
@@ -46,6 +48,10 @@ SEAM_MODULES = [
 
 #: The stage-3 event engine (L0), held to the same stdlib-only posture.
 ENGINE_MODULE = "event_engine.py"
+
+#: The stage-3 interceptors, the one module allowed to patch Python primitives.
+INTERCEPTORS_MODULE = "interceptors.py"
+INTERCEPTOR_CLASSES = {"ProcessInterceptor", "NetworkInterceptor", "FilesystemInterceptor"}
 
 
 def _parse(path):
@@ -241,7 +247,8 @@ def test_detection_output_cannot_change_a_verdict():
 
 
 # --------------------------------------------------------------------------- #
-# AC3 -- stage 2 is the guard client alone; of stage 3 only the engine exists.
+# AC3 -- stage 2 is the guard client alone; of stage 3 the engine and the
+# process, network and filesystem interceptors exist.
 # --------------------------------------------------------------------------- #
 def test_stage_boundary_is_documented():
     doc = (seam.__doc__ or "").lower()
@@ -250,6 +257,8 @@ def test_stage_boundary_is_documented():
     assert "engine port" in doc                  # stage 3, named
     assert ENGINE_MODULE in doc                  # stage 3's first slice, named
     assert (SEAM_DIR / ENGINE_MODULE).is_file()
+    assert INTERCEPTORS_MODULE in doc            # stage 3's second slice, named
+    assert (SEAM_DIR / INTERCEPTORS_MODULE).is_file()
     assert "not begun" in doc                    # the rest of stage 3
     assert "issue #441" in doc                   # the public tracker for stages 2-3
     # The internal planning slug must NOT ship in a public docstring — the
@@ -279,20 +288,23 @@ def test_only_the_guard_client_opens_a_socket():
             ):
                 pytest.fail(f"{path.name}: socket client belongs in {GUARD_MODULE}")
 
-    # The guard client is the telemetry package's module, and no stage-3
-    # module has appeared in the SDK.
+    # The guard client is the telemetry package's module, and the only
+    # interceptor module is the telemetry package's.
     assert (SEAM_DIR / GUARD_MODULE).is_file()
     assert not (AIM_SDK_DIR / "arp").exists()
     for path in _python_files(AIM_SDK_DIR):
         if path != SEAM_DIR / GUARD_MODULE:
             assert "guard" not in path.name.lower()
-        assert "interceptor" not in path.name.lower()
+        if path != SEAM_DIR / INTERCEPTORS_MODULE:
+            assert "interceptor" not in path.name.lower()
 
 
-def test_no_interceptor_patching_of_builtins_subprocess_or_socket():
-    patched_modules = {"builtins", "subprocess", "socket", "os"}
+def test_only_the_interceptors_module_patches_builtins_subprocess_or_socket():
+    patched_modules = {"builtins", "io", "subprocess", "socket", "os"}
 
     for path in _python_files(AIM_SDK_DIR):
+        if path == SEAM_DIR / INTERCEPTORS_MODULE:
+            continue
         for node in ast.walk(_parse(path)):
             # `builtins.open = ...` / `subprocess.Popen = ...`
             if isinstance(node, ast.Assign):
@@ -321,10 +333,30 @@ def test_no_interceptor_patching_of_builtins_subprocess_or_socket():
                 )
 
 
+def test_nothing_in_the_sdk_starts_an_interceptor():
+    """Only the interceptors module and the package's re-export name them."""
+    allowed = {SEAM_DIR / INTERCEPTORS_MODULE, SEAM_DIR / "__init__.py"}
+    for path in _python_files(AIM_SDK_DIR):
+        if path in allowed:
+            continue
+        for node in ast.walk(_parse(path)):
+            name = (
+                node.id if isinstance(node, ast.Name)
+                else node.attr if isinstance(node, ast.Attribute)
+                else None
+            )
+            assert name not in INTERCEPTOR_CLASSES, f"{path.name} uses {name}"
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                names = [alias.name for alias in node.names]
+                if isinstance(node, ast.ImportFrom):
+                    names.append(node.module or "")
+                assert not any("interceptors" in n.split(".") for n in names), path.name
+
+
 # --------------------------------------------------------------------------- #
 # AC4 -- no dependency added: the seam is stdlib-only.
 # --------------------------------------------------------------------------- #
-@pytest.mark.parametrize("module", SEAM_MODULES + [ENGINE_MODULE])
+@pytest.mark.parametrize("module", SEAM_MODULES + [ENGINE_MODULE, INTERCEPTORS_MODULE])
 def test_seam_modules_are_stdlib_only(module):
     import sys
 
