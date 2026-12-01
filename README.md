@@ -81,6 +81,7 @@ The same one-line shape works in [Java](#java); TypeScript has no `secure()` cal
 - Add identity to your agent framework: [Embed in an app](docs/use-cases/embed-in-my-app.md).
 - Govern many agents: [Fleet governance](docs/use-cases/fleet-governance.md).
 - Gate privileged actions, attest MCP servers and forward audit logs to Splunk: [Server features](docs/server-features.md).
+- Get started through an AI coding assistant: [llm-instructions.md](llm-instructions.md).
 
 All 11 jobs: [docs/USE-CASES.md](docs/USE-CASES.md#what-you-can-do).
 
