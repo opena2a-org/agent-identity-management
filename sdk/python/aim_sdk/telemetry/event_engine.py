@@ -17,9 +17,10 @@ Nothing in the SDK constructs an engine: it is not wired into ``secure()``,
 ``perform_action``, ``verify_action`` or any allow/deny path, and it starts no
 monitor and patches no Python primitive. The process, network and filesystem
 interceptors that feed it events are the second slice (``interceptors.py``).
-The runtime twin (L1), coordinator (L2), monitors, the AI-layer interceptors,
-an executor that signals processes (the TS ``EnforcementEngine``) and the drift
-suite against the TS reference are later slices of stage 3.
+The runtime twin (L1), coordinator (L2), monitors, the AI-layer interceptors and
+an executor that signals processes (the TS ``EnforcementEngine``) are later
+slices of stage 3. ``tests/test_arp_drift.py`` holds this engine to the TS
+reference.
 
 Differences from the TypeScript reference
 -----------------------------------------
@@ -644,12 +645,22 @@ class EventEngine:
 
 
 def _nested_value(obj: Any, path: str) -> Any:
-    """Follow a dotted path through mappings and lists; ``_MISSING`` if absent."""
+    """Follow a dotted path through mappings and lists; ``_MISSING`` if absent.
+
+    A list answers to what a JS array does: ``length``, and an index written
+    as JS writes it (``"1"``, not ``"01"``).
+    """
     current = obj
     for part in path.split("."):
         if isinstance(current, Mapping):
             current = current.get(part, _MISSING)
-        elif isinstance(current, (list, tuple)) and part.isdigit() and int(part) < len(current):
+        elif isinstance(current, (list, tuple)) and part == "length":
+            current = len(current)
+        elif (
+            isinstance(current, (list, tuple))
+            and re.fullmatch(r"0|[1-9][0-9]*", part)
+            and int(part) < len(current)
+        ):
             current = current[int(part)]
         else:
             return _MISSING

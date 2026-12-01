@@ -30,10 +30,12 @@ Each stage gates the next:
   interceptors (``interceptors.py``, shipped), which wrap ``subprocess`` and
   ``os.system``, ``socket.socket.connect``, and ``builtins.open`` and ``os``
   file calls only while a caller has started one: importing them patches
-  nothing, and nothing in the SDK starts one. The rest of stage 3 is NOT begun
-  and absent from this SDK: the AI-layer interceptors (prompt, MCP, A2A), the
-  runtime twin (L1), coordinator (L2), monitors, and the behavioral suite that
-  guards against drift from the TS reference.
+  nothing, and nothing in the SDK starts one. Both slices are held to the TS
+  reference by the behavioral drift suite (``tests/test_arp_drift.py``), which
+  replays reference cases produced by the TS code through them. The rest of
+  stage 3 is NOT begun and absent from this SDK: the AI-layer interceptors
+  (prompt, MCP, A2A), the runtime twin (L1), coordinator (L2), monitors, and an
+  executor that signals processes (the TS ``EnforcementEngine``).
 
 ARP's contract holds at every stage, and this seam is a telemetry PRODUCER only:
 detection output never enters ``verify_action`` or any PDP deny path

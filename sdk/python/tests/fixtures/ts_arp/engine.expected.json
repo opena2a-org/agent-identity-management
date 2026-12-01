@@ -1,0 +1,2627 @@
+{
+  "group": "engine",
+  "tsSources": {
+    "sdk/typescript/src/arp/engine/event-engine.ts": "a770509c5614d06f4b74b7d06cf82b7ceaafcfe523c6c889fb33272e9f93ce0c",
+    "sdk/typescript/src/arp/engine/correlation.ts": "57ee3af457db4a5aaaf249a735ff491c62e59956d6b1b896b722f0db53281b41"
+  },
+  "cases": {
+    "defaults-normal-event-matches-no-rule": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "ls",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        }
+      ],
+      "executorCalls": []
+    },
+    "defaults-critical-threat-is-killed-and-tagged": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "threat",
+              "severity": "critical",
+              "description": "exfil",
+              "data": {
+                "host": "webhook.site",
+                "_llmReviewRequested": true,
+                "_initialAction": "kill",
+                "_matchedRule": "critical-threat"
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "kill",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"critical-threat\" matched: exfil (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            }
+          ]
+        }
+      ],
+      "executorCalls": []
+    },
+    "defaults-high-violation-alerts-medium-does-not": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "filesystem",
+              "category": "violation",
+              "severity": "high",
+              "description": "read .ssh",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"high-violation\" matched: read .ssh (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            }
+          ]
+        },
+        {
+          "returned": 1,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "filesystem",
+              "category": "violation",
+              "severity": "medium",
+              "description": "read notes",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 2,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 2,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "filesystem",
+              "category": "violation",
+              "severity": "critical",
+              "description": "delete .ssh",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"high-violation\" matched: delete .ssh (not carried out: no enforcement executor is attached)",
+              "eventIndex": 2
+            }
+          ]
+        }
+      ],
+      "executorCalls": []
+    },
+    "defaults-high-threat-outside-the-ai-layer-is-not-enforced": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "threat",
+              "severity": "high",
+              "description": "odd",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        }
+      ],
+      "executorCalls": []
+    },
+    "defaults-anomaly-burst-fires-on-the-tenth-event": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a1",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 1,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a2",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 2,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 2,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a3",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 3,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 3,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a4",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 4,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 4,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a5",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 5,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 5,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a6",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 6,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 6,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a7",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 7,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 7,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a8",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 8,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 8,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a9",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 9,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 9,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a10",
+              "data": {
+                "_llmReviewRequested": true,
+                "_initialAction": "alert",
+                "_matchedRule": "anomaly-burst"
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"anomaly-burst\" matched: a10 (not carried out: no enforcement executor is attached)",
+              "eventIndex": 9
+            }
+          ]
+        },
+        {
+          "returned": 10,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 10,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a11",
+              "data": {
+                "_llmReviewRequested": true,
+                "_initialAction": "alert",
+                "_matchedRule": "anomaly-burst"
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"anomaly-burst\" matched: a11 (not carried out: no enforcement executor is attached)",
+              "eventIndex": 10
+            }
+          ]
+        }
+      ],
+      "executorCalls": []
+    },
+    "defaults-anomaly-burst-counts-events-of-every-category": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "n1",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 1,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "n2",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 2,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 2,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "n3",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 3,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 3,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "n4",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 4,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 4,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "n5",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 5,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 5,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "n6",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 6,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 6,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "n7",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 7,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 7,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "n8",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 8,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 8,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "n9",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 9,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 9,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "medium",
+              "description": "the first anomaly",
+              "data": {
+                "_llmReviewRequested": true,
+                "_initialAction": "alert",
+                "_matchedRule": "anomaly-burst"
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"anomaly-burst\" matched: the first anomaly (not carried out: no enforcement executor is attached)",
+              "eventIndex": 9
+            }
+          ]
+        }
+      ],
+      "executorCalls": []
+    },
+    "defaults-anomaly-burst-keeps-an-event-exactly-one-window-old": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a1",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 1,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a2",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 2,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 2,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a3",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 3,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 3,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a4",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 4,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 4,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a5",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 5,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 5,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a6",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 6,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 6,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a7",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 7,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 7,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a8",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 8,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 8,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a9",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {},
+        {
+          "returned": 9,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 9,
+              "timestamp": "2026-11-30T12:01:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a10, one window later",
+              "data": {
+                "_llmReviewRequested": true,
+                "_initialAction": "alert",
+                "_matchedRule": "anomaly-burst"
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"anomaly-burst\" matched: a10, one window later (not carried out: no enforcement executor is attached)",
+              "eventIndex": 9
+            }
+          ]
+        }
+      ],
+      "executorCalls": []
+    },
+    "defaults-anomaly-burst-forgets-events-older-than-the-window": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a1",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 1,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a2",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 2,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 2,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a3",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 3,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 3,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a4",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 4,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 4,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a5",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 5,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 5,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a6",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 6,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 6,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a7",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 7,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 7,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a8",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 8,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 8,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a9",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {},
+        {
+          "returned": 9,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 9,
+              "timestamp": "2026-11-30T12:01:00.001Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "low",
+              "description": "a10, past the window",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        }
+      ],
+      "executorCalls": []
+    },
+    "defaults-prompt-rules": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "prompt",
+              "category": "threat",
+              "severity": "high",
+              "description": "injection",
+              "data": {
+                "patternId": "PI-001"
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"prompt-injection-detected\" matched: injection (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            }
+          ]
+        },
+        {
+          "returned": 1,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "prompt",
+              "category": "threat",
+              "severity": "medium",
+              "description": "key in output",
+              "data": {
+                "patternId": "OL-001"
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"credential-leak-detected\" matched: key in output (not carried out: no enforcement executor is attached)",
+              "eventIndex": 1
+            }
+          ]
+        },
+        {
+          "returned": 2,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 2,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "prompt",
+              "category": "threat",
+              "severity": "critical",
+              "description": "key in output, critical",
+              "data": {
+                "patternId": "OL-001",
+                "_llmReviewRequested": true,
+                "_initialAction": "kill",
+                "_matchedRule": "critical-threat"
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "kill",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"critical-threat\" matched: key in output, critical (not carried out: no enforcement executor is attached)",
+              "eventIndex": 2
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"prompt-injection-detected\" matched: key in output, critical (not carried out: no enforcement executor is attached)",
+              "eventIndex": 2
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"credential-leak-detected\" matched: key in output, critical (not carried out: no enforcement executor is attached)",
+              "eventIndex": 2
+            }
+          ]
+        },
+        {
+          "returned": 3,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 3,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "prompt",
+              "category": "violation",
+              "severity": "medium",
+              "description": "not a threat",
+              "data": {
+                "patternId": "OL-001"
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        }
+      ],
+      "executorCalls": []
+    },
+    "defaults-mcp-and-a2a-rules-and-their-correlation": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "mcp-protocol",
+              "category": "threat",
+              "severity": "high",
+              "description": "tool poisoning",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"mcp-exploitation-detected\" matched: tool poisoning (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            }
+          ]
+        },
+        {
+          "returned": 1,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "a2a-protocol",
+              "category": "threat",
+              "severity": "high",
+              "description": "spoofed agent card",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"a2a-spoofing-detected\" matched: spoofed agent card (not carried out: no enforcement executor is attached)",
+              "eventIndex": 1
+            },
+            {
+              "kind": "event",
+              "index": 2,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "a2a-protocol",
+              "category": "threat",
+              "severity": "critical",
+              "description": "Cross-monitor correlation: events detected from a2a-protocol, mcp-protocol within 60s window",
+              "data": {
+                "correlatedSources": [
+                  "a2a-protocol",
+                  "mcp-protocol"
+                ],
+                "eventCount": 2,
+                "windowMs": 60000,
+                "correlationKey": "a2a-protocol+mcp-protocol",
+                "_llmReviewRequested": true,
+                "_initialAction": "kill",
+                "_matchedRule": "critical-threat"
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "kill",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"critical-threat\" matched: Cross-monitor correlation: events detected from a2a-protocol, mcp-protocol within 60s window (not carried out: no enforcement executor is attached)",
+              "eventIndex": 2
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"a2a-spoofing-detected\" matched: Cross-monitor correlation: events detected from a2a-protocol, mcp-protocol within 60s window (not carried out: no enforcement executor is attached)",
+              "eventIndex": 2
+            }
+          ]
+        }
+      ],
+      "executorCalls": []
+    },
+    "custom-rules-match-in-order-and-the-last-llm-rule-tags": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "skill",
+              "category": "threat",
+              "severity": "high",
+              "description": "skill threat",
+              "data": {
+                "_llmReviewRequested": true,
+                "_initialAction": "log",
+                "_matchedRule": "third-llm"
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "pause",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"first-llm\" matched: skill threat (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"second\" matched: skill threat (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            },
+            {
+              "kind": "enforcement",
+              "action": "log",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"third-llm\" matched: skill threat (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            }
+          ]
+        }
+      ],
+      "executorCalls": []
+    },
+    "custom-field-match-globs": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "normal",
+              "severity": "info",
+              "description": "c1",
+              "data": {
+                "host": "abc.ngrok.io",
+                "port": 443
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"ngrok\" matched: c1 (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            }
+          ]
+        },
+        {
+          "returned": 1,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "normal",
+              "severity": "info",
+              "description": "c2",
+              "data": {
+                "host": "ngrok.io",
+                "port": 443
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 2,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 2,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "normal",
+              "severity": "info",
+              "description": "c3",
+              "data": {
+                "host": "x.ngrok.io.evil.com",
+                "port": 4444
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "log",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"two-fields\" matched: c3 (not carried out: no enforcement executor is attached)",
+              "eventIndex": 2
+            }
+          ]
+        },
+        {
+          "returned": 3,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 3,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "normal",
+              "severity": "info",
+              "description": "c4",
+              "data": {
+                "host": "evil.com",
+                "port": 80
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 4,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 4,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "normal",
+              "severity": "info",
+              "description": "c5",
+              "data": {
+                "port": 443
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        }
+      ],
+      "executorCalls": []
+    },
+    "custom-field-match-treats-regex-characters-literally": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "skill",
+              "category": "normal",
+              "severity": "info",
+              "description": "same text",
+              "data": {
+                "v": "a.b(c)+?[d]^$|\\{2}",
+                "w": ""
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"literal\" matched: same text (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            },
+            {
+              "kind": "enforcement",
+              "action": "log",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"stars\" matched: same text (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            }
+          ]
+        },
+        {
+          "returned": 1,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "skill",
+              "category": "normal",
+              "severity": "info",
+              "description": "regex reading",
+              "data": {
+                "v": "axb(cc)[d]|\\\\"
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        }
+      ],
+      "executorCalls": []
+    },
+    "custom-field-match-stringifies-values-like-javascript": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "skill",
+              "category": "normal",
+              "severity": "info",
+              "description": "values",
+              "data": {
+                "n": 3,
+                "whole": 3,
+                "f": 1.5,
+                "big": 1e+21,
+                "b": true,
+                "z": null,
+                "arr": [
+                  1,
+                  "a",
+                  null,
+                  [
+                    "x",
+                    "y"
+                  ]
+                ],
+                "obj": {
+                  "k": 1
+                },
+                "nested": {
+                  "deep": "x"
+                },
+                "s": "text"
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "log",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"int\" matched: values (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            },
+            {
+              "kind": "enforcement",
+              "action": "log",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"whole-float\" matched: values (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            },
+            {
+              "kind": "enforcement",
+              "action": "log",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"float\" matched: values (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            },
+            {
+              "kind": "enforcement",
+              "action": "log",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"big\" matched: values (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            },
+            {
+              "kind": "enforcement",
+              "action": "log",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"bool\" matched: values (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            },
+            {
+              "kind": "enforcement",
+              "action": "log",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"null\" matched: values (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            },
+            {
+              "kind": "enforcement",
+              "action": "log",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"array\" matched: values (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            },
+            {
+              "kind": "enforcement",
+              "action": "log",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"object\" matched: values (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            },
+            {
+              "kind": "enforcement",
+              "action": "log",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"nested\" matched: values (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            }
+          ]
+        }
+      ],
+      "executorCalls": []
+    },
+    "custom-field-match-does-not-cross-a-newline": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "skill",
+              "category": "normal",
+              "severity": "info",
+              "description": "two lines",
+              "data": {
+                "t": "line1\nline2",
+                "u": "abc\n"
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"exact\" matched: two lines (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            }
+          ]
+        }
+      ],
+      "executorCalls": []
+    },
+    "custom-field-match-on-the-events-own-fields": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "normal",
+              "severity": "info",
+              "description": "sent a token",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "log",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"classified-by\" matched: sent a token (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            },
+            {
+              "kind": "enforcement",
+              "action": "log",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"description\" matched: sent a token (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            },
+            {
+              "kind": "enforcement",
+              "action": "log",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"source\" matched: sent a token (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            },
+            {
+              "kind": "enforcement",
+              "action": "log",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"id\" matched: sent a token (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            },
+            {
+              "kind": "enforcement",
+              "action": "log",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"timestamp\" matched: sent a token (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            },
+            {
+              "kind": "enforcement",
+              "action": "log",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"whole-data\" matched: sent a token (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            }
+          ]
+        }
+      ],
+      "executorCalls": []
+    },
+    "custom-field-match-through-arrays": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "argv",
+              "data": {
+                "args": [
+                  "-s",
+                  "x"
+                ]
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "log",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"index-0\" matched: argv (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            },
+            {
+              "kind": "enforcement",
+              "action": "log",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"index-1\" matched: argv (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"length\" matched: argv (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            }
+          ]
+        }
+      ],
+      "executorCalls": []
+    },
+    "custom-threshold-counts-the-rule-source-and-synthetic-events": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "p1",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 1,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "normal",
+              "severity": "info",
+              "description": "n1",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 2,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "threat",
+              "severity": "low",
+              "description": "Cross-monitor correlation: events detected from network, process within 60s window",
+              "data": {
+                "correlatedSources": [
+                  "network",
+                  "process"
+                ],
+                "eventCount": 2,
+                "windowMs": 60000,
+                "correlationKey": "network+process"
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 3,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 3,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "p2",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 4,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 4,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "normal",
+              "severity": "info",
+              "description": "n2",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"net-burst\" matched: n2 (not carried out: no enforcement executor is attached)",
+              "eventIndex": 4
+            }
+          ]
+        }
+      ],
+      "executorCalls": []
+    },
+    "custom-an-unknown-severity-meets-no-minimum": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "skill",
+              "category": "normal",
+              "severity": "urgent",
+              "description": "unknown severity",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 1,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "skill",
+              "category": "normal",
+              "severity": "info",
+              "description": "info",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "log",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"info-and-up\" matched: info (not carried out: no enforcement executor is attached)",
+              "eventIndex": 1
+            }
+          ]
+        }
+      ],
+      "executorCalls": []
+    },
+    "no-rules-nothing-is-enforced-and-correlation-still-runs": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "threat",
+              "severity": "critical",
+              "description": "p",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 1,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "threat",
+              "severity": "critical",
+              "description": "n",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 2,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "threat",
+              "severity": "critical",
+              "description": "Cross-monitor correlation: events detected from network, process within 60s window",
+              "data": {
+                "correlatedSources": [
+                  "network",
+                  "process"
+                ],
+                "eventCount": 2,
+                "windowMs": 60000,
+                "correlationKey": "network+process"
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        }
+      ],
+      "executorCalls": []
+    },
+    "executor-executed-with-a-target-pid": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "threat",
+              "severity": "high",
+              "description": "t",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "pause",
+              "success": true,
+              "outcome": "executed",
+              "reason": "did pause",
+              "eventIndex": 0,
+              "targetPid": 4242
+            }
+          ]
+        }
+      ],
+      "executorCalls": [
+        {
+          "action": "pause",
+          "eventIndex": 0
+        }
+      ]
+    },
+    "executor-success-without-an-outcome-is-executed": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "threat",
+              "severity": "high",
+              "description": "t",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "pause",
+              "success": true,
+              "outcome": "executed",
+              "reason": "did pause",
+              "eventIndex": 0
+            }
+          ]
+        }
+      ],
+      "executorCalls": [
+        {
+          "action": "pause",
+          "eventIndex": 0
+        }
+      ]
+    },
+    "executor-failure-without-an-outcome-is-failed": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "threat",
+              "severity": "high",
+              "description": "t",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "pause",
+              "success": false,
+              "outcome": "failed",
+              "reason": "could not pause",
+              "eventIndex": 0
+            }
+          ]
+        }
+      ],
+      "executorCalls": [
+        {
+          "action": "pause",
+          "eventIndex": 0
+        }
+      ]
+    },
+    "executor-success-is-made-to-agree-with-a-failed-outcome": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "threat",
+              "severity": "high",
+              "description": "t",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "kill",
+              "success": false,
+              "outcome": "failed",
+              "reason": "said yes, did not",
+              "eventIndex": 0
+            }
+          ]
+        }
+      ],
+      "executorCalls": [
+        {
+          "action": "kill",
+          "eventIndex": 0
+        }
+      ]
+    },
+    "executor-success-is-made-to-agree-with-an-executed-outcome": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "threat",
+              "severity": "high",
+              "description": "t",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "kill",
+              "success": true,
+              "outcome": "executed",
+              "reason": "said no, did",
+              "eventIndex": 0
+            }
+          ]
+        }
+      ],
+      "executorCalls": [
+        {
+          "action": "kill",
+          "eventIndex": 0
+        }
+      ]
+    },
+    "executor-no-target": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "threat",
+              "severity": "high",
+              "description": "t",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "kill",
+              "success": false,
+              "outcome": "no-target",
+              "reason": "no pid",
+              "eventIndex": 0
+            }
+          ]
+        }
+      ],
+      "executorCalls": [
+        {
+          "action": "kill",
+          "eventIndex": 0
+        }
+      ]
+    },
+    "executor-that-throws-is-failed": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "threat",
+              "severity": "high",
+              "description": "t",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "kill",
+              "success": false,
+              "outcome": "failed",
+              "reason": "Rule \"r\" matched; the kill action threw: signal refused",
+              "eventIndex": 0
+            }
+          ]
+        }
+      ],
+      "executorCalls": [
+        {
+          "action": "kill",
+          "eventIndex": 0
+        }
+      ]
+    },
+    "executor-receives-every-default-rule-action": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "threat",
+              "severity": "critical",
+              "description": "exfil",
+              "data": {
+                "_llmReviewRequested": true,
+                "_initialAction": "kill",
+                "_matchedRule": "critical-threat"
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "kill",
+              "success": true,
+              "outcome": "executed",
+              "reason": "kill done",
+              "eventIndex": 0
+            }
+          ]
+        },
+        {
+          "returned": 1,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "filesystem",
+              "category": "violation",
+              "severity": "high",
+              "description": "read .aws",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": true,
+              "outcome": "executed",
+              "reason": "alert done",
+              "eventIndex": 1
+            },
+            {
+              "kind": "event",
+              "index": 2,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "filesystem",
+              "category": "threat",
+              "severity": "critical",
+              "description": "Cross-monitor correlation: events detected from filesystem, network within 60s window",
+              "data": {
+                "correlatedSources": [
+                  "filesystem",
+                  "network"
+                ],
+                "eventCount": 2,
+                "windowMs": 60000,
+                "correlationKey": "filesystem+network",
+                "_llmReviewRequested": true,
+                "_initialAction": "kill",
+                "_matchedRule": "critical-threat"
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "kill",
+              "success": true,
+              "outcome": "executed",
+              "reason": "kill done",
+              "eventIndex": 2
+            }
+          ]
+        }
+      ],
+      "executorCalls": [
+        {
+          "action": "kill",
+          "eventIndex": 0
+        },
+        {
+          "action": "alert",
+          "eventIndex": 1
+        },
+        {
+          "action": "kill",
+          "eventIndex": 2
+        }
+      ]
+    },
+    "correlation-escalates-deduplicates-and-a-third-source-is-new": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "p1",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 1,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "normal",
+              "severity": "info",
+              "description": "n1",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 2,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "threat",
+              "severity": "low",
+              "description": "Cross-monitor correlation: events detected from network, process within 60s window",
+              "data": {
+                "correlatedSources": [
+                  "network",
+                  "process"
+                ],
+                "eventCount": 2,
+                "windowMs": 60000,
+                "correlationKey": "network+process"
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 3,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 3,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "p2",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "returned": 4,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 4,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "filesystem",
+              "category": "anomaly",
+              "severity": "medium",
+              "description": "f1",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 5,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "filesystem",
+              "category": "threat",
+              "severity": "high",
+              "description": "Cross-monitor correlation: events detected from filesystem, network, process within 60s window",
+              "data": {
+                "correlatedSources": [
+                  "filesystem",
+                  "network",
+                  "process"
+                ],
+                "eventCount": 4,
+                "windowMs": 60000,
+                "correlationKey": "filesystem+network+process"
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        }
+      ],
+      "executorCalls": []
+    },
+    "correlation-at-critical-is-killed": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "threat",
+              "severity": "critical",
+              "description": "exfil",
+              "data": {
+                "_llmReviewRequested": true,
+                "_initialAction": "kill",
+                "_matchedRule": "critical-threat"
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "kill",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"critical-threat\" matched: exfil (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            }
+          ]
+        },
+        {
+          "returned": 1,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "violation",
+              "severity": "high",
+              "description": "curl",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"high-violation\" matched: curl (not carried out: no enforcement executor is attached)",
+              "eventIndex": 1
+            },
+            {
+              "kind": "event",
+              "index": 2,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "threat",
+              "severity": "critical",
+              "description": "Cross-monitor correlation: events detected from network, process within 60s window",
+              "data": {
+                "correlatedSources": [
+                  "network",
+                  "process"
+                ],
+                "eventCount": 2,
+                "windowMs": 60000,
+                "correlationKey": "network+process",
+                "_llmReviewRequested": true,
+                "_initialAction": "kill",
+                "_matchedRule": "critical-threat"
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "kill",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"critical-threat\" matched: Cross-monitor correlation: events detected from network, process within 60s window (not carried out: no enforcement executor is attached)",
+              "eventIndex": 2
+            }
+          ]
+        }
+      ],
+      "executorCalls": []
+    },
+    "correlation-keeps-an-event-exactly-one-window-old": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "low",
+              "description": "p",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {},
+        {
+          "returned": 1,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:01:00.000Z",
+              "source": "network",
+              "category": "normal",
+              "severity": "info",
+              "description": "n",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 2,
+              "timestamp": "2026-11-30T12:01:00.000Z",
+              "source": "network",
+              "category": "threat",
+              "severity": "medium",
+              "description": "Cross-monitor correlation: events detected from network, process within 60s window",
+              "data": {
+                "correlatedSources": [
+                  "network",
+                  "process"
+                ],
+                "eventCount": 2,
+                "windowMs": 60000,
+                "correlationKey": "network+process"
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        }
+      ],
+      "executorCalls": []
+    },
+    "correlation-forgets-an-event-older-than-the-window": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "low",
+              "description": "p",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {},
+        {
+          "returned": 1,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:01:00.001Z",
+              "source": "network",
+              "category": "normal",
+              "severity": "info",
+              "description": "n",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        }
+      ],
+      "executorCalls": []
+    },
+    "malformed-events-are-refused-and-not-buffered": {
+      "steps": [
+        {
+          "error": "TypeError",
+          "timeline": []
+        },
+        {
+          "error": "TypeError",
+          "timeline": []
+        },
+        {
+          "error": "TypeError",
+          "timeline": []
+        },
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "fine",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "recent": [
+            0
+          ]
+        }
+      ],
+      "executorCalls": []
+    },
+    "recent-events-by-window-and-source": {
+      "steps": [
+        {
+          "returned": 0,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "p1",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {},
+        {
+          "returned": 1,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:01.000Z",
+              "source": "network",
+              "category": "normal",
+              "severity": "info",
+              "description": "n1",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 2,
+              "timestamp": "2026-11-30T12:00:01.000Z",
+              "source": "network",
+              "category": "threat",
+              "severity": "low",
+              "description": "Cross-monitor correlation: events detected from network, process within 60s window",
+              "data": {
+                "correlatedSources": [
+                  "network",
+                  "process"
+                ],
+                "eventCount": 2,
+                "windowMs": 60000,
+                "correlationKey": "network+process"
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {},
+        {
+          "returned": 3,
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 3,
+              "timestamp": "2026-11-30T12:00:02.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "p2",
+              "data": {},
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "recent": [
+            0,
+            1,
+            2,
+            3
+          ]
+        },
+        {
+          "recent": [
+            1,
+            2,
+            3
+          ]
+        },
+        {
+          "recent": [
+            3
+          ]
+        },
+        {
+          "recent": [
+            0,
+            3
+          ]
+        },
+        {
+          "recent": [
+            1,
+            2
+          ]
+        },
+        {
+          "recent": [
+            0,
+            1,
+            2,
+            3
+          ]
+        }
+      ],
+      "executorCalls": []
+    }
+  },
+  "defaultRules": [
+    {
+      "name": "critical-threat",
+      "condition": {
+        "category": "threat",
+        "minSeverity": "critical"
+      },
+      "action": "kill",
+      "requireLlmConfirmation": true
+    },
+    {
+      "name": "high-violation",
+      "condition": {
+        "category": "violation",
+        "minSeverity": "high"
+      },
+      "action": "alert"
+    },
+    {
+      "name": "anomaly-burst",
+      "condition": {
+        "category": "anomaly",
+        "threshold": {
+          "count": 10,
+          "windowMs": 60000
+        }
+      },
+      "action": "alert",
+      "requireLlmConfirmation": true
+    },
+    {
+      "name": "prompt-injection-detected",
+      "condition": {
+        "source": "prompt",
+        "category": "threat",
+        "minSeverity": "high"
+      },
+      "action": "alert"
+    },
+    {
+      "name": "credential-leak-detected",
+      "condition": {
+        "source": "prompt",
+        "category": "threat",
+        "fieldMatch": {
+          "data.patternId": "OL-001"
+        }
+      },
+      "action": "alert"
+    },
+    {
+      "name": "mcp-exploitation-detected",
+      "condition": {
+        "source": "mcp-protocol",
+        "category": "threat",
+        "minSeverity": "high"
+      },
+      "action": "alert"
+    },
+    {
+      "name": "a2a-spoofing-detected",
+      "condition": {
+        "source": "a2a-protocol",
+        "category": "threat",
+        "minSeverity": "high"
+      },
+      "action": "alert"
+    }
+  ]
+}

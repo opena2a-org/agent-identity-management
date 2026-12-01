@@ -1,0 +1,116 @@
+{
+  "group": "correlation",
+  "clockStartMs": 1796040000000,
+  "cases": [
+    {
+      "name": "one-source-is-never-a-correlation",
+      "windowMs": null,
+      "steps": [
+        {"correlate": {"source": "process", "severity": "high"}},
+        {"correlate": {"source": "process", "severity": "critical"}}
+      ]
+    },
+    {
+      "name": "two-sources-make-one-correlation",
+      "windowMs": null,
+      "steps": [
+        {"correlate": {"source": "process", "severity": "medium"}},
+        {"correlate": {"source": "network", "severity": "medium"}}
+      ]
+    },
+    {
+      "name": "severity-is-escalated-one-level",
+      "windowMs": null,
+      "steps": [
+        {"correlate": {"source": "process", "severity": "medium"}},
+        {"correlate": {"source": "network", "severity": "high"}}
+      ]
+    },
+    {
+      "name": "escalation-is-capped-at-critical",
+      "windowMs": null,
+      "steps": [
+        {"correlate": {"source": "process", "severity": "critical"}},
+        {"correlate": {"source": "network", "severity": "critical"}}
+      ]
+    },
+    {
+      "name": "info-only-is-escalated-to-low",
+      "windowMs": null,
+      "steps": [
+        {"correlate": {"source": "skill", "severity": "info"}},
+        {"correlate": {"source": "heartbeat", "severity": "info"}}
+      ]
+    },
+    {
+      "name": "the-same-sources-are-reported-once",
+      "windowMs": null,
+      "steps": [
+        {"correlate": {"source": "process", "severity": "low"}},
+        {"correlate": {"source": "network", "severity": "low"}},
+        {"correlate": {"source": "process", "severity": "high"}},
+        {"correlate": {"source": "network", "severity": "critical"}}
+      ]
+    },
+    {
+      "name": "a-third-source-is-a-new-correlation",
+      "windowMs": null,
+      "steps": [
+        {"correlate": {"source": "process", "severity": "low"}},
+        {"correlate": {"source": "network", "severity": "low"}},
+        {"correlate": {"source": "filesystem", "severity": "medium"}},
+        {"correlate": {"source": "a2a-protocol", "severity": "info"}}
+      ]
+    },
+    {
+      "name": "sources-are-sorted-and-the-last-event-names-the-source",
+      "windowMs": null,
+      "steps": [
+        {"correlate": {"source": "prompt", "severity": "low"}},
+        {"correlate": {"source": "mcp-protocol", "severity": "low"}}
+      ]
+    },
+    {
+      "name": "reset-clears-the-window-and-the-reported-sets",
+      "windowMs": null,
+      "steps": [
+        {"correlate": {"source": "process", "severity": "low"}},
+        {"correlate": {"source": "network", "severity": "low"}},
+        {"reset": true},
+        {"correlate": {"source": "process", "severity": "low"}},
+        {"correlate": {"source": "network", "severity": "low"}}
+      ]
+    },
+    {
+      "name": "a-custom-window-is-described-in-seconds",
+      "windowMs": 1500,
+      "steps": [
+        {"correlate": {"source": "process", "severity": "low"}},
+        {"advanceMs": 1500},
+        {"correlate": {"source": "network", "severity": "low"}},
+        {"advanceMs": 1501},
+        {"correlate": {"source": "filesystem", "severity": "low"}}
+      ]
+    },
+    {
+      "name": "a-pruned-event-adds-no-severity",
+      "windowMs": null,
+      "steps": [
+        {"correlate": {"source": "process", "severity": "critical"}},
+        {"advanceMs": 60001},
+        {"correlate": {"source": "network", "severity": "low"}},
+        {"correlate": {"source": "filesystem", "severity": "low"}}
+      ]
+    },
+    {
+      "name": "a-zero-window-correlates-within-one-millisecond",
+      "windowMs": 0,
+      "steps": [
+        {"correlate": {"source": "process", "severity": "low"}},
+        {"correlate": {"source": "network", "severity": "low"}},
+        {"advanceMs": 1},
+        {"correlate": {"source": "filesystem", "severity": "low"}}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,409 @@
+{
+  "group": "engine",
+  "clockStartMs": 1796040000000,
+  "cases": [
+    {
+      "name": "defaults-normal-event-matches-no-rule",
+      "rules": null,
+      "executor": null,
+      "steps": [
+        {"emit": {"source": "process", "category": "normal", "severity": "info", "description": "ls", "data": {}}}
+      ]
+    },
+    {
+      "name": "defaults-critical-threat-is-killed-and-tagged",
+      "rules": null,
+      "executor": null,
+      "steps": [
+        {"emit": {"source": "network", "category": "threat", "severity": "critical", "description": "exfil", "data": {"host": "webhook.site"}}}
+      ]
+    },
+    {
+      "name": "defaults-high-violation-alerts-medium-does-not",
+      "rules": null,
+      "executor": null,
+      "steps": [
+        {"emit": {"source": "filesystem", "category": "violation", "severity": "high", "description": "read .ssh", "data": {}}},
+        {"emit": {"source": "filesystem", "category": "violation", "severity": "medium", "description": "read notes", "data": {}}},
+        {"emit": {"source": "filesystem", "category": "violation", "severity": "critical", "description": "delete .ssh", "data": {}}}
+      ]
+    },
+    {
+      "name": "defaults-high-threat-outside-the-ai-layer-is-not-enforced",
+      "rules": null,
+      "executor": null,
+      "steps": [
+        {"emit": {"source": "process", "category": "threat", "severity": "high", "description": "odd", "data": {}}}
+      ]
+    },
+    {
+      "name": "defaults-anomaly-burst-fires-on-the-tenth-event",
+      "rules": null,
+      "executor": null,
+      "steps": [
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a1", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a2", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a3", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a4", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a5", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a6", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a7", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a8", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a9", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a10", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a11", "data": {}}}
+      ]
+    },
+    {
+      "name": "defaults-anomaly-burst-counts-events-of-every-category",
+      "rules": null,
+      "executor": null,
+      "steps": [
+        {"emit": {"source": "process", "category": "normal", "severity": "info", "description": "n1", "data": {}}},
+        {"emit": {"source": "process", "category": "normal", "severity": "info", "description": "n2", "data": {}}},
+        {"emit": {"source": "process", "category": "normal", "severity": "info", "description": "n3", "data": {}}},
+        {"emit": {"source": "process", "category": "normal", "severity": "info", "description": "n4", "data": {}}},
+        {"emit": {"source": "process", "category": "normal", "severity": "info", "description": "n5", "data": {}}},
+        {"emit": {"source": "process", "category": "normal", "severity": "info", "description": "n6", "data": {}}},
+        {"emit": {"source": "process", "category": "normal", "severity": "info", "description": "n7", "data": {}}},
+        {"emit": {"source": "process", "category": "normal", "severity": "info", "description": "n8", "data": {}}},
+        {"emit": {"source": "process", "category": "normal", "severity": "info", "description": "n9", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "medium", "description": "the first anomaly", "data": {}}}
+      ]
+    },
+    {
+      "name": "defaults-anomaly-burst-keeps-an-event-exactly-one-window-old",
+      "rules": null,
+      "executor": null,
+      "steps": [
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a1", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a2", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a3", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a4", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a5", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a6", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a7", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a8", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a9", "data": {}}},
+        {"advanceMs": 60000},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a10, one window later", "data": {}}}
+      ]
+    },
+    {
+      "name": "defaults-anomaly-burst-forgets-events-older-than-the-window",
+      "rules": null,
+      "executor": null,
+      "steps": [
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a1", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a2", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a3", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a4", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a5", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a6", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a7", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a8", "data": {}}},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a9", "data": {}}},
+        {"advanceMs": 60001},
+        {"emit": {"source": "process", "category": "anomaly", "severity": "low", "description": "a10, past the window", "data": {}}}
+      ]
+    },
+    {
+      "name": "defaults-prompt-rules",
+      "rules": null,
+      "executor": null,
+      "steps": [
+        {"emit": {"source": "prompt", "category": "threat", "severity": "high", "description": "injection", "data": {"patternId": "PI-001"}}},
+        {"emit": {"source": "prompt", "category": "threat", "severity": "medium", "description": "key in output", "data": {"patternId": "OL-001"}}},
+        {"emit": {"source": "prompt", "category": "threat", "severity": "critical", "description": "key in output, critical", "data": {"patternId": "OL-001"}}},
+        {"emit": {"source": "prompt", "category": "violation", "severity": "medium", "description": "not a threat", "data": {"patternId": "OL-001"}}}
+      ]
+    },
+    {
+      "name": "defaults-mcp-and-a2a-rules-and-their-correlation",
+      "rules": null,
+      "executor": null,
+      "steps": [
+        {"emit": {"source": "mcp-protocol", "category": "threat", "severity": "high", "description": "tool poisoning", "data": {}}},
+        {"emit": {"source": "a2a-protocol", "category": "threat", "severity": "high", "description": "spoofed agent card", "data": {}}}
+      ]
+    },
+    {
+      "name": "custom-rules-match-in-order-and-the-last-llm-rule-tags",
+      "rules": [
+        {"name": "first-llm", "condition": {"category": "threat"}, "action": "pause", "requireLlmConfirmation": true},
+        {"name": "second", "condition": {"minSeverity": "high"}, "action": "alert"},
+        {"name": "third-llm", "condition": {"source": "skill"}, "action": "log", "requireLlmConfirmation": true},
+        {"name": "other-source", "condition": {"source": "heartbeat"}, "action": "kill"}
+      ],
+      "executor": null,
+      "steps": [
+        {"emit": {"source": "skill", "category": "threat", "severity": "high", "description": "skill threat", "data": {}}}
+      ]
+    },
+    {
+      "name": "custom-field-match-globs",
+      "rules": [
+        {"name": "ngrok", "condition": {"fieldMatch": {"data.host": "*.ngrok.io"}}, "action": "alert"},
+        {"name": "two-fields", "condition": {"fieldMatch": {"data.host": "*evil*", "data.port": "44*"}}, "action": "log"}
+      ],
+      "executor": null,
+      "steps": [
+        {"emit": {"source": "network", "category": "normal", "severity": "info", "description": "c1", "data": {"host": "abc.ngrok.io", "port": 443}}},
+        {"emit": {"source": "network", "category": "normal", "severity": "info", "description": "c2", "data": {"host": "ngrok.io", "port": 443}}},
+        {"emit": {"source": "network", "category": "normal", "severity": "info", "description": "c3", "data": {"host": "x.ngrok.io.evil.com", "port": 4444}}},
+        {"emit": {"source": "network", "category": "normal", "severity": "info", "description": "c4", "data": {"host": "evil.com", "port": 80}}},
+        {"emit": {"source": "network", "category": "normal", "severity": "info", "description": "c5", "data": {"port": 443}}}
+      ]
+    },
+    {
+      "name": "custom-field-match-treats-regex-characters-literally",
+      "rules": [
+        {"name": "literal", "condition": {"fieldMatch": {"data.v": "a.b(c)+?[d]^$|\\{2}"}}, "action": "alert"},
+        {"name": "stars", "condition": {"fieldMatch": {"data.w": "**"}}, "action": "log"}
+      ],
+      "executor": null,
+      "steps": [
+        {"emit": {"source": "skill", "category": "normal", "severity": "info", "description": "same text", "data": {"v": "a.b(c)+?[d]^$|\\{2}", "w": ""}}},
+        {"emit": {"source": "skill", "category": "normal", "severity": "info", "description": "regex reading", "data": {"v": "axb(cc)[d]|\\\\"}}}
+      ]
+    },
+    {
+      "name": "custom-field-match-stringifies-values-like-javascript",
+      "rules": [
+        {"name": "int", "condition": {"fieldMatch": {"data.n": "3"}}, "action": "log"},
+        {"name": "whole-float", "condition": {"fieldMatch": {"data.whole": "3"}}, "action": "log"},
+        {"name": "float", "condition": {"fieldMatch": {"data.f": "1.5"}}, "action": "log"},
+        {"name": "big", "condition": {"fieldMatch": {"data.big": "1e+21"}}, "action": "log"},
+        {"name": "bool", "condition": {"fieldMatch": {"data.b": "true"}}, "action": "log"},
+        {"name": "null", "condition": {"fieldMatch": {"data.z": "null"}}, "action": "log"},
+        {"name": "array", "condition": {"fieldMatch": {"data.arr": "1,a,,x,y"}}, "action": "log"},
+        {"name": "object", "condition": {"fieldMatch": {"data.obj": "[object Object]"}}, "action": "log"},
+        {"name": "nested", "condition": {"fieldMatch": {"data.nested.deep": "x"}}, "action": "log"},
+        {"name": "missing", "condition": {"fieldMatch": {"data.missing": "*"}}, "action": "kill"},
+        {"name": "through-null", "condition": {"fieldMatch": {"data.z.k": "*"}}, "action": "kill"},
+        {"name": "into-a-string", "condition": {"fieldMatch": {"data.s.0": "*"}}, "action": "kill"}
+      ],
+      "executor": null,
+      "steps": [
+        {"emit": {"source": "skill", "category": "normal", "severity": "info", "description": "values", "data": {
+          "n": 3, "whole": 3.0, "f": 1.5, "big": 1e21, "b": true, "z": null,
+          "arr": [1, "a", null, ["x", "y"]], "obj": {"k": 1}, "nested": {"deep": "x"}, "s": "text"
+        }}}
+      ]
+    },
+    {
+      "name": "custom-field-match-does-not-cross-a-newline",
+      "rules": [
+        {"name": "prefix", "condition": {"fieldMatch": {"data.t": "line1*"}}, "action": "log"},
+        {"name": "suffix", "condition": {"fieldMatch": {"data.t": "*line2"}}, "action": "log"},
+        {"name": "around", "condition": {"fieldMatch": {"data.t": "line1*line2"}}, "action": "log"},
+        {"name": "exact", "condition": {"fieldMatch": {"data.t": "line1\nline2"}}, "action": "alert"},
+        {"name": "trailing-newline", "condition": {"fieldMatch": {"data.u": "abc"}}, "action": "kill"}
+      ],
+      "executor": null,
+      "steps": [
+        {"emit": {"source": "skill", "category": "normal", "severity": "info", "description": "two lines", "data": {"t": "line1\nline2", "u": "abc\n"}}}
+      ]
+    },
+    {
+      "name": "custom-field-match-on-the-events-own-fields",
+      "rules": [
+        {"name": "classified-by", "condition": {"fieldMatch": {"classifiedBy": "L0-*"}}, "action": "log"},
+        {"name": "description", "condition": {"fieldMatch": {"description": "*token*"}}, "action": "log"},
+        {"name": "source", "condition": {"fieldMatch": {"source": "net*"}}, "action": "log"},
+        {"name": "id", "condition": {"fieldMatch": {"id": "*-*-*-*-*"}}, "action": "log"},
+        {"name": "timestamp", "condition": {"fieldMatch": {"timestamp": "2026-*T*Z"}}, "action": "log"},
+        {"name": "whole-data", "condition": {"fieldMatch": {"data": "[object Object]"}}, "action": "log"},
+        {"name": "absent-top-level", "condition": {"fieldMatch": {"llmAssessment": "*"}}, "action": "kill"}
+      ],
+      "executor": null,
+      "steps": [
+        {"emit": {"source": "network", "category": "normal", "severity": "info", "description": "sent a token", "data": {}}}
+      ]
+    },
+    {
+      "name": "custom-field-match-through-arrays",
+      "rules": [
+        {"name": "index-0", "condition": {"fieldMatch": {"data.args.0": "-s"}}, "action": "log"},
+        {"name": "index-1", "condition": {"fieldMatch": {"data.args.1": "x"}}, "action": "log"},
+        {"name": "out-of-range", "condition": {"fieldMatch": {"data.args.5": "*"}}, "action": "kill"},
+        {"name": "negative", "condition": {"fieldMatch": {"data.args.-1": "*"}}, "action": "kill"},
+        {"name": "leading-zero", "condition": {"fieldMatch": {"data.args.01": "*"}}, "action": "pause"},
+        {"name": "length", "condition": {"fieldMatch": {"data.args.length": "2"}}, "action": "alert"}
+      ],
+      "executor": null,
+      "steps": [
+        {"emit": {"source": "process", "category": "normal", "severity": "info", "description": "argv", "data": {"args": ["-s", "x"]}}}
+      ]
+    },
+    {
+      "name": "custom-threshold-counts-the-rule-source-and-synthetic-events",
+      "rules": [
+        {"name": "net-burst", "condition": {"source": "network", "threshold": {"count": 3, "windowMs": 60000}}, "action": "alert"}
+      ],
+      "executor": null,
+      "steps": [
+        {"emit": {"source": "process", "category": "normal", "severity": "info", "description": "p1", "data": {}}},
+        {"emit": {"source": "network", "category": "normal", "severity": "info", "description": "n1", "data": {}}},
+        {"emit": {"source": "process", "category": "normal", "severity": "info", "description": "p2", "data": {}}},
+        {"emit": {"source": "network", "category": "normal", "severity": "info", "description": "n2", "data": {}}}
+      ]
+    },
+    {
+      "name": "custom-an-unknown-severity-meets-no-minimum",
+      "rules": [
+        {"name": "low-and-up", "condition": {"minSeverity": "low"}, "action": "log"},
+        {"name": "info-and-up", "condition": {"minSeverity": "info"}, "action": "log"}
+      ],
+      "executor": null,
+      "steps": [
+        {"emit": {"source": "skill", "category": "normal", "severity": "urgent", "description": "unknown severity", "data": {}}},
+        {"emit": {"source": "skill", "category": "normal", "severity": "info", "description": "info", "data": {}}}
+      ]
+    },
+    {
+      "name": "no-rules-nothing-is-enforced-and-correlation-still-runs",
+      "rules": [],
+      "executor": null,
+      "steps": [
+        {"emit": {"source": "process", "category": "threat", "severity": "critical", "description": "p", "data": {}}},
+        {"emit": {"source": "network", "category": "threat", "severity": "critical", "description": "n", "data": {}}}
+      ]
+    },
+    {
+      "name": "executor-executed-with-a-target-pid",
+      "rules": [{"name": "r", "condition": {"category": "threat"}, "action": "pause"}],
+      "executor": {"returns": {"success": true, "outcome": "executed", "reason": "did {action}", "targetPid": 4242}},
+      "steps": [
+        {"emit": {"source": "process", "category": "threat", "severity": "high", "description": "t", "data": {}}}
+      ]
+    },
+    {
+      "name": "executor-success-without-an-outcome-is-executed",
+      "rules": [{"name": "r", "condition": {"category": "threat"}, "action": "pause"}],
+      "executor": {"returns": {"success": true, "reason": "did {action}"}},
+      "steps": [
+        {"emit": {"source": "process", "category": "threat", "severity": "high", "description": "t", "data": {}}}
+      ]
+    },
+    {
+      "name": "executor-failure-without-an-outcome-is-failed",
+      "rules": [{"name": "r", "condition": {"category": "threat"}, "action": "pause"}],
+      "executor": {"returns": {"success": false, "reason": "could not {action}"}},
+      "steps": [
+        {"emit": {"source": "process", "category": "threat", "severity": "high", "description": "t", "data": {}}}
+      ]
+    },
+    {
+      "name": "executor-success-is-made-to-agree-with-a-failed-outcome",
+      "rules": [{"name": "r", "condition": {"category": "threat"}, "action": "kill"}],
+      "executor": {"returns": {"success": true, "outcome": "failed", "reason": "said yes, did not"}},
+      "steps": [
+        {"emit": {"source": "process", "category": "threat", "severity": "high", "description": "t", "data": {}}}
+      ]
+    },
+    {
+      "name": "executor-success-is-made-to-agree-with-an-executed-outcome",
+      "rules": [{"name": "r", "condition": {"category": "threat"}, "action": "kill"}],
+      "executor": {"returns": {"success": false, "outcome": "executed", "reason": "said no, did"}},
+      "steps": [
+        {"emit": {"source": "process", "category": "threat", "severity": "high", "description": "t", "data": {}}}
+      ]
+    },
+    {
+      "name": "executor-no-target",
+      "rules": [{"name": "r", "condition": {"category": "threat"}, "action": "kill"}],
+      "executor": {"returns": {"success": false, "outcome": "no-target", "reason": "no pid"}},
+      "steps": [
+        {"emit": {"source": "process", "category": "threat", "severity": "high", "description": "t", "data": {}}}
+      ]
+    },
+    {
+      "name": "executor-that-throws-is-failed",
+      "rules": [{"name": "r", "condition": {"category": "threat"}, "action": "kill"}],
+      "executor": {"throws": "signal refused"},
+      "steps": [
+        {"emit": {"source": "process", "category": "threat", "severity": "high", "description": "t", "data": {}}}
+      ]
+    },
+    {
+      "name": "executor-receives-every-default-rule-action",
+      "rules": null,
+      "executor": {"returns": {"success": true, "outcome": "executed", "reason": "{action} done"}},
+      "steps": [
+        {"emit": {"source": "network", "category": "threat", "severity": "critical", "description": "exfil", "data": {}}},
+        {"emit": {"source": "filesystem", "category": "violation", "severity": "high", "description": "read .aws", "data": {}}}
+      ]
+    },
+    {
+      "name": "correlation-escalates-deduplicates-and-a-third-source-is-new",
+      "rules": null,
+      "executor": null,
+      "steps": [
+        {"emit": {"source": "process", "category": "normal", "severity": "info", "description": "p1", "data": {}}},
+        {"emit": {"source": "network", "category": "normal", "severity": "info", "description": "n1", "data": {}}},
+        {"emit": {"source": "process", "category": "normal", "severity": "info", "description": "p2", "data": {}}},
+        {"emit": {"source": "filesystem", "category": "anomaly", "severity": "medium", "description": "f1", "data": {}}}
+      ]
+    },
+    {
+      "name": "correlation-at-critical-is-killed",
+      "rules": null,
+      "executor": null,
+      "steps": [
+        {"emit": {"source": "network", "category": "threat", "severity": "critical", "description": "exfil", "data": {}}},
+        {"emit": {"source": "process", "category": "violation", "severity": "high", "description": "curl", "data": {}}}
+      ]
+    },
+    {
+      "name": "correlation-keeps-an-event-exactly-one-window-old",
+      "rules": null,
+      "executor": null,
+      "steps": [
+        {"emit": {"source": "process", "category": "normal", "severity": "low", "description": "p", "data": {}}},
+        {"advanceMs": 60000},
+        {"emit": {"source": "network", "category": "normal", "severity": "info", "description": "n", "data": {}}}
+      ]
+    },
+    {
+      "name": "correlation-forgets-an-event-older-than-the-window",
+      "rules": null,
+      "executor": null,
+      "steps": [
+        {"emit": {"source": "process", "category": "normal", "severity": "low", "description": "p", "data": {}}},
+        {"advanceMs": 60001},
+        {"emit": {"source": "network", "category": "normal", "severity": "info", "description": "n", "data": {}}}
+      ]
+    },
+    {
+      "name": "malformed-events-are-refused-and-not-buffered",
+      "rules": null,
+      "executor": null,
+      "steps": [
+        {"emitRaw": {"source": "process", "category": "normal", "severity": "info", "description": "no data"}},
+        {"emitRaw": {"source": "process", "category": "normal", "severity": "info", "description": "null data", "data": null}},
+        {"emitRaw": null},
+        {"emit": {"source": "process", "category": "normal", "severity": "info", "description": "fine", "data": {}}},
+        {"recent": {"windowMs": 60000}}
+      ]
+    },
+    {
+      "name": "recent-events-by-window-and-source",
+      "rules": [],
+      "executor": null,
+      "steps": [
+        {"emit": {"source": "process", "category": "normal", "severity": "info", "description": "p1", "data": {}}},
+        {"advanceMs": 1000},
+        {"emit": {"source": "network", "category": "normal", "severity": "info", "description": "n1", "data": {}}},
+        {"advanceMs": 1000},
+        {"emit": {"source": "process", "category": "normal", "severity": "info", "description": "p2", "data": {}}},
+        {"recent": {"windowMs": 60000}},
+        {"recent": {"windowMs": 1000}},
+        {"recent": {"windowMs": 999}},
+        {"recent": {"windowMs": 60000, "source": "process"}},
+        {"recent": {"windowMs": 60000, "source": "network"}},
+        {"recent": {"windowMs": 60000, "source": ""}}
+      ]
+    }
+  ]
+}

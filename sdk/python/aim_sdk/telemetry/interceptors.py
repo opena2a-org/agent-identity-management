@@ -32,8 +32,9 @@ ones that wrap runtime primitives (the TS ``interceptors`` config). The AI-layer
 scanners that follow them -- ``PromptInterceptor``, ``MCPProtocolInterceptor``
 and ``A2AProtocolInterceptor`` (the TS ``aiLayer`` config) -- need the AI-threat
 pattern library (``sdk/typescript/src/arp/patterns/ai-threats.ts``) ported first
-and are a later slice, as are the monitors, the executor that signals processes
-(the TS ``EnforcementEngine``) and the drift suite against the TS reference.
+and are a later slice, as are the monitors and the executor that signals
+processes (the TS ``EnforcementEngine``). ``tests/test_arp_drift.py`` holds
+these three interceptors to the TS reference.
 
 Installing and removing
 -----------------------

@@ -1,0 +1,436 @@
+{
+  "group": "correlation",
+  "tsSources": {
+    "sdk/typescript/src/arp/engine/correlation.ts": "57ee3af457db4a5aaaf249a735ff491c62e59956d6b1b896b722f0db53281b41"
+  },
+  "cases": {
+    "one-source-is-never-a-correlation": {
+      "steps": [
+        {
+          "result": null,
+          "windowSize": 1
+        },
+        {
+          "result": null,
+          "windowSize": 2
+        }
+      ]
+    },
+    "two-sources-make-one-correlation": {
+      "steps": [
+        {
+          "result": null,
+          "windowSize": 1
+        },
+        {
+          "result": {
+            "idPrefix": "corr-1796040000000-",
+            "timestamp": "2026-11-30T12:00:00.000Z",
+            "source": "network",
+            "category": "threat",
+            "severity": "high",
+            "description": "Cross-monitor correlation: events detected from network, process within 60s window",
+            "data": {
+              "correlatedSources": [
+                "network",
+                "process"
+              ],
+              "eventCount": 2,
+              "windowMs": 60000,
+              "correlationKey": "network+process"
+            },
+            "classifiedBy": "L1-statistical"
+          },
+          "windowSize": 2
+        }
+      ]
+    },
+    "severity-is-escalated-one-level": {
+      "steps": [
+        {
+          "result": null,
+          "windowSize": 1
+        },
+        {
+          "result": {
+            "idPrefix": "corr-1796040000000-",
+            "timestamp": "2026-11-30T12:00:00.000Z",
+            "source": "network",
+            "category": "threat",
+            "severity": "critical",
+            "description": "Cross-monitor correlation: events detected from network, process within 60s window",
+            "data": {
+              "correlatedSources": [
+                "network",
+                "process"
+              ],
+              "eventCount": 2,
+              "windowMs": 60000,
+              "correlationKey": "network+process"
+            },
+            "classifiedBy": "L1-statistical"
+          },
+          "windowSize": 2
+        }
+      ]
+    },
+    "escalation-is-capped-at-critical": {
+      "steps": [
+        {
+          "result": null,
+          "windowSize": 1
+        },
+        {
+          "result": {
+            "idPrefix": "corr-1796040000000-",
+            "timestamp": "2026-11-30T12:00:00.000Z",
+            "source": "network",
+            "category": "threat",
+            "severity": "critical",
+            "description": "Cross-monitor correlation: events detected from network, process within 60s window",
+            "data": {
+              "correlatedSources": [
+                "network",
+                "process"
+              ],
+              "eventCount": 2,
+              "windowMs": 60000,
+              "correlationKey": "network+process"
+            },
+            "classifiedBy": "L1-statistical"
+          },
+          "windowSize": 2
+        }
+      ]
+    },
+    "info-only-is-escalated-to-low": {
+      "steps": [
+        {
+          "result": null,
+          "windowSize": 1
+        },
+        {
+          "result": {
+            "idPrefix": "corr-1796040000000-",
+            "timestamp": "2026-11-30T12:00:00.000Z",
+            "source": "heartbeat",
+            "category": "threat",
+            "severity": "low",
+            "description": "Cross-monitor correlation: events detected from heartbeat, skill within 60s window",
+            "data": {
+              "correlatedSources": [
+                "heartbeat",
+                "skill"
+              ],
+              "eventCount": 2,
+              "windowMs": 60000,
+              "correlationKey": "heartbeat+skill"
+            },
+            "classifiedBy": "L1-statistical"
+          },
+          "windowSize": 2
+        }
+      ]
+    },
+    "the-same-sources-are-reported-once": {
+      "steps": [
+        {
+          "result": null,
+          "windowSize": 1
+        },
+        {
+          "result": {
+            "idPrefix": "corr-1796040000000-",
+            "timestamp": "2026-11-30T12:00:00.000Z",
+            "source": "network",
+            "category": "threat",
+            "severity": "medium",
+            "description": "Cross-monitor correlation: events detected from network, process within 60s window",
+            "data": {
+              "correlatedSources": [
+                "network",
+                "process"
+              ],
+              "eventCount": 2,
+              "windowMs": 60000,
+              "correlationKey": "network+process"
+            },
+            "classifiedBy": "L1-statistical"
+          },
+          "windowSize": 2
+        },
+        {
+          "result": null,
+          "windowSize": 3
+        },
+        {
+          "result": null,
+          "windowSize": 4
+        }
+      ]
+    },
+    "a-third-source-is-a-new-correlation": {
+      "steps": [
+        {
+          "result": null,
+          "windowSize": 1
+        },
+        {
+          "result": {
+            "idPrefix": "corr-1796040000000-",
+            "timestamp": "2026-11-30T12:00:00.000Z",
+            "source": "network",
+            "category": "threat",
+            "severity": "medium",
+            "description": "Cross-monitor correlation: events detected from network, process within 60s window",
+            "data": {
+              "correlatedSources": [
+                "network",
+                "process"
+              ],
+              "eventCount": 2,
+              "windowMs": 60000,
+              "correlationKey": "network+process"
+            },
+            "classifiedBy": "L1-statistical"
+          },
+          "windowSize": 2
+        },
+        {
+          "result": {
+            "idPrefix": "corr-1796040000000-",
+            "timestamp": "2026-11-30T12:00:00.000Z",
+            "source": "filesystem",
+            "category": "threat",
+            "severity": "high",
+            "description": "Cross-monitor correlation: events detected from filesystem, network, process within 60s window",
+            "data": {
+              "correlatedSources": [
+                "filesystem",
+                "network",
+                "process"
+              ],
+              "eventCount": 3,
+              "windowMs": 60000,
+              "correlationKey": "filesystem+network+process"
+            },
+            "classifiedBy": "L1-statistical"
+          },
+          "windowSize": 3
+        },
+        {
+          "result": {
+            "idPrefix": "corr-1796040000000-",
+            "timestamp": "2026-11-30T12:00:00.000Z",
+            "source": "a2a-protocol",
+            "category": "threat",
+            "severity": "high",
+            "description": "Cross-monitor correlation: events detected from a2a-protocol, filesystem, network, process within 60s window",
+            "data": {
+              "correlatedSources": [
+                "a2a-protocol",
+                "filesystem",
+                "network",
+                "process"
+              ],
+              "eventCount": 4,
+              "windowMs": 60000,
+              "correlationKey": "a2a-protocol+filesystem+network+process"
+            },
+            "classifiedBy": "L1-statistical"
+          },
+          "windowSize": 4
+        }
+      ]
+    },
+    "sources-are-sorted-and-the-last-event-names-the-source": {
+      "steps": [
+        {
+          "result": null,
+          "windowSize": 1
+        },
+        {
+          "result": {
+            "idPrefix": "corr-1796040000000-",
+            "timestamp": "2026-11-30T12:00:00.000Z",
+            "source": "mcp-protocol",
+            "category": "threat",
+            "severity": "medium",
+            "description": "Cross-monitor correlation: events detected from mcp-protocol, prompt within 60s window",
+            "data": {
+              "correlatedSources": [
+                "mcp-protocol",
+                "prompt"
+              ],
+              "eventCount": 2,
+              "windowMs": 60000,
+              "correlationKey": "mcp-protocol+prompt"
+            },
+            "classifiedBy": "L1-statistical"
+          },
+          "windowSize": 2
+        }
+      ]
+    },
+    "reset-clears-the-window-and-the-reported-sets": {
+      "steps": [
+        {
+          "result": null,
+          "windowSize": 1
+        },
+        {
+          "result": {
+            "idPrefix": "corr-1796040000000-",
+            "timestamp": "2026-11-30T12:00:00.000Z",
+            "source": "network",
+            "category": "threat",
+            "severity": "medium",
+            "description": "Cross-monitor correlation: events detected from network, process within 60s window",
+            "data": {
+              "correlatedSources": [
+                "network",
+                "process"
+              ],
+              "eventCount": 2,
+              "windowMs": 60000,
+              "correlationKey": "network+process"
+            },
+            "classifiedBy": "L1-statistical"
+          },
+          "windowSize": 2
+        },
+        {
+          "windowSize": 0
+        },
+        {
+          "result": null,
+          "windowSize": 1
+        },
+        {
+          "result": {
+            "idPrefix": "corr-1796040000000-",
+            "timestamp": "2026-11-30T12:00:00.000Z",
+            "source": "network",
+            "category": "threat",
+            "severity": "medium",
+            "description": "Cross-monitor correlation: events detected from network, process within 60s window",
+            "data": {
+              "correlatedSources": [
+                "network",
+                "process"
+              ],
+              "eventCount": 2,
+              "windowMs": 60000,
+              "correlationKey": "network+process"
+            },
+            "classifiedBy": "L1-statistical"
+          },
+          "windowSize": 2
+        }
+      ]
+    },
+    "a-custom-window-is-described-in-seconds": {
+      "steps": [
+        {
+          "result": null,
+          "windowSize": 1
+        },
+        {},
+        {
+          "result": {
+            "idPrefix": "corr-1796040001500-",
+            "timestamp": "2026-11-30T12:00:01.500Z",
+            "source": "network",
+            "category": "threat",
+            "severity": "medium",
+            "description": "Cross-monitor correlation: events detected from network, process within 1.5s window",
+            "data": {
+              "correlatedSources": [
+                "network",
+                "process"
+              ],
+              "eventCount": 2,
+              "windowMs": 1500,
+              "correlationKey": "network+process"
+            },
+            "classifiedBy": "L1-statistical"
+          },
+          "windowSize": 2
+        },
+        {},
+        {
+          "result": null,
+          "windowSize": 1
+        }
+      ]
+    },
+    "a-pruned-event-adds-no-severity": {
+      "steps": [
+        {
+          "result": null,
+          "windowSize": 1
+        },
+        {},
+        {
+          "result": null,
+          "windowSize": 1
+        },
+        {
+          "result": {
+            "idPrefix": "corr-1796040060001-",
+            "timestamp": "2026-11-30T12:01:00.001Z",
+            "source": "filesystem",
+            "category": "threat",
+            "severity": "medium",
+            "description": "Cross-monitor correlation: events detected from filesystem, network within 60s window",
+            "data": {
+              "correlatedSources": [
+                "filesystem",
+                "network"
+              ],
+              "eventCount": 2,
+              "windowMs": 60000,
+              "correlationKey": "filesystem+network"
+            },
+            "classifiedBy": "L1-statistical"
+          },
+          "windowSize": 2
+        }
+      ]
+    },
+    "a-zero-window-correlates-within-one-millisecond": {
+      "steps": [
+        {
+          "result": null,
+          "windowSize": 1
+        },
+        {
+          "result": {
+            "idPrefix": "corr-1796040000000-",
+            "timestamp": "2026-11-30T12:00:00.000Z",
+            "source": "network",
+            "category": "threat",
+            "severity": "medium",
+            "description": "Cross-monitor correlation: events detected from network, process within 0s window",
+            "data": {
+              "correlatedSources": [
+                "network",
+                "process"
+              ],
+              "eventCount": 2,
+              "windowMs": 0,
+              "correlationKey": "network+process"
+            },
+            "classifiedBy": "L1-statistical"
+          },
+          "windowSize": 2
+        },
+        {},
+        {
+          "result": null,
+          "windowSize": 1
+        }
+      ]
+    }
+  }
+}
