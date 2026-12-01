@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added: the ARP drift suite, holding the engine and interceptors to the TypeScript reference (stage 3 of #441, third slice)
+
+- `tests/test_arp_drift.py` replays 69 reference cases through `EventEngine`, `CorrelationEngine` and the process,
+  network and filesystem interceptors, and compares every event, enforcement result and executor call, in order,
+  with what the TypeScript reference (`sdk/typescript/src/arp`) did with the same inputs. The cases cover the default
+  rules, custom rules (sources, categories, severities, field-match globs, thresholds), executors, cross-monitor
+  correlation and its window, malformed events, recent-event queries, every suspicious binary, host and sensitive
+  path, shell pipelines, allowed and excluded paths and hosts, and a read-then-exfiltrate run across three
+  interceptors.
+- The inputs are `tests/fixtures/ts_arp/<group>.json`. The expectations, `<group>.expected.json`, are written by
+  running the TypeScript code (`tests/fixtures/ts_arp/generate.ts`, run once with `npx vite-node` from
+  `sdk/typescript`); the suite itself needs pytest alone. The expectations record a sha256 of each TypeScript source
+  they came from, and a change to one fails the suite until they are regenerated. The suite also compares the TS
+  constant lists and type unions with the Python ones.
+- Tests: `tests/test_arp_drift.py`.
+
+### Fixed: an ARP field-match path reads a list as the TypeScript engine reads an array
+
+- `data.args.length` is the list's length, and an index is read only when written as JavaScript writes one: `01` and
+  digits outside ASCII no longer select an element. The drift suite found both.
+
 ### Added: `aim_sdk.telemetry.interceptors`, the ARP process, network and filesystem interceptors (stage 3 of #441, second slice)
 
 - `ProcessInterceptor`, `NetworkInterceptor` and `FilesystemInterceptor` port the TypeScript interceptors of the same

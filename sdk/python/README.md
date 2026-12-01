@@ -353,7 +353,9 @@ reference in `sdk/typescript/src/telemetry` so both SDKs write the same
 runtime twin, coordinator, monitors, interceptors), the event engine and the
 process, network and filesystem interceptors are part of this package, as
 `aim_sdk.telemetry.event_engine` and `aim_sdk.telemetry.interceptors` (below).
-See the module docstring for the boundary.
+A drift suite (`tests/test_arp_drift.py`) replays reference cases produced by
+the TypeScript engine and interceptors through both and fails on any
+difference. See the module docstring for the boundary.
 
 **Guard-socket client.** `NanoMindGuardClient` sends text to the NanoMind-Guard
 daemon as one JSON line over its AF_UNIX socket (`NANOMIND_GUARD_SOCK`, default
