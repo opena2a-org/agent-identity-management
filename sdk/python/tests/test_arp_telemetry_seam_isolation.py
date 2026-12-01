@@ -7,11 +7,12 @@ AC2: detection output is a telemetry PRODUCER only. It
 never enters ``verify_action`` or any PDP deny path, and the verification
 modules do not import the seam.
 
-AC3: the port stops at stage 2. The guard-socket client (stage 2) is the only
-socket client in the package, and there is no interceptor patching of
-``builtins`` / ``subprocess`` / ``socket`` (stage 3). The stage boundary is
-stated in the package's own docstring. The guard client's own contract is
-tested in test_telemetry_guard_client.py.
+AC3: the port stops at the first slice of stage 3. The guard-socket client
+(stage 2) is the only socket client in the package; the event engine (stage 3,
+L0) is in the package, and there is no interceptor patching of ``builtins`` /
+``subprocess`` / ``socket`` (later in stage 3). The stage boundary is stated in
+the package's own docstring. The guard client's own contract is tested in
+test_telemetry_guard_client.py, the engine's in test_arp_engine_port.py.
 
 AC4: the seam is stdlib-only, matching the TS module's zero-runtime-dep posture.
 """
@@ -42,6 +43,9 @@ SEAM_MODULES = [
     "local_writer.py",
     "technique_mapping.py",
 ]
+
+#: The stage-3 event engine (L0), held to the same stdlib-only posture.
+ENGINE_MODULE = "event_engine.py"
 
 
 def _parse(path):
@@ -237,14 +241,16 @@ def test_detection_output_cannot_change_a_verdict():
 
 
 # --------------------------------------------------------------------------- #
-# AC3 -- stage 2 is the guard client alone; stage 3 is not begun.
+# AC3 -- stage 2 is the guard client alone; of stage 3 only the engine exists.
 # --------------------------------------------------------------------------- #
 def test_stage_boundary_is_documented():
     doc = (seam.__doc__ or "").lower()
     assert "stage 1 of 3" in doc
     assert "guard-socket client" in doc          # stage 2, named
     assert "engine port" in doc                  # stage 3, named
-    assert "not begun" in doc
+    assert ENGINE_MODULE in doc                  # stage 3's first slice, named
+    assert (SEAM_DIR / ENGINE_MODULE).is_file()
+    assert "not begun" in doc                    # the rest of stage 3
     assert "issue #441" in doc                   # the public tracker for stages 2-3
     # The internal planning slug must NOT ship in a public docstring — the
     # public issue is the reference external readers can actually follow.
@@ -318,7 +324,7 @@ def test_no_interceptor_patching_of_builtins_subprocess_or_socket():
 # --------------------------------------------------------------------------- #
 # AC4 -- no dependency added: the seam is stdlib-only.
 # --------------------------------------------------------------------------- #
-@pytest.mark.parametrize("module", SEAM_MODULES)
+@pytest.mark.parametrize("module", SEAM_MODULES + [ENGINE_MODULE])
 def test_seam_modules_are_stdlib_only(module):
     import sys
 

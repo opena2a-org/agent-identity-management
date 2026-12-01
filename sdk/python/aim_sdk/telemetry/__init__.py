@@ -23,11 +23,14 @@ Each stage gates the next:
   AF_UNIX to the NanoMind-Guard daemon: None on socket-absent (graceful
   unavailability, never a benign verdict), signed-fields-or-None, never a
   direct-HF fallback.
-* **Stage 3 -- the engine port**, deliberately NOT begun here and absent from
-  this SDK. Event engine (L0), runtime twin (L1), coordinator (L2), monitors,
-  and the interceptors that patch Python primitives
-  (``builtins.open``, ``subprocess``, ``socket``) -- shipped WITH the behavioral
-  suite that guards against drift from the TS reference.
+* **Stage 3 -- the engine port**, under way. Its first slice is the event
+  engine (L0) with cross-monitor correlation (``event_engine.py``, shipped): a
+  standalone class nothing in the SDK constructs, wired into no verify, deny or
+  ``secure()`` path. The rest of stage 3 is NOT begun and absent from this SDK:
+  the runtime twin (L1), coordinator (L2), monitors, and the interceptors that
+  patch Python primitives (``builtins.open``, ``subprocess``, ``socket``) --
+  shipped WITH the behavioral suite that guards against drift from the TS
+  reference.
 
 ARP's contract holds at every stage, and this seam is a telemetry PRODUCER only:
 detection output never enters ``verify_action`` or any PDP deny path
@@ -89,6 +92,17 @@ from .guard import (
     canonicalize_guard_result_payload,
     resolve_socket_path,
     verify_guard_signature,
+)
+from .event_engine import (
+    ARPEvent,
+    AlertCondition,
+    AlertRule,
+    CorrelationEngine,
+    EnforcementExecutor,
+    EnforcementResult,
+    EventEngine,
+    Threshold,
+    default_rules,
 )
 
 # The relay names are loaded on first use (PEP 562). ``relay`` imports
@@ -171,6 +185,16 @@ __all__ = [
     "canonicalize_guard_result_payload",
     "resolve_socket_path",
     "verify_guard_signature",
+    # event engine (stage 3, L0)
+    "ARPEvent",
+    "AlertCondition",
+    "AlertRule",
+    "CorrelationEngine",
+    "EnforcementExecutor",
+    "EnforcementResult",
+    "EventEngine",
+    "Threshold",
+    "default_rules",
     # relay
     "CorrelatedRelay",
     "FlushResult",
