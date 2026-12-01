@@ -303,6 +303,8 @@ jobs:
           thinking-budget: "10000"
           max-tokens: "16000"
           fallback-max-tokens: "8192"
+          # The action's default model was retired on 30 November 2026; this names a served one.
+          model: "claude-sonnet-4-6"
 
       - name: Plan the over-budget review
         id: plan
@@ -364,6 +366,8 @@ jobs:
           thinking-budget: "10000"
           max-tokens: "16000"
           fallback-max-tokens: "8192"
+          # The action's default model was retired on 30 November 2026; this names a served one.
+          model: "claude-sonnet-4-6"
 
       - name: Resolve review outcome
         id: outcome
