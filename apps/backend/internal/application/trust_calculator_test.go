@@ -510,25 +510,17 @@ func generateExpiredCertificate() string {
 // ============================================================================
 
 func TestTrustCalculator_WeightsSum(t *testing.T) {
-	// Verify all weights sum to exactly 1.0 (100%)
-	weights := []float64{
-		0.18, // verification
-		0.12, // certificate
-		0.12, // repository
-		0.08, // documentation
-		0.08, // community
-		0.12, // security
-		0.08, // updates
-		0.05, // age
-		0.17, // capability_risk
-	}
+	// The weights Calculate uses: nine factors, each positive, totaling 1.0
+	// (100%) as the formula in Calculate documents.
+	require.Len(t, trustFactorWeights, 9, "the trust score has nine factors")
 
 	sum := 0.0
-	for _, w := range weights {
+	for factor, w := range trustFactorWeights {
+		assert.Greater(t, w, 0.0, "weight of factor %q must be positive", factor)
 		sum += w
 	}
 
-	assert.Equal(t, 1.0, sum, "Weights must sum to exactly 1.0")
+	assert.InDelta(t, 1.0, sum, 1e-9, "weights must sum to 1.0")
 }
 
 // ============================================================================

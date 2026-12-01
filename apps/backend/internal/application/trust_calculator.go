@@ -134,6 +134,24 @@ func (c *TrustCalculator) SetWebhookService(webhookService *WebhookService) {
 	c.webhooks = asWebhookEventDispatcher(webhookService)
 }
 
+// trustFactorWeights are the weights of the 9 trust factors in Calculate's
+// weighted average; they total 1.0 (100%). Read-only: Calculate never
+// modifies it.
+//
+// Weight rebalance: Age reduced from 10% to 5%, Drift from 5% to 3%,
+// User Feedback from 5% to 2% to make room for 10% Execution Isolation.
+var trustFactorWeights = map[string]float64{
+	"verification":        0.25, // Factor 1
+	"uptime":              0.15, // Factor 2
+	"success_rate":        0.15, // Factor 3
+	"security_alerts":     0.15, // Factor 4
+	"compliance":          0.10, // Factor 5
+	"age":                 0.05, // Factor 6 (reduced from 0.10)
+	"drift_detection":     0.03, // Factor 7 (reduced from 0.05)
+	"user_feedback":       0.02, // Factor 8 (reduced from 0.05)
+	"execution_isolation": 0.10, // Factor 9 (new)
+}
+
 // Calculate calculates trust score for an agent
 // Implements the 9-factor algorithm with weighted average
 func (c *TrustCalculator) Calculate(agent *domain.Agent) (*domain.TrustScore, error) {
@@ -155,19 +173,8 @@ func (c *TrustCalculator) Calculate(agent *domain.Agent) (*domain.TrustScore, er
 	//     (0.02 × User Feedback) +
 	//     (0.10 × Execution Isolation)
 	//
-	// Weight rebalance: Age reduced from 10% to 5%, Drift from 5% to 3%,
-	// User Feedback from 5% to 2% to make room for 10% Execution Isolation.
-	weights := map[string]float64{
-		"verification":        0.25, // Factor 1
-		"uptime":              0.15, // Factor 2
-		"success_rate":        0.15, // Factor 3
-		"security_alerts":     0.15, // Factor 4
-		"compliance":          0.10, // Factor 5
-		"age":                 0.05, // Factor 6 (reduced from 0.10)
-		"drift_detection":     0.03, // Factor 7 (reduced from 0.05)
-		"user_feedback":       0.02, // Factor 8 (reduced from 0.05)
-		"execution_isolation": 0.10, // Factor 9 (new)
-	}
+	// The weights are in trustFactorWeights.
+	weights := trustFactorWeights
 
 	// AIP-SPEC §6.1 composition rule: factors with no data are left out of
 	// the weighted sum and their weights redistributed proportionally across
