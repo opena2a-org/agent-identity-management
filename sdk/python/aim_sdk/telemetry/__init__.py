@@ -26,11 +26,14 @@ Each stage gates the next:
 * **Stage 3 -- the engine port**, under way. Its first slice is the event
   engine (L0) with cross-monitor correlation (``event_engine.py``, shipped): a
   standalone class nothing in the SDK constructs, wired into no verify, deny or
-  ``secure()`` path. The rest of stage 3 is NOT begun and absent from this SDK:
-  the runtime twin (L1), coordinator (L2), monitors, and the interceptors that
-  patch Python primitives (``builtins.open``, ``subprocess``, ``socket``) --
-  shipped WITH the behavioral suite that guards against drift from the TS
-  reference.
+  ``secure()`` path. Its second slice is the process, network and filesystem
+  interceptors (``interceptors.py``, shipped), which wrap ``subprocess`` and
+  ``os.system``, ``socket.socket.connect``, and ``builtins.open`` and ``os``
+  file calls only while a caller has started one: importing them patches
+  nothing, and nothing in the SDK starts one. The rest of stage 3 is NOT begun
+  and absent from this SDK: the AI-layer interceptors (prompt, MCP, A2A), the
+  runtime twin (L1), coordinator (L2), monitors, and the behavioral suite that
+  guards against drift from the TS reference.
 
 ARP's contract holds at every stage, and this seam is a telemetry PRODUCER only:
 detection output never enters ``verify_action`` or any PDP deny path
@@ -103,6 +106,11 @@ from .event_engine import (
     EventEngine,
     Threshold,
     default_rules,
+)
+from .interceptors import (
+    FilesystemInterceptor,
+    NetworkInterceptor,
+    ProcessInterceptor,
 )
 
 # The relay names are loaded on first use (PEP 562). ``relay`` imports
@@ -195,6 +203,10 @@ __all__ = [
     "EventEngine",
     "Threshold",
     "default_rules",
+    # interceptors (stage 3)
+    "FilesystemInterceptor",
+    "NetworkInterceptor",
+    "ProcessInterceptor",
     # relay
     "CorrelatedRelay",
     "FlushResult",
