@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added: `aim_sdk.telemetry.event_engine`, the ARP event engine (stage 3 of #441, first slice)
+
+- `EventEngine` ports the TypeScript `EventEngine` (L0) and its cross-monitor `CorrelationEngine`
+  (`sdk/typescript/src/arp/engine`). `emit(event)` stamps the event (UUID, ISO timestamp, `classifiedBy` `L0-rules`),
+  passes it to every `on_event` handler, evaluates the alert rules (source, category, minimum severity, `*` globs on
+  event fields, and thresholds of N events in a window), and passes one `EnforcementResult` per matched rule to every
+  `on_enforcement` handler. Events from two or more monitor sources within 60 seconds raise one synthetic `threat`
+  event, one severity level above the highest in the window, which runs through the same rules.
+- With no rules given the engine uses the TS defaults (`default_rules()`). Without an executor a matched action is not
+  carried out and the result says `success=False`, `outcome="not-executed"`; an executor that raises or returns
+  something other than an `EnforcementResult` gives `outcome="failed"`, and `success` is always made to equal
+  `outcome == "executed"`. A rule's `require_llm_confirmation` only tags the event; it never holds the action back.
+- Unlike the TS engine it is synchronous, keeps a copy of the event's `data`, and raises `TypeError` for an event that
+  is not a mapping, has no mapping `data`, or lacks a string `source`, `category`, `severity` or `description`. Rules
+  may be given in the TS shape (`minSeverity`, `fieldMatch`, `windowMs`); a malformed one raises `ValueError`.
+- Nothing in the SDK creates an engine: it is not connected to `secure()`, `perform_action` or `verify_action`, and
+  the SDK's default behaviour is unchanged. The module imports the standard library only. Still to come in stage 3:
+  the runtime twin (L1), the coordinator (L2), the monitors, the interceptors, an executor that signals processes
+  (the TS `EnforcementEngine`), and the drift suite against the TS reference.
+- Tests: `tests/test_arp_engine_port.py`, `tests/test_arp_telemetry_seam_isolation.py`.
+
 ### Added: `aim_sdk.telemetry.guard`, the NanoMind-Guard socket client (stage 2 of #441)
 
 - `NanoMindGuardClient.classify(text)` sends `{"op": "classify", "text": ...}` as one JSON line over the daemon's

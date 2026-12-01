@@ -349,9 +349,10 @@ and the modules that decide allow/deny (`aim_sdk.enforcement`,
 port (tracked in issue #441), ported schema-identical to the TypeScript
 reference in `sdk/typescript/src/telemetry` so both SDKs write the same
 `correlated-events.jsonl`. Stage 2, the guard-socket client, is
-`aim_sdk.telemetry.guard` (below). Stage 3 (the engine port: event engine,
-runtime twin, coordinator, monitors, interceptors) is not part of this package.
-See the module docstring for the boundary.
+`aim_sdk.telemetry.guard` (below). Of stage 3 (the engine port: event engine,
+runtime twin, coordinator, monitors, interceptors), only the event engine is
+part of this package, as `aim_sdk.telemetry.event_engine` (below). See the
+module docstring for the boundary.
 
 **Guard-socket client.** `NanoMindGuardClient` sends text to the NanoMind-Guard
 daemon as one JSON line over its AF_UNIX socket (`NANOMIND_GUARD_SOCK`, default
@@ -368,6 +369,27 @@ from aim_sdk.telemetry import GuardPublicKey, NanoMindGuardClient
 
 guard = NanoMindGuardClient(GuardPublicKey.from_encoded(guard_public_key_json))
 verdict = guard.classify(text)   # GuardVerdict or None
+```
+
+**Event engine.** `EventEngine` is the L0 rule engine of the TypeScript ARP
+(`sdk/typescript/src/arp/engine`), ported on its own. `emit` stamps an event,
+passes it to every `on_event` handler, evaluates the alert rules (the TS
+defaults unless you pass `rules`), and passes one `EnforcementResult` per
+matched rule to every `on_enforcement` handler. Events from two or more monitor
+sources within 60 seconds raise one synthetic correlation event. Without an
+executor a matched action is not carried out (`outcome="not-executed"`). Nothing
+in the SDK creates an engine or feeds it events: it is not connected to
+`secure()`, `perform_action` or `verify_action`, and no monitor or interceptor
+exists yet.
+
+```python
+from aim_sdk.telemetry import EventEngine
+
+engine = EventEngine()   # the default rules
+engine.on_enforcement(lambda result: print(result.action, result.outcome))
+engine.emit({"source": "process", "category": "threat", "severity": "critical",
+             "description": "unexpected shell", "data": {}})
+# prints: kill not-executed
 ```
 
 ## Manual mode (no OAuth)
