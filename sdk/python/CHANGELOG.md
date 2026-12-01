@@ -28,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (the TS `EnforcementEngine`), and the drift suite against the TS reference.
 - Tests: `tests/test_arp_engine_port.py`, `tests/test_arp_telemetry_seam_isolation.py`.
 
+### Fixed: `aim-sdk demo` with a stored sign-in whose server address is not a string
+
+- It now stops before any request with one line naming `sdk_credentials.json` and telling the user to run `aim-sdk login` again, instead of a traceback.
+
 ### Added: `aim_sdk.telemetry.guard`, the NanoMind-Guard socket client (stage 2 of #441)
 
 - `NanoMindGuardClient.classify(text)` sends `{"op": "classify", "text": ...}` as one JSON line over the daemon's
