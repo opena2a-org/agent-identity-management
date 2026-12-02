@@ -3,7 +3,7 @@ AIM SDK Command Line Interface.
 
 Provides commands for authenticating and managing the SDK:
 - login: Authenticate with an AIM server (OAuth 2.0 device grant, RFC 8628)
-- init: Register a first agent with a bootstrap token from the onboarding screen
+- init: Register a first agent with a bootstrap token from POST /api/v1/onboarding/bootstrap-tokens
 - logout: Revoke credentials and clear local storage
 - status: Check the SDK sign-in and list the agents saved on this machine
 - version: Show SDK version
@@ -168,15 +168,19 @@ DEVICE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code"
 EXIT_SERVER_UNAVAILABLE = 75
 SERVER_UNAVAILABLE_STATUSES = (502, 503, 504)
 
-# `aim-sdk init`: the bootstrap token minted on the dashboard's onboarding
-# screen registers exactly one agent. The environment variable is the only
-# channel because an argument is visible in the process list.
+# `aim-sdk init`: the bootstrap token a signed-in member, manager or admin
+# mints with POST /api/v1/onboarding/bootstrap-tokens registers exactly one
+# agent; the dashboard has no screen that mints one. The environment variable
+# is the only channel because an argument is visible in the process list.
 BOOTSTRAP_TOKEN_ENV = "AIM_BOOTSTRAP_TOKEN"
 # Why `aim-sdk init --token` is refused; the value is never read. The same
 # sentence as `npx @opena2a/aim-sdk init`'s refusal.
 TOKEN_FLAG_REFUSED = (f"the bootstrap token is read from {BOOTSTRAP_TOKEN_ENV}, not from a flag "
                       "(a flag value is visible in the process list and shell history)")
 BOOTSTRAP_TOKEN_PREFIX = "aim_ob_"
+# Where a bootstrap token comes from, for the lines that ask for a new one.
+BOOTSTRAP_TOKEN_MINT = "POST /api/v1/onboarding/bootstrap-tokens"
+BOOTSTRAP_TOKEN_MINT_HINT = f"A signed-in member, manager or admin mints one with {BOOTSTRAP_TOKEN_MINT}."
 BOOTSTRAP_TOKEN_HEADER = "X-AIM-Bootstrap-Token"
 DEFAULT_INIT_AGENT_NAME = "my-first-agent"
 INIT_REQUEST_TIMEOUT_SECONDS = 30
@@ -1406,8 +1410,7 @@ def exchange_bootstrap_token(aim_url, token, name, public_key):
 
     reason = _terminal_line(_redact_token(_server_reason(response, ''), token))
     if status_code == 401:
-        return {'error': reason or ("The bootstrap token is not valid. "
-                                    "Generate a new one from the onboarding screen.")}
+        return {'error': reason or f"The bootstrap token is not valid. {BOOTSTRAP_TOKEN_MINT_HINT}"}
     if status_code == 409:
         conflict = reason.rstrip('.') or f"An agent named {name!r} already exists in your organization"
         return {'error': (f"{conflict}. "
@@ -1454,7 +1457,7 @@ def _reported_dashboard_url(value, aim_url):
 
 
 def init(args):
-    """Register a first agent with a bootstrap token from the onboarding screen."""
+    """Register a first agent with a bootstrap token from POST /api/v1/onboarding/bootstrap-tokens."""
     from .credentials import (
         check_agent_credentials_dir,
         get_agent_credentials_path,
@@ -1473,8 +1476,8 @@ def init(args):
     token = (os.environ.get(BOOTSTRAP_TOKEN_ENV) or '').strip()
     if not token:
         print("Error: no bootstrap token.")
-        print("Copy the command from the onboarding screen in the AIM dashboard, or set the token")
-        print("in the environment, which keeps it out of the process list and shell history:")
+        print(BOOTSTRAP_TOKEN_MINT_HINT)
+        print("Set it in the environment, which keeps it out of the process list and shell history:")
         print()
         print(f"  {BOOTSTRAP_TOKEN_ENV}=<token> aim-sdk init")
         return 1
@@ -1482,7 +1485,7 @@ def init(args):
         # Never echo it: a value pasted into the wrong variable may be some
         # other secret.
         print(f"Error: the token given is not a bootstrap token (those start with {BOOTSTRAP_TOKEN_PREFIX}).")
-        print("Generate one from the onboarding screen in the AIM dashboard.")
+        print(BOOTSTRAP_TOKEN_MINT_HINT)
         return 1
 
     url_problem = invalid_server_url_reason(args.url)
@@ -1677,8 +1680,8 @@ def main():
     # Init command
     init_parser = subparsers.add_parser(
         'init',
-        help='Register a first agent with a bootstrap token from the onboarding screen',
-        description=(f'Register a first agent with a bootstrap token from the onboarding screen. '
+        help=f'Register a first agent with a bootstrap token from {BOOTSTRAP_TOKEN_MINT}',
+        description=(f'Register a first agent with a bootstrap token. {BOOTSTRAP_TOKEN_MINT_HINT} '
                      f'The token is read from {BOOTSTRAP_TOKEN_ENV} only: a flag value is visible in '
                      f'the process list and shell history.'),
     )
