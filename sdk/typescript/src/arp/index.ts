@@ -190,7 +190,7 @@ export type { SignatureTelemetryConfig } from './types';
 
 import * as os from 'os';
 import * as path from 'path';
-import type { ARPConfig, ARPEvent, EnforcementResult, IntelligenceStatus, Monitor } from './types';
+import type { ARPConfig, ARPEvent, EnforcementResult, IntelligenceStatus, Monitor, MonitorKind } from './types';
 import { EventEngine } from './engine/event-engine';
 import { IntelligenceCoordinator } from './intelligence/coordinator';
 import { RuntimeTwin } from './intelligence/runtime-twin';
@@ -246,6 +246,8 @@ export class AgentRuntimeProtection {
   private readonly enforcement: EnforcementEngine;
   private readonly logger: LocalLogger;
   private readonly monitors: Monitor[] = [];
+  /** Whether each entry of `monitors` is a polling monitor or an application-level interceptor. */
+  private readonly monitorKinds = new Map<Monitor, MonitorKind>();
   private gtinForwarder: GTINForwarder | null = null;
   /**
    * Structural signature producer (G2/G4/G5/G7). OFF by default, opt-in — distinct
@@ -337,41 +339,41 @@ export class AgentRuntimeProtection {
     // Create monitors based on config
     const mc = this.config.monitors;
     if (mc?.process?.enabled !== false) {
-      this.monitors.push(new ProcessMonitor(this.engine, mc?.process?.intervalMs));
+      this.addMonitor('monitor', new ProcessMonitor(this.engine, mc?.process?.intervalMs));
     }
     if (mc?.network?.enabled !== false) {
-      this.monitors.push(new NetworkMonitor(this.engine, mc?.network?.intervalMs, mc?.network?.allowedHosts));
+      this.addMonitor('monitor', new NetworkMonitor(this.engine, mc?.network?.intervalMs, mc?.network?.allowedHosts));
     }
     if (mc?.filesystem?.enabled !== false) {
       // ARP's own appends to events.jsonl and enforcement.jsonl, in its data dir and
       // (when the runtime twin is on) the twin's log dir, are not filesystem events.
       const excludeDirs = [dataDir];
       if (this.runtimeTwin) excludeDirs.push(path.join(os.homedir(), '.opena2a', 'arp'));
-      this.monitors.push(new FilesystemMonitor(this.engine, mc?.filesystem?.watchPaths, mc?.filesystem?.allowedPaths, excludeDirs));
+      this.addMonitor('monitor', new FilesystemMonitor(this.engine, mc?.filesystem?.watchPaths, mc?.filesystem?.allowedPaths, excludeDirs));
     }
 
     // Create interceptors (application-level hooks — zero latency, 100% accuracy)
     const ic = this.config.interceptors;
     if (ic?.process?.enabled) {
-      this.monitors.push(new ProcessInterceptor(this.engine));
+      this.addMonitor('interceptor', new ProcessInterceptor(this.engine));
     }
     if (ic?.network?.enabled) {
-      this.monitors.push(new NetworkInterceptor(this.engine, ic.network.allowedHosts));
+      this.addMonitor('interceptor', new NetworkInterceptor(this.engine, ic.network.allowedHosts));
     }
     if (ic?.filesystem?.enabled) {
-      this.monitors.push(new FilesystemInterceptor(this.engine, ic.filesystem.allowedPaths, [dataDir]));
+      this.addMonitor('interceptor', new FilesystemInterceptor(this.engine, ic.filesystem.allowedPaths, [dataDir]));
     }
 
     // Create AI-layer interceptors
     const al = this.config.aiLayer;
     if (al?.prompt?.enabled) {
-      this.monitors.push(new PromptInterceptor(this.engine));
+      this.addMonitor('interceptor', new PromptInterceptor(this.engine));
     }
     if (al?.mcp?.enabled) {
-      this.monitors.push(new MCPProtocolInterceptor(this.engine, al.mcp.allowedTools));
+      this.addMonitor('interceptor', new MCPProtocolInterceptor(this.engine, al.mcp.allowedTools));
     }
     if (al?.a2a?.enabled) {
-      this.monitors.push(new A2AProtocolInterceptor(this.engine, al.a2a.trustedAgents));
+      this.addMonitor('interceptor', new A2AProtocolInterceptor(this.engine, al.a2a.trustedAgents));
     }
 
     // The master opt-out (env / marker file / config) disables the three
@@ -446,6 +448,11 @@ export class AgentRuntimeProtection {
     }
   }
 
+  private addMonitor(kind: MonitorKind, monitor: Monitor): void {
+    this.monitors.push(monitor);
+    this.monitorKinds.set(monitor, kind);
+  }
+
   /** Start all monitors */
   async start(): Promise<void> {
     if (this.running) return;
@@ -462,6 +469,9 @@ export class AgentRuntimeProtection {
     if (this.runtimeTwin) {
       this.runtimeTwin.attach(this.engine);
     }
+
+    // The data directory is created here, just before the monitors start, not at construction.
+    this.logger.ensureDir();
 
     for (const monitor of this.monitors) {
       await monitor.start();
@@ -518,14 +528,15 @@ export class AgentRuntimeProtection {
    */
   getStatus(): {
     running: boolean;
-    monitors: Array<{ type: string; running: boolean }>;
+    /** `kind` is `monitor` for a polling monitor and `interceptor` for an application-level hook. */
+    monitors: Array<{ type: string; kind: MonitorKind; running: boolean }>;
     budget: ReturnType<IntelligenceCoordinator['getBudgetStatus']>;
     pausedPids: number[];
     intelligence: IntelligenceStatus;
   } {
     return {
       running: this.running,
-      monitors: this.monitors.map((m) => ({ type: m.type, running: m.isRunning() })),
+      monitors: this.monitors.map((m) => ({ type: m.type, kind: this.monitorKinds.get(m) ?? 'monitor', running: m.isRunning() })),
       budget: this.intelligence.getBudgetStatus(),
       pausedPids: this.enforcement.getPausedPids(),
       intelligence: {

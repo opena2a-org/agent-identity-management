@@ -15,7 +15,11 @@ export class LocalLogger {
 
   constructor(dataDir: string) {
     this.dataDir = dataDir;
-    fs.mkdirSync(dataDir, { recursive: true });
+  }
+
+  /** Create the data directory (and its parents) if it does not exist. */
+  ensureDir(): void {
+    fs.mkdirSync(this.dataDir, { recursive: true });
   }
 
   /** Log an ARP event */
@@ -90,7 +94,14 @@ export class LocalLogger {
     }
 
     const line = JSON.stringify(data) + '\n';
-    fs.appendFileSync(filePath, line, 'utf-8');
+    try {
+      fs.appendFileSync(filePath, line, 'utf-8');
+    } catch (err) {
+      // An event can be logged before start() has created the directory.
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      this.ensureDir();
+      fs.appendFileSync(filePath, line, 'utf-8');
+    }
   }
 
   private readLog<T>(filename: string, limit?: number): T[] {
