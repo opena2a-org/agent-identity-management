@@ -20,6 +20,17 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 - The README names which parts of a request and response each upstream protocol scans. Tests:
   `tests/arp/proxy/openai-request-scanning.test.ts`.
 
+### Fixed: ARP's process monitor reports each finding once, and its `ps` call is not intercepted (#1045)
+
+- The monitor reported `Suspicious binary executed`, `High CPU usage` and `Child process running as root` on every
+  poll for as long as the process ran. It now reports a suspicious binary once per pid and binary, a root child once
+  per pid and user, and high CPU once per episode: again only after the process drops to 90% or below and rises
+  above it. A pid that terminates is forgotten, so a new process that reuses it is reported afresh.
+- The monitor reads the process table through the `spawnSync` that `child_process` held when the monitor was loaded.
+  With the process interceptor started first, the interceptor's hook saw the monitor's own `ps` and reported an
+  `Intercepted process spawn` on every poll. The agent's own `spawnSync('ps')` is still reported. Tests:
+  `tests/arp/monitors/process-monitor.test.ts`.
+
 ### Changed: ARP's process monitor and interceptor share one suspicious-binary matcher (#1045)
 
 - `src/arp/suspicious-binaries.ts` holds the list of suspicious binaries, unchanged, and `isSuspiciousBinary`: the
