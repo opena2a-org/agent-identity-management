@@ -15,6 +15,21 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 - `AgentRuntimeProtection` no longer creates its data directory in the constructor. `start()` creates it just before
   the monitors start; a log write before that creates it too. Tests: `tests/arp/status-kind-data-dir.test.ts`.
 
+### Fixed: a long-running process is still detected by the engine's correlation and default rules (#1045)
+
+- Since the process monitor reports each finding once per pid, a suspicious process that kept running left the 60 s
+  correlation window a minute after it was reported, and its single report no longer filled the `anomaly-burst`
+  threshold. A network event minutes later was not correlated with it (no escalated `critical-threat` kill), and a
+  process at high CPU never raised `anomaly-burst`.
+- The monitor now calls the new `EventEngine.sustain(event)` on every poll where a finding it reported still holds.
+  The finding stays in the correlation window (`CorrelationEngine.refresh(event)`), counts again for threshold rules,
+  and a threshold rule it then meets is carried out once for it. Handlers are not called again and other rules are not
+  carried out again. With the default rules, a five-minute process yields the same rules and actions as when it was
+  reported on every poll, each carried out once.
+- The engine's tests also run under jest (`npx jest tests/arp`), through `jest.config.cjs`, which compiles them with
+  the package's `typescript`. Tests: `tests/arp/engine/correlation.test.ts`, `tests/arp/engine/event-engine.test.ts`,
+  `tests/arp/monitors/process-monitor.test.ts`.
+
 ### Fixed: `scanText` throws a TypeError naming the parameter for a bad argument (#1044)
 
 - `scanText(null, ALL_PATTERNS)` failed with `Cannot read properties of null (reading 'length')`, and

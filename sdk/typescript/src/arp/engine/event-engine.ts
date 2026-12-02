@@ -32,6 +32,8 @@ export class EventEngine {
   private readonly maxBufferSize = 10000;
   private readonly correlation: CorrelationEngine;
   private readonly executor?: EnforcementExecutor;
+  /** Per emitted event, the threshold rules already carried out for it. */
+  private readonly thresholdMatched = new WeakMap<ARPEvent, Set<AlertRule>>();
 
   /**
    * @param executor Carries out each matched rule's action before the
@@ -83,10 +85,7 @@ export class EventEngine {
     };
 
     // Buffer for threshold rules
-    this.eventBuffer.push(fullEvent);
-    if (this.eventBuffer.length > this.maxBufferSize) {
-      this.eventBuffer = this.eventBuffer.slice(-this.maxBufferSize / 2);
-    }
+    this.buffer(fullEvent);
 
     // Notify all event handlers
     for (const handler of this.handlers) {
@@ -99,27 +98,11 @@ export class EventEngine {
 
     // Evaluate rules
     const matchedRules = this.evaluateRules(fullEvent);
+    const thresholdMatched = new Set<AlertRule>();
+    this.thresholdMatched.set(fullEvent, thresholdMatched);
     for (const rule of matchedRules) {
-      // CR-002: LLM confirmation is no longer a deferral gate.
-      // If a rule matches, enforcement executes immediately.
-      // L2 assessment runs asynchronously and can UPGRADE severity,
-      // but the initial matched action always fires (fail-closed).
-      if (rule.requireLlmConfirmation) {
-        // Tag event for L2 follow-up assessment, but enforce NOW
-        fullEvent.data._llmReviewRequested = true;
-        fullEvent.data._initialAction = rule.action;
-        fullEvent.data._matchedRule = rule.name;
-      }
-
-      const result = await this.enforce(rule, fullEvent);
-
-      for (const handler of this.enforcementHandlers) {
-        try {
-          await handler(result);
-        } catch {
-          // Enforcement handler errors don't block
-        }
-      }
+      if (rule.condition.threshold) thresholdMatched.add(rule);
+      await this.applyRule(rule, fullEvent);
     }
 
     // Cross-monitor correlation check (skip for synthetic correlation events to prevent loops)
@@ -138,6 +121,66 @@ export class EventEngine {
     }
 
     return fullEvent;
+  }
+
+  /**
+   * Tell the engine that a finding `emit` returned earlier is still present,
+   * such as a suspicious process that keeps running, which its monitor reports
+   * once and sustains on every later poll. Detection stays what it was when
+   * the finding was emitted on every poll, without its repeated alerts:
+   * - it stays in the cross-monitor correlation window, so an event from
+   *   another monitor minutes later is still correlated with it;
+   * - each call counts it once more for threshold rules, and a threshold rule
+   *   it now meets is carried out for it, once per rule;
+   * - event handlers are not called, and a rule without a threshold, which
+   *   matched it when it was emitted, is not carried out again.
+   */
+  async sustain(event: ARPEvent): Promise<void> {
+    if (event.data.correlationKey) return;
+    this.correlation.refresh(event);
+    this.buffer({ ...event, timestamp: new Date().toISOString() });
+
+    let matched = this.thresholdMatched.get(event);
+    if (!matched) {
+      matched = new Set();
+      this.thresholdMatched.set(event, matched);
+    }
+    for (const rule of this.rules) {
+      if (!rule.condition.threshold || matched.has(rule) || !this.ruleMatches(rule, event)) continue;
+      matched.add(rule);
+      await this.applyRule(rule, event);
+    }
+  }
+
+  /** Run a matched rule's action and notify the enforcement handlers. */
+  private async applyRule(rule: AlertRule, event: ARPEvent): Promise<void> {
+    // CR-002: LLM confirmation is no longer a deferral gate.
+    // If a rule matches, enforcement executes immediately.
+    // L2 assessment runs asynchronously and can UPGRADE severity,
+    // but the initial matched action always fires (fail-closed).
+    if (rule.requireLlmConfirmation) {
+      // Tag event for L2 follow-up assessment, but enforce NOW
+      event.data._llmReviewRequested = true;
+      event.data._initialAction = rule.action;
+      event.data._matchedRule = rule.name;
+    }
+
+    const result = await this.enforce(rule, event);
+
+    for (const handler of this.enforcementHandlers) {
+      try {
+        await handler(result);
+      } catch {
+        // Enforcement handler errors don't block
+      }
+    }
+  }
+
+  private buffer(event: ARPEvent): void {
+    this.eventBuffer.push(event);
+    if (this.eventBuffer.length > this.maxBufferSize) {
+      this.eventBuffer = this.eventBuffer.slice(-this.maxBufferSize / 2);
+    }
   }
 
   /** Update an event's classification (called by L1/L2 after re-analysis) */

@@ -1,6 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { EventEngine } from '../../../src/arp/engine/event-engine';
-import type { ARPConfig, ARPEvent } from '../../../src/arp/types';
+import type { ARPConfig, ARPEvent, EnforcementResult } from '../../../src/arp/types';
 
 function makeConfig(rules?: ARPConfig['rules']): ARPConfig {
   return { agentName: 'test-agent', rules };
@@ -130,5 +130,83 @@ describe('EventEngine', () => {
     expect(event.category).toBe('anomaly');
     expect(event.severity).toBe('medium');
     expect(event.classifiedBy).toBe('L1-statistical');
+  });
+});
+
+/**
+ * The default rules against a process that keeps running for five minutes
+ * under the process monitor's 5 s poll, before and after once-per-pid
+ * reporting. Before, the monitor emitted each finding on every poll; now it
+ * emits it once and sustains it on every later poll. Every rule that matched
+ * before must still match, for the same event, at least once.
+ */
+describe('EventEngine default rules with a long-running process', () => {
+  const POLL_MS = 5_000;
+  const RUN_MS = 5 * 60_000;
+  type Finding = Omit<ARPEvent, 'id' | 'timestamp' | 'classifiedBy'>;
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const nc: Finding[] = [
+    { source: 'process', category: 'violation', severity: 'high', description: 'Suspicious binary executed: nc (PID 2001)', data: { pid: 2001, binary: 'nc' } },
+    { source: 'process', category: 'violation', severity: 'high', description: 'Child process running as root: PID 2001 — nc -l 4444', data: { pid: 2001, user: 'root' } },
+  ];
+  const hot: Finding[] = [
+    { source: 'process', category: 'anomaly', severity: 'medium', description: 'High CPU usage: PID 2002 at 95% — node worker.js', data: { pid: 2002, cpu: 95 } },
+  ];
+  const outbound: Finding = {
+    source: 'network', category: 'anomaly', severity: 'medium', description: 'Outbound connection to unknown host: 203.0.113.9:4444', data: { host: '203.0.113.9' },
+  };
+
+  /** Run the process for RUN_MS, polled every POLL_MS, then emit `later` if
+   *  given. Returns each enforcement as "rule -> action: event description". */
+  async function run(findings: Finding[], mode: 'every-poll' | 'once-and-sustain', later?: Finding): Promise<string[]> {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    const engine = new EventEngine(makeConfig());
+    const enforced: string[] = [];
+    engine.onEnforcement((r: EnforcementResult) => {
+      const rule = /^Rule "([^"]+)"/.exec(r.reason)?.[1];
+      enforced.push(`${rule} -> ${r.action}: ${r.event.description.replace(/ within \d+s window$/, '')}`);
+    });
+    const emitted: ARPEvent[] = [];
+    for (let t = 0; t <= RUN_MS; t += POLL_MS) {
+      if (t > 0) vi.advanceTimersByTime(POLL_MS);
+      if (mode === 'every-poll' || t === 0) {
+        for (const f of findings) emitted.push(await engine.emit({ ...f, data: { ...f.data } }));
+      } else {
+        for (const e of emitted) await engine.sustain(e);
+      }
+    }
+    if (later) await engine.emit(later);
+    return enforced;
+  }
+
+  async function expectNotLowered(findings: Finding[], later: Finding | undefined, expected: string[]): Promise<void> {
+    const before = await run(findings, 'every-poll', later);
+    const after = await run(findings, 'once-and-sustain', later);
+    expect([...new Set(after)].sort()).toEqual([...new Set(before)].sort());
+    expect([...new Set(after)].sort()).toEqual([...expected].sort());
+    // Each is carried out once now, where it was repeated on every poll before.
+    expect(after).toHaveLength(expected.length);
+    expect(before.length).toBeGreaterThan(after.length);
+  }
+
+  it('alerts once on a long-running suspicious binary run as root, and kills on its correlation with a later connection', async () => {
+    await expectNotLowered(nc, outbound, [
+      'high-violation -> alert: Suspicious binary executed: nc (PID 2001)',
+      'high-violation -> alert: Child process running as root: PID 2001 — nc -l 4444',
+      // The busy minute before the connection: the process's findings fill the threshold.
+      'anomaly-burst -> alert: Outbound connection to unknown host: 203.0.113.9:4444',
+      'critical-threat -> kill: Cross-monitor correlation: events detected from network, process',
+    ]);
+  });
+
+  it('raises anomaly-burst once for a long-running process at high CPU', async () => {
+    await expectNotLowered(hot, undefined, [
+      'anomaly-burst -> alert: High CPU usage: PID 2002 at 95% — node worker.js',
+    ]);
   });
 });
