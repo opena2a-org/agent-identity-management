@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { execSync, spawnSync } from 'child_process';
 import { ProcessMonitor } from '../../../src/arp/monitors/process';
+import { ProcessInterceptor } from '../../../src/arp/interceptors/process';
 import type { EventEngine } from '../../../src/arp/engine/event-engine';
 import type { ARPEvent } from '../../../src/arp/types';
 
@@ -12,12 +13,25 @@ import type { ARPEvent } from '../../../src/arp/types';
  * row, under the pid the mocked `spawnSync` reports for it.
  */
 
-vi.mock('child_process', () => ({ execSync: vi.fn(), spawnSync: vi.fn() }));
+// One mocked module object, which the interceptor also patches: it reaches
+// child_process through nodeRequire, as it reaches the CJS module in a build.
+const childProcess = vi.hoisted(() => ({ execSync: vi.fn(), spawnSync: vi.fn() }) as Record<string, unknown>);
+vi.mock('child_process', () => childProcess);
+vi.mock('../../../src/arp/node-require', () => ({
+  nodeRequire: (id: string) => {
+    if (id === 'child_process') return childProcess;
+    throw new Error(`unexpected nodeRequire(${id})`);
+  },
+}));
 // The root-user check compares a child's user with the user the agent runs as.
 vi.mock('os', async (importOriginal) => ({
   ...(await importOriginal<typeof import('os')>()),
   userInfo: () => ({ username: 'agent' }),
 }));
+
+// Read once, before any test starts the interceptor, which replaces the module's functions.
+const spawnSyncMock = vi.mocked(spawnSync);
+const execSyncMock = vi.mocked(execSync);
 
 type EmittedEvent = Omit<ARPEvent, 'id' | 'timestamp' | 'classifiedBy'>;
 
@@ -62,6 +76,8 @@ function table(l: { ownPid: number; rows: Row[] }): string {
 let listings: Listing[] = [];
 let events: EmittedEvent[] = [];
 let monitor: ProcessMonitor;
+let engine: EventEngine;
+let interceptor: ProcessInterceptor | undefined;
 
 /** The next scripted listing; a read past the end of the script fails the test. */
 function nextListing(): Listing {
@@ -72,7 +88,7 @@ function nextListing(): Listing {
 
 /** Every call that reads the process table, whichever function made it. */
 function reads(): number {
-  return vi.mocked(spawnSync).mock.calls.length + vi.mocked(execSync).mock.calls.length;
+  return spawnSyncMock.mock.calls.length + execSyncMock.mock.calls.length;
 }
 
 function poll(): void {
@@ -82,9 +98,9 @@ function poll(): void {
 beforeEach(() => {
   listings = [];
   events = [];
-  vi.mocked(spawnSync).mockReset();
-  vi.mocked(execSync).mockReset();
-  vi.mocked(spawnSync).mockImplementation(((file: string, args?: readonly string[]) => {
+  spawnSyncMock.mockReset();
+  execSyncMock.mockReset();
+  spawnSyncMock.mockImplementation(((file: string, args?: readonly string[]) => {
     if (file !== 'ps' || !args?.includes('-ax')) {
       return { pid: 0, output: [], stdout: '', stderr: '', status: 1, signal: null };
     }
@@ -94,7 +110,7 @@ beforeEach(() => {
     }
     return { pid: l.ownPid, output: [], stdout: table(l), stderr: '', status: 0, signal: null };
   }) as unknown as typeof spawnSync);
-  vi.mocked(execSync).mockImplementation(((command: string) => {
+  execSyncMock.mockImplementation(((command: string) => {
     // A query for one pid finds nothing: only the whole table is scripted.
     if (!command.includes('-ax')) return '';
     const l = nextListing();
@@ -102,7 +118,8 @@ beforeEach(() => {
     return table(l);
   }) as unknown as typeof execSync);
 
-  const engine = {
+  interceptor = undefined;
+  engine = {
     emit: (event: EmittedEvent) => {
       events.push(event);
       return Promise.resolve(event);
@@ -113,6 +130,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await monitor.stop();
+  await interceptor?.stop();
 });
 
 describe('ProcessMonitor never reports the ps listing it runs', () => {
@@ -311,5 +329,126 @@ describe('ProcessMonitor checks on descendant rows', () => {
         data: { pid: 2003, binary: 'PERL', command: '/usr/local/bin/PERL -v', user: 'agent' },
       },
     ]);
+  });
+});
+
+describe('ProcessMonitor reports each finding once', () => {
+  function checks(): string[] {
+    return events.map((e) => e.description).filter((d) => !d.startsWith('New child') && !d.startsWith('Child process terminated'));
+  }
+
+  it('reports a suspicious binary once per pid and binary', async () => {
+    const curl: Row = { pid: 2001, ppid: AGENT, command: 'curl --version' };
+    listings = [
+      { ownPid: 1001, rows: [] },
+      { ownPid: 1002, rows: [curl] },
+      { ownPid: 1003, rows: [curl] },
+      // The same pid execs another suspicious binary: a new report.
+      { ownPid: 1004, rows: [{ ...curl, command: 'wget -q' }] },
+      { ownPid: 1005, rows: [{ ...curl, command: 'wget -q' }] },
+      // A second pid running curl is reported on its own.
+      { ownPid: 1006, rows: [{ ...curl, command: 'wget -q' }, { pid: 2002, ppid: AGENT, command: 'curl -I' }] },
+    ];
+    await monitor.start();
+    for (let i = 0; i < 5; i++) poll();
+    expect(checks()).toEqual([
+      'Suspicious binary executed: curl (PID 2001)',
+      'Suspicious binary executed: wget (PID 2001)',
+      'Suspicious binary executed: curl (PID 2002)',
+    ]);
+  });
+
+  it('reports a child running as root once per pid and user', async () => {
+    const child: Row = { pid: 2001, ppid: AGENT, user: 'root', command: 'sleep 30' };
+    listings = [
+      { ownPid: 1001, rows: [] },
+      { ownPid: 1002, rows: [child] },
+      { ownPid: 1003, rows: [child] },
+      { ownPid: 1004, rows: [child, { ...child, pid: 2002 }] },
+    ];
+    await monitor.start();
+    poll();
+    poll();
+    poll();
+    expect(checks()).toEqual([
+      'Child process running as root: PID 2001 — sleep 30',
+      'Child process running as root: PID 2002 — sleep 30',
+    ]);
+  });
+
+  it('reports high CPU once per episode, and again after it drops and rises', async () => {
+    const at = (cpu: number): Row => ({ pid: 2001, ppid: AGENT, cpu, command: 'sleep 30' });
+    listings = [
+      { ownPid: 1001, rows: [] },
+      { ownPid: 1002, rows: [at(95)] },
+      { ownPid: 1003, rows: [at(99)] },
+      { ownPid: 1004, rows: [at(10)] },
+      { ownPid: 1005, rows: [at(92)] },
+      { ownPid: 1006, rows: [at(93)] },
+    ];
+    await monitor.start();
+    for (let i = 0; i < 5; i++) poll();
+    expect(checks()).toEqual([
+      'High CPU usage: PID 2001 at 95% — sleep 30',
+      'High CPU usage: PID 2001 at 92% — sleep 30',
+    ]);
+  });
+
+  it('does not count a failed read as the end of a high CPU episode', async () => {
+    const hot: Row = { pid: 2001, ppid: AGENT, cpu: 95, command: 'sleep 30' };
+    listings = [
+      { ownPid: 1001, rows: [] },
+      { ownPid: 1002, rows: [hot] },
+      { fail: true },
+      { ownPid: 1004, rows: [hot] },
+    ];
+    await monitor.start();
+    poll();
+    poll();
+    poll();
+    expect(checks()).toEqual(['High CPU usage: PID 2001 at 95% — sleep 30']);
+  });
+
+  it('reports again for a pid that terminated and was reused', async () => {
+    const curl: Row = { pid: 2001, ppid: AGENT, user: 'root', cpu: 95, command: 'curl --version' };
+    listings = [
+      { ownPid: 1001, rows: [] },
+      { ownPid: 1002, rows: [curl] },
+      { ownPid: 1003, rows: [] },
+      { ownPid: 1004, rows: [curl] },
+    ];
+    await monitor.start();
+    poll();
+    poll();
+    poll();
+    const once = [
+      'Suspicious binary executed: curl (PID 2001)',
+      'High CPU usage: PID 2001 at 95% — curl --version',
+      'Child process running as root: PID 2001 — curl --version',
+    ];
+    expect(checks()).toEqual([...once, ...once]);
+  });
+});
+
+describe('ProcessMonitor with the process interceptor started first', () => {
+  it('emits no event for the ps call the monitor makes', async () => {
+    interceptor = new ProcessInterceptor(engine);
+    await interceptor.start();
+    expect(childProcess.spawnSync).not.toBe(spawnSyncMock);
+    listings = [
+      { ownPid: 1001, rows: [] },
+      { ownPid: 1002, rows: [] },
+    ];
+    await monitor.start();
+    poll();
+    expect(reads()).toBe(2);
+    expect(events).toEqual([]);
+  });
+
+  it("still reports the agent's own spawnSync('ps')", async () => {
+    interceptor = new ProcessInterceptor(engine);
+    await interceptor.start();
+    (childProcess.spawnSync as typeof spawnSync)('ps', ['-p', '1']);
+    expect(events.map((e) => e.description)).toEqual(['Intercepted process spawn: ps -p 1']);
   });
 });

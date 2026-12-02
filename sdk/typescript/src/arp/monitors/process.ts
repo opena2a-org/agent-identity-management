@@ -21,6 +21,12 @@ const LISTING_ARGS = ['-ax', '-o', 'pid=,ppid=,user=,%cpu=,%mem=,command='];
 /** The command line `ps` prints in the row for the listing process itself. */
 const LISTING_COMMAND = ['ps', ...LISTING_ARGS].join(' ');
 
+/** The spawnSync of child_process as this module was loaded. The process
+ *  interceptor replaces `spawnSync` on the module object when it starts; a
+ *  call through the module at that point would go through its hook and be
+ *  reported as a spawn by the agent. The agent's own calls still are. */
+const spawnSyncAtLoad = spawnSync;
+
 /** One row of the listing: pid, ppid, user, %cpu, %mem, then the command. */
 const LISTING_ROW = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.+?)\s*$/;
 
@@ -35,6 +41,9 @@ export class ProcessMonitor implements Monitor {
   private readonly intervalMs: number;
   private knownPids = new Set<number>();
   private agentPid?: number;
+  /** Per pid, the reports already made for it: `binary:<name>`, `root:<user>`
+   *  and `cpu` while it stays above the threshold. Dropped when the pid is gone. */
+  private reported = new Map<number, Set<string>>();
 
   constructor(engine: EventEngine, intervalMs: number = 5000) {
     this.engine = engine;
@@ -45,6 +54,7 @@ export class ProcessMonitor implements Monitor {
     this.agentPid = process.pid; // Monitor children of the current (agent) process
     const table = this.readProcessTable();
     this.knownPids = new Set(table ? this.getDescendants(table).map((info) => info.pid) : []);
+    this.reported = new Map();
 
     this.timer = setInterval(() => this.poll(), this.intervalMs);
     if (this.timer.unref) this.timer.unref();
@@ -95,13 +105,26 @@ export class ProcessMonitor implements Monitor {
         }
       }
 
-      // Check for suspicious processes (binaries, high CPU, unexpected users)
+      // A pid that is gone may be reused by a new process, which is reported afresh.
+      for (const pid of this.reported.keys()) {
+        if (!currentSet.has(pid)) this.reported.delete(pid);
+      }
+
+      // Check for suspicious processes (binaries, high CPU, unexpected users).
+      // Each is reported once per pid and binary, once per pid and user, and
+      // once per episode of high CPU, not on every poll while it lasts.
       for (const info of current) {
         const pid = info.pid;
+        let reported = this.reported.get(pid);
+        if (!reported) {
+          reported = new Set();
+          this.reported.set(pid, reported);
+        }
 
         // Suspicious binary detection
         const binaryName = path.basename(info.command.split(/\s+/)[0]);
-        if (isSuspiciousBinary(binaryName)) {
+        if (isSuspiciousBinary(binaryName) && !reported.has(`binary:${binaryName}`)) {
+          reported.add(`binary:${binaryName}`);
           this.engine.emit({
             source: 'process',
             category: 'violation',
@@ -112,7 +135,10 @@ export class ProcessMonitor implements Monitor {
         }
 
         // High CPU for extended period
-        if (info.cpu > 90) {
+        if (info.cpu <= 90) {
+          reported.delete('cpu');
+        } else if (!reported.has('cpu')) {
+          reported.add('cpu');
           this.engine.emit({
             source: 'process',
             category: 'anomaly',
@@ -123,7 +149,8 @@ export class ProcessMonitor implements Monitor {
         }
 
         // Running as different user
-        if (info.user === 'root' && os.userInfo().username !== 'root') {
+        if (info.user === 'root' && os.userInfo().username !== 'root' && !reported.has(`root:${info.user}`)) {
+          reported.add(`root:${info.user}`);
           this.engine.emit({
             source: 'process',
             category: 'violation',
@@ -140,13 +167,14 @@ export class ProcessMonitor implements Monitor {
     }
   }
 
-  /** Read the whole process table with one `ps` call, run without a shell, and
+  /** Read the whole process table with one `ps` call, run without a shell
+   *  through the spawnSync this module was loaded with, and
    *  parse it into rows. That `ps` is a child of the agent while it prints, so
    *  its own row is in the listing: it is left out, matched by the pid
    *  spawnSync reports, the agent as parent and its exact command line.
    *  Returns null when `ps` fails. */
   private readProcessTable(): ProcessInfo[] | null {
-    const result = spawnSync('ps', LISTING_ARGS, {
+    const result = spawnSyncAtLoad('ps', LISTING_ARGS, {
       encoding: 'utf-8',
       timeout: 5000,
       // The command column makes the listing large; the 1 MiB default cuts it off on a busy host.
