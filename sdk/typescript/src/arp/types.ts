@@ -529,6 +529,9 @@ export interface ProxyUpstream {
 
 // --- Monitor Interface ---
 
+/** `monitor` polls or watches the system; `interceptor` is an application-level hook. */
+export type MonitorKind = 'monitor' | 'interceptor';
+
 export interface Monitor {
   readonly type: MonitorType;
   start(): Promise<void>;

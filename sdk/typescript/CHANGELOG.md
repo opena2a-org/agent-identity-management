@@ -7,6 +7,14 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed: `getStatus()` gives each monitor a `kind`, and `start()` creates the data directory (#1044)
+
+- Each entry of `getStatus().monitors` has a `kind`: `monitor` for a polling monitor, `interceptor` for an
+  application-level hook. `type` alone could not tell the process, network and filesystem monitors from the
+  interceptors of the same type.
+- `AgentRuntimeProtection` no longer creates its data directory in the constructor. `start()` creates it just before
+  the monitors start; a log write before that creates it too. Tests: `tests/arp/status-kind-data-dir.test.ts`.
+
 ### Fixed: `scanText` throws a TypeError naming the parameter for a bad argument (#1044)
 
 - `scanText(null, ALL_PATTERNS)` failed with `Cannot read properties of null (reading 'length')`, and
