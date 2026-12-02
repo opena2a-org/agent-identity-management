@@ -272,4 +272,44 @@ describe('ProcessMonitor checks on descendant rows', () => {
       },
     ]);
   });
+
+  it('reports a versioned or upper-case suspicious binary and not a name that only starts like one', async () => {
+    const children: Row[] = [
+      { pid: 2001, ppid: AGENT, command: '/usr/bin/python3.12 -c pass' },
+      { pid: 2002, ppid: AGENT, command: 'perl5.34 -e 1' },
+      { pid: 2003, ppid: AGENT, command: '/usr/local/bin/PERL -v' },
+      { pid: 2004, ppid: AGENT, command: 'python3-config --libs' },
+      { pid: 2005, ppid: AGENT, command: 'ncdu /' },
+      { pid: 2006, ppid: AGENT, command: '/usr/sbin/sshd -D' },
+    ];
+    listings = [
+      { ownPid: 1001, rows: [] },
+      { ownPid: 1002, rows: children },
+    ];
+    await monitor.start();
+    poll();
+    expect(events.filter((e) => e.description.startsWith('Suspicious binary'))).toEqual([
+      {
+        source: 'process',
+        category: 'violation',
+        severity: 'high',
+        description: 'Suspicious binary executed: python3.12 (PID 2001)',
+        data: { pid: 2001, binary: 'python3.12', command: '/usr/bin/python3.12 -c pass', user: 'agent' },
+      },
+      {
+        source: 'process',
+        category: 'violation',
+        severity: 'high',
+        description: 'Suspicious binary executed: perl5.34 (PID 2002)',
+        data: { pid: 2002, binary: 'perl5.34', command: 'perl5.34 -e 1', user: 'agent' },
+      },
+      {
+        source: 'process',
+        category: 'violation',
+        severity: 'high',
+        description: 'Suspicious binary executed: PERL (PID 2003)',
+        data: { pid: 2003, binary: 'PERL', command: '/usr/local/bin/PERL -v', user: 'agent' },
+      },
+    ]);
+  });
 });

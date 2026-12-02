@@ -20,6 +20,16 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 - The README names which parts of a request and response each upstream protocol scans. Tests:
   `tests/arp/proxy/openai-request-scanning.test.ts`.
 
+### Changed: ARP's process monitor and interceptor share one suspicious-binary matcher (#1045)
+
+- `src/arp/suspicious-binaries.ts` holds the list of suspicious binaries, unchanged, and `isSuspiciousBinary`: the
+  lower-cased base name equals an entry, or is an entry followed by a version (digits in dot-separated groups).
+  `Python`, `PERL`, `python3.12` and `perl5.34` are now suspicious; `python3-config`, `ncdu` and `sshd` are not. The
+  process monitor and the interceptor's spawn and exec paths use it in place of their own copies of the list, which
+  compared the exact name. Tests: `tests/arp/suspicious-binaries.test.ts`, `tests/arp/monitors/process-monitor.test.ts`.
+- The Python drift suite reads the list from the new file; its `process-every-suspicious-binary` case, where TS now
+  reports `Curl`, is a strict expected failure until the Python port follows.
+
 ### Fixed: `init` and `aim-arp --help` name the API call that mints a bootstrap token, not a dashboard screen
 
 - `npx @opena2a/aim-sdk init --help`, its errors for a missing token, a value that is not a bootstrap token and a

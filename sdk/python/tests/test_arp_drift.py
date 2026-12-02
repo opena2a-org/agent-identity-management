@@ -64,7 +64,12 @@ REGENERATE = "cd sdk/typescript && npx vite-node ../python/tests/fixtures/ts_arp
 #: Cases where the Python port is known to differ from the TS reference, by
 #: "<group>/<case name>": a one-line reason each. They run as strict expected
 #: failures, so a fix that makes one pass fails the suite until it is removed.
-EXPECTED_FAILURES = {}
+EXPECTED_FAILURES = {
+    "interceptors/process-every-suspicious-binary": (
+        "TS matches suspicious binaries case-insensitively and with a version suffix "
+        "(suspicious-binaries.ts, #1045); the Python port still compares the exact name, so 'Curl' is normal there"
+    ),
+}
 
 UUID4_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
@@ -493,7 +498,7 @@ def _ts_union(source, name):
 @pytest.mark.parametrize(
     "rel,name,python",
     [
-        ("interceptors/process.ts", "SUSPICIOUS_BINARIES", py_interceptors.SUSPICIOUS_BINARIES),
+        ("suspicious-binaries.ts", "SUSPICIOUS_BINARIES", py_interceptors.SUSPICIOUS_BINARIES),
         ("interceptors/network.ts", "SUSPICIOUS_HOSTS", py_interceptors.SUSPICIOUS_HOSTS),
         ("interceptors/filesystem.ts", "SENSITIVE_PATHS", py_interceptors.SENSITIVE_PATHS),
         ("engine/event-engine.ts", "SEVERITY_ORDER", py_engine.SEVERITY_ORDER),
