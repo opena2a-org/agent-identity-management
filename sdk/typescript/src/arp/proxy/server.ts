@@ -565,27 +565,46 @@ export class ARPProxy {
 
   // --- Protocol-specific inspectors ---
 
+  /**
+   * Roles whose message text the openai-api request inspector does not scan.
+   * `system` and `developer` carry the operator's own instructions, and
+   * `assistant` carries earlier model output (which the response inspector
+   * scans with `scanOutput` as it passes through). Every other role — `user`,
+   * `tool`, the legacy `function`, and any role this list does not name — is
+   * scanned with `scanInput`.
+   */
+  private static readonly OPENAI_UNSCANNED_ROLES: ReadonlySet<string> = new Set([
+    'system',
+    'developer',
+    'assistant',
+  ]);
+
   private inspectOpenAIRequest(bodyStr: string): boolean {
     if (!this.deps.promptInterceptor) return false;
 
+    let parsed: unknown;
     try {
-      const parsed = JSON.parse(bodyStr);
-      const messages = parsed.messages;
-      if (!Array.isArray(messages)) return false;
-
-      let detected = false;
-      for (const msg of messages) {
-        if (msg.role === 'user' && typeof msg.content === 'string') {
-          const result = this.deps.promptInterceptor.scanInput(msg.content);
-          if (result.detected) detected = true;
-        }
-      }
-      return detected;
+      parsed = JSON.parse(bodyStr);
     } catch {
       // CR-001: Parse failure = DENY. Unparseable requests are not trusted.
       this.emitParseFailure('openai-api', 'request', bodyStr);
       return true;
     }
+
+    const texts = extractOpenAIRequestTexts(parsed, ARPProxy.OPENAI_UNSCANNED_ROLES);
+    if (texts === null) {
+      // CR-001: a body that parses but whose shape cannot be read is treated
+      // like an unparseable one: it is not trusted.
+      this.emitParseFailure('openai-api', 'request', bodyStr, 'unreadable-shape');
+      return true;
+    }
+
+    let detected = false;
+    for (const text of texts) {
+      const result = this.deps.promptInterceptor.scanInput(text);
+      if (result.detected) detected = true;
+    }
+    return detected;
   }
 
   private inspectOpenAIResponse(bodyStr: string): boolean {
@@ -749,14 +768,17 @@ export class ARPProxy {
     protocol: string,
     direction: 'request' | 'response',
     bodyStr: string,
+    reason: 'unparseable' | 'unreadable-shape' = 'unparseable',
   ): void {
+    const what = reason === 'unreadable-shape' ? 'unreadable shape of' : 'unparseable';
     this.deps.engine.emit({
       source: 'prompt',
       category: 'threat',
       severity: 'high',
-      description: `Policy parse failure: unparseable ${protocol} ${direction} body (${bodyStr.length} bytes)`,
+      description: `Policy parse failure: ${what} ${protocol} ${direction} body (${bodyStr.length} bytes)`,
       data: {
         policyParseFailure: true,
+        reason,
         protocol,
         direction,
         bodyLength: bodyStr.length,
@@ -764,4 +786,54 @@ export class ARPProxy {
       },
     });
   }
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * Collect the text an openai-api request carries in the messages the proxy
+ * scans, or return `null` when the body's shape cannot be read.
+ *
+ * Read: a JSON object. When it has no `messages` key it is not a chat request
+ * (an embeddings or legacy completions body, say) and yields no text. When it
+ * has one, `messages` must be an array of objects, each with a string `role`.
+ * For a role not in `unscannedRoles`, `content` must be a string, an array, or
+ * absent/null; each array part must be an object with a string `type`, and a
+ * `text` part must have a string `text`. Each string content and each text
+ * part is returned on its own. Non-text parts (`image_url`, `input_audio`,
+ * `file`) carry no text and are skipped. Anything else is unreadable.
+ */
+function extractOpenAIRequestTexts(
+  parsed: unknown,
+  unscannedRoles: ReadonlySet<string>,
+): string[] | null {
+  if (!isPlainObject(parsed)) return null;
+  if (!('messages' in parsed)) return [];
+
+  const messages = parsed.messages;
+  if (!Array.isArray(messages)) return null;
+
+  const texts: string[] = [];
+  for (const msg of messages) {
+    if (!isPlainObject(msg) || typeof msg.role !== 'string') return null;
+    if (unscannedRoles.has(msg.role)) continue;
+
+    const content = msg.content;
+    if (content === undefined || content === null) continue;
+    if (typeof content === 'string') {
+      texts.push(content);
+      continue;
+    }
+    if (!Array.isArray(content)) return null;
+
+    for (const part of content) {
+      if (!isPlainObject(part) || typeof part.type !== 'string') return null;
+      if (part.type !== 'text') continue;
+      if (typeof part.text !== 'string') return null;
+      texts.push(part.text);
+    }
+  }
+  return texts;
 }

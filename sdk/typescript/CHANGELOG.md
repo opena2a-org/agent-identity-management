@@ -7,6 +7,19 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed: the ARP proxy scans every user and tool message of an `openai-api` request, and refuses one it cannot read
+
+- `openai-api` request inspection scanned only `user` messages whose `content` was a string, so with
+  `blockOnDetection: true` a pattern in a text part of an array `content`, or in a `tool` message, was forwarded. It
+  now runs `scanInput` on a string `content` and on each `text` part of an array `content` of every message whose
+  role is not `system`, `developer` or `assistant`.
+- A body that is JSON but whose shape cannot be read (not an object, `messages` not an array, a message without a
+  string `role`, a scanned `content` that is not a string, array or null, or a malformed content part) is reported
+  and refused like an unparseable one: one `policyParseFailure` event, now with `data.reason` (`'unparseable'` or
+  `'unreadable-shape'`), and a 403 under `blockOnDetection`.
+- The README names which parts of a request and response each upstream protocol scans. Tests:
+  `tests/arp/proxy/openai-request-scanning.test.ts`.
+
 ### Fixed: `init` and `aim-arp --help` name the API call that mints a bootstrap token, not a dashboard screen
 
 - `npx @opena2a/aim-sdk init --help`, its errors for a missing token, a value that is not a bootstrap token and a
