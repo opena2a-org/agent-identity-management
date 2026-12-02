@@ -37,6 +37,7 @@ export type {
   ARPConfig,
   ARPEvent,
   MonitorType,
+  MonitorKind,
   EventCategory,
   EventSeverity,
   LLMAdapter,
