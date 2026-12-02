@@ -351,11 +351,12 @@ reference in `sdk/typescript/src/telemetry` so both SDKs write the same
 `correlated-events.jsonl`. Stage 2, the guard-socket client, is
 `aim_sdk.telemetry.guard` (below). Of stage 3 (the engine port: event engine,
 runtime twin, coordinator, monitors, interceptors), the event engine and the
-process, network and filesystem interceptors are part of this package, as
-`aim_sdk.telemetry.event_engine` and `aim_sdk.telemetry.interceptors` (below).
-A drift suite (`tests/test_arp_drift.py`) replays reference cases produced by
-the TypeScript engine and interceptors through both and fails on any
-difference. See the module docstring for the boundary.
+process, network and filesystem interceptors and monitors are part of this
+package, as `aim_sdk.telemetry.event_engine`, `aim_sdk.telemetry.interceptors`
+and `aim_sdk.telemetry.monitors` (below); the runtime twin (L1) and the
+coordinator (L2) are not ported yet. A drift suite (`tests/test_arp_drift.py`)
+replays reference cases produced by the TypeScript engine, interceptors and
+monitors through both and fails on any difference. See the module docstring for the boundary.
 
 **Guard-socket client.** `NanoMindGuardClient` sends text to the NanoMind-Guard
 daemon as one JSON line over its AF_UNIX socket (`NANOMIND_GUARD_SOCK`, default
@@ -382,7 +383,8 @@ matched rule to every `on_enforcement` handler. Events from two or more monitor
 sources within 60 seconds raise one synthetic correlation event. Without an
 executor a matched action is not carried out (`outcome="not-executed"`). Nothing
 in the SDK creates an engine or feeds it events: it is not connected to
-`secure()`, `perform_action` or `verify_action`, and no monitor exists yet.
+`secure()`, `perform_action` or `verify_action`, and no monitor or interceptor
+in the SDK is started for you.
 
 ```python
 from aim_sdk.telemetry import EventEngine
@@ -405,6 +407,18 @@ there. Importing them patches nothing, and nothing in the SDK starts one. As in
 the TS SDK, an interceptor never refuses a call itself: a matched rule's action
 is carried out by the engine's executor, which runs before the call is made.
 The AI-layer interceptors (prompt, MCP, A2A) are not ported yet.
+
+**Monitors.** `ProcessMonitor`, `NetworkMonitor` and `FilesystemMonitor` port
+the TypeScript ARP monitors of the same names (`sdk/typescript/src/arp/monitors`).
+Where an interceptor sees a call as it is made, a monitor polls the host on a
+daemon thread once you call `start()`: the agent's child processes from one `ps`
+call (new and terminated children, suspicious binaries, children running as
+root, high CPU), the host's established connections from `lsof`, `ss`,
+`/proc/net/tcp` or `netstat` (suspicious hosts, new destinations outside
+`allowed_hosts`, connection bursts), and the files under the watched
+directories (sensitive paths, changes outside `allowed_paths`, files created,
+deleted or renamed). Each emits the events the TS monitor emits. `stop()` ends
+the thread; nothing in the SDK starts one.
 
 ```python
 from aim_sdk.telemetry import EventEngine, FilesystemInterceptor

@@ -22,6 +22,9 @@ import { CorrelationEngine } from '../../../../typescript/src/arp/engine/correla
 import { ProcessInterceptor } from '../../../../typescript/src/arp/interceptors/process';
 import { NetworkInterceptor } from '../../../../typescript/src/arp/interceptors/network';
 import { FilesystemInterceptor } from '../../../../typescript/src/arp/interceptors/filesystem';
+import { ProcessMonitor } from '../../../../typescript/src/arp/monitors/process';
+import { NetworkMonitor } from '../../../../typescript/src/arp/monitors/network';
+import { FilesystemMonitor } from '../../../../typescript/src/arp/monitors/filesystem';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -43,6 +46,14 @@ const SOURCES: Record<string, string[]> = {
     'sdk/typescript/src/arp/suspicious-binaries.ts',
     'sdk/typescript/src/arp/interceptors/network.ts',
     'sdk/typescript/src/arp/interceptors/filesystem.ts',
+  ],
+  monitors: [
+    'sdk/typescript/src/arp/engine/event-engine.ts',
+    'sdk/typescript/src/arp/engine/correlation.ts',
+    'sdk/typescript/src/arp/monitors/process.ts',
+    'sdk/typescript/src/arp/suspicious-binaries.ts',
+    'sdk/typescript/src/arp/monitors/network.ts',
+    'sdk/typescript/src/arp/monitors/filesystem.ts',
   ],
 };
 
@@ -328,10 +339,64 @@ async function interceptorCase(c: any, clockStartMs: number): Promise<any> {
   return { steps };
 }
 
+/**
+ * Drive one monitor without its timer: what it would read from `ps`, from
+ * lsof/ss or from fs.watch is handed to it by the step, and its private poll
+ * or handleEvent is called directly. The snapshot `start()` takes is set up
+ * the same way, with the agent's pid fixed by the case.
+ */
+async function monitorCase(c: any, clockStartMs: number): Promise<any> {
+  fakeNow = clockStartMs;
+  const recorder = new Recorder();
+  const engine = new EventEngine({ agentName: 'drift-suite', rules: c.rules ?? undefined });
+  recorder.attach(engine);
+  const opts = c.options ?? {};
+  let monitor: any;
+  let current: any = null;
+  if (c.monitor === 'process') {
+    monitor = new ProcessMonitor(engine);
+    monitor.readProcessTable = () => (current === null ? null : clone(current));
+    monitor.agentPid = opts.agentPid;
+    current = c.initial;
+    monitor.knownPids = new Set(current ? monitor.getDescendants(clone(current)).map((i: any) => i.pid) : []);
+    monitor.reported = new Map();
+  } else if (c.monitor === 'network') {
+    monitor = new NetworkMonitor(engine, undefined, opts.allowedHosts, opts.burstThreshold);
+    monitor.getConnections = () => clone(current ?? []);
+    current = c.initial;
+    for (const conn of current ?? []) monitor.knownDestinations.add(`${conn.remoteAddr}:${conn.remotePort}`);
+  } else {
+    monitor = new FilesystemMonitor(engine, opts.watchPaths, opts.allowedPaths);
+  }
+  const steps = [];
+  try {
+    for (const step of c.steps) {
+      if ('advanceMs' in step) {
+        fakeNow += step.advanceMs;
+        steps.push({});
+        continue;
+      }
+      if ('poll' in step) {
+        current = step.poll;
+        monitor.poll();
+      } else {
+        const { eventType, filename, basePath } = step.fsEvent;
+        monitor.handleEvent(eventType, filename, basePath);
+      }
+      await flush();
+      steps.push({ timeline: recorder.take() });
+    }
+  } finally {
+    await monitor.stop();
+  }
+  return { steps };
+}
+
 const RUNNERS: Record<string, (c: any, t0: number) => Promise<any>> = {
   engine: engineCase,
   correlation: correlationCase,
   interceptors: interceptorCase,
+  monitors: monitorCase,
 };
 
 async function main(): Promise<void> {

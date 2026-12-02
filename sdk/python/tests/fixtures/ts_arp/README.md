@@ -9,6 +9,7 @@ with them, written by running it:
 | `engine.json` | `engine.expected.json` | `src/arp/engine/event-engine.ts`, `correlation.ts` | 34 |
 | `correlation.json` | `correlation.expected.json` | `src/arp/engine/correlation.ts` | 12 |
 | `interceptors.json` | `interceptors.expected.json` | `src/arp/interceptors/{process,network,filesystem}.ts`, `suspicious-binaries.ts` with the engine | 23 |
+| `monitors.json` | `monitors.expected.json` | `src/arp/monitors/{process,network,filesystem}.ts`, `suspicious-binaries.ts` with the engine | 17 |
 
 ## Regenerating the expectations
 
@@ -17,8 +18,8 @@ changed, run from the repository root:
 
     cd sdk/typescript && npx vite-node ../python/tests/fixtures/ts_arp/generate.ts
 
-`generate.ts` imports the TS engine, correlation engine and interceptors from
-`sdk/typescript/src/arp`, runs every case, and rewrites the three
+`generate.ts` imports the TS engine, correlation engine, interceptors and
+monitors from `sdk/typescript/src/arp`, runs every case, and rewrites the four
 `*.expected.json` files. Each records the sha256 of the TS files it was made
 from (`tsSources`, line endings normalised to `\n`); the Python suite fails
 when one of those files no longer matches. Review the diff of the expectations
@@ -45,6 +46,17 @@ expected failure in `EXPECTED_FAILURES`, with a reason).
   and calls it; nothing global is patched and no real process, file or socket is
   touched. Both sides check the original was called exactly once with the
   caller's arguments.
+
+* **Monitors.** Neither side starts a monitor's timer or runs `ps`, `lsof`,
+  `ss` or `fs.watch`. A case gives the process table or the connection list the
+  monitor's snapshot is taken from (`initial`), and each `poll` step the one its
+  next poll reads; the generator puts it where the TS monitor reads it
+  (`readProcessTable`, `getConnections`) and calls the private `poll()`, the
+  Python side passes it as `read_table` or `read_connections`. An `fsEvent`
+  step is one `fs.watch` callback, `handleEvent(eventType, filename, basePath)`
+  in TS and `handle_event` in Python. The agent's pid is fixed by the case, and
+  no row runs as root (the TS root check reads the real user). A connection
+  with no pid has no `pid` key on either side.
 
 ## Primitive mapping
 
@@ -77,4 +89,9 @@ the Python engine keeps a copy of the event's `data` and rejects an event whose
 `source`, `category`, `severity` or `description` is not a string; TS-only
 call shapes (`fork`, `connect` with no host, Node's internal `[options, cb]`
 form) and Python-only ones (`bytes` and `os.PathLike` paths, file descriptors)
-have no counterpart.
+have no counterpart. The TS monitors do not await `emit`, so an event a poll
+emits after one that matched a rule is recorded before that rule's result; the
+Python monitors record the result first. The cases put a matched event last in
+its poll. The TS process monitor's `sustain()` of a finding still present on a
+later poll, and the filesystem monitor's judgement of ARP's own log appends
+(`excludeDirs`), are not ported and no case relies on them.

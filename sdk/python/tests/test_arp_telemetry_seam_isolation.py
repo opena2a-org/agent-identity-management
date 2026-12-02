@@ -53,6 +53,10 @@ ENGINE_MODULE = "event_engine.py"
 INTERCEPTORS_MODULE = "interceptors.py"
 INTERCEPTOR_CLASSES = {"ProcessInterceptor", "NetworkInterceptor", "FilesystemInterceptor"}
 
+#: The stage-3 monitors: polled on a thread only while a caller has started one.
+MONITORS_MODULE = "monitors.py"
+MONITOR_CLASSES = {"ProcessMonitor", "NetworkMonitor", "FilesystemMonitor"}
+
 
 def _parse(path):
     return ast.parse(Path(path).read_text(encoding="utf-8"), filename=str(path))
@@ -259,6 +263,8 @@ def test_stage_boundary_is_documented():
     assert (SEAM_DIR / ENGINE_MODULE).is_file()
     assert INTERCEPTORS_MODULE in doc            # stage 3's second slice, named
     assert (SEAM_DIR / INTERCEPTORS_MODULE).is_file()
+    assert MONITORS_MODULE in doc                # stage 3's fourth slice, named
+    assert (SEAM_DIR / MONITORS_MODULE).is_file()
     assert "not begun" in doc                    # the rest of stage 3
     assert "issue #441" in doc                   # the public tracker for stages 2-3
     # The internal planning slug must NOT ship in a public docstring — the
@@ -356,7 +362,7 @@ def test_nothing_in_the_sdk_starts_an_interceptor():
 # --------------------------------------------------------------------------- #
 # AC4 -- no dependency added: the seam is stdlib-only.
 # --------------------------------------------------------------------------- #
-@pytest.mark.parametrize("module", SEAM_MODULES + [ENGINE_MODULE, INTERCEPTORS_MODULE])
+@pytest.mark.parametrize("module", SEAM_MODULES + [ENGINE_MODULE, INTERCEPTORS_MODULE, MONITORS_MODULE])
 def test_seam_modules_are_stdlib_only(module):
     import sys
 
@@ -368,4 +374,50 @@ def test_seam_modules_are_stdlib_only(module):
         assert root in stdlib or root == "aim_sdk", (
             f"{module} imports non-stdlib {root!r}: the seam matches the TS "
             "module's zero-runtime-dep posture"
+        )
+
+
+def test_nothing_in_the_sdk_starts_a_monitor():
+    """Only the monitors module and the package's re-export name them."""
+    allowed = {SEAM_DIR / MONITORS_MODULE, SEAM_DIR / "__init__.py"}
+    for path in _python_files(AIM_SDK_DIR):
+        if path in allowed:
+            continue
+        for node in ast.walk(_parse(path)):
+            name = (
+                node.id if isinstance(node, ast.Name)
+                else node.attr if isinstance(node, ast.Attribute)
+                else None
+            )
+            assert name not in MONITOR_CLASSES, f"{path.name} uses {name}"
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                names = [alias.name for alias in node.names]
+                if isinstance(node, ast.ImportFrom):
+                    names.append(node.module or "")
+                assert not any("monitors" in n.split(".") for n in names), path.name
+
+
+def test_importing_enforcement_and_decision_loads_no_engine_interceptor_or_monitor(tmp_path):
+    """In a fresh interpreter, the modules that decide allow/deny load none of stage 3."""
+    import subprocess
+    import sys
+
+    code = (
+        "import sys, aim_sdk.enforcement, aim_sdk.decision\n"
+        "loaded = sorted(m for m in sys.modules if m.startswith('aim_sdk.telemetry'))\n"
+        "print(','.join(loaded))\n"
+    )
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join(
+        filter(None, [str(AIM_SDK_DIR.parent), env.get("PYTHONPATH", "")])
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True, text=True, timeout=120, cwd=str(tmp_path), env=env,
+    )
+    assert out.returncode == 0, out.stderr
+    loaded = set(filter(None, out.stdout.strip().split(",")))
+    for module in ("event_engine", "interceptors", "monitors"):
+        assert f"aim_sdk.telemetry.{module}" not in loaded, (
+            f"importing aim_sdk.enforcement / aim_sdk.decision loads aim_sdk.telemetry.{module}"
         )

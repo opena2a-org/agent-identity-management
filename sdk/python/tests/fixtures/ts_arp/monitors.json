@@ -1,0 +1,1153 @@
+{
+  "group": "monitors",
+  "clockStartMs": 1796040000000,
+  "cases": [
+    {
+      "name": "process-new-child-and-termination",
+      "monitor": "process",
+      "options": {
+        "agentPid": 4000
+      },
+      "rules": null,
+      "initial": [
+        {
+          "pid": 1,
+          "ppid": 0,
+          "user": "agent",
+          "cpu": 0.1,
+          "mem": 0.2,
+          "command": "/sbin/launchd"
+        },
+        {
+          "pid": 4000,
+          "ppid": 1,
+          "user": "agent",
+          "cpu": 0.1,
+          "mem": 0.2,
+          "command": "python agent.py"
+        },
+        {
+          "pid": 4001,
+          "ppid": 4000,
+          "user": "agent",
+          "cpu": 0.1,
+          "mem": 0.2,
+          "command": "node worker.js"
+        }
+      ],
+      "steps": [
+        {
+          "poll": [
+            {
+              "pid": 4000,
+              "ppid": 1,
+              "user": "agent",
+              "cpu": 0.1,
+              "mem": 0.2,
+              "command": "python agent.py"
+            },
+            {
+              "pid": 4001,
+              "ppid": 4000,
+              "user": "agent",
+              "cpu": 0.1,
+              "mem": 0.2,
+              "command": "node worker.js"
+            },
+            {
+              "pid": 4002,
+              "ppid": 4000,
+              "user": "agent",
+              "cpu": 0,
+              "mem": 0,
+              "command": "sleep 10"
+            }
+          ]
+        },
+        {
+          "advanceMs": 5000
+        },
+        {
+          "poll": [
+            {
+              "pid": 4000,
+              "ppid": 1,
+              "user": "agent",
+              "cpu": 0.1,
+              "mem": 0.2,
+              "command": "python agent.py"
+            },
+            {
+              "pid": 4002,
+              "ppid": 4000,
+              "user": "agent",
+              "cpu": 0.1,
+              "mem": 0.2,
+              "command": "sleep 10"
+            }
+          ]
+        },
+        {
+          "poll": [
+            {
+              "pid": 4000,
+              "ppid": 1,
+              "user": "agent",
+              "cpu": 0.1,
+              "mem": 0.2,
+              "command": "python agent.py"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "process-descendants-breadth-first-and-strangers-ignored",
+      "monitor": "process",
+      "options": {
+        "agentPid": 4000
+      },
+      "rules": null,
+      "initial": [
+        {
+          "pid": 4000,
+          "ppid": 1,
+          "user": "agent",
+          "cpu": 0.1,
+          "mem": 0.2,
+          "command": "python agent.py"
+        }
+      ],
+      "steps": [
+        {
+          "poll": [
+            {
+              "pid": 4000,
+              "ppid": 1,
+              "user": "agent",
+              "cpu": 0.1,
+              "mem": 0.2,
+              "command": "python agent.py"
+            },
+            {
+              "pid": 4010,
+              "ppid": 4000,
+              "user": "agent",
+              "cpu": 0.1,
+              "mem": 0.2,
+              "command": "bash -c make"
+            },
+            {
+              "pid": 4011,
+              "ppid": 4010,
+              "user": "agent",
+              "cpu": 0.1,
+              "mem": 0.2,
+              "command": "make all"
+            },
+            {
+              "pid": 4012,
+              "ppid": 4000,
+              "user": "agent",
+              "cpu": 0.1,
+              "mem": 0.2,
+              "command": "git status"
+            },
+            {
+              "pid": 4013,
+              "ppid": 4011,
+              "user": "agent",
+              "cpu": 0.1,
+              "mem": 0.2,
+              "command": "cc -c main.c"
+            },
+            {
+              "pid": 5000,
+              "ppid": 1,
+              "user": "agent",
+              "cpu": 0.1,
+              "mem": 0.2,
+              "command": "/usr/bin/curl https://elsewhere"
+            },
+            {
+              "pid": 5001,
+              "ppid": 5000,
+              "user": "agent",
+              "cpu": 0.1,
+              "mem": 0.2,
+              "command": "sleep 1"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "process-suspicious-binary-reported-once-per-pid",
+      "monitor": "process",
+      "options": {
+        "agentPid": 4000
+      },
+      "rules": null,
+      "initial": [],
+      "steps": [
+        {
+          "poll": [
+            {
+              "pid": 4001,
+              "ppid": 4000,
+              "user": "agent",
+              "cpu": 0.1,
+              "mem": 0.2,
+              "command": "/usr/bin/curl -s https://example.com/x"
+            }
+          ]
+        },
+        {
+          "advanceMs": 5000
+        },
+        {
+          "poll": [
+            {
+              "pid": 4001,
+              "ppid": 4000,
+              "user": "agent",
+              "cpu": 0.1,
+              "mem": 0.2,
+              "command": "/usr/bin/curl -s https://example.com/x"
+            }
+          ]
+        },
+        {
+          "poll": []
+        },
+        {
+          "poll": [
+            {
+              "pid": 4001,
+              "ppid": 4000,
+              "user": "agent",
+              "cpu": 0.1,
+              "mem": 0.2,
+              "command": "/usr/bin/curl -s https://example.com/y"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "process-versioned-and-cased-binaries",
+      "monitor": "process",
+      "options": {
+        "agentPid": 4000
+      },
+      "rules": [],
+      "initial": [],
+      "steps": [
+        {
+          "poll": [
+            {
+              "pid": 4001,
+              "ppid": 4000,
+              "user": "agent",
+              "cpu": 0.1,
+              "mem": 0.2,
+              "command": "/opt/bin/Python script.py"
+            },
+            {
+              "pid": 4002,
+              "ppid": 4000,
+              "user": "agent",
+              "cpu": 0.1,
+              "mem": 0.2,
+              "command": "python3.12 -m http.server"
+            },
+            {
+              "pid": 4003,
+              "ppid": 4000,
+              "user": "agent",
+              "cpu": 0.1,
+              "mem": 0.2,
+              "command": "perl5.34 -e 1"
+            },
+            {
+              "pid": 4004,
+              "ppid": 4000,
+              "user": "agent",
+              "cpu": 0.1,
+              "mem": 0.2,
+              "command": "python3-config --cflags"
+            },
+            {
+              "pid": 4005,
+              "ppid": 4000,
+              "user": "agent",
+              "cpu": 0.1,
+              "mem": 0.2,
+              "command": "/usr/sbin/sshd -D"
+            },
+            {
+              "pid": 4006,
+              "ppid": 4000,
+              "user": "agent",
+              "cpu": 0.1,
+              "mem": 0.2,
+              "command": "ncdu /"
+            },
+            {
+              "pid": 4007,
+              "ppid": 4000,
+              "user": "agent",
+              "cpu": 0.1,
+              "mem": 0.2,
+              "command": "NC -l 9000"
+            },
+            {
+              "pid": 4008,
+              "ppid": 4000,
+              "user": "agent",
+              "cpu": 0.1,
+              "mem": 0.2,
+              "command": "base64 -d payload"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "process-high-cpu-episodes",
+      "monitor": "process",
+      "options": {
+        "agentPid": 4000
+      },
+      "rules": [],
+      "initial": [
+        {
+          "pid": 4001,
+          "ppid": 4000,
+          "user": "agent",
+          "cpu": 0.1,
+          "mem": 0.2,
+          "command": "node busy.js"
+        }
+      ],
+      "steps": [
+        {
+          "poll": [
+            {
+              "pid": 4001,
+              "ppid": 4000,
+              "user": "agent",
+              "cpu": 95.5,
+              "mem": 0.2,
+              "command": "node busy.js"
+            }
+          ]
+        },
+        {
+          "poll": [
+            {
+              "pid": 4001,
+              "ppid": 4000,
+              "user": "agent",
+              "cpu": 97,
+              "mem": 0.2,
+              "command": "node busy.js"
+            }
+          ]
+        },
+        {
+          "poll": [
+            {
+              "pid": 4001,
+              "ppid": 4000,
+              "user": "agent",
+              "cpu": 90,
+              "mem": 0.2,
+              "command": "node busy.js"
+            }
+          ]
+        },
+        {
+          "poll": [
+            {
+              "pid": 4001,
+              "ppid": 4000,
+              "user": "agent",
+              "cpu": 99.9,
+              "mem": 12.25,
+              "command": "node busy.js"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "process-long-command-is-truncated-in-descriptions",
+      "monitor": "process",
+      "options": {
+        "agentPid": 4000
+      },
+      "rules": [],
+      "initial": [],
+      "steps": [
+        {
+          "poll": [
+            {
+              "pid": 4001,
+              "ppid": 4000,
+              "user": "agent",
+              "cpu": 93,
+              "mem": 0.2,
+              "command": "node xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "process-ps-failure-skips-the-poll",
+      "monitor": "process",
+      "options": {
+        "agentPid": 4000
+      },
+      "rules": null,
+      "initial": null,
+      "steps": [
+        {
+          "poll": null
+        },
+        {
+          "poll": [
+            {
+              "pid": 4001,
+              "ppid": 4000,
+              "user": "agent",
+              "cpu": 0.1,
+              "mem": 0.2,
+              "command": "wget http://example.com/a"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "network-suspicious-host-every-poll",
+      "monitor": "network",
+      "options": {},
+      "rules": null,
+      "initial": [],
+      "steps": [
+        {
+          "poll": [
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "abc.webhook.site",
+              "remotePort": 443,
+              "state": "ESTABLISHED",
+              "pid": 777
+            }
+          ]
+        },
+        {
+          "poll": [
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50022,
+              "remoteAddr": "10.1.1.1",
+              "remotePort": 22,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "abc.webhook.site",
+              "remotePort": 443,
+              "state": "ESTABLISHED",
+              "pid": 777
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "network-new-destinations-against-allowed-hosts",
+      "monitor": "network",
+      "options": {
+        "allowedHosts": [
+          "example.com"
+        ]
+      },
+      "rules": null,
+      "initial": [
+        {
+          "protocol": "tcp",
+          "localAddr": "10.0.0.2",
+          "localPort": 50443,
+          "remoteAddr": "93.184.216.34",
+          "remotePort": 443,
+          "state": "ESTABLISHED"
+        }
+      ],
+      "steps": [
+        {
+          "poll": [
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "93.184.216.34",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "api.example.com",
+              "remotePort": 443,
+              "state": "ESTABLISHED",
+              "pid": 12
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50080,
+              "remoteAddr": "example.com",
+              "remotePort": 80,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "badexample.com",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "udp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50022,
+              "remoteAddr": "10.0.0.5",
+              "remotePort": 22,
+              "state": "ESTABLISHED"
+            }
+          ]
+        },
+        {
+          "poll": [
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "api.example.com",
+              "remotePort": 443,
+              "state": "ESTABLISHED",
+              "pid": 12
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50022,
+              "remoteAddr": "10.0.0.5",
+              "remotePort": 22,
+              "state": "ESTABLISHED"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "network-no-allowed-hosts-means-all-allowed",
+      "monitor": "network",
+      "options": {},
+      "rules": null,
+      "initial": [],
+      "steps": [
+        {
+          "poll": [
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50432,
+              "remoteAddr": "10.0.0.5",
+              "remotePort": 5432,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50080,
+              "remoteAddr": "fe80::1",
+              "remotePort": 8080,
+              "state": "ESTABLISHED"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "network-burst-against-rolling-average",
+      "monitor": "network",
+      "options": {},
+      "rules": null,
+      "initial": [],
+      "steps": [
+        {
+          "poll": [
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            }
+          ]
+        },
+        {
+          "advanceMs": 61000
+        },
+        {
+          "poll": [
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            }
+          ]
+        },
+        {
+          "advanceMs": 61000
+        },
+        {
+          "poll": [
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            }
+          ]
+        },
+        {
+          "advanceMs": 61000
+        },
+        {
+          "poll": [
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "network-burst-rounds-like-math-round",
+      "monitor": "network",
+      "options": {
+        "burstThreshold": 3
+      },
+      "rules": [],
+      "initial": [],
+      "steps": [
+        {
+          "poll": [
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            }
+          ]
+        },
+        {
+          "advanceMs": 61000
+        },
+        {
+          "poll": [
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            }
+          ]
+        },
+        {
+          "advanceMs": 61000
+        },
+        {
+          "poll": [
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            }
+          ]
+        },
+        {
+          "advanceMs": 61000
+        },
+        {
+          "poll": [
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "network-connections-accumulate-within-the-window",
+      "monitor": "network",
+      "options": {
+        "burstThreshold": 2
+      },
+      "rules": [],
+      "initial": [],
+      "steps": [
+        {
+          "poll": [
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            }
+          ]
+        },
+        {
+          "advanceMs": 10000
+        },
+        {
+          "poll": [
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            }
+          ]
+        },
+        {
+          "advanceMs": 10000
+        },
+        {
+          "poll": [
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            }
+          ]
+        },
+        {
+          "advanceMs": 10000
+        },
+        {
+          "poll": [
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            },
+            {
+              "protocol": "tcp",
+              "localAddr": "10.0.0.2",
+              "localPort": 50443,
+              "remoteAddr": "1.2.3.4",
+              "remotePort": 443,
+              "state": "ESTABLISHED"
+            }
+          ]
+        },
+        {
+          "advanceMs": 45000
+        },
+        {
+          "poll": []
+        }
+      ]
+    },
+    {
+      "name": "filesystem-sensitive-path",
+      "monitor": "filesystem",
+      "options": {
+        "watchPaths": [
+          "/work"
+        ]
+      },
+      "rules": null,
+      "steps": [
+        {
+          "fsEvent": {
+            "eventType": "change",
+            "filename": ".ssh/id_rsa",
+            "basePath": "/work"
+          }
+        },
+        {
+          "fsEvent": {
+            "eventType": "rename",
+            "filename": "config/.env",
+            "basePath": "/work"
+          }
+        },
+        {
+          "fsEvent": {
+            "eventType": "change",
+            "filename": "notes.txt",
+            "basePath": "/home/u/.aws"
+          }
+        }
+      ]
+    },
+    {
+      "name": "filesystem-debounce-by-type-and-name",
+      "monitor": "filesystem",
+      "options": {
+        "watchPaths": [
+          "/work"
+        ]
+      },
+      "rules": null,
+      "steps": [
+        {
+          "fsEvent": {
+            "eventType": "rename",
+            "filename": "a.txt",
+            "basePath": "/work"
+          }
+        },
+        {
+          "fsEvent": {
+            "eventType": "rename",
+            "filename": "a.txt",
+            "basePath": "/work"
+          }
+        },
+        {
+          "fsEvent": {
+            "eventType": "change",
+            "filename": "a.txt",
+            "basePath": "/work"
+          }
+        },
+        {
+          "fsEvent": {
+            "eventType": "rename",
+            "filename": "b.txt",
+            "basePath": "/work"
+          }
+        }
+      ]
+    },
+    {
+      "name": "filesystem-allowed-paths",
+      "monitor": "filesystem",
+      "options": {
+        "watchPaths": [
+          "/work"
+        ],
+        "allowedPaths": [
+          "/work/src"
+        ]
+      },
+      "rules": null,
+      "steps": [
+        {
+          "fsEvent": {
+            "eventType": "rename",
+            "filename": "docs/a.md",
+            "basePath": "/work"
+          }
+        },
+        {
+          "fsEvent": {
+            "eventType": "rename",
+            "filename": "src/a.ts",
+            "basePath": "/work"
+          }
+        },
+        {
+          "fsEvent": {
+            "eventType": "change",
+            "filename": "src/b.ts",
+            "basePath": "/work"
+          }
+        },
+        {
+          "fsEvent": {
+            "eventType": "change",
+            "filename": "src/.npmrc",
+            "basePath": "/work"
+          }
+        }
+      ]
+    },
+    {
+      "name": "filesystem-change-without-allowed-paths-is-quiet",
+      "monitor": "filesystem",
+      "options": {
+        "watchPaths": [
+          "/work"
+        ]
+      },
+      "rules": null,
+      "steps": [
+        {
+          "fsEvent": {
+            "eventType": "change",
+            "filename": "main.py",
+            "basePath": "/work"
+          }
+        }
+      ]
+    }
+  ]
+}
