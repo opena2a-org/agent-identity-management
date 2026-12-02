@@ -188,6 +188,7 @@ export type {
 } from './telemetry/signature';
 export type { SignatureTelemetryConfig } from './types';
 
+import * as os from 'os';
 import * as path from 'path';
 import type { ARPConfig, ARPEvent, EnforcementResult, IntelligenceStatus, Monitor } from './types';
 import { EventEngine } from './engine/event-engine';
@@ -342,7 +343,11 @@ export class AgentRuntimeProtection {
       this.monitors.push(new NetworkMonitor(this.engine, mc?.network?.intervalMs, mc?.network?.allowedHosts));
     }
     if (mc?.filesystem?.enabled !== false) {
-      this.monitors.push(new FilesystemMonitor(this.engine, mc?.filesystem?.watchPaths, mc?.filesystem?.allowedPaths));
+      // ARP's own appends to events.jsonl and enforcement.jsonl, in its data dir and
+      // (when the runtime twin is on) the twin's log dir, are not filesystem events.
+      const excludeDirs = [dataDir];
+      if (this.runtimeTwin) excludeDirs.push(path.join(os.homedir(), '.opena2a', 'arp'));
+      this.monitors.push(new FilesystemMonitor(this.engine, mc?.filesystem?.watchPaths, mc?.filesystem?.allowedPaths, excludeDirs));
     }
 
     // Create interceptors (application-level hooks — zero latency, 100% accuracy)
