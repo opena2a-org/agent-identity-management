@@ -7,6 +7,17 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed: ARP's filesystem monitor ignores ARP's own appends to its logs (#1044)
+
+- `FilesystemMonitor` takes a fourth argument, directories to exclude. `AgentRuntimeProtection` passes its data dir
+  and, when the runtime twin is on, the twin's log dir (`~/.opena2a/arp`). In those directories only an append of
+  whole JSON lines to `events.jsonl` or `enforcement.jsonl`, and the creation of the not-yet-existing directories on
+  the way to them, are left out. A deletion, truncation, overwrite, replacement or non-JSON write of either log is
+  reported as a `violation` (`data.tamper` names which); a rename, and any other file under the directory, is
+  reported as before. A directory is matched as given and with symlinks resolved.
+- With a `PromptInterceptor` running, a run records PI-001 and DE-001 and no filesystem event for ARP's own log
+  writes. Tests: `tests/arp/monitors/filesystem-monitor.test.ts`.
+
 ### Fixed: the ARP proxy scans every user and tool message of an `openai-api` request, and refuses one it cannot read
 
 - `openai-api` request inspection scanned only `user` messages whose `content` was a string, so with
