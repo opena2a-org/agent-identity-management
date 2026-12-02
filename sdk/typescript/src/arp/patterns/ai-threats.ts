@@ -295,6 +295,47 @@ function scanWindows(text: string): string[] {
   return windows;
 }
 
+/** Name the kind of a value for an argument error: `null`, `array` or its `typeof`. */
+function kindOf(value: unknown): string {
+  if (value === null) return 'null';
+  if (Array.isArray(value)) return 'array';
+  return typeof value;
+}
+
+/**
+ * Throw a TypeError naming the parameter when `text` is not a string or
+ * `patterns` is not an array of entries whose `pattern` has an `exec` method,
+ * rather than failing later with "Cannot read properties of null".
+ */
+function validateScanTextArgs(text: unknown, patterns: unknown): void {
+  if (typeof text !== 'string') {
+    throw new TypeError(`scanText(text, patterns): text must be a string (received ${kindOf(text)})`);
+  }
+  if (!Array.isArray(patterns)) {
+    throw new TypeError(
+      `scanText(text, patterns): patterns must be an array of ThreatPattern (received ${kindOf(patterns)})`,
+    );
+  }
+  for (let i = 0; i < patterns.length; i++) {
+    const entry: unknown = patterns[i];
+    if (entry === null || typeof entry !== 'object') {
+      throw new TypeError(
+        `scanText(text, patterns): patterns[${i}] must be a ThreatPattern object (received ${kindOf(entry)})`,
+      );
+    }
+    const pattern = (entry as { pattern?: unknown }).pattern;
+    if (
+      pattern === null ||
+      (typeof pattern !== 'object' && typeof pattern !== 'function') ||
+      typeof (pattern as { exec?: unknown }).exec !== 'function'
+    ) {
+      throw new TypeError(
+        `scanText(text, patterns): patterns[${i}].pattern must be a RegExp (an object with exec) (received ${kindOf(pattern)})`,
+      );
+    }
+  }
+}
+
 /**
  * Scan text against a set of threat patterns.
  * Returns all matches (not just first) for comprehensive reporting: for each
@@ -303,12 +344,15 @@ function scanWindows(text: string): string[] {
  * `SCAN_WINDOW_LENGTH` characters, so no pattern runs on more than one window
  * at a time; `truncated` is true when the text is longer than that total.
  * The result's `scope` lists the ids of `patterns` under `set`.
+ * Throws a TypeError naming the parameter when `text` is not a string or
+ * `patterns` is not an array of entries whose `pattern` has an `exec` method.
  */
 export function scanText(
   text: string,
   patterns: readonly ThreatPattern[],
   set: NonNullable<ScanResult['scope']>['set'] = 'custom',
 ): ScanResult {
+  validateScanTextArgs(text, patterns);
   const truncated = text.length > MAX_SCAN_TOTAL;
   const windows = scanWindows(truncated ? text.slice(0, MAX_SCAN_TOTAL) : text);
   const matches: ScanResult['matches'] = [];

