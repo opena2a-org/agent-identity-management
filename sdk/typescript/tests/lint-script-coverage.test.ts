@@ -47,8 +47,20 @@ function parseLintScript(script: string): { targets: string[]; extensions: strin
 }
 
 function listTsFiles(dir: string, out: string[] = []): string[] {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch (error) {
+    // A test running alongside this one (engines-node-require-esm.test.ts)
+    // builds into a temporary .engines-build-* directory in the package and
+    // removes it; one removed between listing and reading has no files.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return out;
+    throw error;
+  }
+  for (const entry of entries) {
     if (entry.name === 'node_modules' || entry.name === '.git') continue;
+    // That test's temporary build output (gitignored), never a lint target.
+    if (entry.isDirectory() && entry.name.startsWith('.engines-build-')) continue;
     const p = path.join(dir, entry.name);
     if (entry.isDirectory()) listTsFiles(p, out);
     else if (entry.name.endsWith('.ts')) out.push(p);

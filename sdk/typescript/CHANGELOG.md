@@ -7,6 +7,15 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed: `init` and `aim-arp --help` name the API call that mints a bootstrap token, not a dashboard screen
+
+- `npx @opena2a/aim-sdk init --help`, its errors for a missing token, a value that is not a bootstrap token and a
+  refused token, and the `init` line of `aim-arp --help` pointed to an onboarding screen in the dashboard. The
+  dashboard has no screen that mints a token. They now say that a signed-in member, manager or admin mints one with
+  `POST /api/v1/onboarding/bootstrap-tokens`. Tests: `src/cli/init.test.ts`.
+- `tests/lint-script-coverage.test.ts` no longer fails when `tests/engines-node-require-esm.test.ts`, running
+  alongside it, removes its temporary `.engines-build-*` directory while the package is being listed.
+
 ### Fixed: `A2AClient.evaluatePolicy` sends the request the server reads (#652)
 
 - `POST /api/v1/a2a/policies/evaluate` reads `event`, `clientAgentId`, `remoteAgentId` and `skillId`.

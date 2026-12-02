@@ -1,6 +1,7 @@
 """
-`aim-sdk init` registers a first agent with the bootstrap token minted on the
-dashboard's onboarding screen: it generates the Ed25519 key pair locally,
+`aim-sdk init` registers a first agent with the bootstrap token a signed-in
+member, manager or admin mints with POST /api/v1/onboarding/bootstrap-tokens:
+it generates the Ed25519 key pair locally,
 posts only the public key to POST /api/v1/onboarding/bootstrap-tokens/exchange
 with the token in the X-AIM-Bootstrap-Token header, saves the credentials to
 ~/.aim/agents/<name>.json with 0600 permissions and prints the dashboard URL.
@@ -328,8 +329,8 @@ def test_existing_credentials_are_kept_and_the_token_is_not_spent(fake_server, a
 # --- server refusals -----------------------------------------------------------
 
 @pytest.mark.parametrize("code,message", [
-    ("bootstrap_token_used", "The bootstrap token has already registered an agent. Generate a new one from the onboarding screen."),
-    ("bootstrap_token_expired", "The bootstrap token has expired. Generate a new one from the onboarding screen."),
+    ("bootstrap_token_used", "The bootstrap token has already registered an agent. A signed-in member, manager or admin mints a new one with POST /api/v1/onboarding/bootstrap-tokens."),
+    ("bootstrap_token_expired", "The bootstrap token has expired. A signed-in member, manager or admin mints a new one with POST /api/v1/onboarding/bootstrap-tokens."),
 ])
 def test_refused_token_prints_the_server_reason_and_saves_nothing(fake_server, agents_dir, capsys, code, message):
     server = fake_server(lambda r: (401, {"error": message, "code": code}, None))
@@ -471,6 +472,8 @@ def test_help_documents_the_environment_variable(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert cli.BOOTSTRAP_TOKEN_ENV in out
     assert "--url" in out and "--name" in out
+    assert "POST /api/v1/onboarding/bootstrap-tokens" in out
+    assert "onboarding screen" not in out
 
 
 # --- the exchange answer: fields are checked, server text is one plain line ------

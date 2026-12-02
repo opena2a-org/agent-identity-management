@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed: `aim-sdk init` names the API call that mints a bootstrap token, not a dashboard screen
+
+- `aim-sdk init --help` and `init`'s errors for a missing token, a value that is not a bootstrap token and a `401`
+  with no reason pointed to an onboarding screen in the AIM dashboard. The dashboard has no screen that mints a
+  token. They now say that a signed-in member, manager or admin mints one with
+  `POST /api/v1/onboarding/bootstrap-tokens`. Tests: `tests/test_cli_init_bootstrap_token.py`.
+
 ### Added: the ARP drift suite, holding the engine and interceptors to the TypeScript reference (stage 3 of #441, third slice)
 
 - `tests/test_arp_drift.py` replays 69 reference cases through `EventEngine`, `CorrelationEngine` and the process,

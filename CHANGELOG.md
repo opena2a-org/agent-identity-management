@@ -11,6 +11,17 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Fixed: a bootstrap token refusal names the API call that mints a new token, not a dashboard screen
+
+- The exchange's `401` refusals (`bootstrap_token_invalid`, `bootstrap_token_expired`, `bootstrap_token_used`,
+  `bootstrap_token_revoked`) and its `400` `bootstrap_token_in_url` said to generate a new token from the onboarding
+  screen. The dashboard has no screen that mints one. They now say that a signed-in member, manager or admin mints a
+  new one with `POST /api/v1/onboarding/bootstrap-tokens`.
+- An agent registered through a bootstrap token with no description is described as "Registered with a bootstrap
+  token from POST /api/v1/onboarding/bootstrap-tokens", not "Registered from the onboarding screen".
+- Tests: `TestBootstrapTokenHandler_ExpiredTokenIsRefused` and
+  `TestBootstrapTokenHandler_TokenInTheQueryStringIsRefusedAndRevoked` in `bootstrap_token_handler_test.go`.
+
 ### Added: a registration is verified on a signed challenge when the agent holds its own key, in monitoring mode
 
 - `POST /api/v1/agents/registration-challenges` answers a challenge id and a 32-byte challenge in base64, valid for

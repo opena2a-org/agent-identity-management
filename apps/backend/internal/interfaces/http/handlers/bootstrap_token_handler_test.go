@@ -313,6 +313,17 @@ func TestBootstrapTokenHandler_ExpiredTokenIsRefused(t *testing.T) {
 	status, body, _ := rig.do(t, exchangeRequest(t, minted.Token, nil))
 	assert.Equal(t, fiber.StatusUnauthorized, status)
 	assert.Equal(t, "bootstrap_token_expired", body["code"])
+	assertNamesTheMintCall(t, body["error"])
+}
+
+// assertNamesTheMintCall checks that a refusal tells the caller how to get a
+// new token: the API call that mints one, not a dashboard screen that does not.
+func assertNamesTheMintCall(t *testing.T, message interface{}) {
+	t.Helper()
+	text, _ := message.(string)
+	assert.Contains(t, text, "POST /api/v1/onboarding/bootstrap-tokens")
+	assert.Contains(t, text, "signed-in member, manager or admin")
+	assert.NotContains(t, text, "onboarding screen")
 }
 
 func TestBootstrapTokenHandler_TokenInTheQueryStringIsRefusedAndRevoked(t *testing.T) {
@@ -327,6 +338,7 @@ func TestBootstrapTokenHandler_TokenInTheQueryStringIsRefusedAndRevoked(t *testi
 			assert.Equal(t, fiber.StatusBadRequest, status)
 			assert.Equal(t, "bootstrap_token_in_url", body["code"])
 			assert.NotContains(t, body["error"], minted.Token)
+			assertNamesTheMintCall(t, body["error"])
 
 			// The exposed token no longer works, even from the header.
 			status, body, _ = rig.do(t, exchangeRequest(t, minted.Token, nil))

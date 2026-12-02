@@ -353,6 +353,8 @@ describe('refusals before any request', () => {
     expect(await runInit(['--url', baseUrl], deps({}))).toBe(1);
     expect(errLines.join('\n')).toContain('AIM_BOOTSTRAP_TOKEN=<token> npx @opena2a/aim-sdk init');
     expect(seen).toHaveLength(0);
+    expect(errLines.join('\n')).toContain('POST /api/v1/onboarding/bootstrap-tokens');
+    expect(errLines.join('\n')).not.toContain('onboarding screen');
   });
 
   it('a value that is not a bootstrap token is refused and not printed', async () => {
@@ -668,6 +670,9 @@ describe('the shipped bin dispatches init', () => {
     log.length = 0;
     expect(await runAimArp(['help'])).toBe(0);
     expect(log.join('\n')).toContain('npx @opena2a/aim-sdk init');
+    // Both name the API call that mints a token, not a dashboard screen.
+    expect(log.join('\n')).toContain('POST /api/v1/onboarding/bootstrap-tokens');
+    expect(log.join('\n')).not.toContain('onboarding screen');
   });
 });
 
