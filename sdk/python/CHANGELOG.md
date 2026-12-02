@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added: the ARP process, network and filesystem monitors (stage 3 of #441, fourth slice)
+
+- `aim_sdk.telemetry.monitors` ports the TypeScript ARP monitors (`sdk/typescript/src/arp/monitors`):
+  `ProcessMonitor` (the agent's child processes from one `ps` call per poll: new and terminated children,
+  suspicious binaries, matched case-insensitively and with a version suffix, children running as root, high CPU,
+  each reported once per pid), `NetworkMonitor` (established connections from `lsof`, `ss`, `/proc/net/tcp` or
+  `netstat`: suspicious hosts, new destinations outside `allowed_hosts`, bursts against the rolling per-minute
+  average) and `FilesystemMonitor` (a polled scan of the watched directories: sensitive paths, changes outside
+  `allowed_paths`, files created, deleted or renamed). Each emits the events of the TS monitor of the same name.
+  Importing the module starts nothing, and nothing in the SDK starts a monitor; `start()` polls on a daemon thread
+  until `stop()`. Module-level imports are stdlib only.
+- The drift suite gains a `monitors` group: 17 cases produced by running the TS monitors
+  (`tests/fixtures/ts_arp/monitors.json`, `monitors.expected.json`), replayed through the Python monitors, and
+  the TS monitors' constant lists and limits are compared with the Python ones.
+- `tests/test_arp_telemetry_seam_isolation.py` checks that nothing in the SDK names a monitor, that the module is
+  stdlib-only, and that importing `aim_sdk.enforcement` and `aim_sdk.decision` in a fresh interpreter loads none of
+  `event_engine`, `interceptors` and `monitors`. Unit tests: `tests/test_arp_monitors.py`.
+- Not ported yet: the runtime twin (L1), the coordinator (L2), the skill-capability and heartbeat monitors, the
+  AI-layer interceptors, and the TS process monitor's `sustain()` of a finding that persists.
+
 ### Fixed: `aim-sdk init` names the API call that mints a bootstrap token, not a dashboard screen
 
 - `aim-sdk init --help` and `init`'s errors for a missing token, a value that is not a bootstrap token and a `401`

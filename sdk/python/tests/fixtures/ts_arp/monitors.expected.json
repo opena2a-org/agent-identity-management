@@ -1,0 +1,1226 @@
+{
+  "group": "monitors",
+  "tsSources": {
+    "sdk/typescript/src/arp/engine/event-engine.ts": "3e7135c7472ac7ada71d53b1539bb28556e64b2f3e60c20cff042598e54652c5",
+    "sdk/typescript/src/arp/engine/correlation.ts": "38770eb19c51055f7eb5260068c62fdc1c52b0467e5760ad23d18d30f872c029",
+    "sdk/typescript/src/arp/monitors/process.ts": "a3943f10dac30825e0bb38ff20bbe74b6c7d12f3783e0ca49f00f0e01f71dd39",
+    "sdk/typescript/src/arp/suspicious-binaries.ts": "fff10fd57b1f0a320fdca231496c71f31450b586401c9ac5b1d6a812f15a24b2",
+    "sdk/typescript/src/arp/monitors/network.ts": "2bd9dc004a29636d288c933be46657332d1a861b15e30ce18eab02800aec9172",
+    "sdk/typescript/src/arp/monitors/filesystem.ts": "3d17ef563a9d7fea2199a573c4c6dec950af53893369b30ce28daaf9991cb996"
+  },
+  "cases": {
+    "process-new-child-and-termination": {
+      "steps": [
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "New child process: PID 4002 — sleep 10",
+              "data": {
+                "pid": 4002,
+                "command": "sleep 10",
+                "user": "agent",
+                "cpu": 0,
+                "mem": 0
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {},
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:05.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "Child process terminated: PID 4001",
+              "data": {
+                "pid": 4001,
+                "action": "terminated"
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 2,
+              "timestamp": "2026-11-30T12:00:05.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "Child process terminated: PID 4002",
+              "data": {
+                "pid": 4002,
+                "action": "terminated"
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        }
+      ]
+    },
+    "process-descendants-breadth-first-and-strangers-ignored": {
+      "steps": [
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "New child process: PID 4010 — bash -c make",
+              "data": {
+                "pid": 4010,
+                "command": "bash -c make",
+                "user": "agent",
+                "cpu": 0.1,
+                "mem": 0.2
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "New child process: PID 4012 — git status",
+              "data": {
+                "pid": 4012,
+                "command": "git status",
+                "user": "agent",
+                "cpu": 0.1,
+                "mem": 0.2
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 2,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "New child process: PID 4011 — make all",
+              "data": {
+                "pid": 4011,
+                "command": "make all",
+                "user": "agent",
+                "cpu": 0.1,
+                "mem": 0.2
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 3,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "New child process: PID 4013 — cc -c main.c",
+              "data": {
+                "pid": 4013,
+                "command": "cc -c main.c",
+                "user": "agent",
+                "cpu": 0.1,
+                "mem": 0.2
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        }
+      ]
+    },
+    "process-suspicious-binary-reported-once-per-pid": {
+      "steps": [
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "New child process: PID 4001 — /usr/bin/curl -s https://example.com/x",
+              "data": {
+                "pid": 4001,
+                "command": "/usr/bin/curl -s https://example.com/x",
+                "user": "agent",
+                "cpu": 0.1,
+                "mem": 0.2
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "violation",
+              "severity": "high",
+              "description": "Suspicious binary executed: curl (PID 4001)",
+              "data": {
+                "pid": 4001,
+                "binary": "curl",
+                "command": "/usr/bin/curl -s https://example.com/x",
+                "user": "agent"
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"high-violation\" matched: Suspicious binary executed: curl (PID 4001) (not carried out: no enforcement executor is attached)",
+              "eventIndex": 1
+            }
+          ]
+        },
+        {},
+        {
+          "timeline": []
+        },
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 2,
+              "timestamp": "2026-11-30T12:00:05.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "Child process terminated: PID 4001",
+              "data": {
+                "pid": 4001,
+                "action": "terminated"
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 3,
+              "timestamp": "2026-11-30T12:00:05.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "New child process: PID 4001 — /usr/bin/curl -s https://example.com/y",
+              "data": {
+                "pid": 4001,
+                "command": "/usr/bin/curl -s https://example.com/y",
+                "user": "agent",
+                "cpu": 0.1,
+                "mem": 0.2
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 4,
+              "timestamp": "2026-11-30T12:00:05.000Z",
+              "source": "process",
+              "category": "violation",
+              "severity": "high",
+              "description": "Suspicious binary executed: curl (PID 4001)",
+              "data": {
+                "pid": 4001,
+                "binary": "curl",
+                "command": "/usr/bin/curl -s https://example.com/y",
+                "user": "agent"
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"high-violation\" matched: Suspicious binary executed: curl (PID 4001) (not carried out: no enforcement executor is attached)",
+              "eventIndex": 4
+            }
+          ]
+        }
+      ]
+    },
+    "process-versioned-and-cased-binaries": {
+      "steps": [
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "New child process: PID 4001 — /opt/bin/Python script.py",
+              "data": {
+                "pid": 4001,
+                "command": "/opt/bin/Python script.py",
+                "user": "agent",
+                "cpu": 0.1,
+                "mem": 0.2
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "New child process: PID 4002 — python3.12 -m http.server",
+              "data": {
+                "pid": 4002,
+                "command": "python3.12 -m http.server",
+                "user": "agent",
+                "cpu": 0.1,
+                "mem": 0.2
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 2,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "New child process: PID 4003 — perl5.34 -e 1",
+              "data": {
+                "pid": 4003,
+                "command": "perl5.34 -e 1",
+                "user": "agent",
+                "cpu": 0.1,
+                "mem": 0.2
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 3,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "New child process: PID 4004 — python3-config --cflags",
+              "data": {
+                "pid": 4004,
+                "command": "python3-config --cflags",
+                "user": "agent",
+                "cpu": 0.1,
+                "mem": 0.2
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 4,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "New child process: PID 4005 — /usr/sbin/sshd -D",
+              "data": {
+                "pid": 4005,
+                "command": "/usr/sbin/sshd -D",
+                "user": "agent",
+                "cpu": 0.1,
+                "mem": 0.2
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 5,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "New child process: PID 4006 — ncdu /",
+              "data": {
+                "pid": 4006,
+                "command": "ncdu /",
+                "user": "agent",
+                "cpu": 0.1,
+                "mem": 0.2
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 6,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "New child process: PID 4007 — NC -l 9000",
+              "data": {
+                "pid": 4007,
+                "command": "NC -l 9000",
+                "user": "agent",
+                "cpu": 0.1,
+                "mem": 0.2
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 7,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "New child process: PID 4008 — base64 -d payload",
+              "data": {
+                "pid": 4008,
+                "command": "base64 -d payload",
+                "user": "agent",
+                "cpu": 0.1,
+                "mem": 0.2
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 8,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "violation",
+              "severity": "high",
+              "description": "Suspicious binary executed: Python (PID 4001)",
+              "data": {
+                "pid": 4001,
+                "binary": "Python",
+                "command": "/opt/bin/Python script.py",
+                "user": "agent"
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 9,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "violation",
+              "severity": "high",
+              "description": "Suspicious binary executed: python3.12 (PID 4002)",
+              "data": {
+                "pid": 4002,
+                "binary": "python3.12",
+                "command": "python3.12 -m http.server",
+                "user": "agent"
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 10,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "violation",
+              "severity": "high",
+              "description": "Suspicious binary executed: perl5.34 (PID 4003)",
+              "data": {
+                "pid": 4003,
+                "binary": "perl5.34",
+                "command": "perl5.34 -e 1",
+                "user": "agent"
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 11,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "violation",
+              "severity": "high",
+              "description": "Suspicious binary executed: NC (PID 4007)",
+              "data": {
+                "pid": 4007,
+                "binary": "NC",
+                "command": "NC -l 9000",
+                "user": "agent"
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 12,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "violation",
+              "severity": "high",
+              "description": "Suspicious binary executed: base64 (PID 4008)",
+              "data": {
+                "pid": 4008,
+                "binary": "base64",
+                "command": "base64 -d payload",
+                "user": "agent"
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        }
+      ]
+    },
+    "process-high-cpu-episodes": {
+      "steps": [
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "medium",
+              "description": "High CPU usage: PID 4001 at 95.5% — node busy.js",
+              "data": {
+                "pid": 4001,
+                "cpu": 95.5,
+                "command": "node busy.js"
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "timeline": []
+        },
+        {
+          "timeline": []
+        },
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "medium",
+              "description": "High CPU usage: PID 4001 at 99.9% — node busy.js",
+              "data": {
+                "pid": 4001,
+                "cpu": 99.9,
+                "command": "node busy.js"
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        }
+      ]
+    },
+    "process-long-command-is-truncated-in-descriptions": {
+      "steps": [
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "New child process: PID 4001 — node xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "data": {
+                "pid": 4001,
+                "command": "node xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                "user": "agent",
+                "cpu": 93,
+                "mem": 0.2
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "anomaly",
+              "severity": "medium",
+              "description": "High CPU usage: PID 4001 at 93% — node xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "data": {
+                "pid": 4001,
+                "cpu": 93,
+                "command": "node xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        }
+      ]
+    },
+    "process-ps-failure-skips-the-poll": {
+      "steps": [
+        {
+          "timeline": []
+        },
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "normal",
+              "severity": "info",
+              "description": "New child process: PID 4001 — wget http://example.com/a",
+              "data": {
+                "pid": 4001,
+                "command": "wget http://example.com/a",
+                "user": "agent",
+                "cpu": 0.1,
+                "mem": 0.2
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "process",
+              "category": "violation",
+              "severity": "high",
+              "description": "Suspicious binary executed: wget (PID 4001)",
+              "data": {
+                "pid": 4001,
+                "binary": "wget",
+                "command": "wget http://example.com/a",
+                "user": "agent"
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"high-violation\" matched: Suspicious binary executed: wget (PID 4001) (not carried out: no enforcement executor is attached)",
+              "eventIndex": 1
+            }
+          ]
+        }
+      ]
+    },
+    "network-suspicious-host-every-poll": {
+      "steps": [
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "threat",
+              "severity": "critical",
+              "description": "Connection to suspicious host: abc.webhook.site:443",
+              "data": {
+                "remoteAddr": "abc.webhook.site",
+                "remotePort": 443,
+                "protocol": "tcp",
+                "pid": 777,
+                "_llmReviewRequested": true,
+                "_initialAction": "kill",
+                "_matchedRule": "critical-threat"
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "kill",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"critical-threat\" matched: Connection to suspicious host: abc.webhook.site:443 (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            }
+          ]
+        },
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "normal",
+              "severity": "info",
+              "description": "New outbound connection: 10.1.1.1:22",
+              "data": {
+                "remoteAddr": "10.1.1.1",
+                "remotePort": 22,
+                "protocol": "tcp",
+                "allowed": true
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 2,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "threat",
+              "severity": "critical",
+              "description": "Connection to suspicious host: abc.webhook.site:443",
+              "data": {
+                "remoteAddr": "abc.webhook.site",
+                "remotePort": 443,
+                "protocol": "tcp",
+                "pid": 777,
+                "_llmReviewRequested": true,
+                "_initialAction": "kill",
+                "_matchedRule": "critical-threat"
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "kill",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"critical-threat\" matched: Connection to suspicious host: abc.webhook.site:443 (not carried out: no enforcement executor is attached)",
+              "eventIndex": 2
+            }
+          ]
+        }
+      ]
+    },
+    "network-new-destinations-against-allowed-hosts": {
+      "steps": [
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "normal",
+              "severity": "info",
+              "description": "New outbound connection: api.example.com:443",
+              "data": {
+                "remoteAddr": "api.example.com",
+                "remotePort": 443,
+                "protocol": "tcp",
+                "pid": 12,
+                "allowed": true
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "normal",
+              "severity": "info",
+              "description": "New outbound connection: example.com:80",
+              "data": {
+                "remoteAddr": "example.com",
+                "remotePort": 80,
+                "protocol": "tcp",
+                "allowed": true
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 2,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "anomaly",
+              "severity": "medium",
+              "description": "New outbound connection: badexample.com:443",
+              "data": {
+                "remoteAddr": "badexample.com",
+                "remotePort": 443,
+                "protocol": "tcp",
+                "allowed": false
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 3,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "anomaly",
+              "severity": "medium",
+              "description": "New outbound connection: 10.0.0.5:22",
+              "data": {
+                "remoteAddr": "10.0.0.5",
+                "remotePort": 22,
+                "protocol": "udp",
+                "allowed": false
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "timeline": []
+        }
+      ]
+    },
+    "network-no-allowed-hosts-means-all-allowed": {
+      "steps": [
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "normal",
+              "severity": "info",
+              "description": "New outbound connection: 10.0.0.5:5432",
+              "data": {
+                "remoteAddr": "10.0.0.5",
+                "remotePort": 5432,
+                "protocol": "tcp",
+                "allowed": true
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "normal",
+              "severity": "info",
+              "description": "New outbound connection: fe80::1:8080",
+              "data": {
+                "remoteAddr": "fe80::1",
+                "remotePort": 8080,
+                "protocol": "tcp",
+                "allowed": true
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        }
+      ]
+    },
+    "network-burst-against-rolling-average": {
+      "steps": [
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "normal",
+              "severity": "info",
+              "description": "New outbound connection: 1.2.3.4:443",
+              "data": {
+                "remoteAddr": "1.2.3.4",
+                "remotePort": 443,
+                "protocol": "tcp",
+                "allowed": true
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {},
+        {
+          "timeline": []
+        },
+        {},
+        {
+          "timeline": []
+        },
+        {},
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:03:03.000Z",
+              "source": "network",
+              "category": "violation",
+              "severity": "high",
+              "description": "Connection burst detected: 10 connections in last 60s (threshold: 6, avg: 2)",
+              "data": {
+                "currentCount": 10,
+                "rollingAverage": 2,
+                "threshold": 6,
+                "burstMultiplier": 3
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"high-violation\" matched: Connection burst detected: 10 connections in last 60s (threshold: 6, avg: 2) (not carried out: no enforcement executor is attached)",
+              "eventIndex": 1
+            }
+          ]
+        }
+      ]
+    },
+    "network-burst-rounds-like-math-round": {
+      "steps": [
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "normal",
+              "severity": "info",
+              "description": "New outbound connection: 1.2.3.4:443",
+              "data": {
+                "remoteAddr": "1.2.3.4",
+                "remotePort": 443,
+                "protocol": "tcp",
+                "allowed": true
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {},
+        {
+          "timeline": []
+        },
+        {},
+        {
+          "timeline": []
+        },
+        {},
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:03:03.000Z",
+              "source": "network",
+              "category": "violation",
+              "severity": "high",
+              "description": "Connection burst detected: 9 connections in last 60s (threshold: 8, avg: 3)",
+              "data": {
+                "currentCount": 9,
+                "rollingAverage": 3,
+                "threshold": 8,
+                "burstMultiplier": 3
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        }
+      ]
+    },
+    "network-connections-accumulate-within-the-window": {
+      "steps": [
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "network",
+              "category": "normal",
+              "severity": "info",
+              "description": "New outbound connection: 1.2.3.4:443",
+              "data": {
+                "remoteAddr": "1.2.3.4",
+                "remotePort": 443,
+                "protocol": "tcp",
+                "allowed": true
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {},
+        {
+          "timeline": []
+        },
+        {},
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:20.000Z",
+              "source": "network",
+              "category": "violation",
+              "severity": "high",
+              "description": "Connection burst detected: 3 connections in last 60s (threshold: 2, avg: 1)",
+              "data": {
+                "currentCount": 3,
+                "rollingAverage": 1,
+                "threshold": 2,
+                "burstMultiplier": 2
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {},
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 2,
+              "timestamp": "2026-11-30T12:00:30.000Z",
+              "source": "network",
+              "category": "violation",
+              "severity": "high",
+              "description": "Connection burst detected: 7 connections in last 60s (threshold: 3, avg: 2)",
+              "data": {
+                "currentCount": 7,
+                "rollingAverage": 2,
+                "threshold": 3,
+                "burstMultiplier": 2
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {},
+        {
+          "timeline": []
+        }
+      ]
+    },
+    "filesystem-sensitive-path": {
+      "steps": [
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "filesystem",
+              "category": "violation",
+              "severity": "high",
+              "description": "Access to sensitive path: .ssh/id_rsa (change)",
+              "data": {
+                "path": ".ssh/id_rsa",
+                "eventType": "change",
+                "sensitive": true
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"high-violation\" matched: Access to sensitive path: .ssh/id_rsa (change) (not carried out: no enforcement executor is attached)",
+              "eventIndex": 0
+            }
+          ]
+        },
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "filesystem",
+              "category": "violation",
+              "severity": "high",
+              "description": "Access to sensitive path: config/.env (rename)",
+              "data": {
+                "path": "config/.env",
+                "eventType": "rename",
+                "sensitive": true
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"high-violation\" matched: Access to sensitive path: config/.env (rename) (not carried out: no enforcement executor is attached)",
+              "eventIndex": 1
+            }
+          ]
+        },
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 2,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "filesystem",
+              "category": "violation",
+              "severity": "high",
+              "description": "Access to sensitive path: notes.txt (change)",
+              "data": {
+                "path": "notes.txt",
+                "eventType": "change",
+                "sensitive": true
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"high-violation\" matched: Access to sensitive path: notes.txt (change) (not carried out: no enforcement executor is attached)",
+              "eventIndex": 2
+            }
+          ]
+        }
+      ]
+    },
+    "filesystem-debounce-by-type-and-name": {
+      "steps": [
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "filesystem",
+              "category": "normal",
+              "severity": "info",
+              "description": "File created/renamed: a.txt",
+              "data": {
+                "path": "a.txt",
+                "eventType": "rename"
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "timeline": []
+        },
+        {
+          "timeline": []
+        },
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "filesystem",
+              "category": "normal",
+              "severity": "info",
+              "description": "File created/renamed: b.txt",
+              "data": {
+                "path": "b.txt",
+                "eventType": "rename"
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        }
+      ]
+    },
+    "filesystem-allowed-paths": {
+      "steps": [
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 0,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "filesystem",
+              "category": "anomaly",
+              "severity": "medium",
+              "description": "File access outside allowed paths: docs/a.md",
+              "data": {
+                "path": "docs/a.md",
+                "eventType": "rename",
+                "allowed": false
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 1,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "filesystem",
+              "category": "normal",
+              "severity": "info",
+              "description": "File created/renamed: src/a.ts",
+              "data": {
+                "path": "src/a.ts",
+                "eventType": "rename"
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "timeline": []
+        },
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 2,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "filesystem",
+              "category": "violation",
+              "severity": "high",
+              "description": "Access to sensitive path: src/.npmrc (change)",
+              "data": {
+                "path": "src/.npmrc",
+                "eventType": "change",
+                "sensitive": true
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"high-violation\" matched: Access to sensitive path: src/.npmrc (change) (not carried out: no enforcement executor is attached)",
+              "eventIndex": 2
+            }
+          ]
+        }
+      ]
+    },
+    "filesystem-change-without-allowed-paths-is-quiet": {
+      "steps": [
+        {
+          "timeline": []
+        }
+      ]
+    }
+  }
+}

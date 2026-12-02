@@ -5,9 +5,10 @@ and interceptors against drift from the TypeScript reference.
 Issue #441 ships the stage 3 engine port "WITH the behavioral suite guarding
 against drift from the TS reference". This is that suite for the parts of
 stage 3 that are ported: the event engine and its cross-monitor correlation
-(``aim_sdk.telemetry.event_engine``, TS ``src/arp/engine``) and the process,
+(``aim_sdk.telemetry.event_engine``, TS ``src/arp/engine``), the process,
 network and filesystem interceptors (``aim_sdk.telemetry.interceptors``, TS
-``src/arp/interceptors``).
+``src/arp/interceptors``) and the process, network and filesystem monitors
+(``aim_sdk.telemetry.monitors``, TS ``src/arp/monitors``).
 
 Reference cases live in ``tests/fixtures/ts_arp/``: ``<group>.json`` holds the
 inputs, written by hand, and ``<group>.expected.json`` what the TS reference
@@ -52,9 +53,10 @@ from aim_sdk.telemetry import (
 )
 from aim_sdk.telemetry import event_engine as py_engine
 from aim_sdk.telemetry import interceptors as py_interceptors
+from aim_sdk.telemetry import monitors as py_monitors
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures" / "ts_arp"
-GROUPS = ("engine", "correlation", "interceptors")
+GROUPS = ("engine", "correlation", "interceptors", "monitors")
 
 #   .../sdk/python/tests/<this file>  ->  parents[3] == the repository root
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -448,6 +450,79 @@ def test_interceptors_match_the_ts_reference(clock_start, case, expected):
 
 
 # --------------------------------------------------------------------------- #
+# Monitors: what ps, lsof/ss and fs.watch would report is handed to the monitor
+# --------------------------------------------------------------------------- #
+def _process_rows(rows):
+    if rows is None:
+        return None
+    return [
+        py_monitors.ProcessInfo(
+            pid=r["pid"], ppid=r["ppid"], user=r["user"],
+            cpu=float(r["cpu"]), mem=float(r["mem"]), command=r["command"],
+        )
+        for r in rows
+    ]
+
+
+def _connections(rows):
+    return [
+        py_monitors.Connection(
+            protocol=c["protocol"], local_addr=c["localAddr"], local_port=c["localPort"],
+            remote_addr=c["remoteAddr"], remote_port=c["remotePort"], state=c["state"],
+            pid=c.get("pid"),
+        )
+        for c in rows or []
+    ]
+
+
+@pytest.mark.parametrize("clock_start,case,expected", _params("monitors"))
+def test_monitors_match_the_ts_reference(clock_start, case, expected):
+    assert expected is not None, f"no TS expectation for {case['name']}; run: {REGENERATE}"
+    clock = FakeClock(clock_start)
+    recorder = Recorder()
+    engine = EventEngine(case["rules"], now=clock)
+    recorder.attach(engine)
+    opts = case.get("options") or {}
+    current = {"value": case.get("initial")}
+
+    if case["monitor"] == "process":
+        monitor = py_monitors.ProcessMonitor(
+            engine,
+            read_table=lambda: _process_rows(current["value"]),
+            agent_pid=opts["agentPid"],
+            current_user=lambda: "agent",
+        )
+    elif case["monitor"] == "network":
+        kwargs = {}
+        if "burstThreshold" in opts:
+            kwargs["burst_threshold"] = opts["burstThreshold"]
+        monitor = py_monitors.NetworkMonitor(
+            engine, allowed_hosts=opts.get("allowedHosts"),
+            read_connections=lambda: _connections(current["value"]), now=clock, **kwargs,
+        )
+    else:
+        monitor = py_monitors.FilesystemMonitor(
+            engine, opts.get("watchPaths"), opts.get("allowedPaths"), now=clock, scan=lambda root: {},
+        )
+    # The snapshot start() takes, without the polling thread.
+    monitor._snapshot()
+
+    for i, step in enumerate(case["steps"]):
+        want = expected["steps"][i]
+        if "advanceMs" in step:
+            clock.ms += step["advanceMs"]
+            _assert_same({}, want)
+            continue
+        if "poll" in step:
+            current["value"] = step["poll"]
+            monitor.poll()
+        else:
+            ev = step["fsEvent"]
+            monitor.handle_event(ev["eventType"], ev["filename"], ev["basePath"])
+        _assert_same({"timeline": recorder.take()}, want)
+
+
+# --------------------------------------------------------------------------- #
 # The cases cover what they claim, and match the TS source they came from
 # --------------------------------------------------------------------------- #
 @pytest.mark.parametrize("group", GROUPS)
@@ -501,6 +576,10 @@ def _ts_union(source, name):
         ("suspicious-binaries.ts", "SUSPICIOUS_BINARIES", py_interceptors.SUSPICIOUS_BINARIES),
         ("interceptors/network.ts", "SUSPICIOUS_HOSTS", py_interceptors.SUSPICIOUS_HOSTS),
         ("interceptors/filesystem.ts", "SENSITIVE_PATHS", py_interceptors.SENSITIVE_PATHS),
+        ("suspicious-binaries.ts", "SUSPICIOUS_BINARIES", py_monitors.SUSPICIOUS_BINARIES),
+        ("monitors/network.ts", "SUSPICIOUS_HOSTS", py_monitors.SUSPICIOUS_HOSTS),
+        ("monitors/filesystem.ts", "SENSITIVE_PATHS", py_monitors.SENSITIVE_PATHS),
+        ("monitors/process.ts", "LISTING_ARGS", py_monitors.LISTING_ARGS),
         ("engine/event-engine.ts", "SEVERITY_ORDER", py_engine.SEVERITY_ORDER),
         ("engine/correlation.ts", "SEVERITY_ORDER", py_engine.SEVERITY_ORDER),
     ],
@@ -537,3 +616,18 @@ def test_numeric_limits_match_the_ts_source():
     assert re.search(r"emittedCorrelations\.size > (\d+)\)", correlation).group(1) == str(
         py_engine.MAX_EMITTED_CORRELATIONS
     )
+
+
+def test_monitor_limits_match_the_ts_source():
+    process = _ts_source("monitors/process.ts")
+    assert re.search(r"if \(info\.cpu <= (\d+)\)", process).group(1) == "90"
+    assert re.search(r"intervalMs: number = (\d+)\)", process).group(1) == "5000"
+    network = _ts_source("monitors/network.ts")
+    assert re.search(r"burstWindowMs = (\d+);", network).group(1) == str(py_monitors.NetworkMonitor.BURST_WINDOW_MS)
+    assert re.search(r"const alpha = ([\d.]+);", network).group(1) == "0.2"
+    assert re.search(r"burstThreshold: number = (\d+)\)", network).group(1) == "3"
+    assert re.search(r"windowCount < (\d+)\) return", network).group(1) == "3"
+    filesystem = _ts_source("monitors/filesystem.ts")
+    assert re.search(r"debounceMs = (\d+);", filesystem).group(1) == str(py_monitors.FilesystemMonitor.DEBOUNCE_MS)
+    version = _ts_source("suspicious-binaries.ts")
+    assert re.search(r"const VERSION = /(.*)/;", version).group(1) == py_monitors._VERSION.pattern
