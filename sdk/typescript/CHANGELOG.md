@@ -7,6 +7,14 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed: `scanText` throws a TypeError naming the parameter for a bad argument (#1044)
+
+- `scanText(null, ALL_PATTERNS)` failed with `Cannot read properties of null (reading 'length')`, and
+  `scanText('x')` with `patterns is not iterable`. It now throws a `TypeError` naming the parameter when `text` is
+  not a string (`text must be a string (received null)`), when `patterns` is not an array, or when an entry of
+  `patterns` is not an object whose `pattern` has an `exec` method (`patterns[1].pattern must be a RegExp ...`).
+  Tests: `tests/arp/patterns/ai-threats.test.ts`.
+
 ### Fixed: ARP's filesystem monitor ignores ARP's own appends to its logs (#1044)
 
 - `FilesystemMonitor` takes a fourth argument, directories to exclude. `AgentRuntimeProtection` passes its data dir
