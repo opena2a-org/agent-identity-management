@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { CorrelationEngine } from '../../../src/arp/engine/correlation';
 import type { ARPEvent } from '../../../src/arp/types';
 
@@ -153,5 +153,106 @@ describe('CorrelationEngine integrated with EventEngine', () => {
     expect(correlationEvents[0].category).toBe('threat');
     expect(correlationEvents[0].data.correlatedSources).toContain('process');
     expect(correlationEvents[0].data.correlatedSources).toContain('network');
+  });
+});
+
+/**
+ * A suspicious process that keeps running, such as `nc -l`, followed minutes
+ * later by an event from another monitor. Before once-per-pid reporting the
+ * process monitor reported it on every poll (every 5 s), so it was always in
+ * the 60 s window; now it reports it once and sustains it on every later poll.
+ * Both must correlate it with the later event.
+ */
+describe('CorrelationEngine with a long-running process', () => {
+  const POLL_MS = 5_000;
+  const LATER_MS = 5 * 60_000;
+  const start = new Date('2026-01-01T00:00:00Z').getTime();
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function at(ms: number): void {
+    vi.setSystemTime(start + ms);
+  }
+
+  function nc(): ARPEvent {
+    return { ...makeEvent('process', 'high', 'violation'), description: 'Suspicious binary executed: nc (PID 2001)' };
+  }
+
+  function expectCorrelated(result: ARPEvent | null): void {
+    expect(result).not.toBeNull();
+    expect(result!.data.correlatedSources).toEqual(['network', 'process']);
+    // The process finding is high; the correlation escalates it to critical.
+    expect(result!.severity).toBe('critical');
+  }
+
+  it('correlates a long-running process reported on every poll (before once-per-pid reporting)', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const engine = new CorrelationEngine();
+    for (let t = 0; t <= LATER_MS; t += POLL_MS) {
+      at(t);
+      expect(engine.correlate(nc())).toBeNull();
+    }
+    at(LATER_MS);
+    expectCorrelated(engine.correlate(makeEvent('network')));
+  });
+
+  it('correlates a long-running process reported once and sustained on every poll (after once-per-pid reporting)', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const engine = new CorrelationEngine();
+    at(0);
+    const reported = nc();
+    expect(engine.correlate(reported)).toBeNull();
+    for (let t = POLL_MS; t <= LATER_MS; t += POLL_MS) {
+      at(t);
+      engine.refresh(reported);
+    }
+    // Sustained, it is counted once.
+    expect(engine.getWindowSize()).toBe(1);
+    at(LATER_MS);
+    expectCorrelated(engine.correlate(makeEvent('network')));
+  });
+
+  it('does not correlate a long-running process once it has stopped for longer than the window', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const engine = new CorrelationEngine();
+    at(0);
+    const reported = nc();
+    engine.correlate(reported);
+    at(POLL_MS);
+    engine.refresh(reported);
+    at(POLL_MS + 60_001);
+    expect(engine.correlate(makeEvent('network'))).toBeNull();
+  });
+
+  it('EventEngine correlates a long-running process the monitor sustains with a network event minutes later', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { EventEngine } = await import('../../../src/arp/engine/event-engine');
+    const engine = new EventEngine({ agentName: 'test-agent', rules: [] });
+    const events: ARPEvent[] = [];
+    engine.onEvent((e) => { events.push(e); });
+
+    at(0);
+    const reported = await engine.emit({
+      source: 'process',
+      category: 'violation',
+      severity: 'high',
+      description: 'Suspicious binary executed: nc (PID 2001)',
+      data: { pid: 2001, binary: 'nc' },
+    });
+    for (let t = POLL_MS; t <= LATER_MS; t += POLL_MS) {
+      at(t);
+      engine.sustain(reported);
+    }
+    // Sustaining does not emit the finding again.
+    expect(events).toHaveLength(1);
+
+    at(LATER_MS);
+    await engine.emit({ source: 'network', category: 'anomaly', severity: 'medium', description: 'Outbound connection', data: {} });
+    const correlations = events.filter((e) => e.data.correlationKey);
+    expect(correlations).toHaveLength(1);
+    expect(correlations[0].data.correlatedSources).toEqual(['network', 'process']);
+    expect(correlations[0].severity).toBe('critical');
   });
 });

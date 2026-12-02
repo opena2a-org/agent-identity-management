@@ -1,7 +1,7 @@
 import { spawnSync } from 'child_process';
 import * as os from 'os';
 import * as path from 'path';
-import type { Monitor, MonitorType } from '../types';
+import type { ARPEvent, Monitor, MonitorType } from '../types';
 import type { EventEngine } from '../engine/event-engine';
 import { isSuspiciousBinary } from '../suspicious-binaries';
 
@@ -42,8 +42,9 @@ export class ProcessMonitor implements Monitor {
   private knownPids = new Set<number>();
   private agentPid?: number;
   /** Per pid, the reports already made for it: `binary:<name>`, `root:<user>`
-   *  and `cpu` while it stays above the threshold. Dropped when the pid is gone. */
-  private reported = new Map<number, Set<string>>();
+   *  and `cpu` while it stays above the threshold, each with the event its
+   *  emit returns. Dropped when the pid is gone. */
+  private reported = new Map<number, Map<string, Promise<ARPEvent>>>();
 
   constructor(engine: EventEngine, intervalMs: number = 5000) {
     this.engine = engine;
@@ -117,47 +118,44 @@ export class ProcessMonitor implements Monitor {
         const pid = info.pid;
         let reported = this.reported.get(pid);
         if (!reported) {
-          reported = new Set();
+          reported = new Map();
           this.reported.set(pid, reported);
         }
 
         // Suspicious binary detection
         const binaryName = path.basename(info.command.split(/\s+/)[0]);
-        if (isSuspiciousBinary(binaryName) && !reported.has(`binary:${binaryName}`)) {
-          reported.add(`binary:${binaryName}`);
-          this.engine.emit({
+        if (isSuspiciousBinary(binaryName)) {
+          this.report(reported, `binary:${binaryName}`, () => ({
             source: 'process',
             category: 'violation',
             severity: 'high',
             description: `Suspicious binary executed: ${binaryName} (PID ${pid})`,
             data: { pid, binary: binaryName, command: info.command, user: info.user },
-          });
+          }));
         }
 
         // High CPU for extended period
         if (info.cpu <= 90) {
           reported.delete('cpu');
-        } else if (!reported.has('cpu')) {
-          reported.add('cpu');
-          this.engine.emit({
+        } else {
+          this.report(reported, 'cpu', () => ({
             source: 'process',
             category: 'anomaly',
             severity: 'medium',
             description: `High CPU usage: PID ${pid} at ${info.cpu}% — ${info.command.slice(0, 60)}`,
             data: { pid, cpu: info.cpu, command: info.command },
-          });
+          }));
         }
 
         // Running as different user
-        if (info.user === 'root' && os.userInfo().username !== 'root' && !reported.has(`root:${info.user}`)) {
-          reported.add(`root:${info.user}`);
-          this.engine.emit({
+        if (info.user === 'root' && os.userInfo().username !== 'root') {
+          this.report(reported, `root:${info.user}`, () => ({
             source: 'process',
             category: 'violation',
             severity: 'high',
             description: `Child process running as root: PID ${pid} — ${info.command.slice(0, 60)}`,
             data: { pid, user: info.user, command: info.command },
-          });
+          }));
         }
       }
 
@@ -165,6 +163,24 @@ export class ProcessMonitor implements Monitor {
     } catch {
       // skip this cycle
     }
+  }
+
+  /** Report the finding `key` of one pid the first time it is seen. On a later
+   *  poll where it still holds it is not reported again, but the event first
+   *  emitted for it is sustained in the engine: it stays in the correlation
+   *  window for as long as the finding lasts, as it did when the finding was
+   *  reported on every poll. */
+  private report(
+    reported: Map<string, Promise<ARPEvent>>,
+    key: string,
+    event: () => Omit<ARPEvent, 'id' | 'timestamp' | 'classifiedBy'>,
+  ): void {
+    const emitted = reported.get(key);
+    if (emitted) {
+      emitted.then((e) => this.engine.sustain(e)).catch(() => {});
+      return;
+    }
+    reported.set(key, this.engine.emit(event()));
   }
 
   /** Read the whole process table with one `ps` call, run without a shell

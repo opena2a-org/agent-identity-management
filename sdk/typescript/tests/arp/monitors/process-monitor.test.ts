@@ -75,6 +75,8 @@ function table(l: { ownPid: number; rows: Row[] }): string {
 
 let listings: Listing[] = [];
 let events: EmittedEvent[] = [];
+/** The descriptions of the events the monitor sustained, one per call. */
+let sustained: string[] = [];
 let monitor: ProcessMonitor;
 let engine: EventEngine;
 let interceptor: ProcessInterceptor | undefined;
@@ -98,6 +100,7 @@ function poll(): void {
 beforeEach(() => {
   listings = [];
   events = [];
+  sustained = [];
   spawnSyncMock.mockReset();
   execSyncMock.mockReset();
   spawnSyncMock.mockImplementation(((file: string, args?: readonly string[]) => {
@@ -123,6 +126,9 @@ beforeEach(() => {
     emit: (event: EmittedEvent) => {
       events.push(event);
       return Promise.resolve(event);
+    },
+    sustain: (event: ARPEvent) => {
+      sustained.push(event.description);
     },
   } as unknown as EventEngine;
   monitor = new ProcessMonitor(engine, 60_000);
@@ -427,6 +433,42 @@ describe('ProcessMonitor reports each finding once', () => {
       'Child process running as root: PID 2001 — curl --version',
     ];
     expect(checks()).toEqual([...once, ...once]);
+  });
+});
+
+describe('ProcessMonitor sustains a finding while the process keeps running', () => {
+  it('sustains each finding of a long-running process on every later poll, and stops when it ends', async () => {
+    const nc: Row = { pid: 2001, ppid: AGENT, user: 'root', cpu: 95, command: 'nc -l 4444' };
+    listings = [
+      { ownPid: 1001, rows: [] },
+      { ownPid: 1002, rows: [nc] },
+      { ownPid: 1003, rows: [nc] },
+      { ownPid: 1004, rows: [{ ...nc, cpu: 5 }] },
+      { ownPid: 1005, rows: [] },
+      { ownPid: 1006, rows: [] },
+    ];
+    await monitor.start();
+    const findings = [
+      'Suspicious binary executed: nc (PID 2001)',
+      'High CPU usage: PID 2001 at 95% — nc -l 4444',
+      'Child process running as root: PID 2001 — nc -l 4444',
+    ];
+    const afterPoll: string[][] = [];
+    for (let i = 0; i < 5; i++) {
+      poll();
+      // The engine's event comes back from emit asynchronously.
+      await new Promise((resolve) => setImmediate(resolve));
+      afterPoll.push(sustained.splice(0));
+    }
+    expect(events.filter((e) => e.category !== 'normal').map((e) => e.description)).toEqual(findings);
+    expect(afterPoll).toEqual([
+      [],
+      findings,
+      // CPU dropped: that episode is over; the binary and the user still hold.
+      [findings[0], findings[2]],
+      [],
+      [],
+    ]);
   });
 });
 
