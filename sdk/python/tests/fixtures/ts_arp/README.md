@@ -8,7 +8,7 @@ with them, written by running it:
 | --- | --- | --- | --- |
 | `engine.json` | `engine.expected.json` | `src/arp/engine/event-engine.ts`, `correlation.ts` | 34 |
 | `correlation.json` | `correlation.expected.json` | `src/arp/engine/correlation.ts` | 12 |
-| `interceptors.json` | `interceptors.expected.json` | `src/arp/interceptors/{process,network,filesystem}.ts` with the engine | 23 |
+| `interceptors.json` | `interceptors.expected.json` | `src/arp/interceptors/{process,network,filesystem}.ts`, `suspicious-binaries.ts` with the engine | 23 |
 
 ## Regenerating the expectations
 

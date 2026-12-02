@@ -3,7 +3,8 @@
   "tsSources": {
     "sdk/typescript/src/arp/engine/event-engine.ts": "a770509c5614d06f4b74b7d06cf82b7ceaafcfe523c6c889fb33272e9f93ce0c",
     "sdk/typescript/src/arp/engine/correlation.ts": "57ee3af457db4a5aaaf249a735ff491c62e59956d6b1b896b722f0db53281b41",
-    "sdk/typescript/src/arp/interceptors/process.ts": "89483d916ca19381e2e9ba7e56076c5d49a05c1bd699e41422dbf53cf2777669",
+    "sdk/typescript/src/arp/interceptors/process.ts": "c23f3a98c1f7526ce1c01b7a92a051e2ee2f42e5f560953a502eaa731d206583",
+    "sdk/typescript/src/arp/suspicious-binaries.ts": "fff10fd57b1f0a320fdca231496c71f31450b586401c9ac5b1d6a812f15a24b2",
     "sdk/typescript/src/arp/interceptors/network.ts": "33c4bd84223067cfe8cb46a78c096d435f1f2c616a7ae5b46d98ba311a933ba2",
     "sdk/typescript/src/arp/interceptors/filesystem.ts": "5d3baf454ceb7989f10f2e2fe87ec4c4ea2be469f3d57c0636e691d12fa1321e"
   },
@@ -491,15 +492,15 @@
               "index": 17,
               "timestamp": "2026-11-30T12:00:00.000Z",
               "source": "process",
-              "category": "normal",
-              "severity": "info",
-              "description": "Intercepted process spawn: Curl",
+              "category": "violation",
+              "severity": "high",
+              "description": "Intercepted suspicious binary: Curl — Curl",
               "data": {
                 "binary": "Curl",
                 "command": "Curl",
                 "args": [],
                 "intercepted": true,
-                "suspicious": false
+                "suspicious": true
               },
               "classifiedBy": "L0-rules"
             }

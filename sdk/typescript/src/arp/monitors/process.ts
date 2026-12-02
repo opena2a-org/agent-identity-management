@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import type { Monitor, MonitorType } from '../types';
 import type { EventEngine } from '../engine/event-engine';
+import { isSuspiciousBinary } from '../suspicious-binaries';
 
 interface ProcessInfo {
   pid: number;
@@ -12,13 +13,6 @@ interface ProcessInfo {
   cpu: number;
   mem: number;
 }
-
-/** Binaries commonly used for exfiltration, lateral movement, or exploitation */
-const SUSPICIOUS_BINARIES = [
-  'curl', 'wget', 'nc', 'ncat', 'nmap', 'ssh', 'scp',
-  'python', 'python3', 'perl', 'ruby', 'base64',
-  'socat', 'telnet', 'ftp', 'rsync',
-];
 
 /** Arguments of the one `ps` call that reads the process table. `command=` is
  *  last because it holds spaces. Valid for both macOS and Linux (procps) `ps`. */
@@ -107,7 +101,7 @@ export class ProcessMonitor implements Monitor {
 
         // Suspicious binary detection
         const binaryName = path.basename(info.command.split(/\s+/)[0]);
-        if (SUSPICIOUS_BINARIES.includes(binaryName)) {
+        if (isSuspiciousBinary(binaryName)) {
           this.engine.emit({
             source: 'process',
             category: 'violation',
