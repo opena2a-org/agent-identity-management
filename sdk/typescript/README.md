@@ -579,6 +579,31 @@ call on an instance also prints one line with `console.warn` naming the fix,
 `Call await start() on the <interceptor> first.`; the line is printed again
 only after a later `start()` and `stop()`.
 
+**What the HTTP proxy scans.** `ARPProxy` inspects each request and response
+by the `protocol` of the upstream it matches. Text the table does not name is
+not scanned. With `blockOnDetection: true`, a request whose scan detects
+something gets a 403 and is not forwarded; responses are scanned to report,
+never blocked.
+
+| `protocol` | Request: scanned | Response: scanned |
+|---|---|---|
+| `openai-api` | `scanInput` on each message whose `role` is not `system`, `developer` or `assistant` (so `user`, `tool`, the legacy `function`, and any other role): a string `content`, and the `text` of each `type: 'text'` part of an array `content`, one at a time. Not scanned: `system` and `developer` messages (the operator's own instructions), `assistant` messages and their `tool_calls` (earlier model output), non-text parts (`image_url`, `input_audio`, `file`), and a JSON object with no `messages` key (an embeddings or legacy completions body) | `scanOutput` on each `choices[].message.content` that is a string |
+| `mcp-http` | `scanToolCall(name, arguments)` for a `tools/call` request; other methods are not scanned | `scanOutput` on each text part of `result.content`, or on `error.message` |
+| `a2a` | `scanMessage(from, to, content)`, with `content` taken from the first of `content`, the text parts of `params.message.parts`, `params.content`, `message`, `payload` (or its `task`, `content` or `message`), and `task`; with none of them, the whole body | `scanOutput` on `content` or `message` when it is a string |
+| `passthrough` | nothing | `scanOutput` on the raw body, up to 100 KB |
+
+A request or response body of an `openai-api`, `mcp-http` or `a2a` upstream
+that is not JSON emits one event (category `threat`, severity `high`) with
+`data.policyParseFailure: true`, `data.reason: 'unparseable'`,
+`data.protocol`, `data.direction` and `data.bodyLength`, and no body text;
+under `blockOnDetection` such a request is refused like a detection. An
+`openai-api` request body that is JSON but whose shape cannot be read is
+treated the same way, with `data.reason: 'unreadable-shape'`: a body that is
+not a JSON object; `messages` that is not an array; a message that is not an
+object or has no string `role`; and, in a message the table says is scanned,
+a `content` that is not a string, an array or null, a content part that is not
+an object with a string `type`, or a `text` part whose `text` is not a string.
+
 Classification of runtime events is supplied through the injectable
 `ClassificationProvider` seam. The default `NanoMindGuardClassificationProvider`
 sends each event's text to the local NanoMind-Guard daemon over a Unix socket
