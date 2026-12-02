@@ -13,8 +13,8 @@
 
 import * as ed25519 from '@noble/ed25519';
 import { randomUUID } from 'crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
-import { opena2aHome, homePath, SENSOR_KEY_FILE, SENSOR_ID_FILE } from './paths';
+import { existsSync, mkdirSync, writeFileSync } from 'fs';
+import { opena2aHome, homePath, SENSOR_KEY_FILE, SENSOR_ID_FILE, readStateFile } from './paths';
 
 function ensureHome(): void {
   const home = opena2aHome();
@@ -25,7 +25,7 @@ function ensureHome(): void {
 export function loadSensorPrivateKey(): Uint8Array {
   const p = homePath(SENSOR_KEY_FILE);
   if (existsSync(p)) {
-    const hex = readFileSync(p, 'utf8').trim();
+    const hex = readStateFile(p).trim();
     const buf = Buffer.from(hex, 'hex');
     if (buf.length === 32) return new Uint8Array(buf);
   }
@@ -45,7 +45,7 @@ export function loadSensorId(): string {
   if (fromEnv && fromEnv.trim()) return fromEnv.trim();
   const p = homePath(SENSOR_ID_FILE);
   if (existsSync(p)) {
-    const id = readFileSync(p, 'utf8').trim();
+    const id = readStateFile(p).trim();
     if (id) return id;
   }
   ensureHome();
@@ -64,7 +64,7 @@ export function peekSensorId(): string | null {
   if (fromEnv && fromEnv.trim()) return fromEnv.trim();
   const p = homePath(SENSOR_ID_FILE);
   if (!existsSync(p)) return null;
-  const id = readFileSync(p, 'utf8').trim();
+  const id = readStateFile(p).trim();
   return id || null;
 }
 
@@ -99,7 +99,7 @@ export async function publicKeyHex(priv: Uint8Array): Promise<string> {
 export async function peekSensorPublicKey(): Promise<string | null> {
   const p = homePath(SENSOR_KEY_FILE);
   if (!existsSync(p)) return null;
-  const buf = Buffer.from(readFileSync(p, 'utf8').trim(), 'hex');
+  const buf = Buffer.from(readStateFile(p).trim(), 'hex');
   if (buf.length !== 32) return null;
   return publicKeyHex(new Uint8Array(buf));
 }

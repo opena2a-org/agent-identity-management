@@ -23,8 +23,8 @@
  */
 
 import { createHmac, hkdfSync, randomBytes, randomUUID } from 'crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
-import { opena2aHome, homePath, ORG_ROOT_SECRET_FILE, ORG_ID_FILE } from './paths';
+import { existsSync, mkdirSync, writeFileSync } from 'fs';
+import { opena2aHome, homePath, ORG_ROOT_SECRET_FILE, ORG_ID_FILE, readStateFile } from './paths';
 
 const PSEUDONYM_INFO_PREFIX = 'telemetry-org-pseudonym|';
 /** 16 bytes -> 32 hex chars, inside the registry's ^[a-f0-9]{16,64}$ floor. */
@@ -50,7 +50,7 @@ function ensureHome(): void {
 export function loadOrgRootSecret(): Buffer {
   const p = homePath(ORG_ROOT_SECRET_FILE);
   if (existsSync(p)) {
-    const hex = readFileSync(p, 'utf8').trim();
+    const hex = readStateFile(p).trim();
     const buf = Buffer.from(hex, 'hex');
     if (buf.length === 32) return buf;
   }
@@ -71,7 +71,7 @@ export function loadOrgId(): string {
   if (fromEnv && fromEnv.trim()) return fromEnv.trim();
   const p = homePath(ORG_ID_FILE);
   if (existsSync(p)) {
-    const id = readFileSync(p, 'utf8').trim();
+    const id = readStateFile(p).trim();
     if (id) return id;
   }
   ensureHome();
@@ -111,7 +111,7 @@ export function currentOrgPseudonym(now: Date = new Date()): string {
 export function peekOrgPseudonym(now: Date = new Date()): string | null {
   const secretPath = homePath(ORG_ROOT_SECRET_FILE);
   if (!existsSync(secretPath)) return null;
-  const buf = Buffer.from(readFileSync(secretPath, 'utf8').trim(), 'hex');
+  const buf = Buffer.from(readStateFile(secretPath).trim(), 'hex');
   if (buf.length !== 32) return null;
 
   const fromEnv = process.env.OPENA2A_ORG_ID;
@@ -119,7 +119,7 @@ export function peekOrgPseudonym(now: Date = new Date()): string | null {
   if (!orgId) {
     const idPath = homePath(ORG_ID_FILE);
     if (!existsSync(idPath)) return null;
-    orgId = readFileSync(idPath, 'utf8').trim() || null;
+    orgId = readStateFile(idPath).trim() || null;
   }
   if (!orgId) return null;
   return computeOrgPseudonym(buf, orgId, epochId(now));

@@ -31,6 +31,7 @@ import {
   readAuditLog,
 } from '../telemetry/signature';
 import { homeReadError, opena2aHome } from '../telemetry/signature/paths';
+import { loadConfig } from '../config/loader';
 import type { SignatureTelemetryConfig } from '../types';
 import { cliVersion } from '../../build-version';
 
@@ -463,6 +464,11 @@ export async function runTelemetrySubcommand(
       if (sub === 'opt-out') {
         console.error('  The opt-out did not take effect. To opt out without this directory: set OPENA2A_TELEMETRY=off');
       }
+      if (fsCode === 'EISDIR') {
+        // A state file that is a directory is not a permissions problem alone:
+        // say what is wrong with it, then the same guidance as below.
+        console.error('  That path is a directory where a file is expected. Move it aside or remove it, then run the command again.');
+      }
       console.error(`  Check its permissions: ls -ld ${opena2aHome()}`);
       console.error('  (or point OPENA2A_HOME at a directory you can read and write)');
       return 1;
@@ -505,4 +511,18 @@ async function dispatchTelemetrySubcommand(
       console.error(`  Run: ${SHIPPED_INVOCATION} --help`);
       return 1;
   }
+}
+
+// Run directly (`npx tsx src/arp/cli/telemetry.ts status`), this file behaves
+// as `aim-arp telemetry` does. The check is on the script path, not
+// `require.main`: the built bins bundle this module and must not dispatch here.
+if (/[\\/]telemetry\.[cm]?[jt]s$/.test(process.argv[1] ?? '')) {
+  runTelemetrySubcommand(process.argv[2], process.argv.slice(3), loadConfig().signatureTelemetry)
+    .then((code) => {
+      process.exitCode = code;
+    })
+    .catch((err) => {
+      console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
+      process.exitCode = 1;
+    });
 }

@@ -123,6 +123,20 @@ describe.skipIf(!canDropPermissions)('an unreadable state directory is reported,
     expect(err()).toContain(`could not read ${salt} (EACCES)`);
     expect(err()).not.toContain('could not write');
   });
+
+  it.each(['telemetry-sensor-id', 'telemetry-sensor-key'])(
+    'status with a directory at %s names the path and a next step, not a bare EISDIR',
+    async (file) => {
+      const dir = join(home, file);
+      mkdirSync(dir, { recursive: true });
+      const code = await runTelemetrySubcommand('status', []);
+      expect(code).toBe(1);
+      expect(err()).toContain(`could not read ${dir} (EISDIR)`);
+      expect(err()).toContain('is a directory where a file is expected');
+      expect(err()).toContain(`ls -ld ${home}`);
+      expect(err()).not.toMatch(/^Error: /m);
+    },
+  );
 });
 
 it('a missing home is not an error and not an opt-out', () => {

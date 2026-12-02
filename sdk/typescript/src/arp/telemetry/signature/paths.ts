@@ -6,7 +6,7 @@
  * are written 0600 and NEVER transmitted.
  */
 
-import { accessSync, constants as fsConstants } from 'fs';
+import { accessSync, constants as fsConstants, readFileSync } from 'fs';
 import { homedir } from 'os';
 import { join } from 'path';
 
@@ -50,4 +50,21 @@ export function homeReadError(): string | null {
 
 export function homePath(file: string): string {
   return join(opena2aHome(), file);
+}
+
+/**
+ * Read a state file as UTF-8. When the path is a directory, Node opens it and
+ * then fails the read with an EISDIR error that carries no path, so the caller
+ * cannot say which file failed. Attach the path before rethrowing.
+ */
+export function readStateFile(p: string): string {
+  try {
+    return readFileSync(p, 'utf8');
+  } catch (err) {
+    const e = err as NodeJS.ErrnoException;
+    if (e && typeof e === 'object' && typeof e.code === 'string' && typeof e.path !== 'string') {
+      e.path = p;
+    }
+    throw err;
+  }
 }
