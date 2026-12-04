@@ -34,6 +34,8 @@ var strictRateLimitedRoutes = []string{
 	"POST /api/v1/public/forgot-password",
 	"POST /api/v1/public/reset-password",
 	"POST /api/v1/public/request-access",
+	// Workload enrolment takes no sign-in: a platform's token and a key proof.
+	"POST /api/v1/workload/enroll",
 	"POST /api/v1" + bootstrapTokenMintPath,
 	"POST /api/v1" + bootstrapTokenExchangePath,
 	"POST /api/v1/oauth/token",

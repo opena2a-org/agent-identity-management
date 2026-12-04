@@ -11,6 +11,28 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Added: `POST /api/v1/workload/enroll` verifies an agent from its platform's signed token by a stored rule
+
+- A program that starts with no person present becomes a verified agent by sending a token its platform signed, the
+  Ed25519 public key it asks an identity for, and its signature over the token's SHA-256, the configured audience and
+  that key. The route takes no sign-in and keeps the strict rate limit by address.
+- The token is checked against the stored workload enrolment rules that name its issuer: signed by a key of the rule's
+  key set, the audience `WORKLOAD_ENROLL_AUDIENCE`, not expired, the rule's tenant claim and matched claims equal, and
+  exactly one rule over every organisation. The server fetches no key and no document. Every check runs before anything
+  is stored.
+- A refusal answers `403 {"error":"enrolment refused","reason":"<code>"}` with one of `token_invalid`, `no_rule`,
+  `signature`, `audience`, `expired`, `not_yet_valid`, `tenant`, `claims`, `ambiguous_rule`, `proof`, `name_taken`,
+  `agent_not_active`, `replayed`; with no audience configured the route answers `503` `not_configured`.
+- The agent is made under the rule's organisation and owner and is verified, in an organisation in strict mode as well.
+  A later token of the same subject and name replaces that agent's key. Capabilities asked beyond the rule's list are
+  dropped and named in the answer and in the audit entry.
+- Migration `144_workload_enrollment_tokens.sql` adds the table `workload_enrollment_tokens`: the SHA-256 of each token
+  that enrolled, never the token. It changes no existing row. The expiration cleanup deletes a row five minutes after
+  its token's expiry.
+- No log line, answer, audit entry or error text holds the token, one of its parts, the proof or a claim's value; an
+  audit entry names the issuer and the subject. See [API](docs/API.md#post-apiv1workloadenroll).
+- Tests: `workload_token_test.go`, `workload_enrollment_service_test.go`, `workload_enrollment_handler_test.go`.
+
 ### Added: stored workload enrolment rules (issuer, organisation claim, key set), one written from the environment
 
 - Migration `143_workload_enrollment_rules.sql` adds the table `workload_enrollment_rules`. It changes no existing row.

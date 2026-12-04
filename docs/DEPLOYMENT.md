@@ -442,7 +442,7 @@ Issuer ready at http://localhost:8080: 1 key published, revocation list signed, 
 
 A server believes an outside signer only through a stored workload enrolment rule that an administrator or the install wrote. A rule names the issuer of the tokens, the claim of those tokens that says which tenant of the issuer a token belongs to, the value of that claim that means your organisation, and the issuer's public keys as a JWK Set. A signer that serves many tenants proves only that a token came from its platform, so a rule without a tenant claim is refused when it is saved. A key set that holds a private member or a symmetric key is refused too, and so is an issuer that is not an `https` URL with a host and without a query or a fragment. Another organisation cannot hold a rule with the same issuer, tenant claim and tenant value.
 
-This change stores and checks the rule. No route reads it yet, so setting these variables changes no request the server answers.
+`POST /api/v1/workload/enroll` reads the rule: a program that sends a token the rule accepts, with a proof of the key it asks an identity for, becomes a verified agent of the rule's organisation, owned by the rule's owner. The route answers `503` until `WORKLOAD_ENROLL_AUDIENCE` is set. See [the route in the API reference](API.md#post-apiv1workloadenroll).
 
 The install can write one rule, named `environment`, from these variables. The server reads them at start, after it seeds the first administrator. The rule goes to the organization that administrator is seeded into (`admin.opena2a.org`) and belongs to its first administrator.
 
