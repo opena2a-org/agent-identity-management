@@ -38,6 +38,22 @@ var ErrWorkloadEnrollmentTenantClaimMissing = errors.New(
 // GetByOrganizationAndName for a rule that does not exist.
 var ErrWorkloadEnrollmentRuleNotFound = errors.New("workload enrolment rule not found")
 
+// ErrWorkloadEnrollmentRuleHeld is returned by Save for a rule whose issuer,
+// tenant claim and tenant value another organisation holds.
+var ErrWorkloadEnrollmentRuleHeld = errors.New("another organisation already holds a workload enrolment rule for this issuer, tenant claim and tenant value")
+
+// WorkloadEnrollmentRuleSourceError is returned by Save for a rule that would
+// replace the rule of the same name written by another source.
+type WorkloadEnrollmentRuleSourceError struct {
+	Name         string
+	StoredSource string
+	Source       string
+}
+
+func (e *WorkloadEnrollmentRuleSourceError) Error() string {
+	return fmt.Sprintf("the workload enrolment rule %q was written by source %s and is not replaced by source %s", e.Name, e.StoredSource, e.Source)
+}
+
 // WorkloadEnrollmentRule states that the server believes tokens signed by one
 // outside issuer, for the tenant of that issuer that is this organisation. The
 // rule holds the issuer's public keys: nothing is fetched to read it.
@@ -84,6 +100,17 @@ type WorkloadEnrollmentRuleRepository interface {
 	// organizationID holds a rule, enabled or not, with this issuer, tenant claim
 	// and tenant value.
 	HeldByOtherOrganization(ctx context.Context, organizationID uuid.UUID, issuer, tenantClaim, tenantValue string) (bool, error)
+	// Save stores the rule of its organisation with this name as one step: it
+	// asks whether another organisation holds the rule's issuer, tenant claim
+	// and tenant value, and creates the rule or replaces the one that exists,
+	// so that no two organisations hold the same three values at any moment.
+	// It returns ErrWorkloadEnrollmentRuleHeld when another organisation holds
+	// them, and a *WorkloadEnrollmentRuleSourceError when the rule that exists
+	// was written by another source; neither stores anything. A new rule gets
+	// an ID when it has none and now as both of its times; a replaced rule
+	// keeps its ID and creation time and gets now as its update time. Save
+	// writes these to rule.
+	Save(ctx context.Context, rule *WorkloadEnrollmentRule, now time.Time) error
 }
 
 // workloadKeySetPrivateMembers are the members of a JWK that belong to a

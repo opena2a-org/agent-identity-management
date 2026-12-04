@@ -2,10 +2,13 @@ package repository
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -75,13 +78,18 @@ func capabilitiesArg(rule *domain.WorkloadEnrollmentRule) pq.StringArray {
 	return append(pq.StringArray{}, rule.Capabilities...)
 }
 
-// Create stores a new rule.
-func (r *WorkloadEnrollmentRuleRepository) Create(ctx context.Context, rule *domain.WorkloadEnrollmentRule) error {
+// workloadEnrollmentRuleExecer is the part of *sql.DB and *sql.Tx the rule
+// statements need, so that one statement text serves both.
+type workloadEnrollmentRuleExecer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func insertWorkloadEnrollmentRule(ctx context.Context, db workloadEnrollmentRuleExecer, rule *domain.WorkloadEnrollmentRule) error {
 	claimMatches, owner, err := workloadEnrollmentRuleArgs(rule)
 	if err != nil {
 		return err
 	}
-	_, err = r.db.ExecContext(ctx, `
+	_, err = db.ExecContext(ctx, `
 		INSERT INTO workload_enrollment_rules (`+workloadEnrollmentRuleColumns+`)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 	`, rule.ID, rule.OrganizationID, rule.Name, rule.Issuer, rule.TenantClaim, rule.TenantValue,
@@ -92,14 +100,12 @@ func (r *WorkloadEnrollmentRuleRepository) Create(ctx context.Context, rule *dom
 	return nil
 }
 
-// Update replaces the rule with the same ID, except its organisation, its
-// source and its creation time.
-func (r *WorkloadEnrollmentRuleRepository) Update(ctx context.Context, rule *domain.WorkloadEnrollmentRule) error {
+func updateWorkloadEnrollmentRule(ctx context.Context, db workloadEnrollmentRuleExecer, rule *domain.WorkloadEnrollmentRule) error {
 	claimMatches, owner, err := workloadEnrollmentRuleArgs(rule)
 	if err != nil {
 		return err
 	}
-	result, err := r.db.ExecContext(ctx, `
+	result, err := db.ExecContext(ctx, `
 		UPDATE workload_enrollment_rules
 		SET name = $2, issuer = $3, tenant_claim = $4, tenant_value = $5, claim_matches = $6,
 		    key_set = $7, capabilities = $8, owner_user_id = $9, enabled = $10, updated_at = $11
@@ -117,6 +123,17 @@ func (r *WorkloadEnrollmentRuleRepository) Update(ctx context.Context, rule *dom
 		return domain.ErrWorkloadEnrollmentRuleNotFound
 	}
 	return nil
+}
+
+// Create stores a new rule.
+func (r *WorkloadEnrollmentRuleRepository) Create(ctx context.Context, rule *domain.WorkloadEnrollmentRule) error {
+	return insertWorkloadEnrollmentRule(ctx, r.db, rule)
+}
+
+// Update replaces the rule with the same ID, except its organisation, its
+// source and its creation time.
+func (r *WorkloadEnrollmentRuleRepository) Update(ctx context.Context, rule *domain.WorkloadEnrollmentRule) error {
+	return updateWorkloadEnrollmentRule(ctx, r.db, rule)
 }
 
 // GetByID returns the rule, or domain.ErrWorkloadEnrollmentRuleNotFound.
@@ -155,11 +172,12 @@ func (r *WorkloadEnrollmentRuleRepository) ListEnabledByIssuer(ctx context.Conte
 	return rules, nil
 }
 
+const workloadEnrollmentRuleByOrganizationAndName = `SELECT ` + workloadEnrollmentRuleColumns + ` FROM workload_enrollment_rules
+	WHERE organization_id = $1 AND name = $2`
+
 // GetByOrganizationAndName returns the organisation's rule of that name.
 func (r *WorkloadEnrollmentRuleRepository) GetByOrganizationAndName(ctx context.Context, organizationID uuid.UUID, name string) (*domain.WorkloadEnrollmentRule, error) {
-	rule, err := scanWorkloadEnrollmentRule(r.db.QueryRowContext(ctx,
-		`SELECT `+workloadEnrollmentRuleColumns+` FROM workload_enrollment_rules
-		 WHERE organization_id = $1 AND name = $2`, organizationID, name))
+	rule, err := scanWorkloadEnrollmentRule(r.db.QueryRowContext(ctx, workloadEnrollmentRuleByOrganizationAndName, organizationID, name))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, domain.ErrWorkloadEnrollmentRuleNotFound
 	}
@@ -169,20 +187,107 @@ func (r *WorkloadEnrollmentRuleRepository) GetByOrganizationAndName(ctx context.
 	return rule, nil
 }
 
+const workloadEnrollmentRuleHeldByOtherOrganization = `
+	SELECT EXISTS (
+		SELECT 1 FROM workload_enrollment_rules
+		WHERE organization_id <> $1 AND issuer = $2 AND tenant_claim = $3 AND tenant_value = $4
+	)`
+
 // HeldByOtherOrganization reports whether another organisation holds a rule
 // with this issuer, tenant claim and tenant value.
 func (r *WorkloadEnrollmentRuleRepository) HeldByOtherOrganization(ctx context.Context, organizationID uuid.UUID, issuer, tenantClaim, tenantValue string) (bool, error) {
 	var held bool
-	err := r.db.QueryRowContext(ctx, `
-		SELECT EXISTS (
-			SELECT 1 FROM workload_enrollment_rules
-			WHERE organization_id <> $1 AND issuer = $2 AND tenant_claim = $3 AND tenant_value = $4
-		)
-	`, organizationID, issuer, tenantClaim, tenantValue).Scan(&held)
+	err := r.db.QueryRowContext(ctx, workloadEnrollmentRuleHeldByOtherOrganization,
+		organizationID, issuer, tenantClaim, tenantValue).Scan(&held)
 	if err != nil {
 		return false, fmt.Errorf("check who holds a workload enrolment rule: %w", err)
 	}
 	return held, nil
+}
+
+// WorkloadEnrollmentRuleLockKey returns the advisory lock key of an issuer,
+// tenant claim and tenant value: the first 8 bytes, read as a signed
+// big-endian number, of the SHA-256 of the three values, each written after
+// its length as 8 big-endian bytes. The lengths make the hashed bytes of two
+// different triples different.
+//
+// Two different triples may share a key by chance. The only effect is that
+// their saves wait for each other; what is stored is decided by the question
+// Save asks under the lock, never by the key.
+//
+// The key is held for one transaction and stored nowhere, so the hash is
+// replaced by changing this function and the fixed value in its test, with no
+// change to the data. Servers that run the old function and servers that run
+// the new one do not wait for each other, so the two do not run side by side.
+//
+// Save takes the lock with the one-key form of pg_advisory_xact_lock, whose
+// keys are apart from those of the two-key form the other repositories use.
+func WorkloadEnrollmentRuleLockKey(issuer, tenantClaim, tenantValue string) int64 {
+	hash := sha256.New()
+	var length [8]byte
+	for _, value := range []string{issuer, tenantClaim, tenantValue} {
+		binary.BigEndian.PutUint64(length[:], uint64(len(value)))
+		hash.Write(length[:])
+		hash.Write([]byte(value))
+	}
+	return int64(binary.BigEndian.Uint64(hash.Sum(nil)[:8]))
+}
+
+// Save stores the rule of its organisation with this name in one transaction.
+// It takes the transaction's advisory lock of the rule's issuer, tenant claim
+// and tenant value (WorkloadEnrollmentRuleLockKey), so one save of the three
+// values runs at a time; asks whether another organisation holds them and
+// returns domain.ErrWorkloadEnrollmentRuleHeld when one does; and else creates
+// the rule or replaces the one of that name, which keeps its ID and creation
+// time. A rule of that name written by another source is not replaced: Save
+// returns a *domain.WorkloadEnrollmentRuleSourceError. The lock ends with the
+// transaction, and the transaction makes no call but to the database.
+func (r *WorkloadEnrollmentRuleRepository) Save(ctx context.Context, rule *domain.WorkloadEnrollmentRule, now time.Time) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin the save of a workload enrolment rule: %w", sanitizeWorkloadEnrollmentError(err))
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`,
+		WorkloadEnrollmentRuleLockKey(rule.Issuer, rule.TenantClaim, rule.TenantValue)); err != nil {
+		return fmt.Errorf("lock the issuer, tenant claim and tenant value of a workload enrolment rule: %w", sanitizeWorkloadEnrollmentError(err))
+	}
+
+	var held bool
+	if err := tx.QueryRowContext(ctx, workloadEnrollmentRuleHeldByOtherOrganization,
+		rule.OrganizationID, rule.Issuer, rule.TenantClaim, rule.TenantValue).Scan(&held); err != nil {
+		return fmt.Errorf("check who holds a workload enrolment rule: %w", sanitizeWorkloadEnrollmentError(err))
+	}
+	if held {
+		return domain.ErrWorkloadEnrollmentRuleHeld
+	}
+
+	existing, err := scanWorkloadEnrollmentRule(tx.QueryRowContext(ctx, workloadEnrollmentRuleByOrganizationAndName, rule.OrganizationID, rule.Name))
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		if rule.ID == uuid.Nil {
+			rule.ID = uuid.New()
+		}
+		rule.CreatedAt, rule.UpdatedAt = now, now
+		if err := insertWorkloadEnrollmentRule(ctx, tx, rule); err != nil {
+			return err
+		}
+	case err != nil:
+		return fmt.Errorf("read workload enrolment rule: %w", sanitizeWorkloadEnrollmentError(err))
+	case existing.Source != rule.Source:
+		return &domain.WorkloadEnrollmentRuleSourceError{Name: rule.Name, StoredSource: existing.Source, Source: rule.Source}
+	default:
+		rule.ID, rule.CreatedAt, rule.UpdatedAt = existing.ID, existing.CreatedAt, now
+		if err := updateWorkloadEnrollmentRule(ctx, tx, rule); err != nil {
+			return err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit the save of a workload enrolment rule: %w", sanitizeWorkloadEnrollmentError(err))
+	}
+	return nil
 }
 
 // sanitizeWorkloadEnrollmentError keeps the database's error class and drops

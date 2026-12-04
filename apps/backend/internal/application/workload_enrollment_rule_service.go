@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/config"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/oauth"
@@ -16,7 +14,7 @@ import (
 
 // ErrWorkloadEnrollmentRuleHeld is returned by SaveRule for a rule whose
 // issuer, tenant claim and tenant value another organisation already holds.
-var ErrWorkloadEnrollmentRuleHeld = errors.New("another organisation already holds a workload enrolment rule for this issuer, tenant claim and tenant value")
+var ErrWorkloadEnrollmentRuleHeld = domain.ErrWorkloadEnrollmentRuleHeld
 
 // WorkloadEnrollmentRuleService stores workload enrolment rules and answers
 // which rules name an issuer. It fetches nothing: a rule holds its key set.
@@ -36,7 +34,8 @@ func NewWorkloadEnrollmentRuleService(rules domain.WorkloadEnrollmentRuleReposit
 // rule whose issuer is not an https URL with a host and no user information,
 // query or fragment, a rule whose issuer, tenant claim and tenant value
 // another organisation holds, and a rule that would replace one of another
-// source. A refused rule is not stored.
+// source. A refused rule is not stored. The question who holds the three
+// values and the write are one step of the store (its Save).
 func (s *WorkloadEnrollmentRuleService) SaveRule(ctx context.Context, rule *domain.WorkloadEnrollmentRule) error {
 	if err := rule.Validate(); err != nil {
 		return err
@@ -44,31 +43,7 @@ func (s *WorkloadEnrollmentRuleService) SaveRule(ctx context.Context, rule *doma
 	if err := oauth.CheckOIDCIssuer(rule.Issuer); err != nil {
 		return fmt.Errorf("the issuer of a workload enrolment rule is refused: %w", err)
 	}
-	held, err := s.rules.HeldByOtherOrganization(ctx, rule.OrganizationID, rule.Issuer, rule.TenantClaim, rule.TenantValue)
-	if err != nil {
-		return err
-	}
-	if held {
-		return ErrWorkloadEnrollmentRuleHeld
-	}
-
-	now := s.now().UTC()
-	existing, err := s.rules.GetByOrganizationAndName(ctx, rule.OrganizationID, rule.Name)
-	switch {
-	case errors.Is(err, domain.ErrWorkloadEnrollmentRuleNotFound):
-		if rule.ID == uuid.Nil {
-			rule.ID = uuid.New()
-		}
-		rule.CreatedAt, rule.UpdatedAt = now, now
-		return s.rules.Create(ctx, rule)
-	case err != nil:
-		return err
-	}
-	if existing.Source != rule.Source {
-		return fmt.Errorf("the workload enrolment rule %q was written by source %s and is not replaced by source %s", rule.Name, existing.Source, rule.Source)
-	}
-	rule.ID, rule.CreatedAt, rule.UpdatedAt = existing.ID, existing.CreatedAt, now
-	return s.rules.Update(ctx, rule)
+	return s.rules.Save(ctx, rule, s.now().UTC())
 }
 
 // RulesForIssuer returns the enabled rules that name issuer and have an owner.

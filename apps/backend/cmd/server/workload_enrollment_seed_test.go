@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -88,6 +89,25 @@ func (s *seedRules) HeldByOtherOrganization(_ context.Context, org uuid.UUID, is
 		}
 	}
 	return false, nil
+}
+
+func (s *seedRules) Save(ctx context.Context, r *domain.WorkloadEnrollmentRule, now time.Time) error {
+	if held, _ := s.HeldByOtherOrganization(ctx, r.OrganizationID, r.Issuer, r.TenantClaim, r.TenantValue); held {
+		return domain.ErrWorkloadEnrollmentRuleHeld
+	}
+	existing, err := s.GetByOrganizationAndName(ctx, r.OrganizationID, r.Name)
+	if err != nil {
+		if r.ID == uuid.Nil {
+			r.ID = uuid.New()
+		}
+		r.CreatedAt, r.UpdatedAt = now, now
+		return s.Create(ctx, r)
+	}
+	if existing.Source != r.Source {
+		return &domain.WorkloadEnrollmentRuleSourceError{Name: r.Name, StoredSource: existing.Source, Source: r.Source}
+	}
+	r.ID, r.CreatedAt, r.UpdatedAt = existing.ID, existing.CreatedAt, now
+	return s.Update(ctx, r)
 }
 
 func newSeedRules(hasAdmin bool) *seedRules {
