@@ -1,0 +1,5 @@
+{
+  "goal": [
+    { "kind": "invoice-*", "action": "use", "resource": "role-a" }
+  ]
+}

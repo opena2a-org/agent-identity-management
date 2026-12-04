@@ -1,0 +1,13 @@
+{
+  "resources": [
+    {
+      "name": "bucket-reports",
+      "otherDoors": [
+        { "name": "finance-team", "type": "group of people", "where": "bucket-reports rule 1" }
+      ],
+      "refuses": [
+        { "kind": "invoice-reader", "reason": "bucket-reports has no rule for agents" }
+      ]
+    }
+  ]
+}

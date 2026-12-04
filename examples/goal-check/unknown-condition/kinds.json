@@ -1,0 +1,3 @@
+{
+  "kinds": ["invoice-reader", "payments-writer", "report-builder"]
+}
