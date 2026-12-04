@@ -30,11 +30,16 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 - Tests: `workload_enrollment_rule_test.go`, `workload_enrollment_rule_service_test.go`,
   `workload_enrollment_seed_test.go` and the rows of the environment table.
 
+### Changed: the issuer's discovery document says what its revocation list covers and lists only the active key
+
+- `GET /.well-known/atp` adds `revocationScope`: the list covers this issuer's ATCs only, not an agent or any other
+  credential. `publicKeys` holds the active `atc-issuer` key only; retired keys stay in `/.well-known/jwks.json`.
+
 ### Added: the server serves its issuer's discovery document and a signed revocation list that its own list client verifies
 
 - `GET /.well-known/atp` answers the issuer's discovery document: the address of the signed revocation list
-  (`endpoints.revocations`), the address of the key set (`endpoints.jwks`) and each `atc-issuer` public key with its
-  `keyId`, `algorithm` (`Ed25519`), `publicKeyHex` and `status`. The document is not signed. The key set at
+  (`endpoints.revocations`), the address of the key set (`endpoints.jwks`) and the active `atc-issuer` public key with
+  its `keyId`, `algorithm` (`Ed25519`), `publicKeyHex` and `status`. The document is not signed. The key set at
   `/.well-known/jwks.json` is unchanged.
 - `GET /.well-known/atp/revocations` answers the revocation list of the agents this install has revoked, signed by the
   `atc-issuer` key: `revocations`, `entryCount`, `thisUpdate`, `nextUpdate`, `crlNumber` and `signatures`. It is built

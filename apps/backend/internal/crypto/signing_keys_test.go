@@ -8,10 +8,12 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -359,4 +361,103 @@ func TestNoProductionCodeUsesTheSharedServerKey(t *testing.T) {
 	opened, err := kv.DecryptPrivateKey(testAgentID, sealed)
 	require.NoError(t, err)
 	assert.Equal(t, "agent-private-key", opened)
+}
+
+// keyMaterialForms returns the forms in which the bytes of b could appear in
+// printed text: hex, base64 in its four encodings, a list of decimal bytes as
+// fmt prints a byte slice, the Go syntax fmt prints with %#v, and the raw
+// bytes themselves.
+func keyMaterialForms(b []byte) map[string]string {
+	decimal := make([]string, len(b))
+	goSyntax := make([]string, len(b))
+	for i, c := range b {
+		decimal[i] = strconv.Itoa(int(c))
+		goSyntax[i] = "0x" + strconv.FormatUint(uint64(c), 16)
+	}
+	return map[string]string{
+		"hex":                hex.EncodeToString(b),
+		"upper hex":          strings.ToUpper(hex.EncodeToString(b)),
+		"base64":             base64.StdEncoding.EncodeToString(b),
+		"raw base64":         base64.RawStdEncoding.EncodeToString(b),
+		"base64url":          base64.URLEncoding.EncodeToString(b),
+		"raw base64url":      base64.RawURLEncoding.EncodeToString(b),
+		"decimal bytes":      strings.Join(decimal, " "),
+		"comma decimal list": strings.Join(decimal, ", "),
+		"go syntax bytes":    strings.Join(goSyntax, ", "),
+		"raw bytes":          string(b),
+	}
+}
+
+// assertNoKeyMaterial fails when text holds seed or private in one of the
+// forms of keyMaterialForms. A failure names the case and the form and
+// prints lengths, never the text or the key.
+func assertNoKeyMaterial(t *testing.T, name, text string, seed []byte, private ed25519.PrivateKey) {
+	t.Helper()
+	for what, secret := range map[string][]byte{"seed": seed, "private key": private} {
+		for form, value := range keyMaterialForms(secret) {
+			assert.False(t, strings.Contains(text, value),
+				"%s: the output (%d bytes) holds the %s as %s", name, len(text), what, form)
+		}
+	}
+}
+
+// signingKeyHolder holds one signing key four times: as a value and as a
+// pointer, each in an exported and in an unexported field. fmt calls no
+// method through an unexported field and prints it field by field.
+type signingKeyHolder struct {
+	Key    SigningKey
+	KeyRef *SigningKey
+	key    SigningKey
+	keyRef *SigningKey
+}
+
+// A signing key printed with any verb, as a value, as a pointer, inside a
+// struct or inside an error, shows its key id and no key material.
+func TestSigningKeyPrintsNoKeyMaterial(t *testing.T) {
+	kv, _ := newTestVault(t)
+	seed := randomSeed(t)
+	ring, err := LoadSigningKeyRing(kv, envFrom(map[string]string{
+		SigningKeyEnvVar(PurposeATCIssuer): base64.StdEncoding.EncodeToString(seed),
+	}))
+	require.NoError(t, err)
+	key := ring.Key(PurposeATCIssuer)
+	require.Equal(t, SigningKeySourceProvisioned, key.Source)
+	private := key.PrivateKey()
+	require.True(t, private.Equal(ed25519.NewKeyFromSeed(seed)), "the ring holds the planted seed")
+
+	holder := signingKeyHolder{Key: *key, KeyRef: key, key: *key, keyRef: key}
+	values := map[string]any{
+		"value":          *key,
+		"pointer":        key,
+		"struct":         holder,
+		"struct pointer": &holder,
+	}
+	verbs := []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%X", "%d"}
+	outputs := 0
+	for name, value := range values {
+		for _, verb := range verbs {
+			for how, text := range map[string]string{
+				"Sprintf": fmt.Sprintf(verb, value),
+				"Errorf":  fmt.Errorf("signing failed: "+verb, value).Error(),
+			} {
+				label := fmt.Sprintf("%s %s %s", how, name, verb)
+				assertNoKeyMaterial(t, label, text, seed, private)
+				assert.True(t, strings.Contains(text, key.KeyID), "%s: the output (%d bytes) does not hold the key id", label, len(text))
+				outputs++
+			}
+		}
+	}
+	require.Equal(t, len(values)*len(verbs)*2, outputs)
+
+	for _, text := range []string{key.String(), key.GoString(), fmt.Sprint(key), fmt.Sprintln(*key)} {
+		assertNoKeyMaterial(t, "String", text, seed, private)
+		assert.True(t, strings.Contains(text, key.KeyID))
+		assert.True(t, strings.Contains(text, string(PurposeATCIssuer)))
+		assert.True(t, strings.Contains(text, SigningAlgEdDSA))
+		assert.True(t, strings.Contains(text, string(SigningKeySourceProvisioned)))
+	}
+
+	// The key still signs, and its public key is the seed's.
+	assert.True(t, key.PublicKey().Equal(ed25519.NewKeyFromSeed(seed).Public()))
+	assert.True(t, ed25519.Verify(key.PublicKey(), []byte("message"), key.Sign([]byte("message"))))
 }

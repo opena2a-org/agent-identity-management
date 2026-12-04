@@ -395,12 +395,16 @@ Remove a retired key once nothing it signed is still valid: card attestations ex
 
 ### Issuer Discovery Document and Signed Revocation List
 
-A program that trusts this server's agents without calling it for every check (a broker, another organization's server, an SDK) needs two things: where the issuer's keys and revocation list are, and a revocation list it can verify. The backend serves both. Neither address needs sign-in.
+A program that checks this issuer's Agent Trust Credentials (ATCs) without calling the server for every check (a broker, another organization's server, an SDK) needs two things: where the issuer's key and revocation list are, and a revocation list it can verify. The backend serves both. Neither address needs sign-in.
+
+This list covers only the Agent Trust Credentials (ATCs) of this issuer, which live at most one hour. It must not be used to judge an agent or any other credential. A card attestation lives `A2A_ATTESTATION_VALIDITY_HOURS` (24 hours by default) and is not covered by the list.
 
 | Address | Serves |
 |---------|--------|
-| `/.well-known/atp` | The issuer's discovery document. `endpoints.revocations` is the address of the signed revocation list and `endpoints.jwks` the address of the key set, both written without a host. `publicKeys` lists each `atc-issuer` public key, the active one and then the retired ones, with its `keyId` (the `kid` of the key set), its `algorithm` (`Ed25519`), its `publicKeyHex` and its `status`. The document is not signed. |
+| `/.well-known/atp` | The issuer's discovery document. `endpoints.revocations` is the address of the signed revocation list and `endpoints.jwks` the address of the key set, both written without a host. `publicKeys` lists the active `atc-issuer` public key only, with its `keyId` (the `kid` of the key set), its `algorithm` (`Ed25519`), its `publicKeyHex` and its `status` (`active`). `revocationScope` says what the list covers: `credential` (`atc`), `maxCredentialLifeSeconds` (the longest life of an ATC, in seconds), `entryLifeSeconds` (how long an entry stays on the list, in seconds) and `statement` (the two sentences above). The document is not signed. |
 | `/.well-known/atp/revocations` | The signed revocation list of the agents this install has revoked. |
+
+Retired `atc-issuer` keys stay in `/.well-known/jwks.json`, and a list signed by a retired key is refused.
 
 The list is a JSON object with these members:
 

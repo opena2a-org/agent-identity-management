@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"strings"
 )
 
@@ -54,29 +55,51 @@ const (
 	SigningKeySourceProvisioned SigningKeySource = "provisioned"
 )
 
-// SigningKey is the active key for one purpose.
+// SigningKey is the active key for one purpose. Printed with any fmt verb and
+// flag it shows its Purpose, Alg, KeyID and Source and nothing else. The
+// private key is reached through a function value, which fmt prints as an
+// address under every verb, so a struct that holds a SigningKey in an
+// unexported field, which fmt prints field by field without calling Format,
+// shows no key bytes either.
 type SigningKey struct {
 	Purpose SigningPurpose
 	Alg     string
 	KeyID   string
 	Source  SigningKeySource
 
-	privateKey ed25519.PrivateKey
+	secret func() ed25519.PrivateKey
 }
 
 // PrivateKey returns the Ed25519 private key.
 func (k *SigningKey) PrivateKey() ed25519.PrivateKey {
-	return k.privateKey
+	return k.secret()
 }
 
 // PublicKey returns the Ed25519 public key.
 func (k *SigningKey) PublicKey() ed25519.PublicKey {
-	return k.privateKey.Public().(ed25519.PublicKey)
+	return k.secret().Public().(ed25519.PublicKey)
 }
 
 // Sign signs message with this key.
 func (k *SigningKey) Sign(message []byte) []byte {
-	return ed25519.Sign(k.privateKey, message)
+	return ed25519.Sign(k.secret(), message)
+}
+
+// String returns the key's Purpose, Alg, KeyID and Source, and no key material.
+func (k SigningKey) String() string {
+	return fmt.Sprintf("SigningKey{Purpose: %s, Alg: %s, KeyID: %s, Source: %s}",
+		string(k.Purpose), k.Alg, k.KeyID, string(k.Source))
+}
+
+// GoString is String, so %#v shows no key material either.
+func (k SigningKey) GoString() string {
+	return k.String()
+}
+
+// Format writes String for every verb and flag, so %x, %d and %q print the
+// same text as %v and never the bytes of the private key.
+func (k SigningKey) Format(f fmt.State, _ rune) {
+	_, _ = io.WriteString(f, k.String())
 }
 
 // SigningKeyRing holds one active key per purpose and the retired public keys that
@@ -160,10 +183,10 @@ func LoadSigningKeyRing(kv *KeyVault, getenv func(string) string) (*SigningKeyRi
 		}
 
 		key := &SigningKey{
-			Purpose:    purpose,
-			Alg:        SigningAlgEdDSA,
-			Source:     source,
-			privateKey: privateKey,
+			Purpose: purpose,
+			Alg:     SigningAlgEdDSA,
+			Source:  source,
+			secret:  func() ed25519.PrivateKey { return privateKey },
 		}
 		key.KeyID = SigningKeyID(key.PublicKey())
 		ring.active[purpose] = key
