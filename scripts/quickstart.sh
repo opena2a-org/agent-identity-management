@@ -171,6 +171,32 @@ case "$seed_line" in
     exit 1 ;;
 esac
 
+# --- Read back what the issuer publishes ---
+# aim-issuer-check runs inside the backend container, against the server just
+# started, at the port the server listens on there (the container side of the
+# backend's port in docker-compose.quickstart.yml). It reads the issuer's
+# discovery document (/.well-known/atp) and the signed revocation list the
+# document names, and checks the list's signature with the code the server's
+# own list client uses. The "Issuer ready" line printed at the end is that
+# program's line: it is printed only from this read-back.
+issuer_port=8080
+info "Reading back the issuer's discovery document and signed revocation list..."
+issuer_err=$(mktemp)
+issuer_rc=0
+issuer_out=$(docker compose -f docker-compose.quickstart.yml exec -T backend ./aim-issuer-check "http://localhost:$issuer_port" 2>"$issuer_err") || issuer_rc=$?
+issuer_line=$(printf '%s\n' "$issuer_out" | grep -E '^Issuer ready at .* read back and verified\.$' | tail -n 1) || true
+if [ "$issuer_rc" -ne 0 ] || [ -z "$issuer_line" ]; then
+  printf '\033[1;31m[AIM]\033[0m %s\n' "The read-back of the issuer's discovery document and signed revocation list failed (exit $issuer_rc):" >&2
+  { printf '%s\n' "$issuer_out"; cat "$issuer_err"; } | sed '/^[[:space:]]*$/d' | tail -n 5 | sed 's/^/        /' >&2
+  printf '      %s\n' \
+    "Run it again: cd $INSTALL_DIR && docker compose -f docker-compose.quickstart.yml exec -T backend ./aim-issuer-check http://localhost:$issuer_port" \
+    "Backend log:  cd $INSTALL_DIR && docker compose -f docker-compose.quickstart.yml logs backend" \
+    'A backend image from before this check has no aim-issuer-check: pull the current image.' >&2
+  rm -f "$issuer_err"
+  exit 1
+fi
+rm -f "$issuer_err"
+
 # --- Done ---
 printf '\n'
 info "AIM is running!"
@@ -187,3 +213,7 @@ printf '\n'
 printf '  Stop:       cd %s && docker compose -f docker-compose.quickstart.yml stop\n' "$INSTALL_DIR"
 printf '  Logs:       cd %s && docker compose -f docker-compose.quickstart.yml logs -f\n' "$INSTALL_DIR"
 printf '\n'
+info "$issuer_line"
+if [ "$backend_port" != "$issuer_port" ]; then
+  printf '      %s\n' "(read inside the backend container, where the server listens on port $issuer_port; on this machine it is port $backend_port)"
+fi

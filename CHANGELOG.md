@@ -11,6 +11,31 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Added: the server serves its issuer's discovery document and a signed revocation list that its own list client verifies
+
+- `GET /.well-known/atp` answers the issuer's discovery document: the address of the signed revocation list
+  (`endpoints.revocations`), the address of the key set (`endpoints.jwks`) and each `atc-issuer` public key with its
+  `keyId`, `algorithm` (`Ed25519`), `publicKeyHex` and `status`. The document is not signed. The key set at
+  `/.well-known/jwks.json` is unchanged.
+- `GET /.well-known/atp/revocations` answers the revocation list of the agents this install has revoked, signed by the
+  `atc-issuer` key: `revocations`, `entryCount`, `thisUpdate`, `nextUpdate`, `crlNumber` and `signatures`. It is built
+  and signed at startup, when the revoked agents change (the server reads them every 5 seconds) and when the list held
+  is 5 minutes old. A request is answered from the list held. Neither route needs sign-in.
+- An entry stays for 1 hour and 30 seconds after its `revokedAt`, the verifier's own bound on a credential's life
+  (`atcdomain.MaxTTL`) plus its clock allowance (`atcdomain.MaxClockSkew`), and then leaves the list. A list ends 15
+  minutes after it starts, three times as long as the list client answers from one read.
+- Both are in the form the server's own list client reads (`infrastructure/atc/crl_client.go`), whose checks are now
+  exported as `ReadDiscoveryDocument` and `CheckRevocationList`. What the client accepts is unchanged, and it still
+  reads only `https` addresses. The server does not read this list when it verifies a credential.
+- `aim-issuer-check <address>` (`apps/backend/cmd/issuer-check`, built into the backend image) reads the document and
+  the list, checks the list's signature with that exported code and prints one line. It exits `0` only when both were
+  read and the signature verified. It accepts `http` for a loopback address and for nothing else.
+- The quick start ends with that read-back, run inside the backend container it started, and prints its line. When
+  the read-back fails, `scripts/quickstart.sh` says what failed and exits non-zero.
+- `GET /api/v1/revocations` is unchanged.
+- Tests: `issuer_revocation_list_test.go`, `issuer_handler_test.go`, `cmd/issuer-check/main_test.go` and
+  `scripts/test-quickstart-orphan-volume.sh`.
+
 ### Fixed: a bootstrap token refusal names the API call that mints a new token, not a dashboard screen
 
 - The exchange's `401` refusals (`bootstrap_token_invalid`, `bootstrap_token_expired`, `bootstrap_token_used`,

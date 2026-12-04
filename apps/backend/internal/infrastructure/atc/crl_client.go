@@ -61,7 +61,7 @@ const (
 
 // discoveryPaths are where an authority serves its discovery document: the
 // ATP path, then its legacy alias, which is read when the first answers 404.
-var discoveryPaths = []string{"/.well-known/atp", "/.well-known/opena2a"}
+var discoveryPaths = []string{IssuerDiscoveryPath, "/.well-known/opena2a"}
 
 // The signature algorithms a list may be signed with.
 const (
@@ -416,13 +416,33 @@ func (c *CachedCRLClient) discover(ctx context.Context) (*url.URL, map[string]cr
 // publicKeyHex, the hex of a raw public key of that algorithm's size; a key
 // written otherwise is not used.
 func (c *CachedCRLClient) readDiscovery(at *url.URL, body []byte) (*url.URL, map[string]crlKey, error) {
+	revocations, keys, err := readDiscoveryDocument(body)
+	if err != nil {
+		return nil, nil, err
+	}
+	endpoint := c.override
+	if endpoint == nil {
+		if endpoint, err = resolveRevocations(at, revocations); err != nil {
+			return nil, nil, err
+		}
+		if endpoint.Scheme != "https" || endpoint.Host == "" {
+			return nil, nil, errors.New("endpoints.revocations is not an https address")
+		}
+	}
+	return endpoint, keys, nil
+}
+
+// readDiscoveryDocument reads endpoints.revocations as it is written and the
+// keys by keyId from a discovery document, under the rules readDiscovery
+// names for the body and the keys.
+func readDiscoveryDocument(body []byte) (string, map[string]crlKey, error) {
 	var doc discoveryDocument
 	if err := json.Unmarshal(body, &doc); err != nil {
 		var typeErr *json.UnmarshalTypeError
 		if errors.As(err, &typeErr) {
-			return nil, nil, errors.New("not a JSON object of the discovery document's form")
+			return "", nil, errors.New("not a JSON object of the discovery document's form")
 		}
-		return nil, nil, notIJSON(errors.New("not a JSON text"))
+		return "", nil, notIJSON(errors.New("not a JSON text"))
 	}
 	keys := make(map[string]crlKey, len(doc.PublicKeys))
 	listed := map[string]bool{}
@@ -431,7 +451,7 @@ func (c *CachedCRLClient) readDiscovery(at *url.URL, body []byte) (*url.URL, map
 			continue
 		}
 		if listed[k.KeyID] {
-			return nil, nil, fmt.Errorf("publicKeys lists keyId %q twice", k.KeyID)
+			return "", nil, fmt.Errorf("publicKeys lists keyId %q twice", k.KeyID)
 		}
 		listed[k.KeyID] = true
 		public, err := hex.DecodeString(k.PublicKeyHex)
@@ -443,20 +463,105 @@ func (c *CachedCRLClient) readDiscovery(at *url.URL, body []byte) (*url.URL, map
 			keys[k.KeyID] = crlKey{algorithm: k.Algorithm, public: public}
 		}
 	}
-	endpoint := c.override
-	if endpoint == nil {
-		if doc.Endpoints.Revocations == "" {
-			return nil, nil, errors.New("endpoints.revocations is not set")
-		}
-		ref, err := url.Parse(doc.Endpoints.Revocations)
-		if err != nil {
-			return nil, nil, errors.New("endpoints.revocations is not a URL")
-		}
-		if endpoint = at.ResolveReference(ref); endpoint.Scheme != "https" || endpoint.Host == "" {
-			return nil, nil, errors.New("endpoints.revocations is not an https address")
+	return doc.Endpoints.Revocations, keys, nil
+}
+
+// resolveRevocations resolves endpoints.revocations, as a discovery document
+// read at at writes it, against at. An empty value and one that is not a URL
+// refuse the document. The scheme of the address is the caller's to check.
+func resolveRevocations(at *url.URL, revocations string) (*url.URL, error) {
+	if revocations == "" {
+		return nil, errors.New("endpoints.revocations is not set")
+	}
+	ref, err := url.Parse(revocations)
+	if err != nil {
+		return nil, errors.New("endpoints.revocations is not a URL")
+	}
+	return at.ResolveReference(ref), nil
+}
+
+// The reader's limits and names, for a program that publishes or reads back a
+// list in the form this client holds. Each is the client's own constant.
+const (
+	// IssuerDiscoveryPath is where the client first reads a discovery document.
+	IssuerDiscoveryPath = "/.well-known/atp"
+	// CRLMaxStaleAge is how long after its last successful read a list is
+	// answered from.
+	CRLMaxStaleAge = crlMaxStaleAge
+	// CRLClockSkew is how far a list's thisUpdate may be ahead of the reader's
+	// clock, and how long after its nextUpdate a list is still answered from.
+	CRLClockSkew = crlClockSkew
+	// CRLAlgorithmEd25519 names the Ed25519 algorithm in a discovery
+	// document's publicKeys and in a list's signatures.
+	CRLAlgorithmEd25519 = crlAlgorithmEd25519
+	// MaxDiscoveryDocumentBytes bounds a discovery document.
+	MaxDiscoveryDocumentBytes = maxDiscoveryBytes
+	// MaxRevocationListBytes bounds a list body.
+	MaxRevocationListBytes = maxCRLBodyBytes
+)
+
+// DiscoveredIssuer is what ReadDiscoveryDocument read from a discovery
+// document: the list address and the keys the list is checked under.
+type DiscoveredIssuer struct {
+	// Revocations is endpoints.revocations resolved against the address the
+	// document was read at. ReadDiscoveryDocument does not check its scheme:
+	// CachedCRLClient reads only an https address, and another caller applies
+	// its own rule before it reads the list there.
+	Revocations *url.URL
+
+	keys map[string]crlKey
+}
+
+// Keys returns how many keys the document lists that the list client uses.
+func (d *DiscoveredIssuer) Keys() int { return len(d.keys) }
+
+// ReadDiscoveryDocument reads a discovery document read at at, under the
+// rules CachedCRLClient reads one by: the bound on its length, the form of
+// the body, and the keys used (readDiscovery). The scheme of the list address
+// is left to the caller. Its error is a *CRLRefreshError.
+func ReadDiscoveryDocument(at *url.URL, body []byte) (*DiscoveredIssuer, error) {
+	if len(body) > maxDiscoveryBytes {
+		return nil, refreshFailure(CRLOutcomeShape, fmt.Errorf("the discovery document is longer than %d bytes", maxDiscoveryBytes))
+	}
+	revocations, keys, err := readDiscoveryDocument(body)
+	if err == nil {
+		var endpoint *url.URL
+		if endpoint, err = resolveRevocations(at, revocations); err == nil {
+			return &DiscoveredIssuer{Revocations: endpoint, keys: keys}, nil
 		}
 	}
-	return endpoint, keys, nil
+	return nil, refreshFailure(documentOutcome(err), fmt.Errorf("the discovery document: %w", err))
+}
+
+// CheckedRevocationList is a list that passed CheckRevocationList.
+type CheckedRevocationList struct {
+	// Entries is the number of entries of revocations.
+	Entries    int
+	ThisUpdate time.Time
+	NextUpdate time.Time
+
+	revoked map[string]struct{}
+}
+
+// Revoked reports whether the list names agentDID.
+func (l *CheckedRevocationList) Revoked(agentDID string) bool {
+	_, revoked := l.revoked[agentDID]
+	return revoked
+}
+
+// CheckRevocationList checks a list body under the keys of d with the checks
+// CachedCRLClient holds a first list by: the bound on its length, then
+// checkCRL, which checks its form, its signatures and its times against now.
+// Its error is a *CRLRefreshError.
+func (d *DiscoveredIssuer) CheckRevocationList(body []byte, now time.Time) (*CheckedRevocationList, error) {
+	if len(body) > maxCRLBodyBytes {
+		return nil, refreshFailure(CRLOutcomeShape, fmt.Errorf("the list is longer than %d bytes", maxCRLBodyBytes))
+	}
+	list, err := checkCRL(body, d.keys, now)
+	if err != nil {
+		return nil, err
+	}
+	return &CheckedRevocationList{Entries: list.entries, ThisUpdate: list.thisUpdate, NextUpdate: list.nextUpdate, revoked: list.revoked}, nil
 }
 
 // httpAnswer is the status and ETag of an answer, and the body of a 200.

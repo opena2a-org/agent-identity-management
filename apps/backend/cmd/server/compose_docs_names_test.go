@@ -51,7 +51,7 @@ var (
 	plainFence    = regexp.MustCompile("(?s)```\n(.*?)```")
 	// runtimeBinaries matches the runtime stage's copy of the built binaries
 	// into its working directory.
-	runtimeBinaries = regexp.MustCompile(`(?m)^COPY --from=builder ((?:/bin/aim-[a-z]+\s+)+)\./`)
+	runtimeBinaries = regexp.MustCompile(`(?m)^COPY --from=builder ((?:/bin/aim-[a-z]+(?:-[a-z]+)*\s+)+)\./`)
 	shellRedirect   = regexp.MustCompile(`^[0-9]*[<>]`)
 )
 

@@ -393,6 +393,47 @@ Remove a retired key once nothing it signed is still valid: card attestations ex
 
 **Rotating `KEYVAULT_MASTER_KEY` moves every derived key.** Each key whose variable is unset gets a new key and a new `kid` at the next start, and what the old key signed stops verifying. Before rotating the master key, copy the `x` value of the active `card-attestation` and `atc-issuer` keys from `/.well-known/jwks.json` into `AIM_SIGNING_KEY_CARD_ATTESTATION_RETIRED` and `AIM_SIGNING_KEY_ATC_ISSUER_RETIRED`. Provisioning both keys keeps them fixed when the master key rotates.
 
+### Issuer Discovery Document and Signed Revocation List
+
+A program that trusts this server's agents without calling it for every check (a broker, another organization's server, an SDK) needs two things: where the issuer's keys and revocation list are, and a revocation list it can verify. The backend serves both. Neither address needs sign-in.
+
+| Address | Serves |
+|---------|--------|
+| `/.well-known/atp` | The issuer's discovery document. `endpoints.revocations` is the address of the signed revocation list and `endpoints.jwks` the address of the key set, both written without a host. `publicKeys` lists each `atc-issuer` public key, the active one and then the retired ones, with its `keyId` (the `kid` of the key set), its `algorithm` (`Ed25519`), its `publicKeyHex` and its `status`. The document is not signed. |
+| `/.well-known/atp/revocations` | The signed revocation list of the agents this install has revoked. |
+
+The list is a JSON object with these members:
+
+| Member | Value |
+|--------|-------|
+| `revocations` | One entry per revoked agent: `agentDid` (`did:aip:aim_<agent id>`), `reason` (always `revoked`) and `revokedAt`. |
+| `entryCount` | The number of entries. |
+| `thisUpdate`, `nextUpdate` | The start time and the end time of the list. The end time is 15 minutes after the start time. |
+| `crlNumber` | A number that rises with every new list. |
+| `signatures` | One signature: the `keyId` of the active `atc-issuer` key, `algorithm` `Ed25519`, and `value`, the base64 Ed25519 signature over the list without `signatures` in its canonical form (RFC 8785). |
+
+The list shows nothing that `GET /api/v1/revocations` does not show, apart from the signature, the times and the number. That older route is unchanged and stays unsigned.
+
+**When a list is built.** The server builds and signs a list at startup, when it sees a change in the revoked agents (it reads them from the database every 5 seconds), and when the list it holds is 5 minutes old. A request is answered from the list held and builds nothing. A request that carries the list's `ETag` in `If-None-Match` is answered `304`.
+
+**How long an entry stays.** An entry stays for 1 hour and 30 seconds after its `revokedAt`: the longest life of a credential the verifier accepts (1 hour) plus the clock allowance it grants (30 seconds). Then it leaves the list. The database holds no time of revocation, so `revokedAt` is the time of the last write to the agent's row as the server first read it after the revocation. It is never before the revocation, so an entry never leaves early. After a restart the list is built again from the database.
+
+**What reads it.** The server's own list client (`apps/backend/internal/infrastructure/atc/crl_client.go`, the reader the server uses for a remote authority's list) accepts this document and this list: the backend's tests point it at both addresses, and `aim-issuer-check` checks them with the same code. The server itself does not read this list when it verifies a credential. It reads the agent's status from its database. No SDK in this repository reads the list.
+
+Read both back and check the signature:
+
+```bash
+docker compose -f docker-compose.quickstart.yml exec -T backend ./aim-issuer-check http://localhost:8080
+```
+
+That runs `aim-issuer-check` inside the backend container, where the server listens on port 8080 whatever `AIM_BACKEND_PORT` is. The quick start (`scripts/quickstart.sh`) ends with the same read-back and prints its line, for example:
+
+```text
+Issuer ready at http://localhost:8080: 1 key published, revocation list signed, 0 entries, read back and verified.
+```
+
+`aim-issuer-check <address>` exits `0` only when it read the document and the list and the list's signature verified under a key the document lists. Otherwise it prints one line that says what failed and exits `1`. The address is an `https` URL. An `http` URL is accepted for a loopback address (`localhost`, `127.0.0.0/8`, `::1`) and for nothing else.
+
 ### Email
 
 The backend sends email (the welcome, account-approved and password-reset messages, and the deliveries of `email` alert channels, see [`docs/API.md`](API.md) § Alert channels) through one provider, chosen by `EMAIL_PROVIDER`:
