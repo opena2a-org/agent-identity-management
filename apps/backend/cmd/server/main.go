@@ -326,6 +326,12 @@ func main() {
 	// JWK Set of the card-attestation and ATC-issuer public keys, served from memory
 	app.Get("/.well-known/jwks.json", h.JWKS.GetJWKS)
 
+	// Issuer discovery document and signed revocation list (no auth required)
+	// The document names the list's address and the ATC-issuer public keys. The
+	// list is answered from the one held, which startIssuerRevocationList keeps.
+	app.Get("/.well-known/atp", h.Issuer.GetDiscovery)
+	app.Get("/.well-known/atp/revocations", h.Issuer.GetRevocationList)
+
 	// AIP Discovery endpoint (no auth required)
 	// Returns provider capabilities, supported agent types, and endpoint directory
 	app.Get("/.well-known/aip", h.AIP.WellKnownAIP)
@@ -417,6 +423,11 @@ func main() {
 		stopRegistryATCRevocations := services.RegistryATCRevocations.Start()
 		defer stopRegistryATCRevocations()
 	}
+
+	// Build and sign the issuer's revocation list, and keep it current in the
+	// background. No request builds or signs it.
+	stopIssuerRevocationList := startIssuerRevocationList(services.IssuerRevocationList)
+	defer stopIssuerRevocationList()
 
 	// Start Registry Bridge background job (opt-in via REGISTRY_BRIDGE_ENABLED=true;
 	// without it services.RegistryBridge is nil and no job starts)
@@ -845,6 +856,8 @@ type Services struct {
 	PAM               *application.PAMService               // Privileged access management: tiers, approvals, break-glass declarations, certification campaigns
 	ATCIssuance       *application.ATCIssuanceService       // Issues Registry-signed ATCs carrying AIM's behavioral score
 	SigningKeys       *crypto.SigningKeyRing                // One server signing key per purpose; public keys served at /.well-known/jwks.json
+	// Builds, signs and holds the revocation list of this server's own issuer, served at /.well-known/atp/revocations
+	IssuerRevocationList *application.IssuerRevocationList
 	// Sends the stored requests asking the Registry to revoke a revoked agent's credentials; nil without REGISTRY_ATC_TOKEN
 	RegistryATCRevocations *application.RegistryATCRevocations
 	// Admits and purges the nonces of signed action-request statements
@@ -1250,6 +1263,12 @@ func initServices(cfg *config.Config, db *sql.DB, repos *Repositories, cacheServ
 	if err != nil {
 		log.Fatalf("%v", err)
 	}
+	// The revocation list of this server's own issuer, signed by the ATC issuer
+	// key, in the form the list client (infraatc.CachedCRLClient) holds.
+	issuerRevocationList, err := application.NewIssuerRevocationList(repos.Agent, signingKeys.Key(crypto.PurposeATCIssuer), nil)
+	if err != nil {
+		log.Fatalf("%v", err)
+	}
 	aimNativeBackend := infrasecrets.NewAIMNativeBackend(repos.SecretCredential)
 	secretsBackends := map[domainsecrets.BackendType]domainsecrets.SecretsBackend{
 		domainsecrets.BackendTypeAIMNative: aimNativeBackend,
@@ -1413,6 +1432,9 @@ func initServices(cfg *config.Config, db *sql.DB, repos *Repositories, cacheServ
 		ATCIssuance:       atcIssuanceService,                                   // Registry-delegated ATC issuance
 		SigningKeys:       signingKeys,                                          // Per-purpose server signing keys
 
+		// Signed revocation list of this server's own issuer
+		IssuerRevocationList: issuerRevocationList,
+
 		// Sender of the stored Registry credential revocation requests
 		RegistryATCRevocations: registryATCRevocations,
 
@@ -1468,6 +1490,7 @@ type Handlers struct {
 	RegistryBridge     *handlers.RegistryBridgeHandler     // For OpenA2A Registry attestation contribution
 	AIP                *handlers.AIPHandler                // For AIP discovery and DID resolution
 	JWKS               *handlers.JWKSHandler               // Serves the published server signing keys
+	Issuer             *handlers.IssuerHandler             // Serves the issuer's discovery document and signed revocation list
 	Remediation        *handlers.RemediationHandler        // For remediation tracking (agentpwn + HMA)
 	Secrets            *handlers.SecretsHandler            // For identity-native secrets management
 	Authorize          *handlers.AuthorizeHandler          // POST /agents/:id/authorize -- FGA decision endpoint
@@ -1703,6 +1726,10 @@ func initHandlers(services *Services, repos *Repositories, jwtService *auth.JWTS
 			repos.Agent,
 		),
 		JWKS: handlers.NewJWKSHandler(services.SigningKeys),
+
+		// Issuer discovery document and signed revocation list
+		Issuer: handlers.NewIssuerHandler(services.SigningKeys, services.IssuerRevocationList),
+
 		Remediation: handlers.NewRemediationHandler(
 			services.Remediation,
 		),
@@ -1748,6 +1775,29 @@ func emailStartupLine(emailCfg config.EmailConfig) string {
 // signingKeyStartupLines are the lines the server logs for its signing keys:
 // each key's source, its retired keys, and, in production, each key that is
 // derived from KEYVAULT_MASTER_KEY rather than provisioned.
+// startIssuerRevocationList builds and signs the first revocation list of this
+// server's issuer before the server listens, and then keeps the list current
+// from one goroutine (application.IssuerRevocationList.Run) until the returned
+// function is called. A first build that fails is logged and does not stop the
+// server: GET /.well-known/atp/revocations answers 503 until a list is held.
+func startIssuerRevocationList(list *application.IssuerRevocationList) (stop func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	if _, err := list.Sync(ctx); err != nil {
+		log.Printf("Issuer revocation list: not built at startup: %v", err)
+	} else if held := list.Held(); held != nil {
+		log.Printf("Issuer revocation list: signed with %d entries, served at /.well-known/atp/revocations", held.Entries)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		list.Run(ctx)
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
+}
+
 // loadServerSigningKeys loads the server's signing keys (crypto.LoadSigningKeyRing) and
 // refuses a ring that holds a key the card attestation conformance vector publishes
 // (crypto.SigningKeyRing.RefuseConformanceVectorKeys).

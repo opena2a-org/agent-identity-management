@@ -50,6 +50,19 @@ case "${1:-}" in
   compose)
     printf 'compose started with AIM_PROJECT=%s AIM_BACKEND_PORT=%s AIM_FRONTEND_PORT=%s\n' \
       "${AIM_PROJECT:-}" "${AIM_BACKEND_PORT:-}" "${AIM_FRONTEND_PORT:-}" >> "$STUB_LOG"
+    # The issuer read-back: aim-issuer-check's line on stdout and exit 0, its
+    # refusal on stderr and exit 1 with STUB_ISSUER=refused, and exit 0 with no
+    # line with STUB_ISSUER=silent.
+    case " $* " in
+      *' run '*' issuer-check '*)
+        case "${STUB_ISSUER:-ready}" in
+          ready)
+            printf 'Issuer ready at http://localhost:8080: 1 key published, revocation list signed, 0 entries, read back and verified.\n' ;;
+          refused)
+            printf 'issuer-check: the revocation list at http://localhost:8080/.well-known/atp/revocations was refused: revocation list signature: the list carries no signature\n' >&2
+            exit 1 ;;
+        esac ;;
+    esac
     exit 0 ;;
 esac
 exit 1
@@ -225,6 +238,40 @@ expect_ran "curl -sf http://localhost:18082/health"
 expect_out "http://localhost:13002"
 if cmp -s "$CASE_DIR/aim/.env" "$WORK/existing-env-not-recorded.before"; then pass ".env unchanged"; else fail ".env was rewritten"; fi
 if grep -q -F -- "18082" "$CASE_DIR/aim/.env"; then fail ".env records the port given for this run"; else pass ".env does not record the port given for this run"; fi
+
+echo
+echo "== quickstart.sh ends by reading back what the issuer publishes =="
+
+# 14. The last line is aim-issuer-check's own, from the read-back the
+#     issuer-check service of the compose file ran.
+PREPARE="" run_case issuer-ready STUB_VOLUMES=""
+expect_rc 0; dump 0
+expect_ran "docker compose -f docker-compose.quickstart.yml run --rm --no-deps -T issuer-check"
+expect_out "Issuer ready at http://localhost:8080: 1 key published, revocation list signed, 0 entries, read back and verified."
+if tail -n 1 "$CASE_OUT" | grep -q -F -- "read back and verified."; then pass "the issuer line is the last line"; else fail "the issuer line is not the last line"; fi
+
+# 15. A read-back that is refused stops the run: the output says what failed
+#     and has no "Issuer ready" line.
+PREPARE="" run_case issuer-refused STUB_VOLUMES="" STUB_ISSUER=refused
+expect_rc 1
+expect_out "The read-back of the issuer's discovery document and signed revocation list failed (exit 1):"
+expect_out "issuer-check: the revocation list at http://localhost:8080/.well-known/atp/revocations was refused"
+expect_no_out "Issuer ready at"
+expect_no_out "AIM is running!"
+
+# 16. So does a read-back that exits 0 without the line: the line is printed
+#     only when the program printed it.
+PREPARE="" run_case issuer-silent STUB_VOLUMES="" STUB_ISSUER=silent
+expect_rc 1
+expect_out "The read-back of the issuer's discovery document and signed revocation list failed (exit 0):"
+expect_no_out "Issuer ready at"
+
+# 17. With another host port, the line is still the program's own, and a note
+#     says where it was read.
+PREPARE="" run_case issuer-other-port STUB_VOLUMES="" AIM_BACKEND_PORT=18080
+expect_rc 0; dump 0
+expect_out "Issuer ready at http://localhost:8080:"
+expect_out "on this machine it is port 18080"
 
 echo
 if (( FAILURES > 0 )); then

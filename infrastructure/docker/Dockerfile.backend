@@ -45,8 +45,14 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build \
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build \
     -ldflags="-s -w" \
     -o /bin/aim-breakglass ./cmd/breakglass
+# Reads back what the server publishes as an issuer (`aim-issuer-check
+# http://localhost:8080`): the discovery document at /.well-known/atp and the
+# signed revocation list it names. The quick start runs it once the server is up.
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build \
+    -ldflags="-s -w" \
+    -o /bin/aim-issuer-check ./cmd/issuer-check
 
-# Third-party license notices. Every library linked into the four binaries is
+# Third-party license notices. Every library linked into the five binaries is
 # redistributed in this image, so the image carries each one's license text, a
 # pointer to its source and, for the MPL-2.0 libraries, the source itself. The
 # script installs go-licenses at this pin, writes /third_party and verifies it;
@@ -67,7 +73,7 @@ RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 WORKDIR /app
 
 # Copy the binaries from builder
-COPY --from=builder /bin/aim-server /bin/aim-migrate /bin/aim-bootstrap /bin/aim-breakglass ./
+COPY --from=builder /bin/aim-server /bin/aim-migrate /bin/aim-bootstrap /bin/aim-breakglass /bin/aim-issuer-check ./
 
 # Copy migrations
 COPY apps/backend/migrations ./migrations

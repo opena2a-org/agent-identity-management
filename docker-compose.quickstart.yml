@@ -98,6 +98,21 @@ services:
     networks:
       - aim-network
 
+  # Reads back what the backend publishes as an issuer: the discovery document
+  # at /.well-known/atp and the signed revocation list it names, checked with
+  # the code the backend's own list client uses. `up` does not start it:
+  # scripts/quickstart.sh runs it once the backend is healthy, and so can you:
+  #   docker compose -f docker-compose.quickstart.yml run --rm --no-deps -T issuer-check
+  # It shares the backend's network, so the address it reads is the backend's
+  # own loopback address. The program accepts http for a loopback address only.
+  issuer-check:
+    image: ghcr.io/opena2a-org/aim-server:latest
+    profiles: ["check"]
+    network_mode: "service:backend"
+    entrypoint: ["./aim-issuer-check"]
+    command: ["http://localhost:8080"]
+    restart: "no"
+
   frontend:
     image: ghcr.io/opena2a-org/aim-dashboard:latest
     container_name: ${AIM_PROJECT:-aim}-frontend
