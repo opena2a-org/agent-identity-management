@@ -509,6 +509,99 @@ On a server with a transition recorder configured, which writes an audit record 
 
 ---
 
+#### POST /api/v1/workload/enroll
+
+Verify a workload as an agent from a token its platform signed. A program that starts with no person present sends the
+token, the Ed25519 public key it asks an identity for, and a proof that it holds that key. The request carries no
+`Authorization` header: the evidence is the token, checked against a stored workload enrolment rule, and the proof. The
+route is rate limited by address, 10 requests a minute.
+
+The server accepts a token only by a rule an administrator's organisation stores (see
+[Workload Enrolment Rule](DEPLOYMENT.md#workload-enrolment-rule)). The rule names the issuer, holds the issuer's public
+keys, and names the claim and the value that mean this organisation. The server fetches no key and no document to check
+a token: the rule's key set is the only source of keys. The audience a token must name is the server's
+`WORKLOAD_ENROLL_AUDIENCE`; it is never read from the request or from a rule.
+
+**Request Body:**
+```json
+{
+  "token": "<the platform's signed token, at most 16 KiB>",
+  "publicKey": "<base64 of the 32-byte Ed25519 public key>",
+  "proof": "<base64 of the Ed25519 signature>",
+  "name": "report-runner",
+  "displayName": "Report runner",
+  "description": "Runs the nightly reports",
+  "agentType": "custom",
+  "capabilities": ["read:files"]
+}
+```
+
+`token`, `publicKey`, `proof` and `name` are required. `displayName` defaults to `name`, and `agentType` to `custom`.
+
+`proof` is the Ed25519 signature, by the private key of `publicKey`, in standard padded base64, over these bytes:
+
+```
+"aim-workload-enrollment-v1\n" + audience + "\n" + tokenHash + "\n" + publicKey
+```
+
+`audience` is the server's `WORKLOAD_ENROLL_AUDIENCE`, `tokenHash` is the lowercase hex SHA-256 of the `token` text as
+it is sent, and `publicKey` is the `publicKey` text as it is sent.
+
+**Response (200):**
+```json
+{
+  "agentId": "550e8400-e29b-41d4-a716-446655440000",
+  "agentDid": "did:aip:aim_550e8400-e29b-41d4-a716-446655440000",
+  "status": "verified",
+  "organizationId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "ruleId": "0b6f2a1e-3c55-4d0a-9d0e-8a5f1c2b3d4e",
+  "grantedCapabilities": ["read:files"],
+  "droppedCapabilities": []
+}
+```
+
+The answer carries no token, key or secret. The agent belongs to the rule's organisation and to the rule's owner, and
+it is verified in an organisation in strict mode as well: the rule is the standing decision of that organisation's
+administrator. Of the capabilities asked, those the rule lists are granted when the agent is made; the others are
+dropped, and named in `droppedCapabilities` and in the audit entry.
+
+The same agent is the rule, the token's `sub` and the `name`. A later enrolment with a new token of the same `sub` and
+the same `name` answers the same `agentId` and replaces the agent's key with the one sent; it grants no capability the
+agent does not hold. Two runs of one job that enrol at the same moment may replace each other's key: the key of the
+enrolment the server handled last stays. A token enrols once, and a token is not refused for its age before its `exp`.
+
+Every check runs before anything is stored. A refusal answers `403` and says which check failed, and nothing about the
+token:
+
+```json
+{"error": "enrolment refused", "reason": "<code>"}
+```
+
+| `reason` | The check that failed |
+|----------|-----------------------|
+| `not_configured` | The server has no `WORKLOAD_ENROLL_AUDIENCE`. This one answers `503`, before the body is read. |
+| `token_invalid` | The token is over 16 KiB, is not a signed token of three parts, or lacks `iss`, `sub` or `exp`. |
+| `no_rule` | No enabled rule with an owner names the token's `iss`. |
+| `signature` | The token is not signed, with an RSA or ECDSA algorithm, by a key of the rule's key set. |
+| `audience` | The token's `aud`, a string or a list, does not hold the server's audience. |
+| `expired` | The token's `exp` has passed. |
+| `not_yet_valid` | The token's `iat` or `nbf` is in the future. |
+| `tenant` | The rule's tenant claim is absent from the token or has another value. |
+| `claims` | A claim the rule matches is absent or not equal. |
+| `ambiguous_rule` | More than one rule, of any organisation, accepts the token. |
+| `proof` | `publicKey` is not an acceptable Ed25519 key, or `proof` is not its signature over the bytes above. |
+| `name_taken` | An agent of that `name` exists in the organisation and this rule and this `sub` did not make it. |
+| `agent_not_active` | The agent this rule and this `sub` made is revoked or suspended. |
+| `replayed` | The token has enrolled before. |
+
+The three times are read with a leeway of 30 seconds. A body that is not JSON, or that names no agent or an unknown
+`agentType`, answers `400`. An enrolment writes one audit entry with the rule's id, the issuer and the subject. A
+refusal that is about one organisation's rules writes one audit entry there with the reason, the issuer and the
+subject as the token gives them; a refusal no rule is about, or about rules of two organisations, is written under
+neither.
+
+---
+
 ### Onboarding Endpoints
 
 A bootstrap token lets a signed-in user register a first agent from a terminal with one command. The token:

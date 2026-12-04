@@ -49,6 +49,10 @@ func TestWorkloadEnrollmentRuleMigrationOnlyAddsATable(t *testing.T) {
 		require.NoError(t, tx.QueryRowContext(ctx, `SELECT count(*) FROM `+table).Scan(&n))
 		return n
 	}
+	// workload_enrollment_tokens (migration 144) refers to the rules; it goes
+	// first, and the rollback brings both back.
+	_, err = tx.ExecContext(ctx, `DROP TABLE IF EXISTS workload_enrollment_tokens`)
+	require.NoError(t, err)
 	_, err = tx.ExecContext(ctx, `DROP TABLE IF EXISTS workload_enrollment_rules`)
 	require.NoError(t, err)
 

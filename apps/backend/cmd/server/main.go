@@ -871,6 +871,8 @@ type Services struct {
 	AccountDeletion *application.AccountDeletionService
 	// Issues the challenges an agent signs to show it holds its key at registration
 	RegChallenges *application.RegistrationChallengeService
+	// Verifies a workload from its platform's signed token by a stored rule
+	WorkloadEnrollment *application.WorkloadEnrollmentService
 }
 
 func initServices(cfg *config.Config, db *sql.DB, repos *Repositories, cacheService *cache.RedisCache, oauthRepo *repository.OAuthRepositoryPostgres, jwtService *auth.JWTService, emailService domain.EmailService) (*Services, *crypto.KeyVault) {
@@ -1449,6 +1451,16 @@ func initServices(cfg *config.Config, db *sql.DB, repos *Repositories, cacheServ
 		// Account deletion requests and the purge that deletes the accounts when due
 		AccountDeletion: application.NewAccountDeletionService(repos.User, auditService),
 		RegChallenges:   registrationChallengeService,
+
+		// Workload enrolment: the stored rules are the only source of keys, and
+		// the audience comes from the configuration only.
+		WorkloadEnrollment: application.NewWorkloadEnrollmentService(
+			cfg.WorkloadEnroll.Audience,
+			application.NewWorkloadEnrollmentRuleService(repos.WorkloadEnrollment, repos.WorkloadEnrollment),
+			repository.NewWorkloadEnrollmentTokenRepository(db),
+			agentService,
+			auditService,
+		),
 	}, keyVault
 }
 
@@ -1502,6 +1514,7 @@ type Handlers struct {
 	ATCIssuance        *handlers.ATCIssuanceHandler        // POST /agents/:id/atc -- Registry-delegated ATC issuance
 	PAM                *handlers.PAMHandler                // /pam -- privileged access management of the organization
 	RegChallenge       *handlers.RegistrationChallengeHandler
+	WorkloadEnrollment *handlers.WorkloadEnrollmentHandler // POST /workload/enroll -- a workload verified by its platform's signed token
 }
 
 func initHandlers(services *Services, repos *Repositories, jwtService *auth.JWTService, keyVault *crypto.KeyVault, cfg *config.Config, db *sql.DB) *Handlers {
@@ -1660,6 +1673,8 @@ func initHandlers(services *Services, repos *Repositories, jwtService *auth.JWTS
 			services.Auth, // verifies the password with the sign-in's lockout and failure records
 		),
 		RegChallenge: handlers.NewRegistrationChallengeHandler(services.RegChallenges),
+
+		WorkloadEnrollment: handlers.NewWorkloadEnrollmentHandler(services.WorkloadEnrollment),
 		AccountDeletion: handlers.NewAccountDeletionHandler(
 			repos.User,
 			services.Auth, // verifies the password with the sign-in's lockout and failure records
@@ -1914,6 +1929,11 @@ func setupRoutes(v1 fiber.Router, h *Handlers, services *Services, jwtService *a
 	// Registered inside the v1 group to avoid Fiber v3 beta route shadowing
 	// when the /api/v1 group is registered with middleware on the app.
 	v1.Get("/revocations", middleware.RateLimitMiddleware(), h.Lifecycle.GetRevocationList)
+
+	// Workload enrolment (no sign-in, strictly rate-limited): the evidence is
+	// the platform's token, checked against a stored rule's own key set, and
+	// the proof of the key. Registered here for the same reason as above.
+	v1.Post("/workload/enroll", middleware.StrictRateLimitMiddleware(), h.WorkloadEnrollment.Enroll)
 
 	// Public routes (NO authentication required) - Self-registration API
 	public := v1.Group("/public")
@@ -2892,6 +2912,13 @@ func runExpirationCleanup(db *sql.DB) {
 		log.Printf("Registration challenge cleanup error: %v", err)
 	} else if deleted > 0 {
 		log.Printf("Deleted %d expired registration challenge(s)", deleted)
+	}
+
+	swept, err := application.SweepWorkloadEnrollmentTokens(context.Background(), repository.NewWorkloadEnrollmentTokenRepository(db), time.Now())
+	if err != nil {
+		log.Printf("Workload enrolment token cleanup error: %v", err)
+	} else if swept > 0 {
+		log.Printf("Deleted %d workload enrolment token row(s) past their expiry", swept)
 	}
 }
 
