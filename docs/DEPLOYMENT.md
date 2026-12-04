@@ -434,6 +434,25 @@ Issuer ready at http://localhost:8080: 1 key published, revocation list signed, 
 
 `aim-issuer-check <address>` exits `0` only when it read the document and the list and the list's signature verified under a key the document lists. Otherwise it prints one line that says what failed and exits `1`. The address is an `https` URL. An `http` URL is accepted for a loopback address (`localhost`, `127.0.0.0/8`, `::1`) and for nothing else.
 
+### Workload Enrolment Rule
+
+A server believes an outside signer only through a stored workload enrolment rule that an administrator or the install wrote. A rule names the issuer of the tokens, the claim of those tokens that says which tenant of the issuer a token belongs to, the value of that claim that means your organisation, and the issuer's public keys as a JWK Set. A signer that serves many tenants proves only that a token came from its platform, so a rule without a tenant claim is refused when it is saved. A key set that holds a private member or a symmetric key is refused too, and so is an issuer that is not an `https` URL with a host and without a query or a fragment. Another organisation cannot hold a rule with the same issuer, tenant claim and tenant value.
+
+This change stores and checks the rule. No route reads it yet, so setting these variables changes no request the server answers.
+
+The install can write one rule, named `environment`, from these variables. The server reads them at start, after it seeds the first administrator. The rule goes to the organization that administrator is seeded into (`admin.opena2a.org`) and belongs to its first administrator.
+
+| Variable | Value |
+|----------|-------|
+| `WORKLOAD_ENROLL_AUDIENCE` | The one audience a workload token must carry: this server's own public address. No default. The rule is not written without it. |
+| `WORKLOAD_ENROLL_RULE_ISSUER` | The issuer of the tokens, an `https` URL. |
+| `WORKLOAD_ENROLL_RULE_TENANT_CLAIM` | The claim of the issuer's tokens that names the tenant. Required. |
+| `WORKLOAD_ENROLL_RULE_TENANT_VALUE` | The value of that claim that means your organisation. |
+| `WORKLOAD_ENROLL_RULE_JWKS` | A JWK Set of the issuer's public keys, as JSON. The server fetches nothing: the rule holds this key set. |
+| `WORKLOAD_ENROLL_RULE_CAPABILITIES` | Comma separated capabilities, at most 64. May be empty. |
+
+With none of the variables set the server does nothing and logs nothing. With some set, one line says what happened: `Workload enrolment rule from the environment applied: issuer <issuer>, tenant claim <claim name>`, or `Workload enrolment rule from the environment not applied: <reason>`, after which the server starts. The line never holds the key set. The rule is not written while the database has no administrator; the first start that finds one writes it. A second start with the same values keeps the one rule, and a changed value updates it. An administrator who disables the rule keeps it disabled across restarts. When the owner's account is deleted the rule stays with no owner and admits nobody until an administrator takes it over; a start that writes the `environment` rule gives it to the first administrator if it has no owner.
+
 ### Email
 
 The backend sends email (the welcome, account-approved and password-reset messages, and the deliveries of `email` alert channels, see [`docs/API.md`](API.md) § Alert channels) through one provider, chosen by `EMAIL_PROVIDER`:
