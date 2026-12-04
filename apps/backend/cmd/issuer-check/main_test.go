@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -22,18 +23,35 @@ import (
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/interfaces/http/handlers"
 )
 
-// checkAgents is a store of revoked agents.
-type checkAgents struct{ revoked []uuid.UUID }
-
-func (a *checkAgents) ListRevokedIDs(limit, offset int) ([]uuid.UUID, error) {
-	if offset >= len(a.revoked) {
-		return nil, nil
-	}
-	return a.revoked[offset:], nil
+// checkAgents is a store of revoked agents. Every agent of revoked is alive,
+// dated at the first read, and each list gets the next number.
+type checkAgents struct {
+	revoked []uuid.UUID
+	at      time.Time
+	number  int64
 }
 
-func (a *checkAgents) GetByID(uuid.UUID) (*domain.Agent, error) {
-	return nil, errors.New("the row is not read in these tests")
+func (a *checkAgents) LiveRevoked(_ context.Context, life time.Duration) ([]domain.RevokedAgent, error) {
+	if life <= 0 {
+		return nil, errors.New("the entry life is not positive")
+	}
+	if a.at.IsZero() {
+		a.at = time.Now()
+	}
+	live := make([]domain.RevokedAgent, 0, len(a.revoked))
+	for _, id := range a.revoked {
+		live = append(live, domain.RevokedAgent{ID: id, RevokedAt: a.at})
+	}
+	return live, nil
+}
+
+func (a *checkAgents) NextList(ctx context.Context, life time.Duration) (int64, []domain.RevokedAgent, error) {
+	live, err := a.LiveRevoked(ctx, life)
+	if err != nil {
+		return 0, nil, err
+	}
+	a.number++
+	return a.number, live, nil
 }
 
 // newRing returns a signing key ring derived from a master key the test draws.

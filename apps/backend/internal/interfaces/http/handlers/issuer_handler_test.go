@@ -35,32 +35,37 @@ import (
 )
 
 // issuerTestAgents is a store of revoked agents for the issuer routes' tests.
+// Every agent revoked stays alive, and each list gets the next number.
 type issuerTestAgents struct {
 	mu      sync.Mutex
-	revoked []uuid.UUID
+	revoked []domain.RevokedAgent
+	number  int64
 }
 
 func (a *issuerTestAgents) revoke(id uuid.UUID) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.revoked = append(a.revoked, id)
+	a.revoked = append(a.revoked, domain.RevokedAgent{ID: id, RevokedAt: time.Now()})
 }
 
-func (a *issuerTestAgents) ListRevokedIDs(limit, offset int) ([]uuid.UUID, error) {
+func (a *issuerTestAgents) LiveRevoked(_ context.Context, life time.Duration) ([]domain.RevokedAgent, error) {
+	if life <= 0 {
+		return nil, errors.New("the entry life is not positive")
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if offset >= len(a.revoked) {
-		return nil, nil
-	}
-	end := offset + limit
-	if end > len(a.revoked) {
-		end = len(a.revoked)
-	}
-	return append([]uuid.UUID(nil), a.revoked[offset:end]...), nil
+	return append([]domain.RevokedAgent(nil), a.revoked...), nil
 }
 
-func (a *issuerTestAgents) GetByID(id uuid.UUID) (*domain.Agent, error) {
-	return nil, errors.New("the row is not read in these tests")
+func (a *issuerTestAgents) NextList(ctx context.Context, life time.Duration) (int64, []domain.RevokedAgent, error) {
+	live, err := a.LiveRevoked(ctx, life)
+	if err != nil {
+		return 0, nil, err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.number++
+	return a.number, live, nil
 }
 
 // issuerTestServer serves the two issuer routes of a real fiber app over
@@ -387,8 +392,8 @@ func TestIssuerListCarriesNoMoreThanTheOldRouteAndItsSignature(t *testing.T) {
 // address the document names.
 func TestIssuerRoutesAreMountedOnTheRootApp(t *testing.T) {
 	mainGo := readBackendFile(t, "cmd/server/main.go")
-	assert.Equal(t, 1, strings.Count(mainGo, `app.Get("/.well-known/atp", h.Issuer.GetDiscovery)`))
-	assert.Equal(t, 1, strings.Count(mainGo, `app.Get("/.well-known/atp/revocations", h.Issuer.GetRevocationList)`))
+	assert.Equal(t, 1, strings.Count(mainGo, `app.Get("/.well-known/atp", middleware.RateLimitMiddleware(), h.Issuer.GetDiscovery)`))
+	assert.Equal(t, 1, strings.Count(mainGo, `app.Get("/.well-known/atp/revocations", middleware.RateLimitMiddleware(), h.Issuer.GetRevocationList)`))
 	assert.Equal(t, 1, strings.Count(mainGo, `app.Get("/.well-known/jwks.json", h.JWKS.GetJWKS)`), "the key set stays where it is")
 	assert.Equal(t, "/.well-known/atp", IssuerDiscoveryPath)
 	assert.Equal(t, "/.well-known/atp/revocations", IssuerRevocationListPath)

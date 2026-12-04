@@ -22,13 +22,15 @@ import (
 var ErrAgentStatusChanged = errors.New("agent status changed since it was read")
 
 // SetAgentStatusTx moves an agent's status from the status the caller read to
-// status in tx. A non-nil verifiedAt also sets verified_at. An agent whose
+// status in tx. A non-nil verifiedAt also sets verified_at. revoked_at becomes
+// the database's NOW() when status is revoked and NULL otherwise. An agent whose
 // status is no longer from, for instance one revoked since it was read, is left
 // as it is and the error wraps ErrAgentStatusChanged.
 func SetAgentStatusTx(ctx context.Context, tx *sql.Tx, id uuid.UUID, from, status domain.AgentStatus, verifiedAt *time.Time) error {
 	res, err := tx.ExecContext(ctx, `
 		UPDATE agents
-		   SET status = $2, verified_at = COALESCE($3, verified_at), updated_at = NOW()
+		   SET status = $2, verified_at = COALESCE($3, verified_at), updated_at = NOW(),
+		       revoked_at = CASE WHEN $2::varchar = 'revoked' THEN NOW() END
 		 WHERE id = $1 AND status = $4`, id, status, verifiedAt, from)
 	if err != nil {
 		return fmt.Errorf("set agent status: %w", err)
