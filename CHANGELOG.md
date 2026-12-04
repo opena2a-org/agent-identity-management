@@ -11,6 +11,11 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Changed: a workload enrolment rule is checked against other organisations and stored in one step
+
+- Saving a rule asks whether another organisation holds its issuer, tenant claim and tenant value and writes the rule in
+  one transaction, under a transaction-scoped advisory lock on the three values. No migration and no new setting.
+
 ### Added: `POST /api/v1/workload/enroll` verifies an agent from its platform's signed token by a stored rule
 
 - A program that starts with no person present becomes a verified agent by sending a token its platform signed, the
