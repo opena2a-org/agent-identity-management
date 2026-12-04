@@ -156,6 +156,19 @@ describe('FilesystemMonitor excluded directories', () => {
   });
 });
 
+/**
+ * The filesystem events for ARP's own log files (by path under the watched dir).
+ * The live watcher in this block can also report other paths, such as the data
+ * folder being created, so the asserts look only at the log files' events.
+ */
+const LOG_FILES = ['.opena2a/arp/events.jsonl', '.opena2a/arp/enforcement.jsonl'];
+function logFileEvents(events: ARPEvent[], files: string[] = LOG_FILES): ARPEvent[] {
+  return events.filter((e) => {
+    if (e.source !== 'filesystem' || typeof e.data.path !== 'string') return false;
+    return files.includes(e.data.path.split(path.sep).join('/'));
+  });
+}
+
 describe('AgentRuntimeProtection with a prompt interceptor and the filesystem monitor', () => {
   let root: string;
   let home: string | undefined;
@@ -213,33 +226,33 @@ describe('AgentRuntimeProtection with a prompt interceptor and the filesystem mo
     expect(ids).toContain('PI-001');
     expect(ids).toContain('DE-001');
     expect(fs.existsSync(logPath)).toBe(true);
-    expect(events.filter((e) => e.source === 'filesystem')).toEqual([]);
+    expect(logFileEvents(events)).toEqual([]);
   });
 
   it('still produces a filesystem event when events.jsonl is deleted', async () => {
     const { events, logPath, notifyLog } = await run();
     await notifyLog('rename');
-    expect(events.filter((e) => e.source === 'filesystem')).toEqual([]);
+    expect(logFileEvents(events)).toEqual([]);
     fs.rmSync(logPath);
     await notifyLog('rename');
-    expect(events.some((e) => e.source === 'filesystem')).toBe(true);
+    expect(logFileEvents(events, ['.opena2a/arp/events.jsonl']).length).toBeGreaterThan(0);
   });
 
   it('still produces a filesystem event when events.jsonl is truncated', async () => {
     const { events, logPath, notifyLog } = await run();
     await notifyLog('rename');
-    expect(events.filter((e) => e.source === 'filesystem')).toEqual([]);
+    expect(logFileEvents(events)).toEqual([]);
     fs.truncateSync(logPath, 0);
     await notifyLog();
-    expect(events.some((e) => e.source === 'filesystem')).toBe(true);
+    expect(logFileEvents(events, ['.opena2a/arp/events.jsonl']).length).toBeGreaterThan(0);
   });
 
   it('still produces a filesystem event when events.jsonl is written by something else', async () => {
     const { events, logPath, notifyLog } = await run();
     await notifyLog('rename');
-    expect(events.filter((e) => e.source === 'filesystem')).toEqual([]);
+    expect(logFileEvents(events)).toEqual([]);
     fs.writeFileSync(logPath, 'overwritten by another process\n');
     await notifyLog();
-    expect(events.some((e) => e.source === 'filesystem')).toBe(true);
+    expect(logFileEvents(events, ['.opena2a/arp/events.jsonl']).length).toBeGreaterThan(0);
   });
 });
