@@ -11,6 +11,11 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Changed: the list client takes a trusted issuer key and a rising `crlNumber`, and `aim-issuer-check` takes `-key`
+
+- The list client reads a list's `crlNumber` and holds no list whose number does not rise; `TrustOnly` names the one
+  issuer key a reader trusts. `aim-issuer-check -key <hex>` ends "verified under the key given."; without, "consistent."
+
 ### Changed: the issuer's revocation list dates an entry by the database's clock and says when it is over the list client's bound
 
 - A revocation is dated once, in `agents.revoked_at` (migration 145), by the database's clock, which also decides when
@@ -85,10 +90,12 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
   exported as `ReadDiscoveryDocument` and `CheckRevocationList`. What the client accepts is unchanged, and it still
   reads only `https` addresses. The server does not read this list when it verifies a credential.
 - `aim-issuer-check <address>` (`apps/backend/cmd/issuer-check`, built into the backend image) reads the document and
-  the list, checks the list's signature with that exported code and prints one line. It exits `0` only when both were
-  read and the signature verified. It accepts `http` for a loopback address and for nothing else.
-- The quick start ends with that read-back, run inside the backend container it started, and prints its line. When
-  the read-back fails, `scripts/quickstart.sh` says what failed and exits non-zero.
+  the list, checks the list's signature with that exported code and prints one line, which ends "read back and
+  consistent." It exits `0` only when both were read and the signature verified under a key the document lists. It
+  accepts `http` for a loopback address, in a run that started at an `http` loopback address, and for nothing else.
+- The quick start ends with that read-back, run inside the backend container it started, and prints its line, which
+  ends "read back and consistent." When the read-back fails, `scripts/quickstart.sh` says what failed and exits
+  non-zero.
 - `GET /api/v1/revocations` is unchanged.
 - Tests: `issuer_revocation_list_test.go`, `issuer_handler_test.go`, `cmd/issuer-check/main_test.go` and
   `scripts/test-quickstart-orphan-volume.sh`.

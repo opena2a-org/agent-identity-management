@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -89,10 +90,14 @@ const (
 	// form of the list contract.
 	CRLOutcomeShape = "shape"
 	// CRLOutcomeSignature: the list's signatures do not verify under the keys
-	// the discovery document lists.
+	// the discovery document lists; or, for a reader that trusts one key
+	// (TrustOnly), the document does not list that key or the list is not
+	// signed by it.
 	CRLOutcomeSignature = "signature"
-	// CRLOutcomeRollback: the list's thisUpdate is before that of the list
-	// held.
+	// CRLOutcomeRollback: the list does not come after the list held. When
+	// the list held carries a crlNumber, the list carries none, a lower one,
+	// or the same one over other signed bytes; when the list held carries
+	// none, the list's thisUpdate is before that of the list held.
 	CRLOutcomeRollback = "rollback"
 	// CRLOutcomeExpired: the list's thisUpdate is more than the clock skew
 	// bound ahead of this server's clock, or its nextUpdate passed more than
@@ -153,8 +158,11 @@ var ErrCRLStateUnknown = errors.New("the revocation list state is unknown")
 // parseCRL reads, a verified Ed25519 signature by a key the discovery
 // document lists in publicKeys and no failed signature by a listed key, an
 // entryCount equal to the entries it holds, a thisUpdate and nextUpdate
-// within the clock skew bound, and a thisUpdate not before that of the list
-// held. IsRevoked reads only the list held. Implements atcdomain.CRLClient.
+// within the clock skew bound, and a place after the list held (afterHeld):
+// a higher crlNumber when the list held carries one, and a thisUpdate not
+// before that of the list held when it carries none. After TrustOnly the
+// keys are narrowed to the one key the caller trusts. IsRevoked reads only
+// the list held. Implements atcdomain.CRLClient.
 type CachedCRLClient struct {
 	base     *url.URL
 	override *url.URL
@@ -167,6 +175,10 @@ type CachedCRLClient struct {
 	// discovered is the last discovery document the client read and used.
 	// Guarded by refreshMu.
 	discovered *crlDiscovery
+
+	// trust is the key TrustOnly was given, and nil for a client that uses
+	// every key the discovery document lists. Guarded by refreshMu.
+	trust *crlTrust
 }
 
 var _ atcdomain.CRLClient = (*CachedCRLClient)(nil)
@@ -178,6 +190,9 @@ type crlList struct {
 	entries    int // the entries of revocations, an agentDid named twice counted twice
 	thisUpdate time.Time
 	nextUpdate time.Time
+	number     int64 // the list's crlNumber, when hasNumber
+	hasNumber  bool
+	signedSum  [sha256.Size]byte // crlSignedSum of the signed bytes
 	readAt     time.Time
 	endpoint   string
 	etag       string
@@ -325,17 +340,127 @@ func (c *CachedCRLClient) Refresh(ctx context.Context) error {
 	}
 	list, err := checkCRL(answer.body, keys, now)
 	if err != nil {
-		return err
+		return c.trust.refusal(err)
 	}
-	if held != nil && list.thisUpdate.Before(held.thisUpdate) {
-		return refreshFailure(CRLOutcomeRollback, fmt.Errorf("thisUpdate %s is before %s, the thisUpdate of the list held",
-			list.thisUpdate.UTC().Format(time.RFC3339), held.thisUpdate.UTC().Format(time.RFC3339)))
+	if held != nil {
+		if err := afterHeld(list, held); err != nil {
+			return refreshFailure(CRLOutcomeRollback, err)
+		}
 	}
 	list.readAt = now
 	list.endpoint = endpoint.String()
 	list.etag = answer.etag
 	list.keys = keys
 	c.held.Store(list)
+	return nil
+}
+
+// afterHeld returns nil when list may replace held, and the reason it may not
+// otherwise. When both carry a crlNumber, the number decides and thisUpdate
+// is not compared: a higher number replaces the list held, and an equal
+// number does only over the same signed bytes, which is the list held read
+// again. When held carries a number and list carries none, list is refused.
+// When held carries none, a thisUpdate before that of held is refused, as it
+// is for the list of an authority that numbers none of its lists.
+func afterHeld(list, held *crlList) error {
+	switch {
+	case held.hasNumber && !list.hasNumber:
+		return fmt.Errorf("the list carries no crlNumber and the list held carries crlNumber %d", held.number)
+	case held.hasNumber && list.number < held.number:
+		return fmt.Errorf("crlNumber %d is below %d, the crlNumber of the list held", list.number, held.number)
+	case held.hasNumber && list.number == held.number && list.signedSum != held.signedSum:
+		return fmt.Errorf("crlNumber %d is the crlNumber of the list held and the list is another one", list.number)
+	case !held.hasNumber && list.thisUpdate.Before(held.thisUpdate):
+		return fmt.Errorf("thisUpdate %s is before %s, the thisUpdate of the list held",
+			list.thisUpdate.UTC().Format(time.RFC3339), held.thisUpdate.UTC().Format(time.RFC3339))
+	}
+	return nil
+}
+
+// crlSignedSum is the digest by which a list is told from the list held when
+// both carry the same crlNumber: SHA-256 of the signed bytes. This is the one
+// place the client names that digest. It is replaced here: a list is held in
+// memory only, so no stored value depends on it.
+func crlSignedSum(signed []byte) [sha256.Size]byte {
+	return sha256.Sum256(signed)
+}
+
+// crlTrust is the key a reader held before it read anything: the one key its
+// lists must be signed by. The algorithm is named here and nowhere else in
+// the trusted path: Ed25519, as the discovery document names it
+// (crlAlgorithmEd25519). A second algorithm is added as a second trusted key
+// beside the first: a field of that algorithm's key here, set by TrustOnly,
+// and one more match in listed, so that a list must carry a signature under
+// each trusted key.
+type crlTrust struct {
+	ed25519 ed25519.PublicKey
+}
+
+// The refusals of a reader that trusts one key. Each is a fixed text.
+var (
+	errTrustedKeyNotListed   = errors.New("the discovery document does not list the key this reader trusts")
+	errNotSignedByTrustedKey = errors.New("the list is not signed by the key this reader trusts")
+)
+
+// newCRLTrust returns the trust of public, which must be an Ed25519 public
+// key. Its error names the length it was given and not the bytes.
+func newCRLTrust(public ed25519.PublicKey) (*crlTrust, error) {
+	if len(public) != ed25519.PublicKeySize {
+		return nil, fmt.Errorf("the trusted key is not an Ed25519 public key of %d bytes: it has %d", ed25519.PublicKeySize, len(public))
+	}
+	return &crlTrust{ed25519: append(ed25519.PublicKey(nil), public...)}, nil
+}
+
+// listed returns, of the keys a discovery document lists, the ones that are
+// the trusted key: algorithm Ed25519 and the same public bytes. It returns no
+// key and errTrustedKeyNotListed when the document lists none. A nil trust
+// returns keys as they are.
+func (t *crlTrust) listed(keys map[string]crlKey) (map[string]crlKey, error) {
+	if t == nil {
+		return keys, nil
+	}
+	trusted := map[string]crlKey{}
+	for keyID, key := range keys {
+		if key.algorithm == crlAlgorithmEd25519 && bytes.Equal(key.public, t.ed25519) {
+			trusted[keyID] = key
+		}
+	}
+	if len(trusted) == 0 {
+		return trusted, errTrustedKeyNotListed
+	}
+	return trusted, nil
+}
+
+// refusal is the error of a list checkCRL refused with err under the keys
+// listed returned: a refusal for its signatures becomes the fixed
+// errNotSignedByTrustedKey, and any other stays. A nil trust returns err as
+// it is.
+func (t *crlTrust) refusal(err error) error {
+	var refused *CRLRefreshError
+	if t != nil && errors.As(err, &refused) && refused.Outcome == CRLOutcomeSignature {
+		return refreshFailure(CRLOutcomeSignature, errNotSignedByTrustedKey)
+	}
+	return err
+}
+
+// TrustOnly names the issuer key the caller already trusts, an Ed25519
+// public key. After it, the only key the client uses is the one the
+// discovery document lists with algorithm CRLAlgorithmEd25519 and those
+// public bytes: a document that does not list it is refused, and so is a list
+// that key did not sign, both as CRLOutcomeSignature. Call it before the
+// first Refresh: a list held under other keys is no longer held, and the
+// state is unknown until a list passes under the trusted key. A key of
+// another length is refused and changes nothing.
+func (c *CachedCRLClient) TrustOnly(public ed25519.PublicKey) error {
+	trust, err := newCRLTrust(public)
+	if err != nil {
+		return err
+	}
+	c.refreshMu.Lock()
+	defer c.refreshMu.Unlock()
+	c.trust = trust
+	c.discovered = nil
+	c.held.Store(nil)
 	return nil
 }
 
@@ -374,7 +499,9 @@ type crlKey struct {
 }
 
 // discover reads the discovery document and returns the list address and the
-// listed keys by keyId. A request to the address that answered with the last
+// listed keys by keyId, narrowed to the trusted key when TrustOnly named one;
+// a document that does not list that key is refused as signature and is not
+// kept. A request to the address that answered with the last
 // document the client used carries that answer's ETag in If-None-Match, and a
 // 304 answer returns the list address and keys read from that document.
 func (c *CachedCRLClient) discover(ctx context.Context) (*url.URL, map[string]crlKey, error) {
@@ -404,6 +531,9 @@ func (c *CachedCRLClient) discover(ctx context.Context) (*url.URL, map[string]cr
 	endpoint, keys, err := c.readDiscovery(at, answer.body)
 	if err != nil {
 		return nil, nil, refreshFailure(documentOutcome(err), fmt.Errorf("the discovery document at %s: %w", at.Redacted(), err))
+	}
+	if keys, err = c.trust.listed(keys); err != nil {
+		return nil, nil, refreshFailure(CRLOutcomeSignature, err)
 	}
 	c.discovered = &crlDiscovery{at: at.String(), etag: answer.etag, endpoint: endpoint, keys: keys}
 	return endpoint, keys, nil
@@ -509,11 +639,30 @@ type DiscoveredIssuer struct {
 	// its own rule before it reads the list there.
 	Revocations *url.URL
 
-	keys map[string]crlKey
+	keys  map[string]crlKey
+	trust *crlTrust // the key TrustOnly was given, or nil
 }
 
 // Keys returns how many keys the document lists that the list client uses.
 func (d *DiscoveredIssuer) Keys() int { return len(d.keys) }
+
+// TrustOnly names the issuer key the caller already trusts, an Ed25519
+// public key, under the rule of (*CachedCRLClient).TrustOnly. After it,
+// CheckRevocationList checks a list under that key alone, as the document
+// lists it. When the document does not list the key, the error is a
+// *CRLRefreshError with CRLOutcomeSignature and every list is refused. A key
+// of another length is refused and changes nothing.
+func (d *DiscoveredIssuer) TrustOnly(public ed25519.PublicKey) error {
+	trust, err := newCRLTrust(public)
+	if err != nil {
+		return err
+	}
+	d.trust = trust
+	if d.keys, err = trust.listed(d.keys); err != nil {
+		return refreshFailure(CRLOutcomeSignature, err)
+	}
+	return nil
+}
 
 // ReadDiscoveryDocument reads a discovery document read at at, under the
 // rules CachedCRLClient reads one by: the bound on its length, the form of
@@ -539,6 +688,10 @@ type CheckedRevocationList struct {
 	Entries    int
 	ThisUpdate time.Time
 	NextUpdate time.Time
+	// Number is the list's crlNumber when HasNumber, and 0 for a list that
+	// carries none.
+	Number    int64
+	HasNumber bool
 
 	revoked map[string]struct{}
 }
@@ -559,9 +712,10 @@ func (d *DiscoveredIssuer) CheckRevocationList(body []byte, now time.Time) (*Che
 	}
 	list, err := checkCRL(body, d.keys, now)
 	if err != nil {
-		return nil, err
+		return nil, d.trust.refusal(err)
 	}
-	return &CheckedRevocationList{Entries: list.entries, ThisUpdate: list.thisUpdate, NextUpdate: list.nextUpdate, revoked: list.revoked}, nil
+	return &CheckedRevocationList{Entries: list.entries, ThisUpdate: list.thisUpdate, NextUpdate: list.nextUpdate,
+		Number: list.number, HasNumber: list.hasNumber, revoked: list.revoked}, nil
 }
 
 // httpAnswer is the status and ETag of an answer, and the body of a 200.
@@ -647,7 +801,8 @@ func checkCRL(body []byte, keys map[string]crlKey, now time.Time) (*crlList, err
 		return nil, refreshFailure(CRLOutcomeExpired, fmt.Errorf("nextUpdate %s passed more than %s ago",
 			doc.nextUpdate.UTC().Format(time.RFC3339), crlClockSkew))
 	}
-	return &crlList{revoked: doc.revoked, entries: doc.entries, thisUpdate: doc.thisUpdate, nextUpdate: doc.nextUpdate}, nil
+	return &crlList{revoked: doc.revoked, entries: doc.entries, thisUpdate: doc.thisUpdate, nextUpdate: doc.nextUpdate,
+		number: doc.number, hasNumber: doc.hasNumber, signedSum: crlSignedSum(doc.signed)}, nil
 }
 
 // crlDocument is a list body read in the form of the list contract.
@@ -658,6 +813,8 @@ type crlDocument struct {
 	entries    int
 	thisUpdate time.Time
 	nextUpdate time.Time
+	number     int64 // crlNumber, when hasNumber
+	hasNumber  bool  // the list carries a crlNumber member
 }
 
 // crlSignature is one member of a list's signatures.
@@ -671,7 +828,8 @@ type crlSignature struct {
 // revocations holds entries crlEntryDID accepts within the entry bounds,
 // whose other members take at most maxCRLEnvelopeBytes, whose entryCount
 // equals the number of entries, whose thisUpdate and nextUpdate are RFC 3339
-// times, and whose signatures, when it is present, is an array of objects with
+// times, whose crlNumber, when it is present, is an integer from 0 to 2^63-1,
+// and whose signatures, when it is present, is an array of objects with
 // string keyId, algorithm and value. Its error for a body that is not an
 // I-JSON text is a *notIJSONError.
 func parseCRL(body []byte) (*crlDocument, error) {
@@ -742,6 +900,12 @@ func parseCRL(body []byte) (*crlDocument, error) {
 	}
 	if doc.nextUpdate, err = crlTime(members["nextUpdate"]); err != nil {
 		return nil, fmt.Errorf("nextUpdate %w", err)
+	}
+	if number, present := members["crlNumber"]; present {
+		if doc.number, err = crlInteger(number); err != nil {
+			return nil, fmt.Errorf("crlNumber %w", err)
+		}
+		doc.hasNumber = true
 	}
 	if doc.signatures, err = crlSignatures(members["signatures"]); err != nil {
 		return nil, err

@@ -42,7 +42,7 @@ case "${1:-}" in
     for a in "$@"; do
       if [ "$a" = logs ]; then cat "$STUB_BACKEND_LOG"; exit 0; fi
       if [ "$a" = ./aim-issuer-check ]; then
-        printf 'Issuer ready at http://localhost:8080: 1 key published, revocation list signed, 0 entries, read back and verified.\n'
+        printf 'Issuer ready at http://localhost:8080: 1 key published, revocation list signed, 0 entries, read back and consistent.\n'
         exit 0
       fi
     done

@@ -435,10 +435,22 @@ docker compose -f docker-compose.quickstart.yml exec -T backend ./aim-issuer-che
 That runs `aim-issuer-check` inside the backend container, where the server listens on port 8080 whatever `AIM_BACKEND_PORT` is. The quick start (`scripts/quickstart.sh`) ends with the same read-back and prints its line, for example:
 
 ```text
-Issuer ready at http://localhost:8080: 1 key published, revocation list signed, 0 entries, read back and verified.
+Issuer ready at http://localhost:8080: 1 key published, revocation list signed, 0 entries, read back and consistent.
 ```
 
-`aim-issuer-check <address>` exits `0` only when it read the document and the list and the list's signature verified under a key the document lists. Otherwise it prints one line that says what failed and exits `1`. The address is an `https` URL. An `http` URL is accepted for a loopback address (`localhost`, `127.0.0.0/8`, `::1`) and for nothing else.
+"Consistent" means that the list's signature verifies under a key the discovery document lists: the document and the list agree with each other, and the document itself is not signed.
+
+To check the list under the issuer key you already hold, give that key with `-key`, as the 64 hex characters the document writes in `publicKeyHex`:
+
+```bash
+aim-issuer-check -key <64 hex characters> https://aim-backend.example.com
+```
+
+With `-key` the list must be signed by that key and by no other. A document that does not list the key is refused, and so is a list that another key signed. The line then ends `read back and verified under the key given.` A value that is not 64 hex characters is a usage error, and the message does not repeat it.
+
+`aim-issuer-check [-key <hex>] <address>` exits `0` only when it read the document and the list and the list's signature verified, under a key the document lists or, with `-key`, under the key given. Otherwise it prints one line that says what failed and exits `1`. A usage error exits `2`. The address is an `https` URL with no user name and no password. An `http` URL is accepted for a loopback address (`localhost`, `127.0.0.0/8`, `::1`) and for nothing else. A run that started at an `http` loopback address accepts `http` for a loopback list address and a loopback redirect too, and connects over `http` only to a loopback IP address. A run that started at an `https` address refuses every `http` address.
+
+**The list's number.** A reader built on the list client keeps the `crlNumber` of the list it holds and takes no list with a lower one. A list with the same number is taken only when it is the same list read again, and a reader that holds a numbered list takes no list without a number. The reader holds the number in memory and does not keep it across a restart. A reader that has just started takes any list that is inside its times, so its first list can be up to 16 minutes old: a list ends 15 minutes after it starts, and the reader allows 60 seconds for the clocks.
 
 ### Workload Enrolment Rule
 
