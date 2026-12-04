@@ -57,7 +57,7 @@ case "${1:-}" in
       *' exec '*' ./aim-issuer-check '*)
         case "${STUB_ISSUER:-ready}" in
           ready)
-            printf 'Issuer ready at http://localhost:8080: 1 key published, revocation list signed, 0 entries, read back and verified.\n' ;;
+            printf 'Issuer ready at http://localhost:8080: 1 key published, revocation list signed, 0 entries, read back and consistent.\n' ;;
           refused)
             printf 'issuer-check: the revocation list at http://localhost:8080/.well-known/atp/revocations was refused: revocation list signature: the list carries no signature\n' >&2
             exit 1 ;;
@@ -247,8 +247,8 @@ echo "== quickstart.sh ends by reading back what the issuer publishes =="
 PREPARE="" run_case issuer-ready STUB_VOLUMES=""
 expect_rc 0; dump 0
 expect_ran "docker compose -f docker-compose.quickstart.yml exec -T backend ./aim-issuer-check http://localhost:8080"
-expect_out "Issuer ready at http://localhost:8080: 1 key published, revocation list signed, 0 entries, read back and verified."
-if tail -n 1 "$CASE_OUT" | grep -q -F -- "read back and verified."; then pass "the issuer line is the last line"; else fail "the issuer line is not the last line"; fi
+expect_out "Issuer ready at http://localhost:8080: 1 key published, revocation list signed, 0 entries, read back and consistent."
+if tail -n 1 "$CASE_OUT" | grep -q -F -- "read back and consistent."; then pass "the issuer line is the last line"; else fail "the issuer line is not the last line"; fi
 
 # 15. A read-back that is refused stops the run: the output says what failed
 #     and has no "Issuer ready" line.

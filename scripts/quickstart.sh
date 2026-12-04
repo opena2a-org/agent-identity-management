@@ -184,7 +184,7 @@ info "Reading back the issuer's discovery document and signed revocation list...
 issuer_err=$(mktemp)
 issuer_rc=0
 issuer_out=$(docker compose -f docker-compose.quickstart.yml exec -T backend ./aim-issuer-check "http://localhost:$issuer_port" 2>"$issuer_err") || issuer_rc=$?
-issuer_line=$(printf '%s\n' "$issuer_out" | grep -E '^Issuer ready at .* read back and verified\.$' | tail -n 1) || true
+issuer_line=$(printf '%s\n' "$issuer_out" | grep -E '^Issuer ready at .* read back and consistent\.$' | tail -n 1) || true
 if [ "$issuer_rc" -ne 0 ] || [ -z "$issuer_line" ]; then
   printf '\033[1;31m[AIM]\033[0m %s\n' "The read-back of the issuer's discovery document and signed revocation list failed (exit $issuer_rc):" >&2
   { printf '%s\n' "$issuer_out"; cat "$issuer_err"; } | sed '/^[[:space:]]*$/d' | tail -n 5 | sed 's/^/        /' >&2
