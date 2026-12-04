@@ -311,7 +311,7 @@ func main() {
 	// Container Apps revision the server runs in.
 	servingRevision = cfg.Server.Revision
 	app.Get("/health/ready", newHealthReadyHandler(db.PingContext, redisReadyCheck(cfg.Redis.Configured, redisClient),
-		revocationReadyCheck(revocationList)))
+		revocationReadyCheck(revocationList), issuerRevocationListReadyCheck(services.IssuerRevocationList)))
 
 	// System status endpoint (no auth required). Its version is the stamped
 	// build version, reported as GET /health/ready reports it.
@@ -332,8 +332,9 @@ func main() {
 	// Issuer discovery document and signed revocation list (no auth required)
 	// The document names the list's address and the ATC-issuer public keys. The
 	// list is answered from the one held, which startIssuerRevocationList keeps.
-	app.Get("/.well-known/atp", h.Issuer.GetDiscovery)
-	app.Get("/.well-known/atp/revocations", h.Issuer.GetRevocationList)
+	// Both carry the general rate limit by address, as GET /api/v1/revocations does.
+	app.Get("/.well-known/atp", middleware.RateLimitMiddleware(), h.Issuer.GetDiscovery)
+	app.Get("/.well-known/atp/revocations", middleware.RateLimitMiddleware(), h.Issuer.GetRevocationList)
 
 	// AIP Discovery endpoint (no auth required)
 	// Returns provider capabilities, supported agent types, and endpoint directory
@@ -1272,7 +1273,7 @@ func initServices(cfg *config.Config, db *sql.DB, repos *Repositories, cacheServ
 	}
 	// The revocation list of this server's own issuer, signed by the ATC issuer
 	// key, in the form the list client (infraatc.CachedCRLClient) holds.
-	issuerRevocationList, err := application.NewIssuerRevocationList(repos.Agent, signingKeys.Key(crypto.PurposeATCIssuer), nil)
+	issuerRevocationList, err := application.NewIssuerRevocationList(repository.NewIssuerRevocationListRepository(db), signingKeys.Key(crypto.PurposeATCIssuer), nil)
 	if err != nil {
 		log.Fatalf("%v", err)
 	}
@@ -1792,13 +1793,43 @@ func emailStartupLine(emailCfg config.EmailConfig) string {
 	return fmt.Sprintf("Email service initialized (provider: %s, from: %s)", emailCfg.Provider, emailCfg.FromAddress)
 }
 
+// loadServerSigningKeys loads the server's signing keys (crypto.LoadSigningKeyRing) and
+// refuses a ring that holds a key the card attestation conformance vector publishes
+// (crypto.SigningKeyRing.RefuseConformanceVectorKeys).
+func loadServerSigningKeys(keyVault *crypto.KeyVault, getenv func(string) string) (*crypto.SigningKeyRing, error) {
+	signingKeys, err := crypto.LoadSigningKeyRing(keyVault, getenv)
+	if err != nil {
+		return nil, err
+	}
+	if err := signingKeys.RefuseConformanceVectorKeys(); err != nil {
+		return nil, err
+	}
+	return signingKeys, nil
+}
+
 // signingKeyStartupLines are the lines the server logs for its signing keys:
 // each key's source, its retired keys, and, in production, each key that is
 // derived from KEYVAULT_MASTER_KEY rather than provisioned.
+func signingKeyStartupLines(signingKeys *crypto.SigningKeyRing, environment string) []string {
+	var lines []string
+	for _, key := range signingKeys.Keys() {
+		lines = append(lines, fmt.Sprintf("Signing key: purpose=%s kid=%s source=%s", key.Purpose, key.KeyID, key.Source))
+		for _, retired := range signingKeys.RetiredPublicKeys(key.Purpose) {
+			lines = append(lines, fmt.Sprintf("Signing key: purpose=%s kid=%s status=retired", key.Purpose, crypto.SigningKeyID(retired)))
+		}
+		if key.Source == crypto.SigningKeySourceDerived && environment == "production" {
+			lines = append(lines, fmt.Sprintf("Signing key for %s is derived from KEYVAULT_MASTER_KEY; production deployments should provision %s", key.Purpose, crypto.SigningKeyEnvVar(key.Purpose)))
+		}
+	}
+	return lines
+}
+
 // startIssuerRevocationList builds and signs the first revocation list of this
 // server's issuer before the server listens, and then keeps the list current
 // from one goroutine (application.IssuerRevocationList.Run) until the returned
-// function is called. A first build that fails is logged and does not stop the
+// function is called. The first build makes two reads of the database, each
+// under the list's own deadline, so this call returns whether or not the
+// database answers. A first build that fails is logged and does not stop the
 // server: GET /.well-known/atp/revocations answers 503 until a list is held.
 func startIssuerRevocationList(list *application.IssuerRevocationList) (stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1816,34 +1847,6 @@ func startIssuerRevocationList(list *application.IssuerRevocationList) (stop fun
 		cancel()
 		<-done
 	}
-}
-
-// loadServerSigningKeys loads the server's signing keys (crypto.LoadSigningKeyRing) and
-// refuses a ring that holds a key the card attestation conformance vector publishes
-// (crypto.SigningKeyRing.RefuseConformanceVectorKeys).
-func loadServerSigningKeys(keyVault *crypto.KeyVault, getenv func(string) string) (*crypto.SigningKeyRing, error) {
-	signingKeys, err := crypto.LoadSigningKeyRing(keyVault, getenv)
-	if err != nil {
-		return nil, err
-	}
-	if err := signingKeys.RefuseConformanceVectorKeys(); err != nil {
-		return nil, err
-	}
-	return signingKeys, nil
-}
-
-func signingKeyStartupLines(signingKeys *crypto.SigningKeyRing, environment string) []string {
-	var lines []string
-	for _, key := range signingKeys.Keys() {
-		lines = append(lines, fmt.Sprintf("Signing key: purpose=%s kid=%s source=%s", key.Purpose, key.KeyID, key.Source))
-		for _, retired := range signingKeys.RetiredPublicKeys(key.Purpose) {
-			lines = append(lines, fmt.Sprintf("Signing key: purpose=%s kid=%s status=retired", key.Purpose, crypto.SigningKeyID(retired)))
-		}
-		if key.Source == crypto.SigningKeySourceDerived && environment == "production" {
-			lines = append(lines, fmt.Sprintf("Signing key for %s is derived from KEYVAULT_MASTER_KEY; production deployments should provision %s", key.Purpose, crypto.SigningKeyEnvVar(key.Purpose)))
-		}
-	}
-	return lines
 }
 
 // mountAPIRoutes registers every route under /api/v1, in the order the server

@@ -1,21 +1,19 @@
 package application
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"sort"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"github.com/google/uuid"
 
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/crypto"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
@@ -48,25 +46,43 @@ const (
 	// fails has one CRLMaxStaleAge of retries before that margin is used.
 	IssuerRevocationListValidity = 3 * infraatc.CRLMaxStaleAge
 
-	// issuerRevocationWatchEvery is how often Run reads the revoked agents of
-	// the store. A revocation is on a new list at most this long after it is
-	// stored, by this server or by another one on the same store.
+	// issuerRevocationWatchEvery is how often Run reads the live revoked
+	// agents of the store. A revocation is on a new list at most this long
+	// after it is stored, by this server or by another one on the same store.
 	issuerRevocationWatchEvery = 5 * time.Second
 
-	// issuerRevocationPageSize bounds one read of revoked agent ids.
-	issuerRevocationPageSize = 500
+	// issuerRevocationQueryTimeout is the deadline of each read of the store
+	// a Sync makes: the read of the live revoked agents, and the numbered
+	// read a build is made from. It is below issuerRevocationWatchEvery, so a
+	// read that does not answer has ended before Run's next tick.
+	issuerRevocationQueryTimeout = 3 * time.Second
 
 	// issuerRevocationReason is the only reason an entry carries, as on
 	// GET /api/v1/revocations.
 	issuerRevocationReason = "revoked"
 )
 
-// RevokedAgentReader reads the revoked agents the list is built from.
+// The reason words IssuerRevocationList.State returns for a list that is not
+// ok. GET /health/ready prints them as the reason of issuerRevocationList.
+const (
+	// IssuerRevocationStateNoList: no list has been built yet.
+	IssuerRevocationStateNoList = "noList"
+	// IssuerRevocationStateOverReaderBound: the list held has more entries, or
+	// a longer body, than the list client accepts.
+	IssuerRevocationStateOverReaderBound = "overReaderBound"
+)
+
+// RevokedAgentReader reads what the list is built from. Both methods compare
+// revoked_at with the store's own clock: life is IssuerRevocationEntryLife,
+// and an agent revoked life ago or longer by that clock is not returned.
 type RevokedAgentReader interface {
-	// ListRevokedIDs returns one page of revoked agent ids.
-	ListRevokedIDs(limit, offset int) ([]uuid.UUID, error)
-	// GetByID reads one agent.
-	GetByID(id uuid.UUID) (*domain.Agent, error)
+	// LiveRevoked returns the revoked agents whose entry is still alive,
+	// ordered by the time of the revocation and then by id.
+	LiveRevoked(ctx context.Context, life time.Duration) ([]domain.RevokedAgent, error)
+	// NextList returns the number of the next list, higher than every number
+	// it returned before to any server on the store, and the live revoked
+	// agents as read after that number was taken.
+	NextList(ctx context.Context, life time.Duration) (int64, []domain.RevokedAgent, error)
 }
 
 // SignedRevocationList is a list IssuerRevocationList built and signed.
@@ -82,41 +98,42 @@ type SignedRevocationList struct {
 	NextUpdate time.Time
 	// Entries is the number of entries of revocations.
 	Entries int
+	// OverReaderBound is true for a list with more entries than
+	// infraatc.MaxRevocationListEntries or a body longer than
+	// infraatc.MaxRevocationListBytes. Such a list is whole: no entry is left
+	// out of it.
+	OverReaderBound bool
 
-	// revoked is the revoked agent ids of the store when the list was built,
-	// sorted.
-	revoked []uuid.UUID
+	// live is a hash of the live revoked agents the list was built from: the
+	// id and the time of each, in the store's order.
+	live [sha256.Size]byte
 }
 
 // IssuerRevocationList builds, signs and holds the revocation list of this
 // server's own issuer, in the form the list client in
 // infrastructure/atc/crl_client.go holds. A list is built by Sync and by
-// nothing else: when the revoked agents of the store are not those of the
-// list held, and when the list held is IssuerRevocationListRefreshEvery old.
-// Held reads the list held and builds nothing.
+// nothing else: when the live revoked agents of the store are not those of
+// the list held, and when the list held is IssuerRevocationListRefreshEvery
+// old. Held reads the list held and builds nothing.
 //
 // An entry names the agent by its DID (domain.BuildAgentDID) and stays for
-// IssuerRevocationEntryLife. The store has no column for the time of a
-// revocation, so an entry's revokedAt is the agent row's updated_at as first
-// read after the revocation, or the time of that read when updated_at is
-// later or cannot be read. A revocation writes updated_at, and no later write
-// moves it back, so revokedAt is never before the revocation and an entry
-// never leaves early; a later write to the row before the first read can keep
-// an entry longer.
+// IssuerRevocationEntryLife after the agent's revoked_at. The store writes
+// revoked_at with its own clock and compares it with that same clock: the
+// store returns the agents whose entry is alive, and every one it returns is
+// on the list. This server's clock decides thisUpdate, nextUpdate and the age
+// at which a list is replaced, and nothing else.
+//
+// Between builds the object holds the list and one hash of the agents it was
+// built from. It holds no record of an agent.
 type IssuerRevocationList struct {
 	agents RevokedAgentReader
 	key    *crypto.SigningKey
 	now    func() time.Time
 
-	// mu serializes Sync and guards revokedAt, left and number.
+	// mu serializes Sync and guards over.
 	mu sync.Mutex
-	// revokedAt holds the revokedAt of each revoked agent whose entry is on
-	// the list.
-	revokedAt map[uuid.UUID]time.Time
-	// left holds each revoked agent whose entry has left the list.
-	left map[uuid.UUID]struct{}
-	// number is the Number of the last list built.
-	number int64
+	// over is the OverReaderBound of the last list built.
+	over bool
 
 	held atomic.Pointer[SignedRevocationList]
 }
@@ -133,13 +150,7 @@ func NewIssuerRevocationList(agents RevokedAgentReader, key *crypto.SigningKey, 
 	if now == nil {
 		now = time.Now
 	}
-	return &IssuerRevocationList{
-		agents:    agents,
-		key:       key,
-		now:       now,
-		revokedAt: map[uuid.UUID]time.Time{},
-		left:      map[uuid.UUID]struct{}{},
-	}, nil
+	return &IssuerRevocationList{agents: agents, key: key, now: now}, nil
 }
 
 // Held returns the list held, or nil when none has been built.
@@ -147,138 +158,190 @@ func (l *IssuerRevocationList) Held() *SignedRevocationList {
 	return l.held.Load()
 }
 
-// Sync reads the revoked agents of the store and builds and signs a new list
-// when none is held, when the revoked agents are not those of the list held,
-// or when the list held is IssuerRevocationListRefreshEvery old. It reports
-// whether it built one. After an error the list held stays.
+// State reports whether a list is held that the list client accepts by its
+// bounds. When it is not, the second value is one fixed word:
+// IssuerRevocationStateNoList or IssuerRevocationStateOverReaderBound.
+func (l *IssuerRevocationList) State() (bool, string) {
+	held := l.held.Load()
+	switch {
+	case held == nil:
+		return false, IssuerRevocationStateNoList
+	case held.OverReaderBound:
+		return false, IssuerRevocationStateOverReaderBound
+	}
+	return true, ""
+}
+
+// Sync reads the live revoked agents of the store and builds and signs a new
+// list when none is held, when those agents are not the ones of the list
+// held, or when the list held is IssuerRevocationListRefreshEvery old. It
+// reports whether it built one. Each read of the store ends within
+// issuerRevocationQueryTimeout. After an error the list held stays.
 func (l *IssuerRevocationList) Sync(ctx context.Context) (bool, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	revoked, err := l.readRevoked(ctx)
+	live, err := issuerRevocationRead(ctx, func(ctx context.Context) ([]domain.RevokedAgent, error) {
+		return l.agents.LiveRevoked(ctx, IssuerRevocationEntryLife)
+	})
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("reading the revoked agents: %w", err)
 	}
-	now := l.now()
 	held := l.held.Load()
-	if held != nil && now.Before(held.ThisUpdate.Add(IssuerRevocationListRefreshEvery)) && sameAgentIDs(held.revoked, revoked) {
+	if held != nil && l.now().Before(held.ThisUpdate.Add(IssuerRevocationListRefreshEvery)) && held.live == hashRevokedAgents(live) {
 		return false, nil
 	}
-	list, err := l.build(revoked, now)
+
+	next, err := issuerRevocationRead(ctx, func(ctx context.Context) (numberedRevokedAgents, error) {
+		number, agents, err := l.agents.NextList(ctx, IssuerRevocationEntryLife)
+		return numberedRevokedAgents{number: number, agents: agents}, err
+	})
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("reading the next list: %w", err)
 	}
+	list := l.build(next.number, next.agents, l.now())
 	l.held.Store(list)
+	if list.OverReaderBound != l.over {
+		l.over = list.OverReaderBound
+		if l.over {
+			log.Printf("Issuer revocation list: over the list client's bound (%d entries, %d bytes; the bound is %d entries, %d bytes). It is served whole.",
+				list.Entries, len(list.Body), infraatc.MaxRevocationListEntries, infraatc.MaxRevocationListBytes)
+		} else {
+			log.Printf("Issuer revocation list: within the list client's bound again (%d entries, %d bytes)", list.Entries, len(list.Body))
+		}
+	}
 	return true, nil
 }
 
-// readRevoked returns the id of every revoked agent of the store, sorted.
-func (l *IssuerRevocationList) readRevoked(ctx context.Context) ([]uuid.UUID, error) {
-	revoked := make([]uuid.UUID, 0)
-	for offset := 0; ; offset += issuerRevocationPageSize {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		ids, err := l.agents.ListRevokedIDs(issuerRevocationPageSize, offset)
-		if err != nil {
-			return nil, fmt.Errorf("reading the revoked agents: %w", err)
-		}
-		revoked = append(revoked, ids...)
-		if len(ids) < issuerRevocationPageSize {
-			break
-		}
-	}
-	sort.Slice(revoked, func(i, j int) bool { return bytes.Compare(revoked[i][:], revoked[j][:]) < 0 })
-	// A walk by offset can read an agent twice when the store changes under
-	// it; an agent is listed once.
-	unique := revoked[:0]
-	for i, id := range revoked {
-		if i == 0 || id != revoked[i-1] {
-			unique = append(unique, id)
-		}
-	}
-	return unique, nil
+// numberedRevokedAgents is what RevokedAgentReader.NextList returns.
+type numberedRevokedAgents struct {
+	number int64
+	agents []domain.RevokedAgent
 }
 
-func sameAgentIDs(a, b []uuid.UUID) bool {
-	if len(a) != len(b) {
-		return false
+// issuerRevocationRead runs one read of the store under a deadline of
+// issuerRevocationQueryTimeout and returns when the deadline passes, also
+// when the read has not returned by then.
+func issuerRevocationRead[T any](parent context.Context, read func(context.Context) (T, error)) (T, error) {
+	ctx, cancel := context.WithTimeout(parent, issuerRevocationQueryTimeout)
+	defer cancel()
+
+	type answer struct {
+		value T
+		err   error
 	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
+	done := make(chan answer, 1)
+	go func() {
+		value, err := read(ctx)
+		done <- answer{value: value, err: err}
+	}()
+	select {
+	case a := <-done:
+		return a.value, a.err
+	case <-ctx.Done():
+		var none T
+		return none, fmt.Errorf("no answer within %s: %w", issuerRevocationQueryTimeout, ctx.Err())
 	}
-	return true
 }
 
-// issuerRevocationEntry is one entry of revocations. Its members are written
-// in the order of the canonical form (RFC 8785).
+// hashRevokedAgents hashes the id and the time of each agent, in order.
+func hashRevokedAgents(agents []domain.RevokedAgent) [sha256.Size]byte {
+	h := sha256.New()
+	var at [8]byte
+	for _, agent := range agents {
+		h.Write(agent.ID[:])
+		binary.BigEndian.PutUint64(at[:], uint64(agent.RevokedAt.UnixNano()))
+		h.Write(at[:])
+	}
+	var sum [sha256.Size]byte
+	h.Sum(sum[:0])
+	return sum
+}
+
+// issuerRevocationEntry is one entry of revocations.
 type issuerRevocationEntry struct {
-	AgentDID  string `json:"agentDid"`
-	Reason    string `json:"reason"`
-	RevokedAt string `json:"revokedAt"`
+	AgentDID  string
+	Reason    string
+	RevokedAt string
 }
 
-// issuerRevocationSignature is one member of signatures.
-type issuerRevocationSignature struct {
-	KeyID     string `json:"keyId"`
-	Algorithm string `json:"algorithm"`
-	Value     string `json:"value"`
+// issuerRevokedAtText is an entry's revokedAt: the stored time of the
+// revocation rounded up to the whole minute, in UTC with Z. It is never
+// before the stored time and less than one minute after it. Nothing reads it
+// back to decide when the entry leaves; the store decides that from the
+// stored time.
+func issuerRevokedAtText(revokedAt time.Time) string {
+	minute := revokedAt.UTC().Truncate(time.Minute)
+	if minute.Before(revokedAt) {
+		minute = minute.Add(time.Minute)
+	}
+	return minute.Format(time.RFC3339)
 }
 
-// issuerRevocationDocument is the list. Its members but signatures are
-// written in the order of the canonical form (RFC 8785), and each value is an
-// integer or a string of characters the canonical form writes as
-// encoding/json does, so the document without signatures, as encoding/json
-// writes it, is the bytes the signature covers.
-type issuerRevocationDocument struct {
-	Number      int64                       `json:"crlNumber"`
-	EntryCount  int                         `json:"entryCount"`
-	NextUpdate  string                      `json:"nextUpdate"`
-	Revocations []issuerRevocationEntry     `json:"revocations"`
-	ThisUpdate  string                      `json:"thisUpdate"`
-	Signatures  []issuerRevocationSignature `json:"signatures,omitempty"`
+// issuerRevocationSignedBytes writes the bytes the signature covers: the list
+// without signatures in the canonical form (RFC 8785). The members are
+// written in the canonical order, which for these names is the order below,
+// integers as their digits, and strings by infraatc.AppendCanonicalString.
+func issuerRevocationSignedBytes(number int64, nextUpdate string, entries []issuerRevocationEntry, thisUpdate string) []byte {
+	out := make([]byte, 0, 160+len(entries)*128)
+	out = append(out, `{"crlNumber":`...)
+	out = strconv.AppendInt(out, number, 10)
+	out = append(out, `,"entryCount":`...)
+	out = strconv.AppendInt(out, int64(len(entries)), 10)
+	out = append(out, `,"nextUpdate":`...)
+	out = infraatc.AppendCanonicalString(out, nextUpdate)
+	out = append(out, `,"revocations":[`...)
+	for i, entry := range entries {
+		if i > 0 {
+			out = append(out, ',')
+		}
+		out = append(out, `{"agentDid":`...)
+		out = infraatc.AppendCanonicalString(out, entry.AgentDID)
+		out = append(out, `,"reason":`...)
+		out = infraatc.AppendCanonicalString(out, entry.Reason)
+		out = append(out, `,"revokedAt":`...)
+		out = infraatc.AppendCanonicalString(out, entry.RevokedAt)
+		out = append(out, '}')
+	}
+	out = append(out, `],"thisUpdate":`...)
+	out = infraatc.AppendCanonicalString(out, thisUpdate)
+	return append(out, '}')
 }
 
-// build builds and signs the list of revoked at now. An agent first read as
-// revoked gets its revokedAt; an entry whose IssuerRevocationEntryLife has
-// passed leaves and does not come back while the agent stays revoked.
-func (l *IssuerRevocationList) build(revoked []uuid.UUID, now time.Time) (*SignedRevocationList, error) {
-	current := make(map[uuid.UUID]struct{}, len(revoked))
-	entries := make([]issuerRevocationEntry, 0, len(revoked))
-	for _, id := range revoked {
-		current[id] = struct{}{}
-		if _, gone := l.left[id]; gone {
-			continue
-		}
-		at, known := l.revokedAt[id]
-		if !known {
-			at = l.readRevokedAt(id, now)
-			l.revokedAt[id] = at
-		}
-		if !now.Before(at.Add(IssuerRevocationEntryLife)) {
-			delete(l.revokedAt, id)
-			l.left[id] = struct{}{}
-			continue
-		}
+// issuerRevocationSignedBody signs the list and returns the body served: the
+// signed members, then signatures with one signature by key.
+//
+// The algorithm is named here and nowhere else in this file:
+// infraatc.CRLAlgorithmEd25519, the signature crypto.SigningKey.Sign makes.
+// To replace it, sign with the new key type here and write its name; the
+// list client picks the check by the name each signature carries.
+func issuerRevocationSignedBody(key *crypto.SigningKey, number int64, nextUpdate string, entries []issuerRevocationEntry, thisUpdate string) []byte {
+	signed := issuerRevocationSignedBytes(number, nextUpdate, entries, thisUpdate)
+	signature := base64.StdEncoding.EncodeToString(key.Sign(signed))
+
+	body := make([]byte, 0, len(signed)+len(signature)+len(key.KeyID)+64)
+	body = append(body, signed[:len(signed)-1]...)
+	body = append(body, `,"signatures":[{"keyId":`...)
+	body = infraatc.AppendCanonicalString(body, key.KeyID)
+	body = append(body, `,"algorithm":`...)
+	body = infraatc.AppendCanonicalString(body, infraatc.CRLAlgorithmEd25519)
+	body = append(body, `,"value":`...)
+	body = infraatc.AppendCanonicalString(body, signature)
+	return append(body, `}]}`...)
+}
+
+// build builds and signs list number of agents, the live revoked agents the
+// store returned. Every agent is an entry: no entry is left out for the time
+// on this server's clock or for the size of the list. now is this server's
+// clock and sets thisUpdate and nextUpdate only.
+func (l *IssuerRevocationList) build(number int64, agents []domain.RevokedAgent, now time.Time) *SignedRevocationList {
+	entries := make([]issuerRevocationEntry, 0, len(agents))
+	for _, agent := range agents {
 		entries = append(entries, issuerRevocationEntry{
-			AgentDID:  domain.BuildAgentDID(id),
+			AgentDID:  domain.BuildAgentDID(agent.ID),
 			Reason:    issuerRevocationReason,
-			RevokedAt: at.UTC().Format(time.RFC3339),
+			RevokedAt: issuerRevokedAtText(agent.RevokedAt),
 		})
-	}
-	// An agent that is no longer revoked in the store is forgotten, so a
-	// later revocation of it is a new entry.
-	for id := range l.revokedAt {
-		if _, still := current[id]; !still {
-			delete(l.revokedAt, id)
-		}
-	}
-	for id := range l.left {
-		if _, still := current[id]; !still {
-			delete(l.left, id)
-		}
 	}
 	sort.Slice(entries, func(i, j int) bool {
 		if entries[i].RevokedAt != entries[j].RevokedAt {
@@ -287,54 +350,20 @@ func (l *IssuerRevocationList) build(revoked []uuid.UUID, now time.Time) (*Signe
 		return entries[i].AgentDID < entries[j].AgentDID
 	})
 
-	number := now.UnixMilli()
-	if number <= l.number {
-		number = l.number + 1
-	}
 	thisUpdate := now.UTC().Truncate(time.Second)
 	nextUpdate := thisUpdate.Add(IssuerRevocationListValidity)
-	doc := issuerRevocationDocument{
-		Number:      number,
-		EntryCount:  len(entries),
-		NextUpdate:  nextUpdate.Format(time.RFC3339),
-		Revocations: entries,
-		ThisUpdate:  thisUpdate.Format(time.RFC3339),
-	}
-	signed, err := json.Marshal(doc)
-	if err != nil {
-		return nil, fmt.Errorf("writing the list: %w", err)
-	}
-	doc.Signatures = []issuerRevocationSignature{{
-		KeyID:     l.key.KeyID,
-		Algorithm: infraatc.CRLAlgorithmEd25519,
-		Value:     base64.StdEncoding.EncodeToString(l.key.Sign(signed)),
-	}}
-	body, err := json.Marshal(doc)
-	if err != nil {
-		return nil, fmt.Errorf("writing the list: %w", err)
-	}
-	l.number = number
+	body := issuerRevocationSignedBody(l.key, number, nextUpdate.Format(time.RFC3339), entries, thisUpdate.Format(time.RFC3339))
 	sum := sha256.Sum256(body)
 	return &SignedRevocationList{
-		Body:       body,
-		ETag:       `"` + hex.EncodeToString(sum[:]) + `"`,
-		Number:     number,
-		ThisUpdate: thisUpdate,
-		NextUpdate: nextUpdate,
-		Entries:    len(entries),
-		revoked:    revoked,
-	}, nil
-}
-
-// readRevokedAt returns the revokedAt of an agent first read as revoked at
-// now: the row's updated_at, or now when updated_at is later than now, is not
-// set, or cannot be read.
-func (l *IssuerRevocationList) readRevokedAt(id uuid.UUID, now time.Time) time.Time {
-	agent, err := l.agents.GetByID(id)
-	if err != nil || agent == nil || agent.UpdatedAt.IsZero() || agent.UpdatedAt.After(now) {
-		return now
+		Body:            body,
+		ETag:            `"` + hex.EncodeToString(sum[:]) + `"`,
+		Number:          number,
+		ThisUpdate:      thisUpdate,
+		NextUpdate:      nextUpdate,
+		Entries:         len(entries),
+		OverReaderBound: len(entries) > infraatc.MaxRevocationListEntries || len(body) > infraatc.MaxRevocationListBytes,
+		live:            hashRevokedAgents(agents),
 	}
-	return agent.UpdatedAt
 }
 
 // Run calls Sync every issuerRevocationWatchEvery until ctx is done. It logs

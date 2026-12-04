@@ -91,7 +91,9 @@ const revocationListPageSize = 500
 //   - `name` is an organization-internal namespace (`UNIQUE(organization_id, name)`)
 //     with no opt-in mechanism and no consumer — neither SDK's CRL type has the field.
 //   - `revokedAt` was read from `agents.updated_at`, which any later write to the row
-//     silently rewrites. There is no `revoked_at` column to source it from.
+//     silently rewrites. The time of a revocation is now stored in `agents.revoked_at`,
+//     and the issuer's signed list (GET /.well-known/atp/revocations) reads it. This
+//     route still does not serve it.
 //
 // Both were inert only because this endpoint returned an empty list to every caller.
 // Do not add fields back without a consumer that reads them.

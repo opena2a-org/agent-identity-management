@@ -9,6 +9,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/redis/go-redis/v9"
 
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/application"
 	infraatc "github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/atc"
 )
 
@@ -65,8 +66,9 @@ const (
 	depStatusNotConfigured = "notConfigured"
 )
 
-// reason is always one of these fixed strings, or for revocationState one of
-// the fixed words CRLRefresher.State returns; driver error text (hosts,
+// reason is always one of these fixed strings, for revocationState one of the
+// fixed words CRLRefresher.State returns, or for issuerRevocationList one of
+// the fixed words IssuerRevocationList.State returns; driver error text (hosts,
 // ports, dial errors) must never reach the response body.
 const (
 	reasonCheckFailed   = "dependency check failed"
@@ -149,6 +151,17 @@ func revocationReadyCheck(refresher *infraatc.CRLRefresher) func() (bool, string
 	return refresher.State
 }
 
+// issuerRevocationListReadyCheck returns the readiness check of the revocation
+// list this server's own issuer signs: the list's State, which is ok or one
+// fixed word, noList or overReaderBound. A nil result means the server builds
+// no such list (notConfigured).
+func issuerRevocationListReadyCheck(list *application.IssuerRevocationList) func() (bool, string) {
+	if list == nil {
+		return nil
+	}
+	return list.State
+}
+
 // newHealthReadyHandler builds GET /health/ready. checkDB is the required
 // database ping; a nil checkRedis means Redis is not configured (it is
 // optional; see redisReadyCheck), and a nil checkRevocation means no
@@ -157,16 +170,26 @@ func revocationReadyCheck(refresher *infraatc.CRLRefresher) func() (bool, string
 // optional dependency only sets degraded. checkRevocation reads state and is
 // not timed, so its entry carries no latencyMs.
 //
+// checkIssuerRevocationList is the check of the dependency
+// issuerRevocationList, the list this server's own issuer signs (see
+// issuerRevocationListReadyCheck). It is optional and read the same way: not
+// ok sets degraded and leaves ready alone. A call that passes none, or nil,
+// reports it notConfigured.
+//
 // The route is served without authentication, so the body reports only the
 // dependencies the service needs to answer requests. SIEM forwarding is not
 // one of them: its delivery state is read on /metrics, as the gauge
 // aim_siem_forwarding_failing, which requires METRICS_AUTH_TOKEN off loopback.
-func newHealthReadyHandler(checkDB, checkRedis func(context.Context) error, checkRevocation func() (bool, string)) fiber.Handler {
+func newHealthReadyHandler(checkDB, checkRedis func(context.Context) error, checkRevocation func() (bool, string), checkIssuerRevocationList ...func() (bool, string)) fiber.Handler {
+	var checkIssuerList func() (bool, string)
+	if len(checkIssuerRevocationList) > 0 {
+		checkIssuerList = checkIssuerRevocationList[0]
+	}
 	return func(c fiber.Ctx) error {
 		ctx, cancel := context.WithTimeout(context.Background(), healthReadyDeadline)
 		defer cancel()
 
-		deps := make(map[string]healthReadyDependency, 3)
+		deps := make(map[string]healthReadyDependency, 4)
 
 		dbStatus, dbLatency, dbReason := runBoundedCheck(ctx, healthReadyDBTimeout, checkDB)
 		deps["database"] = healthReadyDependency{
@@ -196,6 +219,15 @@ func newHealthReadyHandler(checkDB, checkRedis func(context.Context) error, chec
 			deps["revocationState"] = healthReadyDependency{Status: depStatusOK, Required: false}
 		} else {
 			deps["revocationState"] = healthReadyDependency{Status: depStatusUnavailable, Required: false, Reason: reason}
+			degraded = true
+		}
+
+		if checkIssuerList == nil {
+			deps["issuerRevocationList"] = healthReadyDependency{Status: depStatusNotConfigured, Required: false}
+		} else if ok, reason := checkIssuerList(); ok {
+			deps["issuerRevocationList"] = healthReadyDependency{Status: depStatusOK, Required: false}
+		} else {
+			deps["issuerRevocationList"] = healthReadyDependency{Status: depStatusUnavailable, Required: false, Reason: reason}
 			degraded = true
 		}
 

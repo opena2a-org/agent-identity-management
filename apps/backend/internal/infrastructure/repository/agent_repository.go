@@ -560,9 +560,17 @@ func (r *AgentRepository) Update(agent *domain.Agent) error {
 		    previous_public_key = $21, rotation_count = $22,
 		    pqc_public_key = $23, pqc_key_algorithm = $24, hybrid_mode_enabled = $25,
 		    pqc_key_created_at = $26, pqc_key_expires_at = $27, previous_pqc_public_key = $28,
-		    declared_purpose = $29
+		    declared_purpose = $29,
+		    revoked_at = CASE
+		        WHEN $4::varchar <> 'revoked' THEN NULL
+		        WHEN status = 'revoked' AND revoked_at IS NOT NULL THEN revoked_at
+		        ELSE NOW()
+		    END
 		WHERE id = $30
 	`
+	// revoked_at is the database's own time of the revocation: it keeps its
+	// value when the row was revoked before, becomes NOW() when the status
+	// written is revoked and none is stored, and is NULL for any other status.
 
 	agent.UpdatedAt = time.Now()
 

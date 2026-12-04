@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"sort"
 	"sync"
 	"testing"
 	"time"
@@ -21,57 +22,91 @@ import (
 	infraatc "github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/atc"
 )
 
-// issuerListAgents is a store of revoked agents for the list's tests.
+// issuerListAgents is a store of revoked agents for the list's tests. It has
+// a clock of its own, as the database has: a revocation is dated by it, and
+// the store decides by it which entries are alive.
 type issuerListAgents struct {
-	mu       sync.Mutex
-	order    []uuid.UUID
-	revoked  map[uuid.UUID]time.Time // id -> updated_at
-	listErr  error
-	rowErr   error
-	rowsRead int
+	mu      sync.Mutex
+	now     func() time.Time
+	revoked map[uuid.UUID]time.Time // id -> revoked_at; the zero time is a row with none
+	number  int64
+	listErr error
+	// hang, when not nil, is a store that does not answer: a read waits for
+	// it to be closed and does not look at its context.
+	hang      chan struct{}
+	liveReads int
+	nextReads int
 }
 
-func newIssuerListAgents() *issuerListAgents {
-	return &issuerListAgents{revoked: map[uuid.UUID]time.Time{}}
+// newIssuerListAgents returns an empty store whose clock is now.
+func newIssuerListAgents(now func() time.Time) *issuerListAgents {
+	return &issuerListAgents{now: now, revoked: map[uuid.UUID]time.Time{}}
 }
 
-func (a *issuerListAgents) revoke(id uuid.UUID, updatedAt time.Time) {
+// revoke stores the revocation of id at revokedAt, a time of the store's clock.
+func (a *issuerListAgents) revoke(id uuid.UUID, revokedAt time.Time) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if _, listed := a.revoked[id]; !listed {
-		a.order = append(a.order, id)
+	a.revoked[id] = revokedAt
+}
+
+// revokeUndated stores a revoked row that holds no revoked_at.
+func (a *issuerListAgents) revokeUndated(id uuid.UUID) {
+	a.revoke(id, time.Time{})
+}
+
+// live returns the agents revoked less than life ago by the store's clock,
+// by time and then id. The caller holds mu.
+func (a *issuerListAgents) live(life time.Duration) []domain.RevokedAgent {
+	now := a.now()
+	live := make([]domain.RevokedAgent, 0)
+	for id, at := range a.revoked {
+		if at.IsZero() {
+			at = now
+		}
+		if at.After(now.Add(-life)) {
+			live = append(live, domain.RevokedAgent{ID: id, RevokedAt: at})
+		}
 	}
-	a.revoked[id] = updatedAt
+	sort.Slice(live, func(i, j int) bool {
+		if !live[i].RevokedAt.Equal(live[j].RevokedAt) {
+			return live[i].RevokedAt.Before(live[j].RevokedAt)
+		}
+		return live[i].ID.String() < live[j].ID.String()
+	})
+	return live
 }
 
-func (a *issuerListAgents) ListRevokedIDs(limit, offset int) ([]uuid.UUID, error) {
+func (a *issuerListAgents) wait() {
+	a.mu.Lock()
+	hang := a.hang
+	a.mu.Unlock()
+	if hang != nil {
+		<-hang
+	}
+}
+
+func (a *issuerListAgents) LiveRevoked(_ context.Context, life time.Duration) ([]domain.RevokedAgent, error) {
+	a.wait()
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.liveReads++
 	if a.listErr != nil {
 		return nil, a.listErr
 	}
-	if offset >= len(a.order) {
-		return nil, nil
-	}
-	end := offset + limit
-	if end > len(a.order) {
-		end = len(a.order)
-	}
-	return append([]uuid.UUID(nil), a.order[offset:end]...), nil
+	return a.live(life), nil
 }
 
-func (a *issuerListAgents) GetByID(id uuid.UUID) (*domain.Agent, error) {
+func (a *issuerListAgents) NextList(_ context.Context, life time.Duration) (int64, []domain.RevokedAgent, error) {
+	a.wait()
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.rowsRead++
-	if a.rowErr != nil {
-		return nil, a.rowErr
+	a.nextReads++
+	if a.listErr != nil {
+		return 0, nil, a.listErr
 	}
-	updatedAt, listed := a.revoked[id]
-	if !listed {
-		return nil, errors.New("agent not found")
-	}
-	return &domain.Agent{ID: id, Status: domain.AgentStatusRevoked, UpdatedAt: updatedAt}, nil
+	a.number++
+	return a.number, a.live(life), nil
 }
 
 // issuerListClock is a clock the tests drive.
@@ -186,7 +221,7 @@ func TestIssuerRevocationEntryLifeIsTheVerifiersMaxTTLPlusMaxClockSkew(t *testin
 func TestIssuerRevocationEntryLeavesAfterMaxTTLPlusMaxClockSkewAndNotBefore(t *testing.T) {
 	revokedAt := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
 	clock := &issuerListClock{now: revokedAt}
-	agents := newIssuerListAgents()
+	agents := newIssuerListAgents(clock.Now)
 	key := newIssuerListTestKey(t)
 	list, err := NewIssuerRevocationList(agents, key, clock.Now)
 	require.NoError(t, err)
@@ -244,7 +279,7 @@ func TestIssuerRevocationEntryLeavesAfterMaxTTLPlusMaxClockSkewAndNotBefore(t *t
 func TestIssuerRevocationListIsBuiltOnARevocationAndNearItsEndOnly(t *testing.T) {
 	start := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
 	clock := &issuerListClock{now: start}
-	agents := newIssuerListAgents()
+	agents := newIssuerListAgents(clock.Now)
 	key := newIssuerListTestKey(t)
 	list, err := NewIssuerRevocationList(agents, key, clock.Now)
 	require.NoError(t, err)
@@ -288,14 +323,14 @@ func TestIssuerRevocationListIsBuiltOnARevocationAndNearItsEndOnly(t *testing.T)
 	assert.Equal(t, 1, checked.Entries)
 	assert.True(t, checked.Revoked(domain.BuildAgentDID(agent)))
 
-	// Near its end the list is replaced, with a higher number again, and the
-	// agent's row is not read a second time.
+	// Near its end the list is replaced, with a higher number again. Each of
+	// the three lists was built from one numbered read of the store.
 	clock.Set(withAgent.ThisUpdate.Add(IssuerRevocationListRefreshEvery))
 	built, err = list.Sync(context.Background())
 	require.NoError(t, err)
 	require.True(t, built)
 	assert.Greater(t, list.Held().Number, withAgent.Number)
-	assert.Equal(t, 1, agents.rowsRead)
+	assert.Equal(t, 3, agents.nextReads)
 
 	// Two lists built within one millisecond still have rising numbers.
 	agents.revoke(uuid.New(), clock.Now())
@@ -316,7 +351,7 @@ func TestIssuerRevocationListRhythmKeepsTheReadersListFresh(t *testing.T) {
 
 	start := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
 	clock := &issuerListClock{now: start}
-	agents := newIssuerListAgents()
+	agents := newIssuerListAgents(clock.Now)
 	key := newIssuerListTestKey(t)
 	list, err := NewIssuerRevocationList(agents, key, clock.Now)
 	require.NoError(t, err)
@@ -345,14 +380,14 @@ func TestIssuerRevocationListRhythmKeepsTheReadersListFresh(t *testing.T) {
 	}
 }
 
-// After a restart the list is built from the store: an agent whose row was
-// last written longer ago than MaxTTL + MaxClockSkew is not listed again, and
-// a later one is listed with that time. A row that cannot be read is listed
-// from the time of the read, never left out.
+// After a restart the list is built from the store: an agent revoked
+// MaxTTL + MaxClockSkew ago or longer is not listed again, and a later one is
+// listed with that time. A revoked row that holds no time of revocation is
+// listed from the time of the read, never left out.
 func TestIssuerRevocationListAfterARestart(t *testing.T) {
 	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 	clock := &issuerListClock{now: now}
-	agents := newIssuerListAgents()
+	agents := newIssuerListAgents(clock.Now)
 	old, recent := uuid.New(), uuid.New()
 	agents.revoke(old, now.Add(-(atcdomain.MaxTTL + atcdomain.MaxClockSkew)))
 	agents.revoke(recent, now.Add(-10*time.Minute))
@@ -367,20 +402,19 @@ func TestIssuerRevocationListAfterARestart(t *testing.T) {
 	assert.Equal(t, 1, doc.EntryCount)
 	assert.Equal(t, "2026-12-04T11:50:00Z", doc.Revocations[0].RevokedAt)
 
-	unreadable := uuid.New()
-	agents.revoke(unreadable, now.Add(-24*time.Hour))
-	agents.rowErr = errors.New("the row cannot be read")
+	undated := uuid.New()
+	agents.revokeUndated(undated)
 	_, err = list.Sync(context.Background())
 	require.NoError(t, err)
 	doc = readIssuerList(t, list.Held())
-	assert.True(t, issuerListNames(doc, unreadable))
+	assert.True(t, issuerListNames(doc, undated))
 	assert.Equal(t, 2, doc.EntryCount)
 }
 
 // A store that cannot be read builds no list, and the list held stays.
 func TestIssuerRevocationListKeepsTheListHeldWhenTheStoreFails(t *testing.T) {
 	clock := &issuerListClock{now: time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)}
-	agents := newIssuerListAgents()
+	agents := newIssuerListAgents(clock.Now)
 	list, err := NewIssuerRevocationList(agents, newIssuerListTestKey(t), clock.Now)
 	require.NoError(t, err)
 

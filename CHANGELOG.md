@@ -11,6 +11,11 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Changed: the issuer's revocation list dates an entry by the database's clock and says when it is over the list client's bound
+
+- A revocation is dated once, in `agents.revoked_at` (migration 145), by the database's clock, which also decides when
+  its entry leaves the list. A list over the list client's bound is served whole, and `GET /health/ready` says so.
+
 ### Changed: a workload enrolment rule is checked against other organisations and stored in one step
 
 - Saving a rule asks whether another organisation holds its issuer, tenant claim and tenant value and writes the rule in
@@ -70,11 +75,12 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
   `/.well-known/jwks.json` is unchanged.
 - `GET /.well-known/atp/revocations` answers the revocation list of the agents this install has revoked, signed by the
   `atc-issuer` key: `revocations`, `entryCount`, `thisUpdate`, `nextUpdate`, `crlNumber` and `signatures`. It is built
-  and signed at startup, when the revoked agents change (the server reads them every 5 seconds) and when the list held
-  is 5 minutes old. A request is answered from the list held. Neither route needs sign-in.
-- An entry stays for 1 hour and 30 seconds after its `revokedAt`, the verifier's own bound on a credential's life
-  (`atcdomain.MaxTTL`) plus its clock allowance (`atcdomain.MaxClockSkew`), and then leaves the list. A list ends 15
-  minutes after it starts, three times as long as the list client answers from one read.
+  and signed at startup, when the revoked agents on the list change (the server reads them every 5 seconds) and when
+  the list held is 5 minutes old. A request is answered from the list held. Neither route needs sign-in.
+- An entry stays for 1 hour and 30 seconds after the revocation, the verifier's own bound on a credential's life
+  (`atcdomain.MaxTTL`) plus its clock allowance (`atcdomain.MaxClockSkew`), and then leaves the list. `revokedAt` is
+  the time of the revocation rounded up to the whole minute. A list ends 15 minutes after it starts, three times as
+  long as the list client answers from one read.
 - Both are in the form the server's own list client reads (`infrastructure/atc/crl_client.go`), whose checks are now
   exported as `ReadDiscoveryDocument` and `CheckRevocationList`. What the client accepts is unchanged, and it still
   reads only `https` addresses. The server does not read this list when it verifies a credential.
