@@ -1,13 +1,21 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -21,6 +29,7 @@ import (
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/application"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/crypto"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
+	atcdomain "github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain/atc"
 	infraatc "github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/atc"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/testutil/mocks"
 )
@@ -75,7 +84,13 @@ func (s *issuerTestServer) serveListBody(body []byte) {
 
 func newIssuerTestServer(t *testing.T) *issuerTestServer {
 	t.Helper()
-	s := &issuerTestServer{agents: &issuerTestAgents{}, ring: newJWKSTestRing(t)}
+	return newIssuerTestServerWithRing(t, newJWKSTestRing(t))
+}
+
+// newIssuerTestServerWithRing is newIssuerTestServer over the key ring ring.
+func newIssuerTestServerWithRing(t *testing.T, ring *crypto.SigningKeyRing) *issuerTestServer {
+	t.Helper()
+	s := &issuerTestServer{agents: &issuerTestAgents{}, ring: ring}
 	var err error
 	s.list, err = application.NewIssuerRevocationList(s.agents, s.ring.Key(crypto.PurposeATCIssuer), nil)
 	require.NoError(t, err)
@@ -283,7 +298,8 @@ func TestIssuerDiscoveryDocument(t *testing.T) {
 
 	var top map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(body, &top))
-	assert.Len(t, top, 2, "endpoints and publicKeys, and no signature")
+	assert.Len(t, top, 3, "endpoints, publicKeys and revocationScope, and no signature")
+	assert.Contains(t, top, "revocationScope")
 }
 
 func hexEncode(b []byte) string {
@@ -409,4 +425,234 @@ func TestOldRevocationRouteBodyIsUnchanged(t *testing.T) {
 	assert.Equal(t, oldRevocationRouteETag, resp.Header.Get("ETag"))
 	assert.Equal(t, "max-age=300", resp.Header.Get("Cache-Control"))
 	assert.Contains(t, resp.Header.Get("Content-Type"), "application/json")
+}
+
+// issuerKeyMaterialForms returns the forms in which the bytes of b could
+// appear in a body, a log or an error text: hex, base64 in its four
+// encodings, and a list of decimal bytes as fmt prints a byte slice.
+func issuerKeyMaterialForms(b []byte) map[string]string {
+	decimal := make([]string, len(b))
+	for i, c := range b {
+		decimal[i] = strconv.Itoa(int(c))
+	}
+	return map[string]string{
+		"hex":                hex.EncodeToString(b),
+		"upper hex":          strings.ToUpper(hex.EncodeToString(b)),
+		"base64":             base64.StdEncoding.EncodeToString(b),
+		"raw base64":         base64.RawStdEncoding.EncodeToString(b),
+		"base64url":          base64.URLEncoding.EncodeToString(b),
+		"raw base64url":      base64.RawURLEncoding.EncodeToString(b),
+		"decimal bytes":      strings.Join(decimal, " "),
+		"comma decimal list": strings.Join(decimal, ", "),
+	}
+}
+
+// assertIssuerTextHoldsNoPrivateKey fails when text holds the seed or the
+// private key of one of keys. A failure names the text and the form and
+// prints lengths, never the text or the key.
+func assertIssuerTextHoldsNoPrivateKey(t *testing.T, name, text string, keys ...*crypto.SigningKey) {
+	t.Helper()
+	for _, key := range keys {
+		private := key.PrivateKey()
+		for what, secret := range map[string][]byte{"seed": private.Seed(), "private key": private} {
+			for form, value := range issuerKeyMaterialForms(secret) {
+				assert.False(t, strings.Contains(text, value),
+					"%s (%d bytes) holds the %s %s as %s", name, len(text), key.Purpose, what, form)
+			}
+		}
+	}
+}
+
+// captureIssuerLog sends the standard logger's output to a buffer until the
+// test ends, and returns the buffer.
+func captureIssuerLog(t *testing.T) *lockedBuffer {
+	t.Helper()
+	buf := &lockedBuffer{}
+	previous := log.Writer()
+	log.SetOutput(buf)
+	t.Cleanup(func() { log.SetOutput(previous) })
+	return buf
+}
+
+// lockedBuffer is a bytes.Buffer safe for the writes of several goroutines.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// issuerRingWithRetiredKey returns a key ring whose atc-issuer purpose has one
+// retired key, planted through the getenv argument of LoadSigningKeyRing, and
+// the signing key of that retired key. Both seeds are made here.
+func issuerRingWithRetiredKey(t *testing.T) (*crypto.SigningKeyRing, *crypto.SigningKey) {
+	t.Helper()
+	newVault := func() *crypto.KeyVault {
+		master := make([]byte, 32)
+		_, err := rand.Read(master)
+		require.NoError(t, err)
+		kv, err := crypto.NewKeyVault(base64.StdEncoding.EncodeToString(master))
+		require.NoError(t, err)
+		return kv
+	}
+	seed := make([]byte, ed25519.SeedSize)
+	_, err := rand.Read(seed)
+	require.NoError(t, err)
+	issuerVar := crypto.SigningKeyEnvVar(crypto.PurposeATCIssuer)
+
+	before, err := crypto.LoadSigningKeyRing(newVault(), func(name string) string {
+		if name == issuerVar {
+			return base64.StdEncoding.EncodeToString(seed)
+		}
+		return ""
+	})
+	require.NoError(t, err)
+	retired := before.Key(crypto.PurposeATCIssuer)
+
+	ring, err := crypto.LoadSigningKeyRing(newVault(), func(name string) string {
+		if name == issuerVar+"_RETIRED" {
+			return base64.StdEncoding.EncodeToString(retired.PublicKey())
+		}
+		return ""
+	})
+	require.NoError(t, err)
+	require.Len(t, ring.RetiredPublicKeys(crypto.PurposeATCIssuer), 1)
+	require.NotEqual(t, retired.KeyID, ring.Key(crypto.PurposeATCIssuer).KeyID)
+	return ring, retired
+}
+
+// getIssuerBody answers the body of GET path on s.
+func getIssuerBody(t *testing.T, s *issuerTestServer, path string) []byte {
+	t.Helper()
+	resp, err := s.Client().Get(s.URL + path)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	return body
+}
+
+// The document says what the list covers: the issuer's ATCs, the longest life
+// the verifier accepts for one and how long an entry stays, both computed from
+// the constants, and the statement.
+func TestIssuerDiscoveryDocumentSaysWhatTheListCovers(t *testing.T) {
+	logged := captureIssuerLog(t)
+	s := newIssuerTestServer(t)
+	body := getIssuerBody(t, s, IssuerDiscoveryPath)
+
+	var top map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(body, &top))
+	raw, ok := top["revocationScope"]
+	require.True(t, ok, "the document has a member revocationScope")
+
+	var scope map[string]any
+	require.NoError(t, json.Unmarshal(raw, &scope))
+	assert.Len(t, scope, 4)
+	assert.Equal(t, "atc", scope["credential"])
+	assert.Equal(t, float64(atcdomain.MaxTTL/time.Second), scope["maxCredentialLifeSeconds"])
+	assert.Equal(t, float64(3600), scope["maxCredentialLifeSeconds"])
+	assert.Equal(t, float64(application.IssuerRevocationEntryLife/time.Second), scope["entryLifeSeconds"])
+	assert.Equal(t, IssuerRevocationScopeStatement, scope["statement"])
+	assert.Contains(t, scope["statement"], "must not be used to judge an agent")
+
+	// The members come in this order.
+	last := -1
+	for _, name := range []string{"credential", "maxCredentialLifeSeconds", "entryLifeSeconds", "statement"} {
+		at := strings.Index(string(raw), `"`+name+`"`)
+		require.Greater(t, at, last, "%s comes after the member before it", name)
+		last = at
+	}
+
+	assertIssuerTextHoldsNoPrivateKey(t, "the document", string(body), s.ring.Keys()...)
+	assertIssuerTextHoldsNoPrivateKey(t, "the list", string(getIssuerBody(t, s, IssuerRevocationListPath)), s.ring.Keys()...)
+	assertIssuerTextHoldsNoPrivateKey(t, "the log", logged.String(), s.ring.Keys()...)
+}
+
+// The document lists the issuer's active key only. The retired key stays in
+// the key set.
+func TestIssuerDiscoveryDocumentListsOnlyTheActiveKey(t *testing.T) {
+	logged := captureIssuerLog(t)
+	ring, retired := issuerRingWithRetiredKey(t)
+	s := newIssuerTestServerWithRing(t, ring)
+	body := getIssuerBody(t, s, IssuerDiscoveryPath)
+
+	var doc struct {
+		PublicKeys []map[string]string `json:"publicKeys"`
+	}
+	require.NoError(t, json.Unmarshal(body, &doc))
+	active := ring.Key(crypto.PurposeATCIssuer)
+	require.Len(t, doc.PublicKeys, 1, "the issuer's active key and no retired key")
+	assert.Equal(t, active.KeyID, doc.PublicKeys[0]["keyId"])
+	assert.Equal(t, "active", doc.PublicKeys[0]["status"])
+	assert.NotContains(t, string(body), retired.KeyID)
+	assert.NotContains(t, string(body), hexEncode(retired.PublicKey()))
+
+	var inKeySet []crypto.JWK
+	for _, jwk := range ring.JWKS().Keys {
+		if jwk.Kid == retired.KeyID {
+			inKeySet = append(inKeySet, jwk)
+		}
+	}
+	require.Len(t, inKeySet, 1, "the retired key stays in the key set")
+	assert.Equal(t, "retired", inKeySet[0].Status)
+	assert.Equal(t, string(crypto.PurposeATCIssuer), inKeySet[0].Purpose)
+
+	keys := append(ring.Keys(), retired)
+	assertIssuerTextHoldsNoPrivateKey(t, "the document", string(body), keys...)
+	assertIssuerTextHoldsNoPrivateKey(t, "the list", string(getIssuerBody(t, s, IssuerRevocationListPath)), keys...)
+	assertIssuerTextHoldsNoPrivateKey(t, "the log", logged.String(), keys...)
+}
+
+// A list signed by a retired key is refused by the reader of the document,
+// and a list signed by the active key passes.
+func TestIssuerListSignedByARetiredKeyIsRefused(t *testing.T) {
+	logged := captureIssuerLog(t)
+	ring, retired := issuerRingWithRetiredKey(t)
+	s := newIssuerTestServerWithRing(t, ring)
+	agent := uuid.New()
+	s.agents.revoke(agent)
+	_, err := s.list.Sync(context.Background())
+	require.NoError(t, err)
+
+	at, err := url.Parse(s.URL + IssuerDiscoveryPath)
+	require.NoError(t, err)
+	issuer, err := infraatc.ReadDiscoveryDocument(at, getIssuerBody(t, s, IssuerDiscoveryPath))
+	require.NoError(t, err)
+
+	byRetired, err := application.NewIssuerRevocationList(s.agents, retired, nil)
+	require.NoError(t, err)
+	_, err = byRetired.Sync(context.Background())
+	require.NoError(t, err)
+
+	_, refusedErr := issuer.CheckRevocationList(byRetired.Held().Body, time.Now())
+	var refusal *infraatc.CRLRefreshError
+	require.ErrorAs(t, refusedErr, &refusal)
+	assert.Equal(t, infraatc.CRLOutcomeSignature, refusal.Outcome)
+
+	checked, err := issuer.CheckRevocationList(getIssuerBody(t, s, IssuerRevocationListPath), time.Now())
+	require.NoError(t, err, "a list signed by the active key passes")
+	assert.Equal(t, 1, checked.Entries)
+
+	// The server's own list client refuses the retired key's list too.
+	s.serveListBody(byRetired.Held().Body)
+	clientErr := s.listClient(t).Refresh(context.Background())
+	require.ErrorAs(t, clientErr, &refusal)
+	assert.Equal(t, infraatc.CRLOutcomeSignature, refusal.Outcome)
+
+	keys := append(ring.Keys(), retired)
+	assertIssuerTextHoldsNoPrivateKey(t, "the refusal", refusedErr.Error(), keys...)
+	assertIssuerTextHoldsNoPrivateKey(t, "the client's refusal", clientErr.Error(), keys...)
+	assertIssuerTextHoldsNoPrivateKey(t, "the retired key's list", string(byRetired.Held().Body), keys...)
+	assertIssuerTextHoldsNoPrivateKey(t, "the log", logged.String(), keys...)
 }

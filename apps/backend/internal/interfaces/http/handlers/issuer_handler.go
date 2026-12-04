@@ -3,11 +3,13 @@ package handlers
 import (
 	"crypto/ed25519"
 	"encoding/hex"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/application"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/crypto"
+	atcdomain "github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain/atc"
 	infraatc "github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/atc"
 )
 
@@ -21,6 +23,15 @@ const (
 	IssuerRevocationListPath = "/.well-known/atp/revocations"
 	// issuerJWKSPath is the key set the document names as endpoints.jwks.
 	issuerJWKSPath = "/.well-known/jwks.json"
+
+	// IssuerRevocationScopeStatement is what the revocation list covers. The
+	// discovery document serves it as revocationScope.statement, and the
+	// guide's issuer section carries the same words.
+	IssuerRevocationScopeStatement = "This list covers only the Agent Trust Credentials (ATCs) of this issuer, which live at most one hour. It must not be used to judge an agent or any other credential."
+
+	// issuerRevocationScopeCredential is revocationScope.credential: the one
+	// kind of credential the list covers.
+	issuerRevocationScopeCredential = "atc"
 )
 
 // issuerDiscoveryKey is one member of the discovery document's publicKeys.
@@ -31,6 +42,18 @@ type issuerDiscoveryKey struct {
 	Status       string `json:"status"`
 }
 
+// issuerRevocationScope is the discovery document's revocationScope: the kind
+// of credential the list covers, the longest life the verifier accepts for
+// one (atcdomain.MaxTTL), how long an entry stays on the list
+// (application.IssuerRevocationEntryLife), both in seconds, and the statement
+// IssuerRevocationScopeStatement.
+type issuerRevocationScope struct {
+	Credential               string `json:"credential"`
+	MaxCredentialLifeSeconds int64  `json:"maxCredentialLifeSeconds"`
+	EntryLifeSeconds         int64  `json:"entryLifeSeconds"`
+	Statement                string `json:"statement"`
+}
+
 // issuerDiscoveryDocument is the discovery document. The list client in
 // infrastructure/atc/crl_client.go reads endpoints.revocations and, of each
 // key, keyId, algorithm and publicKeyHex.
@@ -39,7 +62,8 @@ type issuerDiscoveryDocument struct {
 		Revocations string `json:"revocations"`
 		JWKS        string `json:"jwks"`
 	} `json:"endpoints"`
-	PublicKeys []issuerDiscoveryKey `json:"publicKeys"`
+	PublicKeys      []issuerDiscoveryKey  `json:"publicKeys"`
+	RevocationScope issuerRevocationScope `json:"revocationScope"`
 }
 
 // IssuerHandler serves the discovery document of this server's issuer and its
@@ -49,18 +73,22 @@ type IssuerHandler struct {
 	list      *application.IssuerRevocationList
 }
 
-// NewIssuerHandler returns a handler that serves the ATC-issuer keys of ring
-// and the list list holds. The document is built once from the key ring, so
-// serving it reads no storage. It lists the issuer's active key and then its
-// retired keys, and no key of another purpose: a reader accepts a list signed
-// by any key the document lists.
+// NewIssuerHandler returns a handler that serves the active ATC-issuer key of
+// ring and the list list holds. The document is built once from the key ring,
+// so serving it reads no storage. publicKeys holds one key, the issuer's
+// active key, which signs the list: a reader accepts a list signed by any key
+// the document lists, so it lists no retired key and no key of another
+// purpose. Retired keys stay in the key set at endpoints.jwks.
 func NewIssuerHandler(ring *crypto.SigningKeyRing, list *application.IssuerRevocationList) *IssuerHandler {
 	h := &IssuerHandler{list: list}
 	h.discovery.Endpoints.Revocations = IssuerRevocationListPath
 	h.discovery.Endpoints.JWKS = issuerJWKSPath
 	h.discovery.PublicKeys = []issuerDiscoveryKey{issuerKey(ring.Key(crypto.PurposeATCIssuer).PublicKey(), "active")}
-	for _, retired := range ring.RetiredPublicKeys(crypto.PurposeATCIssuer) {
-		h.discovery.PublicKeys = append(h.discovery.PublicKeys, issuerKey(retired, "retired"))
+	h.discovery.RevocationScope = issuerRevocationScope{
+		Credential:               issuerRevocationScopeCredential,
+		MaxCredentialLifeSeconds: int64(atcdomain.MaxTTL / time.Second),
+		EntryLifeSeconds:         int64(application.IssuerRevocationEntryLife / time.Second),
+		Statement:                IssuerRevocationScopeStatement,
 	}
 	return h
 }
@@ -75,8 +103,9 @@ func issuerKey(public ed25519.PublicKey, status string) issuerDiscoveryKey {
 }
 
 // GetDiscovery serves GET /.well-known/atp: where the issuer's signed
-// revocation list and key set are, and each public key of the issuer with its
-// keyId (the kid of the key set) and its algorithm. The document is not
+// revocation list and key set are, the issuer's active public key with its
+// keyId (the kid of the key set) and its algorithm, and what the list covers.
+// The document is not
 // signed, carries no private key material and needs no authentication.
 func (h *IssuerHandler) GetDiscovery(c fiber.Ctx) error {
 	c.Set(fiber.HeaderCacheControl, "public, max-age=300")
