@@ -155,6 +155,9 @@ func main() {
 		log.Printf("Failed to seed administrator from ADMIN_PASSWORD: %v", err)
 	}
 
+	// Write the workload enrolment rule the WORKLOAD_ENROLL_RULE_* variables describe.
+	seedWorkloadEnrollmentRule(migrationDB, cfg.WorkloadEnroll)
+
 	// Initialize Redis (optional - used for caching only)
 	redisClient, err := initRedis(cfg)
 	switch {
@@ -749,6 +752,7 @@ type Repositories struct {
 	OnboardingEvent      *repository.OnboardingEventRepository      // Onboarding telemetry (organization, event, time; no user data)
 	OIDCSignInConfig     *repository.OIDCSignInConfigRepository     // Each organization's OIDC sign-in provider (client secret sealed)
 	RegChallenge         *repository.RegistrationChallengeRepository
+	WorkloadEnrollment   *repository.WorkloadEnrollmentRuleRepository // Workload enrolment rules (issuer, tenant claim, key set)
 }
 
 func initRepositories(db *sql.DB) (*Repositories, *repository.OAuthRepositoryPostgres) {
@@ -815,6 +819,7 @@ func initRepositories(db *sql.DB) (*Repositories, *repository.OAuthRepositoryPos
 		OnboardingEvent:      repository.NewOnboardingEventRepository(db),
 		OIDCSignInConfig:     repository.NewOIDCSignInConfigRepository(db),
 		RegChallenge:         repository.NewRegistrationChallengeRepository(db),
+		WorkloadEnrollment:   repository.NewWorkloadEnrollmentRuleRepository(db),
 	}, oauthRepo
 }
 

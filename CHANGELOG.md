@@ -11,6 +11,25 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Added: stored workload enrolment rules (issuer, organisation claim, key set), one written from the environment
+
+- Migration `143_workload_enrollment_rules.sql` adds the table `workload_enrollment_rules`. It changes no existing row.
+- A workload enrolment rule names an issuer, the claim that says which tenant of that issuer a token belongs to
+  (`tenant_claim`) and its value for this organisation (`tenant_value`), further claims that must match exactly, and the
+  issuer's public keys as a JWK Set. A rule without a tenant claim or value, with no key, with a private member or a
+  symmetric key in its key set, with a key set over 64 KiB, with more than 64 capabilities, with an issuer that is not an
+  `https` URL with a host and no query or fragment, or whose issuer, tenant claim and tenant value another organisation
+  holds, is refused when it is saved. No error text repeats the key set.
+- `WORKLOAD_ENROLL_AUDIENCE`, `WORKLOAD_ENROLL_RULE_ISSUER`, `WORKLOAD_ENROLL_RULE_TENANT_CLAIM`,
+  `WORKLOAD_ENROLL_RULE_TENANT_VALUE`, `WORKLOAD_ENROLL_RULE_JWKS` and `WORKLOAD_ENROLL_RULE_CAPABILITIES` write or update
+  the one rule named `environment` at start, in the organization the first administrator is seeded into and owned by its
+  first administrator. A refused rule logs one line and the server starts. With none set nothing happens and nothing is
+  logged. See [Workload Enrolment Rule](docs/DEPLOYMENT.md#workload-enrolment-rule).
+- A rule whose owner's account is deleted keeps no owner and admits nobody until an administrator takes it over.
+- No route reads a rule yet.
+- Tests: `workload_enrollment_rule_test.go`, `workload_enrollment_rule_service_test.go`,
+  `workload_enrollment_seed_test.go` and the rows of the environment table.
+
 ### Added: the server serves its issuer's discovery document and a signed revocation list that its own list client verifies
 
 - `GET /.well-known/atp` answers the issuer's discovery document: the address of the signed revocation list

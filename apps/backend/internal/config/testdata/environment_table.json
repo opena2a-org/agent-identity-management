@@ -3879,6 +3879,216 @@
       "value": "TRUE",
       "setting": "false",
       "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_AUDIENCE",
+      "input": "unset",
+      "value": null,
+      "setting": "\"\"",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_AUDIENCE",
+      "input": "empty",
+      "value": "",
+      "setting": "\"\"",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_AUDIENCE",
+      "input": "whitespace",
+      "value": "   ",
+      "setting": "\"   \"",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_AUDIENCE",
+      "input": "valid",
+      "value": "https://aim.example.test",
+      "setting": "\"https://aim.example.test\"",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_AUDIENCE",
+      "input": "invalid",
+      "value": "not a url",
+      "setting": "\"not a url\"",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_RULE_ISSUER",
+      "input": "unset",
+      "value": null,
+      "setting": "\"\"",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_RULE_ISSUER",
+      "input": "empty",
+      "value": "",
+      "setting": "\"\"",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_RULE_ISSUER",
+      "input": "whitespace",
+      "value": "   ",
+      "setting": "\"   \"",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_RULE_ISSUER",
+      "input": "valid",
+      "value": "https://tokens.example.test",
+      "setting": "\"https://tokens.example.test\"",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_RULE_ISSUER",
+      "input": "invalid",
+      "value": "http://tokens.example.test?x=1",
+      "setting": "\"http://tokens.example.test?x=1\"",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_RULE_TENANT_CLAIM",
+      "input": "unset",
+      "value": null,
+      "setting": "\"\"",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_RULE_TENANT_CLAIM",
+      "input": "empty",
+      "value": "",
+      "setting": "\"\"",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_RULE_TENANT_CLAIM",
+      "input": "whitespace",
+      "value": "   ",
+      "setting": "\"   \"",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_RULE_TENANT_CLAIM",
+      "input": "valid",
+      "value": "org_id",
+      "setting": "\"org_id\"",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_RULE_TENANT_CLAIM",
+      "input": "invalid",
+      "value": "two\nlines",
+      "setting": "\"two\\nlines\"",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_RULE_TENANT_VALUE",
+      "input": "unset",
+      "value": null,
+      "setting": "\"\"",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_RULE_TENANT_VALUE",
+      "input": "empty",
+      "value": "",
+      "setting": "\"\"",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_RULE_TENANT_VALUE",
+      "input": "whitespace",
+      "value": "   ",
+      "setting": "\"   \"",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_RULE_TENANT_VALUE",
+      "input": "valid",
+      "value": "acme",
+      "setting": "\"acme\"",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_RULE_TENANT_VALUE",
+      "input": "invalid",
+      "value": "two\nlines",
+      "setting": "\"two\\nlines\"",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_RULE_JWKS",
+      "input": "unset",
+      "value": null,
+      "setting": "\"\"",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_RULE_JWKS",
+      "input": "empty",
+      "value": "",
+      "setting": "\"\"",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_RULE_JWKS",
+      "input": "whitespace",
+      "value": "   ",
+      "setting": "\"   \"",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_RULE_JWKS",
+      "input": "valid",
+      "value": "{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"kid\":\"example-key\",\"x\":\"bWFkZS11cC1wdWJsaWMtdmFsdWU\"}]}",
+      "setting": "\"{\\\"keys\\\":[{\\\"kty\\\":\\\"OKP\\\",\\\"crv\\\":\\\"Ed25519\\\",\\\"kid\\\":\\\"example-key\\\",\\\"x\\\":\\\"bWFkZS11cC1wdWJsaWMtdmFsdWU\\\"}]}\"",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_RULE_JWKS",
+      "input": "invalid",
+      "value": "not json",
+      "setting": "\"not json\"",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_RULE_CAPABILITIES",
+      "input": "unset",
+      "value": null,
+      "setting": "[]",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_RULE_CAPABILITIES",
+      "input": "empty",
+      "value": "",
+      "setting": "[]",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_RULE_CAPABILITIES",
+      "input": "whitespace",
+      "value": "   ",
+      "setting": "[]",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_RULE_CAPABILITIES",
+      "input": "valid",
+      "value": "agents:register, agents:read",
+      "setting": "[\"agents:register\" \"agents:read\"]",
+      "line": ""
+    },
+    {
+      "variable": "WORKLOAD_ENROLL_RULE_CAPABILITIES",
+      "input": "invalid",
+      "value": ",, a ,,b,",
+      "setting": "[\"a\" \"b\"]",
+      "line": ""
     }
   ]
 }
