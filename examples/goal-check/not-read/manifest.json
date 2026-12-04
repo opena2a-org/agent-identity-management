@@ -1,0 +1,8 @@
+{
+  "sources": [
+    { "name": "agent kinds", "file": "kinds.json" },
+    { "name": "roles", "file": "roles.json" },
+    { "name": "storage", "file": "storage.json" },
+    { "name": "roles of team b", "file": "roles-team-b.json" }
+  ]
+}

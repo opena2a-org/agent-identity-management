@@ -1,0 +1,20 @@
+{
+  "resources": [
+    {
+      "name": "role-a",
+      "accepts": [
+        { "kind": "invoice-reader", "where": "role-a rule 1" }
+      ],
+      "otherDoors": [
+        { "name": "dana@example.com", "type": "person", "where": "role-a rule 2" },
+        { "name": "nightly-backup", "type": "system", "where": "role-a rule 3" }
+      ]
+    },
+    {
+      "name": "role-b",
+      "otherDoors": [
+        { "name": "lee@example.com", "type": "person", "where": "role-b rule 1" }
+      ]
+    }
+  ]
+}

@@ -36,6 +36,32 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 - Tests: `issuer_revocation_list_test.go`, `issuer_handler_test.go`, `cmd/issuer-check/main_test.go` and
   `scripts/test-quickstart-orphan-volume.sh`.
 
+### Added: `aim-goal check` compares a goal with exported settings and prints asked, allowed and extra
+
+- `aim-goal check GOAL.json --from FOLDER` reads a goal and a folder of exported settings, and prints a report. A goal
+  is a set of triples (agent kind, action, resource), and "and nothing else" is part of every goal. The report is a
+  `MATCH` only when the settings allow exactly the pairs the goal holds, over every agent kind the export names, one
+  made-up kind `any other` that no rule defines, and every resource the export lists.
+- A pattern counts for what it could match: a setting that would also accept a kind that does not exist yet is
+  `EXTRA`, unless the goal states that same pattern. A condition the reader does not understand is `EXTRA, cannot
+  decide`, with the condition named. A source the export names that could not be read is `NOT READ`, and the report
+  then says `MATCH in what was read`, never the bare word. Entries that are not agent kinds are listed as other doors
+  and do not change the result.
+- Exit codes: 0 on `MATCH`; 2 when any `EXTRA` exists; 3 when something was not read and no `EXTRA` exists; 4 when
+  only `MISSING` pairs exist; 1 when the check did not run. The help text states them.
+- The program reads files only. It makes no network call and holds no credential. It compares a goal with exported
+  settings. It does not read a live system yet, and it does not test that an agent really gets through. It is not
+  part of the server or of the image.
+- The goal is in `internal/domain/goal.go`, the comparison in `internal/application/goal_check.go`, and the interface
+  a source of settings implements in `internal/goalsource/source.go`. These three files name no product, and
+  `TestCoreFilesNameNoProduct` fails if one does. `internal/goalsource/file` reads a folder of JSON files in a neutral
+  form, described in its README.
+- `examples/goal-check/` holds one goal and five exports: one that matches, one that is wider, one with an open
+  pattern, one with a condition the reader does not know, and one with a source that cannot be read. The first line
+  of its README is the command to run.
+- Tests: `TestCheckGoal_*` in `goal_check_test.go`, `TestLoad_*` in `goalsource/file/file_test.go`, and `TestCheck_*`
+  in `cmd/aim-goal/main_test.go`.
+
 ### Fixed: a bootstrap token refusal names the API call that mints a new token, not a dashboard screen
 
 - The exchange's `401` refusals (`bootstrap_token_invalid`, `bootstrap_token_expired`, `bootstrap_token_used`,
