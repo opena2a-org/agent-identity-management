@@ -45,9 +45,10 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build \
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build \
     -ldflags="-s -w" \
     -o /bin/aim-breakglass ./cmd/breakglass
-# Reads back what the server publishes as an issuer (`aim-issuer-check
-# http://localhost:8080`): the discovery document at /.well-known/atp and the
-# signed revocation list it names. The quick start runs it once the server is up.
+# Reads back what the server publishes as an issuer (`docker compose exec
+# backend ./aim-issuer-check http://localhost:8080`): the discovery document at
+# /.well-known/atp and the signed revocation list it names. The quick start
+# runs it once the server is up.
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build \
     -ldflags="-s -w" \
     -o /bin/aim-issuer-check ./cmd/issuer-check

@@ -33,7 +33,7 @@ const quickstartRefusedPassword = "FAKEnoSpecial0"
 
 // quickstartDockerStub: no earlier install's volume exists, every compose
 // command succeeds, `compose ... logs` prints the file $STUB_BACKEND_LOG, and
-// `compose ... run ... issuer-check` prints the line of a read-back that passed.
+// `compose ... exec ... ./aim-issuer-check` prints the line of a read-back that passed.
 const quickstartDockerStub = `#!/usr/bin/env bash
 case "${1:-}" in
   info) exit 0 ;;
@@ -41,7 +41,7 @@ case "${1:-}" in
   compose)
     for a in "$@"; do
       if [ "$a" = logs ]; then cat "$STUB_BACKEND_LOG"; exit 0; fi
-      if [ "$a" = issuer-check ]; then
+      if [ "$a" = ./aim-issuer-check ]; then
         printf 'Issuer ready at http://localhost:8080: 1 key published, revocation list signed, 0 entries, read back and verified.\n'
         exit 0
       fi

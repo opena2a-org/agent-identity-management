@@ -30,8 +30,8 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 - `aim-issuer-check <address>` (`apps/backend/cmd/issuer-check`, built into the backend image) reads the document and
   the list, checks the list's signature with that exported code and prints one line. It exits `0` only when both were
   read and the signature verified. It accepts `http` for a loopback address and for nothing else.
-- The quick start ends with that read-back (the `issuer-check` service of `docker-compose.quickstart.yml`) and prints
-  its line. When the read-back fails, `scripts/quickstart.sh` says what failed and exits non-zero.
+- The quick start ends with that read-back, run inside the backend container it started, and prints its line. When
+  the read-back fails, `scripts/quickstart.sh` says what failed and exits non-zero.
 - `GET /api/v1/revocations` is unchanged.
 - Tests: `issuer_revocation_list_test.go`, `issuer_handler_test.go`, `cmd/issuer-check/main_test.go` and
   `scripts/test-quickstart-orphan-volume.sh`.

@@ -54,7 +54,7 @@ case "${1:-}" in
     # refusal on stderr and exit 1 with STUB_ISSUER=refused, and exit 0 with no
     # line with STUB_ISSUER=silent.
     case " $* " in
-      *' run '*' issuer-check '*)
+      *' exec '*' ./aim-issuer-check '*)
         case "${STUB_ISSUER:-ready}" in
           ready)
             printf 'Issuer ready at http://localhost:8080: 1 key published, revocation list signed, 0 entries, read back and verified.\n' ;;
@@ -242,11 +242,11 @@ if grep -q -F -- "18082" "$CASE_DIR/aim/.env"; then fail ".env records the port 
 echo
 echo "== quickstart.sh ends by reading back what the issuer publishes =="
 
-# 14. The last line is aim-issuer-check's own, from the read-back the
-#     issuer-check service of the compose file ran.
+# 14. The last line is aim-issuer-check's own, from the read-back run inside
+#     the backend container.
 PREPARE="" run_case issuer-ready STUB_VOLUMES=""
 expect_rc 0; dump 0
-expect_ran "docker compose -f docker-compose.quickstart.yml run --rm --no-deps -T issuer-check"
+expect_ran "docker compose -f docker-compose.quickstart.yml exec -T backend ./aim-issuer-check http://localhost:8080"
 expect_out "Issuer ready at http://localhost:8080: 1 key published, revocation list signed, 0 entries, read back and verified."
 if tail -n 1 "$CASE_OUT" | grep -q -F -- "read back and verified."; then pass "the issuer line is the last line"; else fail "the issuer line is not the last line"; fi
 

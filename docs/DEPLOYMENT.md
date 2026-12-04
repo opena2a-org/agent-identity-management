@@ -423,10 +423,10 @@ The list shows nothing that `GET /api/v1/revocations` does not show, apart from 
 Read both back and check the signature:
 
 ```bash
-docker compose -f docker-compose.quickstart.yml run --rm --no-deps -T issuer-check
+docker compose -f docker-compose.quickstart.yml exec -T backend ./aim-issuer-check http://localhost:8080
 ```
 
-That runs `aim-issuer-check http://localhost:8080` in the backend's network. The quick start (`scripts/quickstart.sh`) ends with the same read-back and prints its line, for example:
+That runs `aim-issuer-check` inside the backend container, where the server listens on port 8080 whatever `AIM_BACKEND_PORT` is. The quick start (`scripts/quickstart.sh`) ends with the same read-back and prints its line, for example:
 
 ```text
 Issuer ready at http://localhost:8080: 1 key published, revocation list signed, 0 entries, read back and verified.
