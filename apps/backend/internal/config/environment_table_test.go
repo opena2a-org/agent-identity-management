@@ -204,6 +204,18 @@ func renderSetting(cfg *Config, name string) (string, bool) {
 		return q(cfg.Admin.Email), true
 	case "ADMIN_NAME":
 		return q(cfg.Admin.Name), true
+	case "WORKLOAD_ENROLL_AUDIENCE":
+		return q(cfg.WorkloadEnroll.Audience), true
+	case "WORKLOAD_ENROLL_RULE_ISSUER":
+		return q(cfg.WorkloadEnroll.Issuer), true
+	case "WORKLOAD_ENROLL_RULE_TENANT_CLAIM":
+		return q(cfg.WorkloadEnroll.TenantClaim), true
+	case "WORKLOAD_ENROLL_RULE_TENANT_VALUE":
+		return q(cfg.WorkloadEnroll.TenantValue), true
+	case "WORKLOAD_ENROLL_RULE_JWKS":
+		return q(cfg.WorkloadEnroll.JWKS), true
+	case "WORKLOAD_ENROLL_RULE_CAPABILITIES":
+		return fmt.Sprintf("%q", cfg.WorkloadEnroll.Capabilities), true
 	case "REGISTRY_BRIDGE_URL":
 		return q(cfg.Registry.BridgeURL), true
 	case "REGISTRY_BRIDGE_ENABLED":

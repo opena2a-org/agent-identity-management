@@ -30,6 +30,8 @@ type Config struct {
 	SigningKeys SigningKeysConfig
 	Jobs        JobsConfig
 	PAM         PAMConfig
+	// WorkloadEnroll holds the workload enrolment rule settings.
+	WorkloadEnroll WorkloadEnrollConfig
 }
 
 // ServerConfig holds server configuration
@@ -166,6 +168,31 @@ type AdminSeedConfig struct {
 	Email string
 	// Name is ADMIN_NAME, "System Administrator" when it is unset.
 	Name string
+}
+
+// WorkloadEnrollConfig holds the settings for workload enrolment: the one
+// audience a workload token must carry, and the one workload enrolment rule an
+// install can write from its environment. With none of them set the server
+// does nothing and logs nothing. Load keeps every value as set and checks
+// none: the rule is checked when it is saved.
+type WorkloadEnrollConfig struct {
+	// Audience is WORKLOAD_ENROLL_AUDIENCE: the one audience a workload token
+	// must carry, this server's own public address. No default.
+	Audience string
+	// Issuer is WORKLOAD_ENROLL_RULE_ISSUER.
+	Issuer string
+	// TenantClaim is WORKLOAD_ENROLL_RULE_TENANT_CLAIM: the claim of the
+	// issuer's tokens that names the tenant.
+	TenantClaim string
+	// TenantValue is WORKLOAD_ENROLL_RULE_TENANT_VALUE: the value of the tenant
+	// claim that means this install's organisation.
+	TenantValue string
+	// JWKS is WORKLOAD_ENROLL_RULE_JWKS: a JWK Set of the issuer's public keys,
+	// as JSON, as set.
+	JWKS string
+	// Capabilities is WORKLOAD_ENROLL_RULE_CAPABILITIES, comma separated: each
+	// entry trimmed, the empty ones dropped. Never nil.
+	Capabilities []string
 }
 
 // RegistryConfig holds the OpenA2A Registry settings.
@@ -412,6 +439,14 @@ func Load() (*Config, error) {
 			RevocationFailOpen: strings.EqualFold(getenv("AUTH_REVOCATION_FAIL_OPEN"), "true"),
 		},
 		Admin: LoadAdminSeed(),
+		WorkloadEnroll: WorkloadEnrollConfig{
+			Audience:     getEnv("WORKLOAD_ENROLL_AUDIENCE", ""),
+			Issuer:       getEnv("WORKLOAD_ENROLL_RULE_ISSUER", ""),
+			TenantClaim:  getEnv("WORKLOAD_ENROLL_RULE_TENANT_CLAIM", ""),
+			TenantValue:  getEnv("WORKLOAD_ENROLL_RULE_TENANT_VALUE", ""),
+			JWKS:         getEnv("WORKLOAD_ENROLL_RULE_JWKS", ""),
+			Capabilities: splitList(getenv("WORKLOAD_ENROLL_RULE_CAPABILITIES")),
+		},
 		Registry: RegistryConfig{
 			BridgeURL:      getEnv("REGISTRY_BRIDGE_URL", "https://api.oa2a.org"),
 			BridgeEnabled:  getEnvFlag("REGISTRY_BRIDGE_ENABLED", "true"),
@@ -723,6 +758,18 @@ func getEnv(key, defaultValue string) string {
 		return defaultValue
 	}
 	return value
+}
+
+// splitList splits a comma separated list, trims each entry and drops the
+// empty ones.
+func splitList(list string) []string {
+	out := make([]string, 0)
+	for _, part := range strings.Split(list, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
 }
 
 // getEnvFlag reports whether key is set to word, exactly.
