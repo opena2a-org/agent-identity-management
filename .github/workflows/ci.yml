@@ -301,6 +301,31 @@ jobs:
               sys.exit(1)
           PY
 
+  # examples/mcp-server-demo/test_readme.py starts mcp-server.py and checks it
+  # against the demo's README (port, routes, verify signature, environment
+  # variables). It ran in no workflow, so the README could drift from the
+  # server again unnoticed. Unconditional: the job takes seconds.
+  mcp-server-demo-readme:
+    name: MCP server demo README test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: examples/mcp-server-demo
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the demo's requirements (Flask, PyNaCl)
+        run: python -m pip install -r requirements.txt
+
+      - name: Test the server against its README
+        run: python -m unittest -v test_readme.py
+
   # Detect which parts of the monorepo changed
   changes:
     name: Detect Changes
@@ -692,6 +717,7 @@ jobs:
         sdk-dependency-audit,
         sdk-tests,
         sdk-python-tests,
+        mcp-server-demo-readme,
         pr-review-input-guard,
         changes,
         backend,
@@ -714,6 +740,7 @@ jobs:
           sa='${{ needs.sdk-dependency-audit.result }}'
           st='${{ needs.sdk-tests.result }}'
           spt='${{ needs.sdk-python-tests.result }}'
+          mr='${{ needs.mcp-server-demo-readme.result }}'
           pg='${{ needs.pr-review-input-guard.result }}'
           ch='${{ needs.changes.result }}'
           be='${{ needs.backend.result }}'
@@ -721,11 +748,11 @@ jobs:
           ax='${{ needs.atx-conformance.result }}'
           fe='${{ needs.frontend.result }}'
           ee='${{ needs.e2e-empty-state.result }}'
-          echo "secrets-lint=$sl tenant-scoping-lint=$tl workflow-lint=$wl sync-protect-guard=$sp docker-paths-filter=$dp docs-repo-links-lint=$dl sdk-dependency-audit=$sa sdk-tests=$st sdk-python-tests=$spt pr-review-input-guard=$pg changes=$ch"
+          echo "secrets-lint=$sl tenant-scoping-lint=$tl workflow-lint=$wl sync-protect-guard=$sp docker-paths-filter=$dp docs-repo-links-lint=$dl sdk-dependency-audit=$sa sdk-tests=$st sdk-python-tests=$spt mcp-server-demo-readme=$mr pr-review-input-guard=$pg changes=$ch"
           echo "backend=$be integration=$it atx-conformance=$ax frontend=$fe e2e-empty-state=$ee"
           fail=0
           # Unconditional jobs must succeed outright.
-          for pair in "secrets-lint:$sl" "tenant-scoping-lint:$tl" "workflow-lint:$wl" "sync-protect-guard:$sp" "docker-paths-filter:$dp" "docs-repo-links-lint:$dl" "sdk-dependency-audit:$sa" "sdk-tests:$st" "sdk-python-tests:$spt" "pr-review-input-guard:$pg" "changes:$ch"; do
+          for pair in "secrets-lint:$sl" "tenant-scoping-lint:$tl" "workflow-lint:$wl" "sync-protect-guard:$sp" "docker-paths-filter:$dp" "docs-repo-links-lint:$dl" "sdk-dependency-audit:$sa" "sdk-tests:$st" "sdk-python-tests:$spt" "mcp-server-demo-readme:$mr" "pr-review-input-guard:$pg" "changes:$ch"; do
             if [ "${pair#*:}" != "success" ]; then
               echo "::error::${pair%%:*} did not succeed (${pair#*:}); failing closed."
               fail=1
