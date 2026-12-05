@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, type Mock } from "vitest";
-import { render, screen, fireEvent, cleanup, act } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, act, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import DashboardPage from "./page";
 import { api } from "@/lib/api";
@@ -192,6 +192,8 @@ describe("onboarding telemetry", () => {
     arrange(0);
     const { unmount } = render(<DashboardPage />);
     await screen.findByText("Secure your first agent");
+    // The view is reported from an effect after the screen shows; wait for it before switching tabs.
+    await waitFor(() => expect(api.recordOnboardingEvent).toHaveBeenCalledWith("onboarding_viewed", undefined));
 
     fireEvent.click(screen.getByRole("tab", { name: "Python" })); // already selected: not a switch
     fireEvent.click(screen.getByRole("tab", { name: "TypeScript" }));
