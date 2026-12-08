@@ -11,7 +11,7 @@ example never makes is counted as missing; the refused call ends the script
 as it would end a reader's, so it has to be the last line. They also hold
 the minimal dev stack command to the services docker-compose.yml defines,
 the recorded walkthrough's typed and install lines to the root README's Quick
-start, and the root README's captured register output, in its first 30
+start, and the root README's captured register output, in its first 34
 lines, to what this SDK prints for that call and the SDK version it names.
 The root README's refused call, and the token-rotation line it describes,
 are run through this SDK against a server on 127.0.0.1.
@@ -258,8 +258,11 @@ def test_both_readmes_sign_in_with_the_same_lines_including_self_hosted():
 
 
 # README lines a visitor reads before scrolling, counted from the title: the
-# register call and its output sit in the README's first 30 lines.
-FIRST_SCREEN = 30
+# register call and its output sit in the README's first 34 lines. That is the
+# earlier 30 plus the 4 lines the navigation links under the opening sentence
+# take (the website line, the OpenA2A projects line and a blank after each),
+# so the Quick start itself has no more room than it had before.
+FIRST_SCREEN = 34
 
 
 def numbered_fences(path):
@@ -294,7 +297,7 @@ def register_and_output(path):
     return blocks[i], blocks[i + 1], prose
 
 
-def test_root_readme_shows_the_register_call_and_its_dated_output_in_its_first_30_lines():
+def test_root_readme_shows_the_register_call_and_its_dated_output_in_its_first_34_lines():
     register, output, prose = register_and_output(ROOT_README)
     assert output[0] == "" and "Agent registered:" in output[1], (
         "the fence after the register call must be its captured output"
