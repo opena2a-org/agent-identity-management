@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added: `secure()` enrols by the platform's token when `AIM_ENROLL_URL` is set and the machine holds no credentials
+
+- A program that starts with no person present gets its identity in one call. When `AIM_ENROLL_URL` is set and not
+  empty, no `api_key` is passed, and the machine holds neither the agent's file nor a stored sign-in, `secure()`
+  sends one `POST /api/v1/workload/enroll` to that address: the token the platform signed, a new Ed25519 public
+  key, and the proof, the signature over `"aim-workload-enrollment-v1\n" + audience + "\n" + tokenHash + "\n" +
+  publicKey`. The request has no `Authorization` and no `X-API-Key` header, is never sent twice, and follows no
+  redirect. The answer is a verified agent and `secure()` returns its client.
+- The key stays in memory and nothing is written to disk. The token and the key are in no output line and no line
+  of the security log. Each start enrols again with a new token; by the server's rule the same subject and name
+  is the same agent with a new key.
+- The token is read from exactly one of `AIM_ENROLL_TOKEN` and `AIM_ENROLL_TOKEN_FILE`, never from an argument.
+  The audience is `AIM_ENROLL_AUDIENCE`, or the token's `aud` when that is one string. The address is https, or
+  http to this machine only, and an `aim_url` that names another server is refused. Each of these checks raises
+  `ConfigurationError` before any request.
+- A `403` raises `AuthenticationError` with the server's reason code, a `503` a `ConfigurationError` that says the
+  server has no enrolment audience, and every other answer and a transport failure a `ConfigurationError`. After
+  a failure the call tries no other way: no device sign-in and no saved file.
+- Every call made without `AIM_ENROLL_URL`, or on a machine that holds a credential, is unchanged: the agent's
+  file, a stored sign-in and an `api_key` each win, and `aim_url` alone starts no enrolment. With the variable set
+  and no credentials, enrolment comes before the device sign-in, also with a person present.
+- The route reads the name, display name, description, agent type and capabilities. A warning names each other
+  argument given, and a warning names each capability the rule dropped.
+- Tests: `tests/test_secure_enrols_by_platform_token.py`. README: "Enrolment with no person present".
+
 ### Fixed: the ARP filesystem interceptor and monitor report `.env` as a sensitive path only by file name
 
 - `FilesystemInterceptor` and `FilesystemMonitor` in `aim_sdk.telemetry` follow the TypeScript ARP 1.4.0 change:
