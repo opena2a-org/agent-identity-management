@@ -6,7 +6,8 @@
     "sdk/typescript/src/arp/interceptors/process.ts": "29a42bcf002fc53c15003315c8828e5b8c7942cb1e9ce13112b93099b9174dc9",
     "sdk/typescript/src/arp/suspicious-binaries.ts": "fff10fd57b1f0a320fdca231496c71f31450b586401c9ac5b1d6a812f15a24b2",
     "sdk/typescript/src/arp/interceptors/network.ts": "33c4bd84223067cfe8cb46a78c096d435f1f2c616a7ae5b46d98ba311a933ba2",
-    "sdk/typescript/src/arp/interceptors/filesystem.ts": "77b5f02b9036dbd662292534654aeb6a42aea819396a7fa45018b8c6e601804c"
+    "sdk/typescript/src/arp/interceptors/filesystem.ts": "55518f98c25bf8a29e2efe2d0986975b2546e342ed76cd7a7f7d0636db2d4093",
+    "sdk/typescript/src/arp/sensitive-paths.ts": "15132b949f5a513ea8605d22996d511ddf8f5e13b61a4edbbac18782c29f4c20"
   },
   "cases": {
     "process-a-plain-spawn-is-normal": {
@@ -1696,9 +1697,9 @@
               "source": "filesystem",
               "category": "violation",
               "severity": "high",
-              "description": "Intercepted write to sensitive path: /srv/app/.envrc (writeFileSync)",
+              "description": "Intercepted write to sensitive path: /srv/app/.env.staging (writeFileSync)",
               "data": {
-                "path": "/srv/app/.envrc",
+                "path": "/srv/app/.env.staging",
                 "operation": "writeFileSync",
                 "sensitive": true,
                 "intercepted": true
@@ -1710,7 +1711,7 @@
               "action": "alert",
               "success": false,
               "outcome": "not-executed",
-              "reason": "Rule \"high-violation\" matched: Intercepted write to sensitive path: /srv/app/.envrc (writeFileSync) (not carried out: no enforcement executor is attached)",
+              "reason": "Rule \"high-violation\" matched: Intercepted write to sensitive path: /srv/app/.env.staging (writeFileSync) (not carried out: no enforcement executor is attached)",
               "eventIndex": 3
             }
           ]
@@ -2164,6 +2165,34 @@
     },
     "filesystem-an-ordinary-read-is-not-reported": {
       "steps": [
+        {
+          "passedThrough": 1,
+          "timeline": []
+        },
+        {
+          "passedThrough": 1,
+          "timeline": []
+        },
+        {
+          "passedThrough": 1,
+          "timeline": []
+        },
+        {
+          "passedThrough": 1,
+          "timeline": []
+        },
+        {
+          "passedThrough": 1,
+          "timeline": []
+        },
+        {
+          "passedThrough": 1,
+          "timeline": []
+        },
+        {
+          "passedThrough": 1,
+          "timeline": []
+        },
         {
           "passedThrough": 1,
           "timeline": []

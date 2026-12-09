@@ -278,6 +278,16 @@ def test_network_monitor_survives_a_failing_reader():
 # --------------------------------------------------------------------------- #
 # Filesystem monitor
 # --------------------------------------------------------------------------- #
+def test_filesystem_monitor_matches_env_by_file_name(tmp_path):
+    clock = Clock()
+    engine, events = _engine(clock)
+    monitor = FilesystemMonitor(engine, [str(tmp_path)], now=clock)
+    monitor._snapshot()
+    for name in [".env", ".env.local", ".env.example", ".env.sample", ".env.template", ".envrc"]:
+        monitor.handle_event("rename", name, str(tmp_path))
+    assert [e.data["path"] for e in events if e.data.get("sensitive")] == [".env", ".env.local"]
+
+
 def test_filesystem_monitor_polls_a_real_tree(tmp_path):
     clock = Clock()
     engine, events = _engine(clock)

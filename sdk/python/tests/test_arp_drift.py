@@ -575,10 +575,10 @@ def _ts_union(source, name):
     [
         ("suspicious-binaries.ts", "SUSPICIOUS_BINARIES", py_interceptors.SUSPICIOUS_BINARIES),
         ("interceptors/network.ts", "SUSPICIOUS_HOSTS", py_interceptors.SUSPICIOUS_HOSTS),
-        ("interceptors/filesystem.ts", "SENSITIVE_PATHS", py_interceptors.SENSITIVE_PATHS),
+        ("sensitive-paths.ts", "SENSITIVE_PATH_PARTS", py_interceptors.SENSITIVE_PATHS),
         ("suspicious-binaries.ts", "SUSPICIOUS_BINARIES", py_monitors.SUSPICIOUS_BINARIES),
         ("monitors/network.ts", "SUSPICIOUS_HOSTS", py_monitors.SUSPICIOUS_HOSTS),
-        ("monitors/filesystem.ts", "SENSITIVE_PATHS", py_monitors.SENSITIVE_PATHS),
+        ("sensitive-paths.ts", "SENSITIVE_PATH_PARTS", py_monitors.SENSITIVE_PATHS),
         ("monitors/process.ts", "LISTING_ARGS", py_monitors.LISTING_ARGS),
         ("engine/event-engine.ts", "SEVERITY_ORDER", py_engine.SEVERITY_ORDER),
         ("engine/correlation.ts", "SEVERITY_ORDER", py_engine.SEVERITY_ORDER),

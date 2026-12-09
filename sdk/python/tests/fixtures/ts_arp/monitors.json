@@ -1044,6 +1044,48 @@
             "filename": "notes.txt",
             "basePath": "/home/u/.aws"
           }
+        },
+        {
+          "fsEvent": {
+            "eventType": "rename",
+            "filename": "config/.env.local",
+            "basePath": "/work"
+          }
+        },
+        {
+          "fsEvent": {
+            "eventType": "rename",
+            "filename": ".env.example",
+            "basePath": "/work"
+          }
+        },
+        {
+          "fsEvent": {
+            "eventType": "rename",
+            "filename": ".env.sample",
+            "basePath": "/work"
+          }
+        },
+        {
+          "fsEvent": {
+            "eventType": "rename",
+            "filename": "config/.env.template",
+            "basePath": "/work"
+          }
+        },
+        {
+          "fsEvent": {
+            "eventType": "rename",
+            "filename": ".envrc",
+            "basePath": "/work"
+          }
+        },
+        {
+          "fsEvent": {
+            "eventType": "rename",
+            "filename": ".env/bin/python",
+            "basePath": "/work"
+          }
         }
       ]
     },

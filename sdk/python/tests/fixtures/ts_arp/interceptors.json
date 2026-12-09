@@ -265,8 +265,8 @@
           "py": {"primitive": "io.open", "args": ["/home/agent/.config/gcloud/credentials.db", "wb"], "operation": "open"}
         }},
         {"call": {
-          "ts": {"module": "fs", "fn": "writeFileSync", "args": ["/srv/app/.envrc", "x"]},
-          "py": {"primitive": "open", "args": ["/srv/app/.envrc"], "kwargs": {"mode": "x"}, "operation": "open"}
+          "ts": {"module": "fs", "fn": "writeFileSync", "args": ["/srv/app/.env.staging", "x"]},
+          "py": {"primitive": "open", "args": ["/srv/app/.env.staging"], "kwargs": {"mode": "x"}, "operation": "open"}
         }}
       ]
     },
@@ -305,7 +305,14 @@
       "steps": [
         {"call": {"ts": {"module": "fs", "fn": "readFileSync", "args": ["/srv/app/readme.md"]}, "py": {"primitive": "open", "args": ["/srv/app/readme.md"]}}},
         {"call": {"ts": {"module": "fs", "fn": "readFileSync", "args": ["/srv/app/environment.md"]}, "py": {"primitive": "open", "args": ["/srv/app/environment.md", "rt"]}}},
-        {"call": {"ts": {"module": "fs", "fn": "readFileSync", "args": ["/srv/app/ssh-notes.txt"]}, "py": {"primitive": "open", "args": ["/srv/app/ssh-notes.txt"]}}}
+        {"call": {"ts": {"module": "fs", "fn": "readFileSync", "args": ["/srv/app/ssh-notes.txt"]}, "py": {"primitive": "open", "args": ["/srv/app/ssh-notes.txt"]}}},
+        {"call": {"ts": {"module": "fs", "fn": "readFileSync", "args": ["/srv/app/.env.example"]}, "py": {"primitive": "open", "args": ["/srv/app/.env.example"]}}},
+        {"call": {"ts": {"module": "fs", "fn": "readFileSync", "args": ["/srv/app/.env.sample"]}, "py": {"primitive": "open", "args": ["/srv/app/.env.sample"]}}},
+        {"call": {"ts": {"module": "fs", "fn": "readFileSync", "args": ["/srv/app/.env.template"]}, "py": {"primitive": "open", "args": ["/srv/app/.env.template"]}}},
+        {"call": {"ts": {"module": "fs", "fn": "readFileSync", "args": ["/srv/app/.env.local.example"]}, "py": {"primitive": "open", "args": ["/srv/app/.env.local.example"]}}},
+        {"call": {"ts": {"module": "fs", "fn": "readFileSync", "args": ["/srv/app/.envrc"]}, "py": {"primitive": "open", "args": ["/srv/app/.envrc"]}}},
+        {"call": {"ts": {"module": "fs", "fn": "readFileSync", "args": ["/srv/app/my.env"]}, "py": {"primitive": "open", "args": ["/srv/app/my.env"]}}},
+        {"call": {"ts": {"module": "fs", "fn": "readFileSync", "args": ["/srv/app/.env/bin/python"]}, "py": {"primitive": "open", "args": ["/srv/app/.env/bin/python"]}}}
       ]
     },
     {

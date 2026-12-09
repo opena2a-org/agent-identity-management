@@ -46,6 +46,7 @@ const SOURCES: Record<string, string[]> = {
     'sdk/typescript/src/arp/suspicious-binaries.ts',
     'sdk/typescript/src/arp/interceptors/network.ts',
     'sdk/typescript/src/arp/interceptors/filesystem.ts',
+    'sdk/typescript/src/arp/sensitive-paths.ts',
   ],
   monitors: [
     'sdk/typescript/src/arp/engine/event-engine.ts',
@@ -54,6 +55,7 @@ const SOURCES: Record<string, string[]> = {
     'sdk/typescript/src/arp/suspicious-binaries.ts',
     'sdk/typescript/src/arp/monitors/network.ts',
     'sdk/typescript/src/arp/monitors/filesystem.ts',
+    'sdk/typescript/src/arp/sensitive-paths.ts',
   ],
 };
 
