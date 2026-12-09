@@ -154,12 +154,12 @@ class TodoTool(BaseTool):
 ### Core Concepts
 - **Agent Registration**: [View Docs](../docs/agent-registration.md)
 - **Action Verification**: [View Docs](../docs/verification-workflow.md)
-- **Trust Scoring**: [View Docs](../docs/trust-scoring.md)
-- **MCP Integration**: [View Docs](../docs/mcp-integration.md)
+- **Trust Scoring**: [View Docs](../docs/sdk/trust-scoring.md)
+- **MCP Integration**: [View Docs](../docs/integrations/mcp.md)
 
 ### SDK Documentation
 - **Python SDK**: [View SDK Docs](../sdk/python/README.md)
-- **API Reference**: [View API Docs](../docs/api-reference.md)
+- **API Reference**: [View API Docs](../docs/API.md)
 
 ## 🛠️ Development
 
