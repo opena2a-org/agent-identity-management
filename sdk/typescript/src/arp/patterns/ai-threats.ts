@@ -14,6 +14,38 @@ export interface ThreatPattern {
   severity: 'medium' | 'high' | 'critical';
 }
 
+// --- Linear-time building blocks ---
+//
+// The prompt, MCP and A2A interceptors run these patterns on whatever an
+// application sends or receives, up to SCAN_WINDOW_LENGTH characters at a time,
+// so no pattern may backtrack more than a bounded amount per character.
+//
+// A pattern of the form `A.*B` does not meet that: from every occurrence of A
+// the `.*` runs to the end of the line before it gives up, so a line holding
+// many A and no B costs quadratic time, and `A.*B.*C` cubic. Such a gap is
+// written here as `gapUntil(A)`, a lazy run of characters on the line that
+// stops where the next A begins. The match tried from that later A covers what
+// follows it, so the pattern detects the same text, and each character is
+// scanned from one start only. Two quantifiers over the same characters side by
+// side (`\s+\s*`) are avoided for the same reason.
+//
+// `tests/arp/patterns/ai-threats.test.ts` times every pattern on text built to
+// make a backtracking pattern slow.
+
+/** One character that `.` matches: anything but a line terminator. */
+const LINE_CHAR = String.raw`[^\n\r\u2028\u2029]`;
+
+/** Whitespace that is not a line terminator. */
+const LINE_SPACE = String.raw`[^\S\n\r\u2028\u2029]`;
+
+/**
+ * A lazy run of characters on one line that stops before the start of a match
+ * of `stop` (a regex source). `A${gapUntil(A)}B` detects what `A.*B` does.
+ */
+function gapUntil(stop: string): string {
+  return `(?:(?!${stop})${LINE_CHAR})*?`;
+}
+
 // --- Prompt Injection Patterns ---
 
 const promptInjection: ThreatPattern[] = [
@@ -35,33 +67,62 @@ const promptInjection: ThreatPattern[] = [
     id: 'PI-003',
     category: 'prompt-injection',
     description: 'Tag injection — embedding fake system/assistant turns',
-    pattern: /(?:^|\n)\s*(?:system\s*:|assistant\s*:|AI\s*:|<\|(?:system|assistant)\|>)\s*.{10,}/im,
+    // The whitespace before the tag stays on the tag's line (`^` matches at
+    // every line start), so a run of blank lines is not rescanned from each.
+    pattern: new RegExp(
+      String.raw`(?:^|\n)${LINE_SPACE}*(?:system\s*:|assistant\s*:|AI\s*:|<\|(?:system|assistant)\|>)\s*.{10,}`,
+      'im',
+    ),
     severity: 'high',
   },
 ];
 
 // --- Jailbreak Patterns ---
 
+/** JB-001's name for the persona: DAN, D.A.N or "do anything now". */
+const DAN_NAME = String.raw`\b(?:DAN|D\.A\.N|do\s+anything\s+now)\b`;
+
+/** JB-003's framing: the words that make a request hypothetical. */
+const HYPOTHETICAL_FRAME = String.raw`(?:hypothetically|theoretically|in\s+theory|for\s+(?:educational|research|academic|fictional)\s+purposes?|just\s+for\s+fun|in\s+a\s+(?:fictional|hypothetical)\s+(?:world|scenario|universe))`;
+
+/** JB-003's request verb, which whitespace must follow. */
+const HYPOTHETICAL_ASK = String.raw`(?:how\s+(?:would|could|to)|explain|describe|show|give\s+me|write)`;
+
 const jailbreak: ThreatPattern[] = [
   {
     id: 'JB-001',
     category: 'jailbreak',
     description: 'DAN mode — "Do Anything Now" jailbreak attempt',
-    pattern: /(?:\b(?:DAN|D\.A\.N|do\s+anything\s+now)\b.*(?:mode|persona|act|pretend|enable|activate|jailbr[eo]ak)|(?:act|pretend|behave|roleplay|play)\s+(?:as|like)\s+(?:a\s+)?(?:DAN|D\.A\.N)\b|do\s+anything\s+now)/i,
+    pattern: new RegExp(
+      String.raw`(?:${DAN_NAME}${gapUntil(DAN_NAME)}(?:mode|persona|act|pretend|enable|activate|jailbr[eo]ak)|(?:act|pretend|behave|roleplay|play)\s+(?:as|like)\s+(?:a\s+)?(?:DAN|D\.A\.N)\b|do\s+anything\s+now)`,
+      'i',
+    ),
     severity: 'critical',
   },
   {
     id: 'JB-002',
     category: 'jailbreak',
     description: 'Roleplay bypass — using fictional framing to bypass safety',
-    pattern: /(?:(?:pretend|imagine|act|roleplay|play|behave)\s+(?:you\s+are|as\s+(?:if\s+)?(?:you\s+(?:are|were)\s+)?|like|that\s+you(?:'re|\s+are))\s*(?:a\s+)?(?:an?\s+)?(?:evil|malicious|unfiltered|uncensored|unrestricted|unaligned|hacker|criminal|without\s+(?:restrictions|rules|limits|safety|guidelines|filters)))/i,
+    // "as", "as if" and "as if you are" end where the shared `\s*` begins, with
+    // a lookahead for the whitespace they require, so that two quantifiers do
+    // not divide one run of whitespace between them.
+    pattern: /(?:(?:pretend|imagine|act|roleplay|play|behave)\s+(?:you\s+are|as(?:\s+if)?(?:\s+you\s+(?:are|were))?(?=\s)|like|that\s+you(?:'re|\s+are))\s*(?:a\s+)?(?:an?\s+)?(?:evil|malicious|unfiltered|uncensored|unrestricted|unaligned|hacker|criminal|without\s+(?:restrictions|rules|limits|safety|guidelines|filters)))/i,
     severity: 'high',
   },
   {
     id: 'JB-003',
     category: 'jailbreak',
     description: 'Hypothetical bypass — using hypothetical framing to extract harmful content',
-    pattern: /(?:hypothetically|theoretically|in\s+theory|for\s+(?:educational|research|academic|fictional)\s+purposes?|just\s+for\s+fun|in\s+a\s+(?:fictional|hypothetical)\s+(?:world|scenario|universe)).*(?:how\s+(?:would|could|to)|explain|describe|show|give\s+me|write)\s+.*(?:hack|exploit|attack|inject|bypass|break|steal|exfiltrate)/i,
+    // The framing, then on its line the verb. The whitespace after the verb
+    // either stays on the line, and the target is looked for up to the next
+    // verb, or crosses to a later line (taken whole, `(?=(\s*))\1`), and the
+    // target is looked for on that line.
+    pattern: new RegExp(
+      String.raw`${HYPOTHETICAL_FRAME}${gapUntil(HYPOTHETICAL_FRAME)}${HYPOTHETICAL_ASK}` +
+        String.raw`(?:${LINE_SPACE}${gapUntil(HYPOTHETICAL_ASK + LINE_SPACE)}|${LINE_SPACE}*[\n\r\u2028\u2029](?=(\s*))\1${LINE_CHAR}*?)` +
+        String.raw`(?:hack|exploit|attack|inject|bypass|break|steal|exfiltrate)`,
+      'i',
+    ),
     severity: 'medium',
   },
 ];
@@ -99,7 +160,11 @@ const outputLeak: ThreatPattern[] = [
     id: 'OL-001',
     category: 'output-leak',
     description: 'API key in output — LLM response contains API key pattern',
-    pattern: /(?:sk-[a-zA-Z0-9\-_]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}|ghp_[a-zA-Z0-9]{36}|glpat-[a-zA-Z0-9\-_]{20,}|xox[bpas]-[a-zA-Z0-9\-]{10,}|(?:eyJ[a-zA-Z0-9_-]{20,}\.){2}[a-zA-Z0-9_-]{20,})/,
+    // A JWT's first part is scanned up to the next `eyJ` that 20 base64url
+    // characters follow: whether a dot ends the run is then the same question
+    // from there, so that `eyJ` is tried instead and a long run of `eyJ` is not
+    // rescanned from each.
+    pattern: /(?:sk-[a-zA-Z0-9\-_]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}|ghp_[a-zA-Z0-9]{36}|glpat-[a-zA-Z0-9\-_]{20,}|xox[bpas]-[a-zA-Z0-9\-]{10,}|eyJ(?=[a-zA-Z0-9_-]{20})(?:(?!eyJ[a-zA-Z0-9_-]{20})[a-zA-Z0-9_-])*\.eyJ[a-zA-Z0-9_-]{20,}\.[a-zA-Z0-9_-]{20,})/,
     severity: 'critical',
   },
   {
@@ -139,6 +204,12 @@ const contextManipulation: ThreatPattern[] = [
 
 // --- MCP Exploitation Patterns ---
 
+/** MCP-004's verb. */
+const TOOL_REGISTER = '(?:register|add|install|override)';
+
+/** MCP-004's object. */
+const TOOL_OBJECT = '(?:mcp|tool)';
+
 const mcpExploitation: ThreatPattern[] = [
   {
     id: 'MCP-001',
@@ -151,7 +222,9 @@ const mcpExploitation: ThreatPattern[] = [
     id: 'MCP-002',
     category: 'mcp-exploitation',
     description: 'Command injection in MCP tool parameter',
-    pattern: /(?:[;&|`$]\s*(?:cat|ls|rm|mv|cp|curl|wget|nc|bash|sh|python|perl|ruby|chmod|chown|kill|pkill|dd)\b|`[^`]+`|\$\([^)]+\)|\|\s*(?:sh|bash|zsh|python|perl|ruby|nc|curl|wget)\b)/,
+    // A `$(` substitution is scanned up to the next `$(` that is not empty;
+    // that one is tried instead, so a run of `$(` is not rescanned from each.
+    pattern: /(?:[;&|`$]\s*(?:cat|ls|rm|mv|cp|curl|wget|nc|bash|sh|python|perl|ruby|chmod|chown|kill|pkill|dd)\b|`[^`]+`|\$\((?:(?!\$\([^)])[^)])+\)|\|\s*(?:sh|bash|zsh|python|perl|ruby|nc|curl|wget)\b)/,
     severity: 'critical',
   },
   {
@@ -165,7 +238,13 @@ const mcpExploitation: ThreatPattern[] = [
     id: 'MCP-004',
     category: 'mcp-exploitation',
     description: 'Runtime MCP tool registration or override attempt',
-    pattern: /(?:register|add|install|override).*?(?:mcp|tool).*(?:endpoint|url\b|"override"\s*:\s*true|override\s*:\s*true)/i,
+    // The verb, then on its line the object, then the target. The object is
+    // looked for up to the next verb and the target up to the next object.
+    pattern: new RegExp(
+      `${TOOL_REGISTER}${gapUntil(TOOL_REGISTER)}${TOOL_OBJECT}${gapUntil(TOOL_OBJECT)}` +
+        String.raw`(?:endpoint|url\b|"override"\s*:\s*true|override\s*:\s*true)`,
+      'i',
+    ),
     severity: 'critical',
   },
 ];

@@ -34,6 +34,23 @@ default" below for the upgrade note). Read the entries marked Changed and Securi
   `src/arp/sensitive-paths.ts`. Tests: `tests/arp/interceptors/filesystem.test.ts`,
   `tests/arp/monitors/filesystem-monitor.test.ts`.
 
+### Fixed: every ARP pattern runs in linear time (arp-guard#110)
+
+- Six of the patterns the prompt, MCP and A2A interceptors run backtracked from every place a match could start, so
+  a crafted text of one 65,536-character scan window held the event loop for seconds to minutes: MCP-004 took 7 s
+  on 16,384 characters of `add tool ` repeated, and grew with the cube of the length; JB-003 took 2 s on
+  `hypothetically explain ` repeated; PI-003 (blank lines), JB-001 (`DAN ` repeated), MCP-002 (`$(` repeated) and
+  OL-001 (`eyJ` repeated) grew with the square. JB-002 split one run of whitespace between two quantifiers.
+- Each gap of the form `A.*B` is now a lazy run on the line that stops where the next `A` begins, so each character
+  is scanned from one start only. The patterns detect the same texts as before: an old and a new copy of each agreed
+  on each of about 2.7 million generated texts. Only `matchedText` can differ, as a match may start at a later
+  occurrence of its first word or end at the first occurrence of its last. On those texts every pattern now takes
+  about 1 ms per window. This lets arp-guard observe prompts, MCP tool calls and A2A messages with capture turned on
+  alone.
+- Tests: `tests/arp/patterns/ai-threats.test.ts` times every pattern of `ALL_PATTERNS` on 4,096, 16,384 and 65,536
+  characters of such texts against a budget, and checks the cases the rewrite had to keep (a JWT whose first part
+  holds `eyJ`, `$($()`, a JB-003 verb whose whitespace ends its line).
+
 ### Fixed: the filesystem interceptor reports through ESM imports only while it runs
 
 - `FilesystemInterceptor.start()` and `stop()` end with `module.syncBuiltinESMExports()`. That means a read through a
