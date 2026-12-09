@@ -7,6 +7,22 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-08
+
+1.4.0 changes defaults and refuses configs that 1.3.1 accepted: L2 is off unless the config turns it on and names an
+adapter, and `adapter: 'agent-proxy'` throws (see "Security — ARP's L2 no longer sends anything to a vendor by
+default" below for the upgrade note). Read the entries marked Changed and Security before you upgrade from 1.3.1.
+
+### Fixed: ARP reports `.env` as a sensitive path only by file name, and not `.env.example`
+
+- `FilesystemInterceptor` and `FilesystemMonitor` matched `.env` anywhere in a path, so they reported a read of or a
+  change to `.env.example`, `.envrc`, `my.env` or a file under a `.environment/` directory as access to a sensitive
+  path. They now match `.env` only as the whole file name or as `.env.<suffix>` (`.env.local`, `.env.production`), and
+  not a name ending in `.example`, `.sample` or `.template`. A file under a directory named `.env` (a virtualenv) is
+  no longer reported either. The other sensitive paths are matched as before. Both classes share the matcher in
+  `src/arp/sensitive-paths.ts`. Tests: `tests/arp/interceptors/filesystem.test.ts`,
+  `tests/arp/monitors/filesystem-monitor.test.ts`.
+
 ### Fixed: the filesystem interceptor reports through ESM imports only while it runs
 
 - `FilesystemInterceptor.start()` and `stop()` end with `module.syncBuiltinESMExports()`. That means a read through a

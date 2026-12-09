@@ -596,6 +596,22 @@ class TestFilesystemInterceptor:
         assert [action for action, _, _ in executor.calls] == ["alert", "alert", "alert"]
         assert not secret.exists()
 
+    def test_env_is_matched_by_file_name_and_templates_are_not(self, started, tmp_path):
+        rec = Recorder(rules=[])
+        started(FilesystemInterceptor(rec.engine))
+        names = [".env.example", ".env.sample", ".env.template", ".env.local.example", ".envrc", "my.env"]
+        for name in names:
+            (tmp_path / name).write_text("TOKEN=")
+            (tmp_path / name).read_text()
+        assert [e for e in rec.from_source("filesystem") if e.data.get("sensitive")] == []
+
+        for name in [".env", ".env.local"]:
+            (tmp_path / name).write_text("TOKEN=x")
+            (tmp_path / name).read_text()
+        reads = [e for e in rec.from_source("filesystem") if e.data.get("operation") == "read"]
+        assert [e.data["path"] for e in reads] == [str(tmp_path / ".env"), str(tmp_path / ".env.local")]
+        assert all(e.data["sensitive"] for e in reads)
+
     def test_allowed_and_excluded_paths(self, started, tmp_path):
         allowed, outside, excluded = tmp_path / "ok", tmp_path / "out", tmp_path / "skip"
         for directory in (allowed, outside, excluded):
@@ -701,7 +717,7 @@ class TestFilesystemInterceptor:
         assert not target.exists() and (tmp_path / "d").is_dir()
 
     def test_an_error_the_original_raises_reaches_the_caller_as_it_is(self, started, tmp_path):
-        missing = tmp_path / ".env-missing"
+        missing = tmp_path / ".env.missing"
         with pytest.raises(FileNotFoundError) as plain:
             open(missing)
         rec = Recorder()

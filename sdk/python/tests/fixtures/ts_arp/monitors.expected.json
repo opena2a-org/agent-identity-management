@@ -6,7 +6,8 @@
     "sdk/typescript/src/arp/monitors/process.ts": "a3943f10dac30825e0bb38ff20bbe74b6c7d12f3783e0ca49f00f0e01f71dd39",
     "sdk/typescript/src/arp/suspicious-binaries.ts": "fff10fd57b1f0a320fdca231496c71f31450b586401c9ac5b1d6a812f15a24b2",
     "sdk/typescript/src/arp/monitors/network.ts": "2bd9dc004a29636d288c933be46657332d1a861b15e30ce18eab02800aec9172",
-    "sdk/typescript/src/arp/monitors/filesystem.ts": "3d17ef563a9d7fea2199a573c4c6dec950af53893369b30ce28daaf9991cb996"
+    "sdk/typescript/src/arp/monitors/filesystem.ts": "c53c8dda027c39abdd2769363daf551b8b57903da6396ffbed6de10c615e78f6",
+    "sdk/typescript/src/arp/sensitive-paths.ts": "15132b949f5a513ea8605d22996d511ddf8f5e13b61a4edbbac18782c29f4c20"
   },
   "cases": {
     "process-new-child-and-termination": {
@@ -1093,6 +1094,123 @@
               "outcome": "not-executed",
               "reason": "Rule \"high-violation\" matched: Access to sensitive path: notes.txt (change) (not carried out: no enforcement executor is attached)",
               "eventIndex": 2
+            }
+          ]
+        },
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 3,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "filesystem",
+              "category": "violation",
+              "severity": "high",
+              "description": "Access to sensitive path: config/.env.local (rename)",
+              "data": {
+                "path": "config/.env.local",
+                "eventType": "rename",
+                "sensitive": true
+              },
+              "classifiedBy": "L0-rules"
+            },
+            {
+              "kind": "enforcement",
+              "action": "alert",
+              "success": false,
+              "outcome": "not-executed",
+              "reason": "Rule \"high-violation\" matched: Access to sensitive path: config/.env.local (rename) (not carried out: no enforcement executor is attached)",
+              "eventIndex": 3
+            }
+          ]
+        },
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 4,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "filesystem",
+              "category": "normal",
+              "severity": "info",
+              "description": "File created/renamed: .env.example",
+              "data": {
+                "path": ".env.example",
+                "eventType": "rename"
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 5,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "filesystem",
+              "category": "normal",
+              "severity": "info",
+              "description": "File created/renamed: .env.sample",
+              "data": {
+                "path": ".env.sample",
+                "eventType": "rename"
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 6,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "filesystem",
+              "category": "normal",
+              "severity": "info",
+              "description": "File created/renamed: config/.env.template",
+              "data": {
+                "path": "config/.env.template",
+                "eventType": "rename"
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 7,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "filesystem",
+              "category": "normal",
+              "severity": "info",
+              "description": "File created/renamed: .envrc",
+              "data": {
+                "path": ".envrc",
+                "eventType": "rename"
+              },
+              "classifiedBy": "L0-rules"
+            }
+          ]
+        },
+        {
+          "timeline": [
+            {
+              "kind": "event",
+              "index": 8,
+              "timestamp": "2026-11-30T12:00:00.000Z",
+              "source": "filesystem",
+              "category": "normal",
+              "severity": "info",
+              "description": "File created/renamed: .env/bin/python",
+              "data": {
+                "path": ".env/bin/python",
+                "eventType": "rename"
+              },
+              "classifiedBy": "L0-rules"
             }
           ]
         }

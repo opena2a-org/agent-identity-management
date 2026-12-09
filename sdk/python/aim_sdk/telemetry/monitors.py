@@ -87,14 +87,33 @@ SUSPICIOUS_HOSTS = (
     "pastebin.com", "transfer.sh",
 )
 
-#: Sensitive paths an agent should never touch, matched as substrings.
+#: Sensitive paths an agent should never touch, ``.env`` aside, matched as substrings.
 SENSITIVE_PATHS = (
     ".ssh", ".aws", ".gnupg", ".kube", ".config/gcloud",
     ".docker/config.json", ".npmrc", ".pypirc",
     ".git-credentials", "wallet.json",
     ".bashrc", ".zshrc", ".bash_profile", ".profile",
-    ".gitconfig", ".env", ".netrc", ".pgpass",
+    ".gitconfig", ".netrc", ".pgpass",
 )
+
+#: ``.env``, or ``.env.<suffix>`` such as ``.env.local``. Matched against the file
+#: name only, not the path: a substring test also caught ``.envrc`` and
+#: ``.env.example``.
+_ENV_FILE_NAME = re.compile(r"^\.env(?:\.[^/\\]+)?$")
+#: Suffixes of a committed placeholder file, which holds no secret.
+_ENV_TEMPLATE_SUFFIX = re.compile(r"\.(?:example|sample|template)$")
+
+
+def is_env_file_name(name: str) -> bool:
+    """True when ``name`` (a file name, not a path) is ``.env`` or ``.env.<suffix>``,
+    except one ending in ``.example``, ``.sample`` or ``.template``."""
+    return bool(_ENV_FILE_NAME.match(name)) and not _ENV_TEMPLATE_SUFFIX.search(name)
+
+
+def _is_sensitive(path: str) -> bool:
+    if is_env_file_name(os.path.basename(path)):
+        return True
+    return any(sp in path for sp in SENSITIVE_PATHS)
 
 #: Arguments of the one ``ps`` call that reads the process table; ``command=``
 #: is last because it holds spaces. Valid for macOS and Linux (procps) ``ps``.
@@ -859,7 +878,7 @@ class FilesystemMonitor(_PollingMonitor):
             return
         self._debounce[key] = now
 
-        if any(sp in filename or sp in full_path for sp in SENSITIVE_PATHS):
+        if _is_sensitive(filename) or _is_sensitive(full_path):
             self._emit({
                 "source": "filesystem",
                 "category": "violation",

@@ -47,17 +47,14 @@ console.log(`Trust score: ${result.trustScore}`);
 
 ### Register a first agent from the terminal
 
-`init` is not in 1.3.1, the published version: the 1.3.1 package answers `init` with `Unknown command: init`. While 1.3.1 is the published version, run `init` from a source build of this repository, which reports its version as `1.3.1+source`.
+`init` is in 1.4.0 and later. 1.3.1 and earlier answer `init` with `Unknown command: init`.
 
 `init` needs an AIM server that has onboarding tokens, which are in builds of this repository's main branch from 2026-10-08 on and in no release yet. A released server answers the token exchange with HTTP 404, which `aim-arp init` reports as `has no onboarding endpoint (HTTP 404)` and the Python SDK's `aim-sdk init` as `HTTP 404 from <url>/api/v1/onboarding/bootstrap-tokens/exchange`.
 
 The dashboard has no screen that mints a bootstrap token yet: a signed-in member, manager or admin mints one with `POST /api/v1/onboarding/bootstrap-tokens` ([API reference](https://github.com/opena2a-org/agent-identity-management/blob/main/docs/API.md#post-apiv1onboardingbootstrap-tokens)). The token lasts 15 minutes and registers one agent. `init` exchanges it for an agent and saves the agent's credentials:
 
 ```bash
-git clone https://github.com/opena2a-org/agent-identity-management.git
-cd agent-identity-management/sdk/typescript
-npm ci && npm run build
-AIM_BOOTSTRAP_TOKEN=<token> node dist/arp/cli/aim-arp.js init --url https://aim.example.com
+AIM_BOOTSTRAP_TOKEN=<token> npx @opena2a/aim-sdk init --url https://aim.example.com
 ```
 
 ```
@@ -72,12 +69,15 @@ Agent "my-first-agent" is registered.
 The private key was generated on this machine and has not been sent anywhere.
 ```
 
-The Ed25519 key pair is generated locally and only the public key is sent. The credentials file uses the layout the Python SDK reads, so either SDK can load the agent. `--name <name>` names the agent (default `my-first-agent`); `--url` defaults to `AIM_URL`, then `https://aim.opena2a.org`. The token is read from `AIM_BOOTSTRAP_TOKEN` only; a flag that carries it is refused, because a flag value is visible in the process list and shell history. A name that holds `/` or `\`, or is `.` or `..`, is refused before the token is sent. Run `node dist/arp/cli/aim-arp.js init --help` from the same directory for every option.
+The Ed25519 key pair is generated locally and only the public key is sent. The credentials file uses the layout the Python SDK reads, so either SDK can load the agent. `--name <name>` names the agent (default `my-first-agent`); `--url` defaults to `AIM_URL`, then `https://aim.opena2a.org`. The token is read from `AIM_BOOTSTRAP_TOKEN` only; a flag that carries it is refused, because a flag value is visible in the process list and shell history. A name that holds `/` or `\`, or is `.` or `..`, is refused before the token is sent. Run `npx @opena2a/aim-sdk init --help` for every option.
 
-Once a release after 1.3.1 is published, the same command runs from npm without the clone and the build, and prints the same output:
+To run `init` from a source build of this repository instead, which reports its version as `1.4.0+source`:
 
 ```bash
-AIM_BOOTSTRAP_TOKEN=<token> npx @opena2a/aim-sdk init --url https://aim.example.com
+git clone https://github.com/opena2a-org/agent-identity-management.git
+cd agent-identity-management/sdk/typescript
+npm ci && npm run build
+AIM_BOOTSTRAP_TOKEN=<token> node dist/arp/cli/aim-arp.js init --url https://aim.example.com
 ```
 
 ## Features
@@ -429,9 +429,8 @@ all sources when `source` is not set), not only events that meet the rest of the
 condition: an anomaly that arrives after nine other events within 60 seconds
 triggers `anomaly-burst`.
 
-L2 is off by default only from 1.4.0, which is not yet published; in 1.3.1, the
-version npm serves today, L2 is on by default (see the next section). With L2
-off, an event classified as a critical `threat`
+L2 is off by default from 1.4.0; in 1.3.1 and earlier, L2 is on by default
+(see the next section). With L2 off, an event classified as a critical `threat`
 (an L0 pattern match, for one) ends in `kill` from `critical-threat` as soon as
 it is emitted. `requireLlmConfirmation` does not hold that back: the rule's
 action runs at once with or without the flag, which only records
@@ -462,10 +461,9 @@ const arp = new AgentRuntimeProtection({
 });
 ```
 
-### L2 sends nothing unless you configure it (1.4.0, not yet published)
+### L2 sends nothing unless you configure it (from 1.4.0)
 
-> **Unreleased.** This section describes 1.4.0, which is not yet on npm; npm
-> serves 1.3.1 as latest. In 1.3.1, L2 is on by default with
+> **Changed in 1.4.0.** In 1.3.1 and earlier, L2 is on by default with
 > `adapter: 'agent-proxy'`, which sends event content to Anthropic or OpenAI
 > when `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is exported (otherwise to a
 > local Ollama), and setting `intelligence: { enabled: false }` turns it off.
@@ -517,7 +515,7 @@ A destination that cannot be reached, such as no Ollama server listening at
 an `[ARP] L2 call failed` line on stderr, and each call that fails is counted in
 `getStatus().budget.failedCalls`, with the latest in `lastFailure`.
 
-> **Changed after 1.3.1.** Versions 1.0.0 through 1.3.1 defaulted to
+> **Changed in 1.4.0.** Versions 1.0.0 through 1.3.1 defaulted to
 > `enabled: true` with `adapter: 'agent-proxy'`, which picked a destination from
 > whichever model key was exported in the environment, so a default
 > installation on a machine with `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` set
@@ -821,7 +819,7 @@ agent.logEvent({
 
 The only SDK that runs without a server today. Backs local mode: the example writes `identity.json` and one `audit.jsonl` line under `~/.opena2a/aim-core/`. It runs as written with `@opena2a/aim-core` 0.2.0 (measured 2026-10-04). Source: [`packages/aim-core`](https://github.com/opena2a-org/opena2a/tree/main/packages/aim-core).
 
-The client for an AIM server is a separate package, `@opena2a/aim-sdk`, documented in this README. In 1.3.1, the published version, `verifyAction` does not complete against a self-hosted server: it requests `/oauth/token` and then `/api/v1/verify` (measured 2026-10-04 on the published package), and the server registers neither path (it serves tokens at `/api/v1/oauth/token`). The source in this repository posts the action to `/api/v1/sdk-api/verifications`, signed with the agent's key, and makes no token request for it; it ships in the next release ([#662](https://github.com/opena2a-org/agent-identity-management/issues/662)).
+The client for an AIM server is a separate package, `@opena2a/aim-sdk`, documented in this README. In 1.3.1 and earlier, `verifyAction` does not complete against a self-hosted server: it requests `/oauth/token` and then `/api/v1/verify` (measured 2026-10-04 on the published package), and the server registers neither path (it serves tokens at `/api/v1/oauth/token`). From 1.4.0 the client posts the action to `/api/v1/sdk-api/verifications`, signed with the agent's key, and makes no token request for it ([#662](https://github.com/opena2a-org/agent-identity-management/issues/662)).
 
 ## License
 

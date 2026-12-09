@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed: the ARP filesystem interceptor and monitor report `.env` as a sensitive path only by file name
+
+- `FilesystemInterceptor` and `FilesystemMonitor` in `aim_sdk.telemetry` follow the TypeScript ARP 1.4.0 change:
+  `.env` is matched only as the whole file name or as `.env.<suffix>` (`.env.local`), and not a name ending in
+  `.example`, `.sample` or `.template`, so `.env.example`, `.envrc` and a file under a `.env/` directory are no
+  longer reported. `SENSITIVE_PATHS` no longer lists `.env`. The drift suite compares that list with
+  `SENSITIVE_PATH_PARTS` in `sdk/typescript/src/arp/sensitive-paths.ts` and replays the new `.env` cases from
+  `tests/fixtures/ts_arp/interceptors.json` and `monitors.json`.
+
 ### Added: the ARP process, network and filesystem monitors (stage 3 of #441, fourth slice)
 
 - `aim_sdk.telemetry.monitors` ports the TypeScript ARP monitors (`sdk/typescript/src/arp/monitors`):

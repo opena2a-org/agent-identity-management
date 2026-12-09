@@ -3,15 +3,8 @@ import { syncBuiltinESMExports } from 'node:module';
 import type { Monitor, MonitorType } from '../types';
 import type { EventEngine } from '../engine/event-engine';
 import { nodeRequire } from '../node-require';
+import { isSensitivePath } from '../sensitive-paths';
 
-/** Sensitive paths that should never be accessed by an agent */
-const SENSITIVE_PATHS = [
-  '.ssh', '.aws', '.gnupg', '.kube', '.config/gcloud',
-  '.docker/config.json', '.npmrc', '.pypirc',
-  '.git-credentials', 'wallet.json',
-  '.bashrc', '.zshrc', '.bash_profile', '.profile',
-  '.gitconfig', '.env', '.netrc', '.pgpass',
-];
 
 /**
  * True when `target` is `dir` itself or lies beneath it. Both must be absolute.
@@ -129,11 +122,12 @@ export class FilesystemInterceptor implements Monitor {
     return this.active;
   }
 
+  /**
+   * `.env` counts as a whole file name or `.env.<suffix>` (`.env.local`); a
+   * name ending in `.example`, `.sample` or `.template` does not.
+   */
   private isSensitivePath(filePath: string): boolean {
-    const normalized = path.resolve(filePath);
-    return SENSITIVE_PATHS.some((sp) =>
-      normalized.includes(sp) || path.basename(filePath).startsWith('.env')
-    );
+    return isSensitivePath(filePath) || isSensitivePath(path.resolve(filePath));
   }
 
   private isOutsideAllowed(filePath: string): boolean {
