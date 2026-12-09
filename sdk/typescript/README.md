@@ -564,6 +564,9 @@ scanned in windows of 65,536 characters, each overlapping the one before by
 1,024, up to a total of 1,048,576 characters (`MAX_SCAN_TOTAL`); a result with
 `truncated: true` covers only the first 1,048,576 characters of the text, and
 a match within them is still reported and still emits its event.
+Every pattern runs in time linear in the length of the text, so a scan of text
+the application did not write, built to make a regex backtrack, takes about as
+long as a scan of ordinary text of the same length.
 `scanToolCall` scans each top-level argument on its own, with its own total,
 and names it in each match's `argument` and in the event's `data.argument`;
 `truncated` is true when any one argument is longer than the total. Each call
