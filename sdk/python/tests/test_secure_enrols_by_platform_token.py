@@ -343,6 +343,18 @@ def test_the_agent_own_address_is_the_enrolment_address_with_a_trailing_slash_dr
     assert [record["path"] for record in server.requests] == [ROUTE]
 
 
+def test_with_a_person_present_the_enrolment_comes_before_the_device_sign_in(monkeypatch, stand_in, sign_ins):
+    server = stand_in()
+    enrol_with(monkeypatch, server.url, platform_token())
+
+    agent = enrol()
+
+    assert agent.agent_id == AGENT_ID
+    assert [record["path"] for record in server.requests] == [ROUTE]
+    assert sign_ins == [], "the device sign-in is not called"
+    assert not credentials.AIM_DIR.exists()
+
+
 # (b) Nothing written.
 
 def test_an_enrolment_writes_no_file_and_the_key_and_the_token_are_in_no_file(monkeypatch, stand_in):
@@ -625,12 +637,14 @@ REFUSALS = [
     (429, {"error": "Too many requests"}, ConfigurationError, ["HTTP 429", "Too many requests"]),
     (500, {"error": "Internal Server Error"}, ConfigurationError, ["HTTP 500", "Internal Server Error"]),
     (200, {"status": "verified"}, ConfigurationError, ["HTTP 200", "without an agentId"]),
+    (200, {"error": "no agent was made"}, ConfigurationError,
+     ["HTTP 200", "without an agentId", "no agent was made"]),
 ]
 
 
 @pytest.mark.parametrize("status,answer,error,holds", REFUSALS,
                          ids=["403-audience", "403-replayed", "403-no_rule", "503", "400", "429", "500",
-                              "200-without-agentId"])
+                              "200-without-agentId", "200-with-an-error-text"])
 def test_an_answer_that_is_not_an_enrolment_raises_and_tries_no_other_way(
         status, answer, error, holds, monkeypatch, stand_in, sign_ins):
     server = stand_in(lambda record: (status, answer))

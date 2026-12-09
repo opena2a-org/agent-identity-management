@@ -6222,7 +6222,7 @@ def _enrolment_token() -> str:
             f"Neither {_ENROLL_TOKEN_ENV} nor {_ENROLL_TOKEN_FILE_ENV} is set; set {one_of}."
         )
     source = _ENROLL_TOKEN_ENV
-    too_long = _enrolment_refused(
+    too_long = (
         f"The token of {_ENROLL_TOKEN_FILE_ENV if path else _ENROLL_TOKEN_ENV} is over 16 KiB, "
         f"which the server refuses."
     )
@@ -6234,7 +6234,7 @@ def _enrolment_token() -> str:
         except OSError as e:
             raise _enrolment_refused(f"{source} cannot be read ({type(e).__name__}).") from None
         if len(raw) > 2 * _ENROLL_TOKEN_MAX_BYTES:
-            raise too_long
+            raise _enrolment_refused(too_long)
         try:
             text = raw.decode("utf-8").strip()
         except UnicodeDecodeError:
@@ -6246,7 +6246,7 @@ def _enrolment_token() -> str:
     except UnicodeEncodeError:
         raise _enrolment_refused(f"{source} does not hold text.") from None
     if size > _ENROLL_TOKEN_MAX_BYTES:
-        raise too_long
+        raise _enrolment_refused(too_long)
     return text
 
 
@@ -6340,7 +6340,7 @@ def _raise_enrolment_failure(status: int, answer: Dict[str, Any], name: str, add
     elif status == 200:
         message = (
             f"Enrolment failed: the AIM server at {address} answered HTTP 200 without an "
-            f"agentId, so no agent is known."
+            f"agentId{said if error_text else ''}, so no agent is known."
         )
     else:
         message = f"Enrolment failed: the AIM server at {address} answered HTTP {status}{said}."
