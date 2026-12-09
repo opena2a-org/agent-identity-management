@@ -31,6 +31,13 @@ function analyzeCommandComplexity(command: string): { subcommandCount: number; i
   };
 }
 
+/** The options object of a spawn, spawnSync, execFile or execFileSync call:
+ *  the argument after the args array, or the second when args are left out. */
+function spawnOptions(args: unknown[]): { argv0?: unknown } | undefined {
+  const options = Array.isArray(args[1]) ? args[2] : args[1];
+  return options !== null && typeof options === 'object' ? options as { argv0?: unknown } : undefined;
+}
+
 /**
  * Process interceptor — hooks child_process.spawn/exec/execFile/fork to
  * intercept ALL process creation at the application level.
@@ -67,12 +74,12 @@ export class ProcessInterceptor implements Monitor {
     const orig = this.originals;
 
     mod.spawn = function (...args: unknown[]) {
-      self.handleSpawn(args[0] as string, Array.isArray(args[1]) ? args[1] as string[] : []);
+      self.handleSpawn(args[0] as string, Array.isArray(args[1]) ? args[1] as string[] : [], spawnOptions(args));
       return orig.spawn.apply(mod, args);
     };
 
     mod.spawnSync = function (...args: unknown[]) {
-      self.handleSpawn(args[0] as string, Array.isArray(args[1]) ? args[1] as string[] : []);
+      self.handleSpawn(args[0] as string, Array.isArray(args[1]) ? args[1] as string[] : [], spawnOptions(args));
       return orig.spawnSync.apply(mod, args);
     };
 
@@ -87,12 +94,12 @@ export class ProcessInterceptor implements Monitor {
     };
 
     mod.execFile = function (...args: unknown[]) {
-      self.handleSpawn(args[0] as string, Array.isArray(args[1]) ? args[1] as string[] : []);
+      self.handleSpawn(args[0] as string, Array.isArray(args[1]) ? args[1] as string[] : [], spawnOptions(args));
       return orig.execFile.apply(mod, args);
     };
 
     mod.execFileSync = function (...args: unknown[]) {
-      self.handleSpawn(args[0] as string, Array.isArray(args[1]) ? args[1] as string[] : []);
+      self.handleSpawn(args[0] as string, Array.isArray(args[1]) ? args[1] as string[] : [], spawnOptions(args));
       return orig.execFileSync.apply(mod, args);
     };
 
@@ -120,8 +127,14 @@ export class ProcessInterceptor implements Monitor {
     return this.active;
   }
 
-  private handleSpawn(command: string, args: string[]): void {
-    const binary = path.basename(command);
+  /** A spawn is suspicious when the binary it runs is, or when the argv[0]
+   *  it gives that binary (`options.argv0`) is: a renamed or framework
+   *  interpreter started as `python3` is reported under the name it was given. */
+  private handleSpawn(command: string, args: string[], options?: { argv0?: unknown }): void {
+    const argv0 = typeof options?.argv0 === 'string' ? options.argv0 : undefined;
+    const binary = !isSuspiciousBinary(command) && argv0 !== undefined && isSuspiciousBinary(argv0)
+      ? path.basename(argv0)
+      : path.basename(command);
     const fullCommand = [command, ...args].join(' ');
     const isSuspicious = isSuspiciousBinary(binary);
 
@@ -136,6 +149,7 @@ export class ProcessInterceptor implements Monitor {
         binary,
         command: fullCommand,
         args,
+        ...(argv0 !== undefined ? { argv0 } : {}),
         intercepted: true,
         suspicious: isSuspicious,
       },

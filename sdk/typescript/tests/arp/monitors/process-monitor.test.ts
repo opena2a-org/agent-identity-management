@@ -336,6 +336,45 @@ describe('ProcessMonitor checks on descendant rows', () => {
       },
     ]);
   });
+
+  it('reports a Homebrew framework Python child and one whose argv[0] is python3, like perl', async () => {
+    const framework = '/opt/homebrew/Cellar/python@3.12/3.12.4/Frameworks/Python.framework/Versions/3.12/Resources/Python.app/Contents/MacOS/Python';
+    const children: Row[] = [
+      { pid: 2001, ppid: AGENT, command: `${framework} -c pass` },
+      // `ps` shows the argv[0] the child was given, not the file it runs.
+      { pid: 2002, ppid: AGENT, command: 'python3 -c pass' },
+      { pid: 2003, ppid: AGENT, command: '/usr/bin/perl -e 1' },
+    ];
+    listings = [
+      { ownPid: 1001, rows: [] },
+      { ownPid: 1002, rows: children },
+    ];
+    await monitor.start();
+    poll();
+    expect(events.filter((e) => e.description.startsWith('Suspicious binary'))).toEqual([
+      {
+        source: 'process',
+        category: 'violation',
+        severity: 'high',
+        description: 'Suspicious binary executed: Python (PID 2001)',
+        data: { pid: 2001, binary: 'Python', command: `${framework} -c pass`, user: 'agent' },
+      },
+      {
+        source: 'process',
+        category: 'violation',
+        severity: 'high',
+        description: 'Suspicious binary executed: python3 (PID 2002)',
+        data: { pid: 2002, binary: 'python3', command: 'python3 -c pass', user: 'agent' },
+      },
+      {
+        source: 'process',
+        category: 'violation',
+        severity: 'high',
+        description: 'Suspicious binary executed: perl (PID 2003)',
+        data: { pid: 2003, binary: 'perl', command: '/usr/bin/perl -e 1', user: 'agent' },
+      },
+    ]);
+  });
 });
 
 describe('ProcessMonitor reports each finding once', () => {
