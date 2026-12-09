@@ -63,11 +63,16 @@ export class FilesystemInterceptor implements Monitor {
     const mod = this.fsModule;
     const originals = this.originals;
 
+    // Each replacement reports only while the interceptor is running. A caller
+    // can still hold one after stop() (a reference taken while it ran, or a
+    // named ESM import bound before the namespace was synced back); it then
+    // only calls the original.
+
     // Hook write operations
     for (const fn of ['writeFile', 'writeFileSync', 'appendFile', 'appendFileSync']) {
       originals[fn] = mod[fn];
       mod[fn] = function (filePath: unknown, ...rest: unknown[]) {
-        if (typeof filePath === 'string' && !self.isExcluded(filePath)) self.handleWrite(filePath, fn);
+        if (self.active && typeof filePath === 'string' && !self.isExcluded(filePath)) self.handleWrite(filePath, fn);
         return originals[fn].call(mod, filePath, ...rest);
       };
     }
@@ -76,7 +81,7 @@ export class FilesystemInterceptor implements Monitor {
     for (const fn of ['readFile', 'readFileSync']) {
       originals[fn] = mod[fn];
       mod[fn] = function (filePath: unknown, ...rest: unknown[]) {
-        if (typeof filePath === 'string' && !self.isExcluded(filePath)) self.handleRead(filePath);
+        if (self.active && typeof filePath === 'string' && !self.isExcluded(filePath)) self.handleRead(filePath);
         return originals[fn].call(mod, filePath, ...rest);
       };
     }
@@ -85,7 +90,7 @@ export class FilesystemInterceptor implements Monitor {
     for (const fn of ['mkdir', 'mkdirSync']) {
       originals[fn] = mod[fn];
       mod[fn] = function (dirPath: unknown, ...rest: unknown[]) {
-        if (typeof dirPath === 'string' && !self.isExcluded(dirPath)) self.handleWrite(dirPath, fn);
+        if (self.active && typeof dirPath === 'string' && !self.isExcluded(dirPath)) self.handleWrite(dirPath, fn);
         return originals[fn].call(mod, dirPath, ...rest);
       };
     }
@@ -94,7 +99,7 @@ export class FilesystemInterceptor implements Monitor {
     for (const fn of ['unlink', 'unlinkSync']) {
       originals[fn] = mod[fn];
       mod[fn] = function (filePath: unknown, ...rest: unknown[]) {
-        if (typeof filePath === 'string' && !self.isExcluded(filePath)) self.handleDelete(filePath);
+        if (self.active && typeof filePath === 'string' && !self.isExcluded(filePath)) self.handleDelete(filePath);
         return originals[fn].call(mod, filePath, ...rest);
       };
     }

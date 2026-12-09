@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync, readFile, rmSync, writeFileSync } from 'fs';
+import * as fsNamespace from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { FilesystemInterceptor } from '../../../src/arp/interceptors/filesystem';
@@ -104,6 +105,64 @@ describe('FilesystemInterceptor ESM named imports', () => {
       expect(seen).toEqual([target]);
 
       await read();
+      expect(seen).toEqual([target]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('intercepts a namespace readFileSync import after start() and releases it after stop()', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'arp-fs-esm-'));
+    const target = path.join(dir, '.env');
+    writeFileSync(target, 'SECRET=1');
+
+    const engine = new EventEngine({ agentName: 'test-agent', rules: [] });
+    const seen: string[] = [];
+    engine.onEvent((e) => {
+      if (e.source === 'filesystem') seen.push(e.data.path as string);
+    });
+    const fsi = new FilesystemInterceptor(engine);
+
+    try {
+      await fsi.start();
+      try {
+        fsNamespace.readFileSync(target);
+      } finally {
+        await fsi.stop();
+      }
+      expect(seen).toEqual([target]);
+
+      fsNamespace.readFileSync(target);
+      expect(seen).toEqual([target]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a replacement taken while running stops reporting after stop() and still calls the original', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'arp-fs-esm-'));
+    const target = path.join(dir, '.env');
+    writeFileSync(target, 'SECRET=1');
+
+    const engine = new EventEngine({ agentName: 'test-agent', rules: [] });
+    const seen: string[] = [];
+    engine.onEvent((e) => {
+      if (e.source === 'filesystem') seen.push(e.data.path as string);
+    });
+    const fsi = new FilesystemInterceptor(engine);
+
+    try {
+      await fsi.start();
+      const held = fsNamespace.readFileSync;
+      try {
+        held(target);
+      } finally {
+        await fsi.stop();
+      }
+      expect(seen).toEqual([target]);
+      expect(fsNamespace.readFileSync).not.toBe(held);
+
+      expect(held(target, 'utf8')).toBe('SECRET=1');
       expect(seen).toEqual([target]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
