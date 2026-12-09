@@ -156,6 +156,44 @@ describe('FilesystemMonitor excluded directories', () => {
   });
 });
 
+describe('FilesystemMonitor .env matching', () => {
+  let root: string;
+  let emitted: Emitted[];
+  let monitor: FilesystemMonitor;
+  const engine = { emit: async (e: Emitted) => { emitted.push(e); return e; } } as unknown as EventEngine;
+  const sensitive = () =>
+    emitted.filter((e) => e.source === 'filesystem' && e.data.sensitive === true).map((e) => e.data.path);
+
+  beforeEach(async () => {
+    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fsmon-env-')));
+    emitted = [];
+    monitor = new FilesystemMonitor(engine, [root]);
+    await monitor.start();
+  });
+  afterEach(async () => {
+    await monitor.stop();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('reports .env and .env.<suffix> as sensitive', () => {
+    for (const rel of ['.env', '.env.local', path.join('svc', '.env.production')]) {
+      notify(monitor, root, rel);
+    }
+    expect(sensitive()).toEqual(['.env', '.env.local', path.join('svc', '.env.production')]);
+  });
+
+  it('does not report a template, a longer name or a file under a .env directory as sensitive', () => {
+    for (const rel of [
+      '.env.example', '.env.sample', '.env.template', '.env.local.example',
+      '.envrc', '.environment', 'my.env', path.join('.env', 'bin', 'python'),
+    ]) {
+      notify(monitor, root, rel, 'rename');
+    }
+    expect(sensitive()).toEqual([]);
+    expect(emitted.filter((e) => e.category === 'normal')).toHaveLength(8);
+  });
+});
+
 /**
  * The filesystem events for ARP's own log files (by path under the watched dir).
  * The live watcher in this block can also report other paths, such as the data

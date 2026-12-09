@@ -2,15 +2,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { Monitor, MonitorType } from '../types';
 import type { EventEngine } from '../engine/event-engine';
+import { isSensitivePath } from '../sensitive-paths';
 
-/** Sensitive paths that should never be accessed by an agent */
-const SENSITIVE_PATHS = [
-  '.ssh', '.aws', '.gnupg', '.kube', '.config/gcloud',
-  '.docker/config.json', '.npmrc', '.pypirc',
-  '.git-credentials', 'wallet.json',
-  '.bashrc', '.zshrc', '.bash_profile', '.profile',
-  '.gitconfig', '.env', '.netrc', '.pgpass',
-];
 
 /** The two logs ARP appends to; a change to one of them is an append or it is reported. */
 const ARP_LOG_FILES = new Set(['events.jsonl', 'enforcement.jsonl']);
@@ -276,10 +269,9 @@ export class FilesystemMonitor implements Monitor {
 
     const fullPath = path.join(basePath, filename);
 
-    // Check if this touches sensitive paths
-    const isSensitive = SENSITIVE_PATHS.some((sp) =>
-      filename.includes(sp) || fullPath.includes(sp)
-    );
+    // Check if this touches sensitive paths. `.env` counts as a whole file
+    // name or `.env.<suffix>`, never `.env.example`, `.sample` or `.template`.
+    const isSensitive = isSensitivePath(filename) || isSensitivePath(fullPath);
 
     if (isSensitive) {
       this.engine.emit({

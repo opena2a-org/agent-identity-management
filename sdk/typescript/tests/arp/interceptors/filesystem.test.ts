@@ -169,3 +169,60 @@ describe('FilesystemInterceptor ESM named imports', () => {
     }
   });
 });
+
+describe('FilesystemInterceptor .env matching', () => {
+  const check = () =>
+    create() as unknown as PathChecks & { isSensitivePath(filePath: string): boolean };
+
+  it('matches .env as a whole file name and .env.<suffix>', () => {
+    const fsi = check();
+    for (const p of ['/app/.env', '.env', '/app/.env.local', '/app/.env.production', '/app/config/.env.test']) {
+      expect(fsi.isSensitivePath(p), p).toBe(true);
+    }
+  });
+
+  it('does not match a template, a longer name or a directory named .env', () => {
+    const fsi = check();
+    for (const p of [
+      '/app/.env.example', '/app/.env.sample', '/app/.env.template', '/app/.env.local.example',
+      '/app/.envrc', '/app/.environment', '/app/my.env', '/app/.env.', '/app/.environment/settings.json',
+      '/app/.env/bin/python',
+    ]) {
+      expect(fsi.isSensitivePath(p), p).toBe(false);
+    }
+  });
+
+  it('still matches the other sensitive paths', () => {
+    const fsi = check();
+    expect(fsi.isSensitivePath('/home/u/.ssh/id_ed25519')).toBe(true);
+    expect(fsi.isSensitivePath('/home/u/.aws/credentials')).toBe(true);
+  });
+
+  it('reading .env.example raises no sensitive-path event; reading .env does', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'arp-fs-env-'));
+    const example = path.join(dir, '.env.example');
+    const env = path.join(dir, '.env');
+    writeFileSync(example, 'SECRET=');
+    writeFileSync(env, 'SECRET=1');
+
+    const engine = new EventEngine({ agentName: 'test-agent', rules: [] });
+    const sensitive: string[] = [];
+    engine.onEvent((e) => {
+      if (e.source === 'filesystem' && e.data.sensitive === true) sensitive.push(e.data.path as string);
+    });
+    const fsi = new FilesystemInterceptor(engine);
+
+    try {
+      await fsi.start();
+      try {
+        fsNamespace.readFileSync(example);
+        fsNamespace.readFileSync(env);
+      } finally {
+        await fsi.stop();
+      }
+      expect(sensitive).toEqual([env]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

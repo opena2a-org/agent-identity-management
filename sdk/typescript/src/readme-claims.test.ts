@@ -37,17 +37,18 @@ describe('README delegation window claim (item 7)', () => {
 });
 
 describe('CHANGELOG release invariant', () => {
-  it('the Unreleased section carries an entry per shipped P2 item', () => {
-    const unreleased = changelog.split(/^## \[Unreleased\]/m)[1]?.split(/^## \[/m)[0] ?? '';
+  it('the 1.4.0 release section carries an entry per shipped P2 item', () => {
+    // The items shipped in 1.4.0, the first release after the 1.3.1 release test.
+    const released = changelog.split(/^## \[1\.4\.0\]/m)[1]?.split(/^## \[/m)[0] ?? '';
     // One recognizable marker per shipped item (1-9 of the release-test P2 set).
-    expect(unreleased).toMatch(/RFC 6749/); // item 1: token shape
-    expect(unreleased).toMatch(/\/oauth\/token/); // item 2: typed token errors
-    expect(unreleased).toMatch(/Automatic Retries|retry/i); // item 3: claim corrected
-    expect(unreleased).toMatch(/Retry-After/); // item 4
-    expect(unreleased).toMatch(/403/); // item 5: telemetry on wire 403
-    expect(unreleased).toMatch(/ECONNREFUSED|errno/); // item 6: network context
-    expect(unreleased).toMatch(/createdAt/); // item 7: delegation lower bound
-    expect(unreleased).toMatch(/OPENA2A_REGISTRY_URL/); // item 8: GTIN destination
-    expect(unreleased).toMatch(/AIM_AGENT_ID|missing variable/); // item 9: loader naming
+    expect(released).toMatch(/RFC 6749/); // item 1: token shape
+    expect(released).toMatch(/\/oauth\/token/); // item 2: typed token errors
+    expect(released).toMatch(/Automatic Retries|retry/i); // item 3: claim corrected
+    expect(released).toMatch(/Retry-After/); // item 4
+    expect(released).toMatch(/403/); // item 5: telemetry on wire 403
+    expect(released).toMatch(/ECONNREFUSED|errno/); // item 6: network context
+    expect(released).toMatch(/createdAt/); // item 7: delegation lower bound
+    expect(released).toMatch(/OPENA2A_REGISTRY_URL/); // item 8: GTIN destination
+    expect(released).toMatch(/AIM_AGENT_ID|missing variable/); // item 9: loader naming
   });
 });
