@@ -34,6 +34,10 @@ const quickstartRefusedPassword = "FAKEnoSpecial0"
 // quickstartDockerStub: no earlier install's volume exists, every compose
 // command succeeds, `compose ... logs` prints the file $STUB_BACKEND_LOG, and
 // `compose ... exec ... ./aim-issuer-check` prints the line of a read-back that passed.
+// The demo enrolment of a first install finds ./aim-enroll-demo (the question
+// succeeds as every compose command does): its keys mode prints a placeholder
+// key set and a placeholder in place of the private key, and its enrol mode
+// reads standard input and prints the line of an enrolled agent.
 const quickstartDockerStub = `#!/usr/bin/env bash
 case "${1:-}" in
   info) exit 0 ;;
@@ -43,6 +47,15 @@ case "${1:-}" in
       if [ "$a" = logs ]; then cat "$STUB_BACKEND_LOG"; exit 0; fi
       if [ "$a" = ./aim-issuer-check ]; then
         printf 'Issuer ready at http://localhost:8080: 1 key published, revocation list signed, 0 entries, read back and consistent.\n'
+        exit 0
+      fi
+      if [ "$a" = keys ]; then
+        printf '{"keys":[{"kty":"EC","crv":"P-256","kid":"FAKE","x":"FAKE","y":"FAKE"}]}\nFAKE-PLACEHOLDER-DEMO-SIGNING-KEY\n'
+        exit 0
+      fi
+      if [ "$a" = enrol ]; then
+        cat > /dev/null
+        printf 'Demo agent enrolled at http://localhost:8080: quickstart-demo-agent, did:aip:aim_00000000-0000-4000-8000-000000000001, status verified.\n'
         exit 0
       fi
     done

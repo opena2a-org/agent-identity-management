@@ -11,6 +11,15 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Added: the quick start enrols one demo agent through `POST /api/v1/workload/enroll` on a first install
+
+- A first install makes a key pair and a workload enrolment rule for itself, starts the backend again with the rule in
+  `.env`, and enrols one agent through the real route with `aim-enroll-demo`, a new program in the backend image. It
+  prints the agent's line and says it is a demo. The rule's private key is piped once and never stored, so nothing else
+  can enrol through the rule. An existing install enrols nothing, and an image without the program leaves the demo out.
+- `docker-compose.quickstart.yml` passes the six `WORKLOAD_ENROLL` variables to the backend, empty unless `.env` sets
+  them. No server setting and no default changes.
+
 ### Changed: the list client takes a trusted issuer key and a rising `crlNumber`, and `aim-issuer-check` takes `-key`
 
 - The list client reads a list's `crlNumber` and holds no list whose number does not rise; `TrustOnly` names the one

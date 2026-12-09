@@ -52,8 +52,13 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build \
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build \
     -ldflags="-s -w" \
     -o /bin/aim-issuer-check ./cmd/issuer-check
+# Enrols one demo agent through POST /api/v1/workload/enroll, by a rule and a
+# key made for one install. The quick start runs it once, on a first install.
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build \
+    -ldflags="-s -w" \
+    -o /bin/aim-enroll-demo ./cmd/enroll-demo
 
-# Third-party license notices. Every library linked into the five binaries is
+# Third-party license notices. Every library linked into the six binaries is
 # redistributed in this image, so the image carries each one's license text, a
 # pointer to its source and, for the MPL-2.0 libraries, the source itself. The
 # script installs go-licenses at this pin, writes /third_party and verifies it;
@@ -74,7 +79,7 @@ RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 WORKDIR /app
 
 # Copy the binaries from builder
-COPY --from=builder /bin/aim-server /bin/aim-migrate /bin/aim-bootstrap /bin/aim-breakglass /bin/aim-issuer-check ./
+COPY --from=builder /bin/aim-server /bin/aim-migrate /bin/aim-bootstrap /bin/aim-breakglass /bin/aim-issuer-check /bin/aim-enroll-demo ./
 
 # Copy migrations
 COPY apps/backend/migrations ./migrations
