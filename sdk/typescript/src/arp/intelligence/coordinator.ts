@@ -881,18 +881,77 @@ function summarizeEventDataForL2(data: Record<string, unknown> | undefined): str
   return JSON.stringify(allowlistEventDataForL2(data)).slice(0, 500);
 }
 
+/** The most of a command line an L2 prompt is built from. */
+export const L2_COMMAND_MAX_CHARS = 100;
+
+/** What a credential-shaped argument's value is replaced with in an L2 prompt. */
+const L2_MASK = '***';
+
+/**
+ * Flags whose value is a credential: `--token=x`, `--password x`, `--api-key "x"`,
+ * `--db-password=x`. The flag name stays so the model still sees what kind of argument
+ * it was; the value does not.
+ */
+const CREDENTIAL_FLAG =
+  /(--?[A-Za-z0-9_-]*(?:token|passw(?:or)?d|pwd|secret|api[-_]?key|credentials?)[A-Za-z0-9_-]*)(=|\s+)("[^"]*"?|'[^']*'?|[^\s"']+)/gi;
+
+/**
+ * An `Authorization:` header, as in `curl -H "Authorization: Bearer x"`. A scheme
+ * (Bearer, Basic, ...) stays; the credential after it does not.
+ */
+const AUTHORIZATION_HEADER =
+  /(authorization\s*:\s*)((?:bearer|basic|token|digest|negotiate)\s+)?("[^"]*"?|'[^']*'?|[^\s"']+)?/gi;
+
+/** Mask credential-shaped arguments in text bound for an L2 prompt. */
+export function maskCredentialArgsForL2(text: string): string {
+  return text
+    .replace(CREDENTIAL_FLAG, (_m, flag: string, sep: string) => `${flag}${sep}${L2_MASK}`)
+    .replace(AUTHORIZATION_HEADER, (_m, header: string, scheme: string | undefined) =>
+      `${header}${scheme ?? ''}${L2_MASK}`);
+}
+
+/**
+ * A command line as an L2 prompt may use it: its first {@link L2_COMMAND_MAX_CHARS}
+ * characters, with credential-shaped arguments masked. The cut comes first, so nothing
+ * past the hundredth character of the original reaches the prompt, and the masked
+ * result is cut again in case a mask is longer than the value it replaced.
+ */
+export function commandForL2(command: string): string {
+  return maskCredentialArgsForL2(command.slice(0, L2_COMMAND_MAX_CHARS)).slice(0, L2_COMMAND_MAX_CHARS);
+}
+
+/**
+ * The parts of an event an L2 prompt is built from: the description with credential
+ * arguments masked, and `data` with `command` cut and masked. Every prompt builder
+ * reads the event through this view and never the event itself.
+ */
+function eventForL2(event: ARPEvent): { description: string; data: Record<string, unknown> } {
+  const data = { ...((event.data ?? {}) as Record<string, unknown>) };
+  let description = String(event.description ?? '');
+  if (typeof data.command === 'string') {
+    const command = data.command;
+    // A description that embeds the whole command line carries its first 100 characters only.
+    if (command.length > L2_COMMAND_MAX_CHARS && description.includes(command)) {
+      description = description.split(command).join(command.slice(0, L2_COMMAND_MAX_CHARS));
+    }
+    data.command = commandForL2(command);
+  }
+  return { description: maskCredentialArgsForL2(description), data };
+}
+
 function buildMicroPrompt(agentContext: string, event: ARPEvent): string {
   if (AI_LAYER_SOURCES.has(event.source)) {
     return buildAILayerPrompt(agentContext, event);
   }
 
+  const view = eventForL2(event);
   return `SECURITY ASSESSMENT — answer concisely.
 
 ${agentContext}
 
 Event: ${event.source} monitor detected ${event.category} (${event.severity})
-Detail: ${event.description}
-Data: ${summarizeEventDataForL2(event.data as Record<string, unknown> | undefined)}
+Detail: ${view.description}
+Data: ${summarizeEventDataForL2(view.data)}
 
 Is this behavior consistent with the agent's declared purpose and capabilities?
 Respond in exactly this format:
@@ -907,7 +966,8 @@ ACTION: ALLOW, ALERT, PAUSE, or KILL`;
  * Provides the LLM with pattern match context for true/false positive assessment.
  */
 function buildAILayerPrompt(agentContext: string, event: ARPEvent): string {
-  const data = event.data;
+  const view = eventForL2(event);
+  const data = view.data;
   const patternId = data.patternId ?? 'unknown';
   const patternCategory = data.patternCategory ?? event.source;
   const matchedText = data.matchedText ?? '';
@@ -931,7 +991,7 @@ function buildAILayerPrompt(agentContext: string, event: ARPEvent): string {
 
 ${agentContext}
 
-Detection: ${event.description}
+Detection: ${view.description}
 Context: ${contentContext}
 Matched text: ${describeWithheld(matchedText)}
 Pattern: ${patternId} — ${patternCategory}
@@ -949,7 +1009,7 @@ ACTION: ALLOW, ALERT, PAUSE, or KILL`;
 
 function buildBatchPrompt(agentContext: string, events: ARPEvent[]): string {
   const summary = events.map((e, i) =>
-    `${i + 1}. [${e.source}] ${e.severity}: ${e.description}`
+    `${i + 1}. [${e.source}] ${e.severity}: ${eventForL2(e).description}`
   ).join('\n');
 
   return `BATCH SECURITY ASSESSMENT — ${events.length} anomalies.

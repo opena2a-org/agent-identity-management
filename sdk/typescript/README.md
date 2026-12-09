@@ -495,10 +495,13 @@ descriptor that buckets the length rather than reporting it: `<withheld: 9-16
 chars, lower+digit>`. At eight characters or fewer the descriptor is
 `<withheld: up to 8 chars>` and names no character classes, because an exact
 length and a class set do not summarise a short value, they reconstruct it. An
-empty value renders `<withheld: empty>`. The event's `description` is **not**
-redacted and is sent as written; it is normally tool-authored text plus an
+empty value renders `<withheld: empty>`. The event's `description` is sent
+as written apart from credentials: it is normally tool-authored text plus an
 identifier such as a hostname or file path, but process-monitor descriptions
-embed up to 100 characters of the child command line.
+embed up to 100 characters of the child command line. A prompt is built from
+no more than the first 100 characters of a command line, and the value of a
+credential-shaped argument (`--token=`, `--password`, `--api-key`, an
+`Authorization:` header) is replaced with `***` there and in the description.
 
 If `enabled` is true but no `adapter` is set, L2 does not run and ARP says so
 once on startup; L0 and L1 are unaffected and still gate.
