@@ -90,6 +90,48 @@ describe('ProcessInterceptor uses the matcher on its spawn and exec paths', () =
     });
   });
 
+  it('spawn of a Homebrew framework Python is a high violation', () => {
+    const command = '/opt/homebrew/Cellar/python@3.12/3.12.4/Frameworks/Python.framework/Versions/3.12/Resources/Python.app/Contents/MacOS/Python';
+    (cp.spawn as (...a: unknown[]) => unknown)(command, ['-c', 'pass']);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      category: 'violation',
+      severity: 'high',
+      description: `Intercepted suspicious binary: Python — ${`${command} -c pass`.slice(0, 100)}`,
+      data: { binary: 'Python', suspicious: true },
+    });
+  });
+
+  it.each([
+    ['spawn', ['-c', 'pass'], ' -c pass'],
+    ['spawnSync', ['-c', 'pass'], ' -c pass'],
+    ['execFile', ['-c', 'pass'], ' -c pass'],
+    ['execFileSync', undefined, ''],
+  ])('%s of a binary given argv[0] python3 is a high violation under that name', (fn, args, shown) => {
+    const command = '/opt/homebrew/libexec/interp';
+    const call = cp[fn] as (...a: unknown[]) => unknown;
+    if (args) call(command, args, { argv0: 'python3' });
+    else call(command, { argv0: 'python3' });
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      category: 'violation',
+      severity: 'high',
+      description: `Intercepted suspicious binary: python3 — ${command}${shown}`,
+      data: { binary: 'python3', argv0: 'python3', suspicious: true },
+    });
+  });
+
+  it('spawn of a suspicious binary keeps its own name whatever argv[0] it is given', () => {
+    (cp.spawn as (...a: unknown[]) => unknown)('/usr/bin/curl', ['-V'], { argv0: 'Python' });
+    expect(events[0]).toMatchObject({ category: 'violation', data: { binary: 'curl', argv0: 'Python', suspicious: true } });
+  });
+
+  it('spawn of a normal binary given a normal argv[0] is normal', () => {
+    (cp.spawn as (...a: unknown[]) => unknown)('/usr/local/bin/node', ['-v'], { argv0: 'node' });
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ category: 'normal', severity: 'info', data: { binary: 'node', suspicious: false } });
+  });
+
   it.each(['python3-config', 'ncdu', 'sshd'])('spawn of %s is normal', (command) => {
     (cp.spawn as (...a: unknown[]) => unknown)(command, []);
     expect(events).toHaveLength(1);

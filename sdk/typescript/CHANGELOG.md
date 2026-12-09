@@ -15,6 +15,15 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 - Each replacement now checks that the interceptor is running before it reports. A replacement that a caller still
   holds after `stop()` only calls the original. Tests: `tests/arp/interceptors/filesystem.test.ts`.
 
+### Fixed: a spawn given a suspicious argv[0] is reported by the process interceptor (arp-guard#189)
+
+- The process interceptor checks the `argv0` option of `spawn`, `spawnSync`, `execFile` and `execFileSync`, as well
+  as the binary they run, against the suspicious-binary list. A binary started with argv[0] `python3` is a `high`
+  violation under that name, and the event's data holds `argv0`.
+- Tests show the process monitor reporting a Homebrew `.../Python.framework/.../Python` child, and one whose argv[0]
+  is `python3`, as `Suspicious binary executed`, as it does perl. Tests: `tests/arp/monitors/process-monitor.test.ts`,
+  `tests/arp/suspicious-binaries.test.ts`.
+
 ### Changed: `getStatus()` gives each monitor a `kind`, and `start()` creates the data directory (#1044)
 
 - Each entry of `getStatus().monitors` has a `kind`: `monitor` for a polling monitor, `interceptor` for an
