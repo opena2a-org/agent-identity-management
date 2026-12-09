@@ -53,6 +53,46 @@ Sending session events to Privileged Session Manager (PSM) is under evaluation: 
 
 Splunk HEC. Set `SIEM_SPLUNK_HEC_URL` and `SIEM_SPLUNK_HEC_TOKEN` and every audit log entry the server writes is forwarded: buffered batch delivery, retry, severity filtering. Microsoft Sentinel: set the six required `SIEM_SENTINEL_*` variables and the same events reach a Log Analytics table through the Azure Monitor Logs Ingestion API, with the client credentials of a Microsoft Entra application. The server does not use the HTTP Data Collector API, for which Microsoft ended support on 14 September 2026. See [SIEM Forwarding](DEPLOYMENT.md#siem-forwarding).
 
+## Issuer discovery document and revocation list
+
+The server publishes where its Agent Trust Credential (ATC) issuer key and revocation list are, and a signed revocation list of the agents it has revoked. Both are served at the root, not under `/api/v1`, and need no authentication. Both carry the general rate limit by address. Nothing turns them on: every server serves them.
+
+`GET /.well-known/atp` serves the discovery document. It is not signed and carries no private key material (`Cache-Control: public, max-age=300`).
+
+- `endpoints.revocations` is `/.well-known/atp/revocations` and `endpoints.jwks` is `/.well-known/jwks.json`, both written without a host: a reader resolves them against the address it read the document at.
+- `publicKeys` lists one key, the issuer's active `atc-issuer` key, which signs the list: its `keyId` (the hex SHA-256 of the public key, the `kid` of the key set), `algorithm` (`Ed25519`), `publicKeyHex` and `status` (`active`). It lists no retired key and no key of another purpose, because a reader accepts a list signed by any key the document lists. Retired keys stay in `/.well-known/jwks.json`.
+- `revocationScope` says what the list covers: `credential` (`atc`), `maxCredentialLifeSeconds` (`3600`, the longest life of an ATC), `entryLifeSeconds` (`3630`, how long an entry stays on the list) and `statement`: "This list covers only the Agent Trust Credentials (ATCs) of this issuer, which live at most one hour. It must not be used to judge an agent or any other credential."
+
+`GET /.well-known/atp/revocations` serves the revocation list. The server builds and signs one at startup, when the revoked agents in the database change (it reads them every 5 seconds), and when the list it holds is 5 minutes old. A request builds and signs nothing: it is answered from the list held, with `Cache-Control: no-cache` and an `ETag`, and `304` when `If-None-Match` is that `ETag`. Before the first list is built it is answered `503` with `{"error": "The signed revocation list is not built yet"}`.
+
+| Member | Value |
+|---|---|
+| `revocations` | One entry per revoked agent: `agentDid` (`did:aip:aim_<agent id>`), `reason` (always `revoked`) and `revokedAt`. |
+| `entryCount` | The number of entries. |
+| `thisUpdate`, `nextUpdate` | When the list starts and ends. It ends 15 minutes after it starts. |
+| `crlNumber` | A number kept in the database that rises with every new list, across restarts and across servers on one database. |
+| `signatures` | One signature by the active `atc-issuer` key: its `keyId`, `algorithm` `Ed25519`, and `value`, the base64 Ed25519 signature over the list without `signatures`, in its canonical form (RFC 8785). |
+
+Entries are dated by the database's clock. The time of a revocation is written once, in `agents.revoked_at`, and the database decides by that clock which entries are still on the list. An entry stays for 1 hour and 30 seconds after the revocation, then leaves the list. `revokedAt` is the stored time rounded up to the whole minute. The server's clock sets only `thisUpdate` and `nextUpdate` and when the list is 5 minutes old.
+
+The list client accepts a list of at most 10,000 entries and 12,645,536 bytes. The server never cuts the list: a list over either bound is served whole. The server then logs `Issuer revocation list: over the list client's bound (...). It is served whole.`, and `GET /health/ready` reports `dependencies.issuerRevocationList` as `unavailable` with the `reason` `overReaderBound` and `"degraded": true`. Before the first list the `reason` is `noList`. Neither changes `ready` or the status code of `/health/ready`.
+
+**What a client checks before it trusts a list.** The list client the repository ships is `CachedCRLClient` in [`apps/backend/internal/infrastructure/atc/crl_client.go`](../apps/backend/internal/infrastructure/atc/crl_client.go). `aim-issuer-check` ([`apps/backend/cmd/issuer-check`](../apps/backend/cmd/issuer-check)) checks a server's document and list with the same code. The client checks two things before it trusts a list:
+
+- **The signature.** The list must carry a verified Ed25519 signature by a key the discovery document lists. The document is not signed, so this proves only that the document and the list agree with each other. A client that already holds the issuer key names it (`TrustOnly`, or `aim-issuer-check -key <64 hex characters>`). Then a document that does not list that key is refused, and so is a list that another key signed.
+- **A crlNumber that rises.** The client keeps the `crlNumber` of the list it holds and refuses a list with a lower one. A list with the same `crlNumber` is taken only when it is the same list read again. Once the client holds a numbered list, it refuses a list without a `crlNumber`. It holds the number in memory only, so after a restart its first list is any list still inside its times.
+
+The server does not read this list when it verifies a credential: it reads the agent's status from its database. No SDK in this repository reads the list.
+
+**Settings.** No setting turns the feature on or off. `AIM_SIGNING_KEY_ATC_ISSUER` is the issuer key that the document lists and that signs the list, given as a base64 32-byte Ed25519 seed. When it is unset, the key is derived from `KEYVAULT_MASTER_KEY`. `AIM_SIGNING_KEY_ATC_ISSUER_RETIRED` (empty by default) holds comma-separated retired public keys. They are served in `/.well-known/jwks.json` and never in the discovery document. See [Issuer Discovery Document and Signed Revocation List](DEPLOYMENT.md#issuer-discovery-document-and-signed-revocation-list).
+
+Read both from a self-hosted stack on localhost:
+
+```bash
+curl -s http://localhost:8080/.well-known/atp
+curl -s http://localhost:8080/.well-known/atp/revocations
+```
+
 ## Web dashboard
 
 Available in Self-hosted and AIM Cloud modes.
