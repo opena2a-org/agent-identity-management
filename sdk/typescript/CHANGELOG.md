@@ -7,6 +7,14 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed: the filesystem interceptor reports through ESM imports only while it runs
+
+- `FilesystemInterceptor.start()` and `stop()` end with `module.syncBuiltinESMExports()`. That means a read through a
+  named import (`import { readFile } from 'fs'`) or a namespace import (`import * as fs from 'fs'`) is reported after
+  `start()`, and after `stop()` those bindings point at the original functions again.
+- Each replacement now checks that the interceptor is running before it reports. A replacement that a caller still
+  holds after `stop()` only calls the original. Tests: `tests/arp/interceptors/filesystem.test.ts`.
+
 ### Changed: `getStatus()` gives each monitor a `kind`, and `start()` creates the data directory (#1044)
 
 - Each entry of `getStatus().monitors` has a `kind`: `monitor` for a polling monitor, `interceptor` for an
