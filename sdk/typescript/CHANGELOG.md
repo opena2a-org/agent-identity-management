@@ -13,6 +13,17 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 adapter, and `adapter: 'agent-proxy'` throws (see "Security — ARP's L2 no longer sends anything to a vendor by
 default" below for the upgrade note). Read the entries marked Changed and Security before you upgrade from 1.3.1.
 
+### Fixed: an L2 prompt holds no more than 100 characters of a command line, and no credential argument
+
+- The README says L2 sends the first 100 characters of a command line, but an event's `description` went into the
+  prompt as written, with the whole command line when a description embedded it, and with the values of
+  `--token=`, `--password` and `Authorization:` arguments. The single-event, batch and AI-layer prompts now read an
+  event through one view: `data.command` is cut to its first 100 characters before anything else reads it, a
+  description that embeds the whole command line carries only those 100 characters, and the value of a
+  credential-shaped argument (`--token`, `--password`, `--api-key`, `--secret` and the like, with `=` or a space, and
+  an `Authorization:` header after its scheme) is replaced with `***` in both. `data.command` is still withheld from
+  the prompt as a shape descriptor. Test: `tests/arp/intelligence/coordinator-l2-prompt-command.test.ts`.
+
 ### Fixed: ARP reports `.env` as a sensitive path only by file name, and not `.env.example`
 
 - `FilesystemInterceptor` and `FilesystemMonitor` matched `.env` anywhere in a path, so they reported a read of or a
