@@ -64,13 +64,11 @@ const KNOWN_GAPS: readonly string[] = [
   // No file of that name is anywhere in the repository.
   'docs/DEMO_SCRIPT_ECHOLEAK.md: sdk/python/capability_demo_agent.py',
   // The design page names the files its build-order steps are to add; each entry goes when its step lands.
-  'docs/design/extension-points.md: apps/backend/ext/attach',
   'docs/design/extension-points.md: apps/backend/ext/config',
   'docs/design/extension-points.md: apps/backend/ext/core',
   'docs/design/extension-points.md: apps/backend/ext/events',
   'docs/design/extension-points.md: apps/backend/ext/jobs',
   'docs/design/extension-points.md: apps/backend/ext/limits',
-  'docs/design/extension-points.md: apps/backend/ext/sample/attach_test.go',
   'docs/design/extension-points.md: apps/backend/ext/sample/config.go',
   'docs/design/extension-points.md: apps/backend/ext/sample/events.go',
   'docs/design/extension-points.md: apps/backend/ext/sample/jobs.go',
@@ -81,8 +79,6 @@ const KNOWN_GAPS: readonly string[] = [
   'docs/design/extension-points.md: apps/backend/ext/server',
   'docs/design/extension-points.md: apps/backend/ext/server/run.go',
   'docs/design/extension-points.md: apps/backend/ext/signin',
-  'docs/design/extension-points.md: apps/backend/internal/infrastructure/repository/attachment_repository.go',
-  'docs/design/extension-points.md: apps/backend/migrations/146_extension_attachments.sql',
   // The handlers are api_key_handler.go and trust_score_handler.go.
   'docs/guides/API_ENDPOINT_SUMMARY.md: apps/backend/internal/interfaces/http/handlers/apikey_handler.go',
   'docs/guides/API_ENDPOINT_SUMMARY.md: apps/backend/internal/interfaces/http/handlers/trustscore_handler.go',

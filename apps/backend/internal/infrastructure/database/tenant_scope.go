@@ -103,7 +103,7 @@ type TenantScopedTable struct {
 	LintParamKeys []string
 }
 
-// TenantScopedTables lists the eleven tables the row security census looks
+// TenantScopedTables lists the twelve tables the row security census looks
 // for: it counts the statements that name one of them. It is not every table
 // whose rows belong to one tenant: webhooks, sdk_tokens and security_policies,
 // for example, each carry an organization_id column and are not in it.
@@ -119,6 +119,7 @@ var TenantScopedTables = []TenantScopedTable{
 	{Table: "mcp_attestations", AgentColumn: "agent_id", LintParamKeys: []string{"attestation_id"}},
 	{Table: "a2a_peer_trust", AgentColumn: "agent_id", LintParamKeys: []string{"peer_id"}},
 	{Table: "a2a_skills", AgentColumn: "agent_id", LintParamKeys: []string{"skillId"}},
+	{Table: "extension_attachments", TenantColumn: "organization_id"},
 }
 
 // SetTenantIdentity declares orgID as the tenant for work running on e.
