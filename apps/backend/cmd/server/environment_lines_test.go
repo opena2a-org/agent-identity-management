@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -92,7 +91,7 @@ func loadConfigForRow() (cfg *config.Config) {
 
 // logLines runs fn and returns the lines it logs that contain marker.
 func logLines(marker string, fn func()) string {
-	var buf bytes.Buffer
+	var buf logCapture
 	flags, out := log.Flags(), log.Writer()
 	log.SetFlags(0)
 	log.SetOutput(&buf)
@@ -101,13 +100,7 @@ func logLines(marker string, fn func()) string {
 		log.SetOutput(out)
 	}()
 	fn()
-	var lines []string
-	for _, line := range strings.Split(buf.String(), "\n") {
-		if strings.Contains(line, marker) {
-			lines = append(lines, line)
-		}
-	}
-	return strings.Join(lines, "\n")
+	return strings.Join(buf.lines(marker), "\n")
 }
 
 func signingKeyLinesForRow(cfg *config.Config) string {

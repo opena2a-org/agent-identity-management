@@ -45,7 +45,7 @@ func unlabelledSample(exposition, name string) (float64, bool) {
 // aim_atc_revocation_ series.
 func TestStartRevocationList_PutsTheListHeldOnMetrics(t *testing.T) {
 	a := newRevocationListAuthority(t, "did:web:agents.example:revoked-agent")
-	captureLockedLog(t)
+	captureLog(t)
 
 	refresher, err := startRevocationList(config.RegistryConfig{URL: a.srv.URL}, a.srv.Client())
 	require.NoError(t, err)

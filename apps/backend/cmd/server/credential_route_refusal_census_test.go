@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"log"
@@ -78,7 +77,7 @@ func TestSessionMiddlewareRecordsARevokedSessionAtExactlyTheCredentialRoutes(t *
 	jwtService.SetRevoker(auth.NewTokenRevoker(&credentialCensusStore{keys: map[string]bool{}}, false))
 	audit := &credentialCensusAudit{}
 
-	var logged bytes.Buffer
+	var logged logCapture
 	prevLog := log.Writer()
 	log.SetOutput(&logged)
 	t.Cleanup(func() { log.SetOutput(prevLog) })

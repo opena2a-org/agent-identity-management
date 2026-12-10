@@ -1,13 +1,11 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"log"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -47,19 +45,6 @@ type failingAPI struct {
 func (a failingAPI) ShutdownWithTimeout(time.Duration) error {
 	*a.order = append(*a.order, "api")
 	return errors.New("listener close failed")
-}
-
-func captureLog(t *testing.T) *bytes.Buffer {
-	t.Helper()
-	var buf bytes.Buffer
-	prevOut, prevFlags := log.Writer(), log.Flags()
-	log.SetOutput(&buf)
-	log.SetFlags(0)
-	t.Cleanup(func() {
-		log.SetOutput(prevOut)
-		log.SetFlags(prevFlags)
-	})
-	return &buf
 }
 
 // A request that never finishes must not hold shutdown open: the API shutdown

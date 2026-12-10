@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -146,7 +145,7 @@ func TestCustomErrorHandler_RedactsABootstrapTokenInThePath(t *testing.T) {
 	token, _, _, err := domain.GenerateBootstrapToken()
 	require.NoError(t, err)
 
-	var logged bytes.Buffer
+	var logged logCapture
 	prevOut, prevFlags := log.Writer(), log.Flags()
 	log.SetOutput(&logged)
 	t.Cleanup(func() { log.SetOutput(prevOut); log.SetFlags(prevFlags) })

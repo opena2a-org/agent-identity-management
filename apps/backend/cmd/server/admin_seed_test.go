@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"database/sql"
 	"database/sql/driver"
 	"errors"
@@ -93,7 +92,7 @@ func expectDefaultPoliciesCommitted(mock sqlmock.Sqlmock, orgID string, admin sq
 
 // seedLogLines returns the lines the standard logger writes while fn runs.
 func seedLogLines(fn func()) []string {
-	var buf bytes.Buffer
+	var buf logCapture
 	flags, out := log.Flags(), log.Writer()
 	log.SetFlags(0)
 	log.SetOutput(&buf)

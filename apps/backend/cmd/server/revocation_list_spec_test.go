@@ -40,7 +40,7 @@ func atcSpecSection5Intro(t *testing.T) string {
 func TestATCSpecSection5_NamesTheRequestsThatReadTheListHeld(t *testing.T) {
 	requirePublicRepositoryFiles(t)
 	a := newRevocationListAuthority(t, "did:web:agents.example:revoked-agent")
-	captureLockedLog(t)
+	captureLog(t)
 
 	refresher, err := startRevocationList(config.RegistryConfig{URL: a.srv.URL}, a.srv.Client())
 	require.NoError(t, err)

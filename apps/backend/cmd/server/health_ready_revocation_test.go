@@ -113,7 +113,7 @@ func requireRevocationEntry(t *testing.T, app *fiber.App, want map[string]any) {
 // Without REGISTRY_URL there is no refresher and no check.
 func TestHealthReadyRevocationStateReadsTheRefresherOfRegistryURL(t *testing.T) {
 	assert.Nil(t, revocationReadyCheck(nil), "no refresher, no check")
-	captureLockedLog(t)
+	captureLog(t)
 
 	t.Run("an authority that serves its signed list", func(t *testing.T) {
 		a := newRevocationListAuthority(t, "did:web:agents.example:revoked-agent")
