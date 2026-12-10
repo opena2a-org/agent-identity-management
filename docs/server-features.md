@@ -113,7 +113,7 @@ Available in Self-hosted and AIM Cloud modes.
 
 The local and server trust scores measure different things.
 
-**Local (8 factors)** answers "is the agent's security posture set up correctly?" Computed from local files. Source: [`packages/aim-core/src/trust.ts`](https://github.com/opena2a-org/opena2a/blob/main/packages/aim-core/src/trust.ts).
+**Local (8 factors)** answers "is the agent's security posture set up correctly?" Computed from local files. Source: [`trust.ts` in the `aim-core` package](https://github.com/opena2a-org/opena2a/blob/main/packages/aim-core/src/trust.ts).
 
 | Factor | Weight | Signal |
 |---|---|---|

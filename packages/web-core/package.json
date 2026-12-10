@@ -1,0 +1,26 @@
+{
+  "name": "@aim/web-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The web extension's type, the empty list of extensions and the slot component. This source is public; \"private\" only keeps the package from being published to a registry.",
+  "license": "Apache-2.0",
+  "exports": {
+    "./extension": "./src/extension.ts",
+    "./slot": "./src/slot.tsx"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "type-check": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "typescript": "^5.5.0",
+    "vitest": "^4.0.16"
+  }
+}
