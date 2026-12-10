@@ -65,7 +65,6 @@ const KNOWN_GAPS: readonly string[] = [
   'docs/DEMO_SCRIPT_ECHOLEAK.md: sdk/python/capability_demo_agent.py',
   // The design page names the files its build-order steps are to add; each entry goes when its step lands.
   'docs/design/extension-points.md: apps/backend/ext/config',
-  'docs/design/extension-points.md: apps/backend/ext/core',
   'docs/design/extension-points.md: apps/backend/ext/events',
   'docs/design/extension-points.md: apps/backend/ext/jobs',
   'docs/design/extension-points.md: apps/backend/ext/limits',
