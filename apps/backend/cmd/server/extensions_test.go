@@ -9,23 +9,31 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"go/ast"
 	"go/types"
+	"log"
 	"net/http"
+	"reflect"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/opena2a-org/agent-identity-management/apps/backend/ext/core"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/ext/health"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/ext/sample"
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/repository"
 )
 
 // namedExtension is an extension that takes part in no point.
@@ -541,4 +549,370 @@ func TestMain_ChecksTheExtensionsBeforeItMountsTheReadinessRoute(t *testing.T) {
 	}
 	assert.True(t, listEnds, "an error of checkExtensions ends startup")
 	assert.True(t, collectEnds, "an error of readinessChecks ends startup before the route is mounted")
+}
+
+// The facade, ext/core. No test below writes to the package's list, and each
+// has a mock pool of its own.
+
+// agentReadStatement matches the one statement the facade's read of an agent
+// runs: the agent's id first, the organisation's id second.
+const agentReadStatement = `FROM agents WHERE id IN \(\$1\) AND organization_id = \$2`
+
+// agentReadColumns are the columns that statement selects, in its order.
+var agentReadColumns = []string{
+	"id", "organization_id", "name", "display_name", "status", "agent_type", "trust_score",
+	"last_heartbeat", "last_active", "created_at", "updated_at",
+}
+
+// mockPool is a pool that refuses every statement it was not told to expect.
+func mockPool(t *testing.T) (*sql.DB, sqlmock.Sqlmock) {
+	t.Helper()
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	return db, mock
+}
+
+// coreOver is the facade of the extension called name over a mock pool. Its
+// logger writes to the capture it returns.
+func coreOver(t *testing.T, name string) (core.Core, sqlmock.Sqlmock, *logCapture) {
+	t.Helper()
+	db, mock := mockPool(t)
+	logged := &logCapture{}
+	cores := extensionCores([]extension{namedExtension(name)}, db, repository.NewAgentRepository(db), logged)
+	require.Len(t, cores, 1)
+	return cores[0], mock, logged
+}
+
+// queriedBodies runs statement through the handle and returns the one text
+// column of each row.
+func queriedBodies(ctx context.Context, handle core.Queries, statement string, args ...any) ([]string, error) {
+	rows, err := handle.QueryContext(ctx, statement, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var bodies []string
+	for rows.Next() {
+		var body string
+		if err := rows.Scan(&body); err != nil {
+			return nil, err
+		}
+		bodies = append(bodies, body)
+	}
+	return bodies, rows.Err()
+}
+
+// The read gives an agent of the caller's organisation as the public struct.
+// The statement carries the organisation's id. An agent of another
+// organisation and a missing agent give the same answer, and so does a nil
+// organisation id, which runs no statement. A failed read is another error.
+func TestExtensionCoreReadsAnAgentOfItsOrganisationOnly(t *testing.T) {
+	ctx := context.Background()
+	organizationID, otherOrganizationID := uuid.New(), uuid.New()
+	agentID := uuid.New()
+	createdAt := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+
+	t.Run("an agent of the organisation comes back with every field", func(t *testing.T) {
+		facade, mock, _ := coreOver(t, "sample-one")
+		mock.ExpectQuery(agentReadStatement).WithArgs(agentID, organizationID).
+			WillReturnRows(sqlmock.NewRows(agentReadColumns).AddRow(
+				agentID.String(), organizationID.String(), "billing-agent", "Billing agent", "verified", "langchain", 0.75,
+				nil, nil, createdAt, createdAt.Add(time.Hour)))
+
+		agent, err := facade.Agent(ctx, organizationID, agentID)
+		require.NoError(t, err)
+		assert.Equal(t, core.Agent{
+			ID:             agentID,
+			OrganizationID: organizationID,
+			Name:           "billing-agent",
+			DisplayName:    "Billing agent",
+			AgentType:      "langchain",
+			Status:         "verified",
+			CreatedAt:      createdAt,
+		}, agent)
+		assert.Equal(t, 7, reflect.TypeOf(agent).NumField(), "the public struct has seven fields, each compared above")
+		require.NoError(t, mock.ExpectationsWereMet(), "the statement held the agent's id and the organisation's id")
+	})
+
+	// notFound reads agentID for caller, whose statement finds no row, and
+	// returns what the read gave.
+	notFound := func(t *testing.T, caller, agent uuid.UUID) (core.Agent, error) {
+		t.Helper()
+		facade, mock, _ := coreOver(t, "sample-one")
+		mock.ExpectQuery(agentReadStatement).WithArgs(agent, caller).
+			WillReturnRows(sqlmock.NewRows(agentReadColumns))
+		got, err := facade.Agent(ctx, caller, agent)
+		require.NoError(t, mock.ExpectationsWereMet(), "the statement held the caller's organisation id")
+		return got, err
+	}
+
+	t.Run("an agent of another organisation and a missing agent give one answer", func(t *testing.T) {
+		// agentID belongs to organizationID. The other organisation asks for
+		// it: its statement holds its own id, so the row is not selected.
+		ofAnother, errOfAnother := notFound(t, otherOrganizationID, agentID)
+		missing, errMissing := notFound(t, organizationID, uuid.New())
+
+		require.ErrorIs(t, errOfAnother, core.ErrNotFound)
+		require.ErrorIs(t, errMissing, core.ErrNotFound)
+		assert.True(t, errOfAnother == errMissing, "the two errors are one value: %v, %v", errOfAnother, errMissing)
+		assert.True(t, errOfAnother == core.ErrNotFound, "the error is ErrNotFound itself, with nothing wrapped around it")
+		assert.Equal(t, errMissing.Error(), errOfAnother.Error())
+		assert.Equal(t, core.Agent{}, ofAnother)
+		assert.Equal(t, core.Agent{}, missing)
+	})
+
+	t.Run("a nil organisation id gives the same answer and runs no statement", func(t *testing.T) {
+		// The mock expects nothing: a statement would fail, and the failure
+		// would not be ErrNotFound.
+		facade, mock, _ := coreOver(t, "sample-one")
+		agent, err := facade.Agent(ctx, uuid.Nil, agentID)
+		assert.True(t, err == core.ErrNotFound, "got %v", err)
+		assert.Equal(t, core.Agent{}, agent)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("a failed read is not ErrNotFound", func(t *testing.T) {
+		facade, mock, _ := coreOver(t, "sample-one")
+		failure := errors.New("the pool is closed")
+		mock.ExpectQuery(agentReadStatement).WithArgs(agentID, organizationID).WillReturnError(failure)
+
+		agent, err := facade.Agent(ctx, organizationID, agentID)
+		require.Error(t, err)
+		assert.NotErrorIs(t, err, core.ErrNotFound)
+		assert.ErrorIs(t, err, failure)
+		assert.Contains(t, err.Error(), `extension "sample-one"`)
+		assert.Equal(t, core.Agent{}, agent)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("a statement the pool refuses is not ErrNotFound", func(t *testing.T) {
+		// No expectation: the mock refuses the statement.
+		facade, _, _ := coreOver(t, "sample-one")
+		_, err := facade.Agent(ctx, organizationID, agentID)
+		require.Error(t, err)
+		assert.NotErrorIs(t, err, core.ErrNotFound)
+	})
+}
+
+// With no extension no facade is built and no statement runs. Building for a
+// list runs none either: only a call does.
+func TestExtensionCoreWithNoExtensionAddsNoQuery(t *testing.T) {
+	// refused says that the mock, which expects nothing, was reached by a
+	// statement and refused it.
+	refused := func(t *testing.T, err error) {
+		t.Helper()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "was not expected")
+	}
+
+	t.Run("an empty list builds nothing", func(t *testing.T) {
+		db, mock := mockPool(t)
+		agents := repository.NewAgentRepository(db)
+		logged := &logCapture{}
+
+		assert.Nil(t, extensionCores(nil, db, agents, logged))
+		assert.Nil(t, extensionCores([]extension{}, db, agents, logged))
+		assert.Empty(t, extensions, "the list of this repository is empty")
+		assert.Nil(t, extensionCores(extensions, db, agents, logged))
+
+		require.NoError(t, mock.ExpectationsWereMet())
+		assert.Zero(t, logged.Len(), "nothing is logged either")
+	})
+
+	t.Run("an empty list reaches neither the pool nor the repository", func(t *testing.T) {
+		// A statement on a nil pool panics, so a builder that ran one would
+		// not return.
+		assert.NotPanics(t, func() {
+			assert.Nil(t, extensionCores(extensions, nil, nil, nil))
+		})
+	})
+
+	t.Run("a pool that takes any one statement of each kind is left whole", func(t *testing.T) {
+		// The mock takes one Exec and one Query, whatever their text. A
+		// builder that ran either would use it up, and the test's own
+		// statement after the build would be refused.
+		db, mock := mockPool(t)
+		mock.MatchExpectationsInOrder(false)
+		mock.ExpectExec(".*").WillReturnResult(sqlmock.NewResult(0, 0))
+		mock.ExpectQuery(".*").WillReturnRows(sqlmock.NewRows([]string{"body"}).AddRow("kept"))
+		agents := repository.NewAgentRepository(db)
+
+		assert.Nil(t, extensionCores(extensions, db, agents, &logCapture{}))
+		assert.Len(t, extensionCores([]extension{namedExtension("sample-one")}, db, agents, &logCapture{}), 1)
+		require.Error(t, mock.ExpectationsWereMet(), "the builds used up nothing")
+
+		_, err := db.ExecContext(context.Background(), "DELETE FROM sample_notes")
+		require.NoError(t, err, "the Exec the mock takes is still there")
+		bodies, err := queriedBodies(context.Background(), extensionQueries{pool: db}, "SELECT body FROM sample_notes")
+		require.NoError(t, err, "the Query the mock takes is still there")
+		assert.Equal(t, []string{"kept"}, bodies)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("building for one extension runs no statement", func(t *testing.T) {
+		assert.NotPanics(t, func() {
+			assert.Len(t, extensionCores([]extension{namedExtension("sample-one")}, nil, nil, nil), 1)
+		}, "the builder reaches neither the pool nor the repository")
+
+		facade, mock, logged := coreOver(t, "sample-one")
+		require.NotNil(t, facade.Logger())
+		require.NotNil(t, facade.DB())
+		require.NoError(t, mock.ExpectationsWereMet())
+		assert.Zero(t, logged.Len())
+
+		// The facade is bound to the pool all the same: each call reaches the
+		// mock, which expects nothing and refuses it.
+		_, err := facade.DB().ExecContext(context.Background(), "DELETE FROM sample_notes")
+		refused(t, err)
+		_, err = queriedBodies(context.Background(), facade.DB(), "SELECT body FROM sample_notes")
+		refused(t, err)
+		_, err = facade.Agent(context.Background(), uuid.New(), uuid.New())
+		refused(t, err)
+	})
+
+	t.Run("one facade for each extension, each bound to its name", func(t *testing.T) {
+		db, mock := mockPool(t)
+		list := []extension{namedExtension("sample-one"), &checkingExtension{name: "sample-two"}, namedExtension("sample-three")}
+		cores := extensionCores(list, db, repository.NewAgentRepository(db), &logCapture{})
+		require.Len(t, cores, len(list))
+		for i, facade := range cores {
+			built, ok := facade.(*extensionCore)
+			require.True(t, ok)
+			assert.Equal(t, list[i].Name(), built.name)
+		}
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
+// The handle passes each of its three methods to the pool, is not the pool
+// and has no other method. Every line of the logger holds the extension's
+// name.
+func TestExtensionCoreHandleAndLogger(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("each method reaches the pool with its statement and arguments", func(t *testing.T) {
+		facade, mock, _ := coreOver(t, "sample-one")
+		handle := facade.DB()
+
+		const update = "UPDATE sample_notes SET body = $1 WHERE id = $2"
+		mock.ExpectExec(regexp.QuoteMeta(update)).WithArgs("a new body", 7).WillReturnResult(sqlmock.NewResult(0, 1))
+		result, err := handle.ExecContext(ctx, update, "a new body", 7)
+		require.NoError(t, err)
+		changed, err := result.RowsAffected()
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), changed)
+
+		const list = "SELECT body FROM sample_notes WHERE owner = $1 AND id > $2"
+		mock.ExpectQuery(regexp.QuoteMeta(list)).WithArgs("someone", 3).
+			WillReturnRows(sqlmock.NewRows([]string{"body"}).AddRow("first").AddRow("second"))
+		bodies, err := queriedBodies(ctx, handle, list, "someone", 3)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"first", "second"}, bodies, "the rows are handed back to the caller")
+
+		const one = "SELECT count(*) FROM sample_notes WHERE owner = $1"
+		mock.ExpectQuery(regexp.QuoteMeta(one)).WithArgs("someone").
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
+		var count int
+		require.NoError(t, handle.QueryRowContext(ctx, one, "someone").Scan(&count))
+		assert.Equal(t, 2, count)
+
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("the context is the caller's", func(t *testing.T) {
+		// The pool refuses a context that has ended before it asks the mock,
+		// which expects nothing.
+		facade, mock, _ := coreOver(t, "sample-one")
+		ended, cancel := context.WithCancel(ctx)
+		cancel()
+
+		_, err := facade.DB().ExecContext(ended, "DELETE FROM sample_notes")
+		assert.ErrorIs(t, err, context.Canceled)
+		_, err = queriedBodies(ended, facade.DB(), "SELECT body FROM sample_notes")
+		assert.ErrorIs(t, err, context.Canceled)
+		var body string
+		assert.ErrorIs(t, facade.DB().QueryRowContext(ended, "SELECT body FROM sample_notes").Scan(&body), context.Canceled)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("the handle is not the pool and has exactly three methods", func(t *testing.T) {
+		facade, _, _ := coreOver(t, "sample-one")
+		handle := facade.DB()
+
+		_, isPool := handle.(*sql.DB)
+		assert.False(t, isPool, "the handle must not be the pool itself")
+
+		handleType := reflect.TypeOf(handle)
+		var methods []string
+		for i := range handleType.NumMethod() {
+			methods = append(methods, handleType.Method(i).Name)
+		}
+		assert.Equal(t, []string{"ExecContext", "QueryContext", "QueryRowContext"}, methods)
+		assert.Equal(t, 3, reflect.TypeOf((*core.Queries)(nil)).Elem().NumMethod(), "core.Queries has three methods")
+
+		_, begins := handle.(interface {
+			BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error)
+		})
+		assert.False(t, begins, "no transaction")
+		_, closes := handle.(interface{ Close() error })
+		assert.False(t, closes, "no close")
+		_, sets := handle.(interface{ SetMaxOpenConns(int) })
+		assert.False(t, sets, "no pool setting")
+
+		require.Equal(t, reflect.Struct, handleType.Kind())
+		for i := range handleType.NumField() {
+			assert.False(t, handleType.Field(i).IsExported(), "the handle shows no field: %s", handleType.Field(i).Name)
+		}
+	})
+
+	t.Run("every line holds the extension's name, and each logger its own", func(t *testing.T) {
+		db, _ := mockPool(t)
+		logged := &logCapture{}
+		cores := extensionCores([]extension{namedExtension("sample-one"), namedExtension("sample-two")}, db, repository.NewAgentRepository(db), logged)
+		require.Len(t, cores, 2)
+
+		write := func(logger interface {
+			Info(string, ...any)
+			Warn(string, ...any)
+			Error(string, ...any)
+		}, marker string) {
+			logger.Info("started " + marker)
+			logger.Warn("slow "+marker, "elapsed", "2s")
+			logger.Error("failed "+marker, "error", errors.New("no answer"))
+		}
+		write(cores[0].Logger(), "first")
+		write(cores[1].Logger(), "second")
+		write(cores[0].Logger().With("job", "sweep").WithGroup("run"), "derived")
+
+		lines := strings.Split(strings.TrimSuffix(logged.String(), "\n"), "\n")
+		require.Len(t, lines, 9)
+		for _, line := range lines {
+			switch {
+			case strings.Contains(line, "second"):
+				assert.Contains(t, line, "extension=sample-two")
+				assert.NotContains(t, line, "sample-one")
+			default:
+				assert.Contains(t, line, "extension=sample-one")
+				assert.NotContains(t, line, "sample-two")
+			}
+		}
+		assert.Len(t, logged.lines("extension=sample-one"), 6)
+		assert.Len(t, logged.lines("extension=sample-two"), 3)
+		assert.Len(t, logged.lines("job=sweep"), 3, "a logger made from the extension's keeps the name: %q", lines)
+	})
+
+	t.Run("with no writer the lines go where the server's log goes", func(t *testing.T) {
+		db, _ := mockPool(t)
+		logged := captureLog(t)
+		cores := extensionCores([]extension{namedExtension("sample-one")}, db, repository.NewAgentRepository(db), nil)
+		require.Len(t, cores, 1)
+
+		cores[0].Logger().Info("a line of the extension")
+		log.Printf("a line of the server")
+
+		assert.Len(t, logged.lines("a line of the extension"), 1)
+		assert.Len(t, logged.lines("extension=sample-one"), 1)
+		assert.Len(t, logged.lines("a line of the server"), 1)
+	})
 }

@@ -2,12 +2,20 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"io"
+	"log"
+	"log/slog"
 	"regexp"
 	"time"
 
+	"github.com/google/uuid"
+
+	"github.com/opena2a-org/agent-identity-management/apps/backend/ext/core"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/ext/health"
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/repository"
 )
 
 // extension is what the server asks of every extension: a name. The server's
@@ -155,4 +163,122 @@ func (c extensionCheck) run(parent context.Context) (healthReadyDependency, erro
 	default:
 		return entry, errExtensionCheckTimedOut
 	}
+}
+
+// extensionLogKey is the key under which every line of an extension's logger
+// carries the extension's name.
+const extensionLogKey = "extension"
+
+// serverLogWriter writes where the standard log package writes at the time
+// of each line: the server writes its own lines with that package.
+type serverLogWriter struct{}
+
+func (serverLogWriter) Write(line []byte) (int, error) {
+	return log.Writer().Write(line)
+}
+
+// extensionLogHandler formats the lines of the extensions' loggers and
+// writes them to logTo; nil is the server's log. The loggers of one build
+// share one handler, so two extensions never write into each other's line.
+func extensionLogHandler(logTo io.Writer) slog.Handler {
+	if logTo == nil {
+		logTo = serverLogWriter{}
+	}
+	return slog.NewTextHandler(logTo, nil)
+}
+
+// extensionQueries is the query handle of the facade: the request pool with
+// the three methods of core.Queries and no other. It is not the pool itself,
+// so an extension that asserts the handle's type finds no transaction, no
+// close and no pool setting. It passes the context, the statement and the
+// arguments through unchanged. "Its own tables" is a rule it does not check.
+type extensionQueries struct {
+	pool *sql.DB
+}
+
+func (q extensionQueries) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	return q.pool.ExecContext(ctx, query, args...)
+}
+
+// QueryContext hands the rows to the caller, who closes them.
+func (q extensionQueries) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	return q.pool.QueryContext(ctx, query, args...)
+}
+
+func (q extensionQueries) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	return q.pool.QueryRowContext(ctx, query, args...)
+}
+
+// extensionCore is the facade of one extension: core.Core over the request
+// pool and the agent repository the server already holds.
+type extensionCore struct {
+	name    string
+	logger  *slog.Logger
+	queries extensionQueries
+	agents  *repository.AgentRepository
+}
+
+var _ core.Core = (*extensionCore)(nil)
+
+// newExtensionCore builds the facade of the extension called name. Its
+// logger writes through logs with the name on every line. Building it runs
+// no statement.
+func newExtensionCore(name string, pool *sql.DB, agents *repository.AgentRepository, logs slog.Handler) *extensionCore {
+	return &extensionCore{
+		name:    name,
+		logger:  slog.New(logs).With(extensionLogKey, name),
+		queries: extensionQueries{pool: pool},
+		agents:  agents,
+	}
+}
+
+func (c *extensionCore) Logger() *slog.Logger { return c.logger }
+
+func (c *extensionCore) DB() core.Queries { return c.queries }
+
+// Agent reads one agent of the organisation. The statement itself holds the
+// organisation's id, so a row of another organisation is never loaded. An
+// agent that is missing, an agent of another organisation and a nil
+// organisation id all give core.ErrNotFound with the zero agent, and the nil
+// organisation id runs no statement. Any other failure names the extension
+// and is not core.ErrNotFound.
+func (c *extensionCore) Agent(ctx context.Context, organizationID, agentID uuid.UUID) (core.Agent, error) {
+	if organizationID == uuid.Nil {
+		return core.Agent{}, core.ErrNotFound
+	}
+	found, err := c.agents.GetByIDs(ctx, organizationID, []uuid.UUID{agentID})
+	if err != nil {
+		return core.Agent{}, fmt.Errorf("extension %q: read of an agent: %w", c.name, err)
+	}
+	if len(found) == 0 || found[0] == nil {
+		return core.Agent{}, core.ErrNotFound
+	}
+	agent := found[0]
+	return core.Agent{
+		ID:             agent.ID,
+		OrganizationID: agent.OrganizationID,
+		Name:           agent.Name,
+		DisplayName:    agent.DisplayName,
+		AgentType:      string(agent.AgentType),
+		Status:         string(agent.Status),
+		CreatedAt:      agent.CreatedAt,
+	}, nil
+}
+
+// extensionCores builds one facade for each extension of list, in the list's
+// order: the facade at a place is bound to the name of the extension at that
+// place. The list must have passed checkExtensions. The loggers write to
+// logTo; nil is the server's log. With an empty list it builds nothing and
+// returns nil. It runs no statement: only a call of Agent or of the handle
+// does.
+func extensionCores(list []extension, pool *sql.DB, agents *repository.AgentRepository, logTo io.Writer) []core.Core {
+	if len(list) == 0 {
+		return nil
+	}
+	logs := extensionLogHandler(logTo)
+	cores := make([]core.Core, 0, len(list))
+	for _, ext := range list {
+		cores = append(cores, newExtensionCore(ext.Name(), pool, agents, logs))
+	}
+	return cores
 }
