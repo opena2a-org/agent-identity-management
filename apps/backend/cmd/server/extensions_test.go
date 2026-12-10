@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"reflect"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -31,8 +32,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/opena2a-org/agent-identity-management/apps/backend/ext/core"
+	"github.com/opena2a-org/agent-identity-management/apps/backend/ext/events"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/ext/health"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/ext/sample"
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/application"
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/repository"
 )
 
@@ -914,5 +918,724 @@ func TestExtensionCoreHandleAndLogger(t *testing.T) {
 		assert.Len(t, logged.lines("a line of the extension"), 1)
 		assert.Len(t, logged.lines("extension=sample-one"), 1)
 		assert.Len(t, logged.lines("a line of the server"), 1)
+	})
+}
+
+// The events point, ext/events. No test below writes to the package's list.
+// Each has a mock pool of its own under a real webhook service, and stops
+// its dispatcher before it ends.
+
+// webhookReadColumns are the columns the read of an organisation's webhooks
+// selects, in its order.
+var webhookReadColumns = []string{
+	"id", "organization_id", "name", "url", "events", "secret", "is_active",
+	"timeout_seconds", "max_retries", "retry_delay_seconds",
+	"last_triggered", "success_count", "failure_count", "created_by", "created_at", "updated_at",
+}
+
+// expectWebhookReads tells the mock to answer the next n reads of the
+// webhooks of organizationID with no webhook.
+func expectWebhookReads(mock sqlmock.Sqlmock, organizationID uuid.UUID, n int) {
+	for range n {
+		mock.ExpectQuery(`FROM webhooks`).WithArgs(organizationID).WillReturnRows(sqlmock.NewRows(webhookReadColumns))
+	}
+}
+
+// listeningExtension is an extension with subscriptions. It keeps how many
+// times it was asked for them and the facade each call handed it.
+type listeningExtension struct {
+	name          string
+	subscriptions []events.Subscription
+
+	mu     sync.Mutex
+	handed []core.Core
+}
+
+func (e *listeningExtension) Name() string { return e.name }
+
+func (e *listeningExtension) Subscriptions(c core.Core) []events.Subscription {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.handed = append(e.handed, c)
+	return e.subscriptions
+}
+
+// facades returns the facade of each call of Subscriptions.
+func (e *listeningExtension) facades() []core.Core {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]core.Core(nil), e.handed...)
+}
+
+// listening is an extension called name with one subscription of kind.
+func listening(name string, kind events.Kind, handle func(context.Context, events.Event) error) *listeningExtension {
+	return &listeningExtension{name: name, subscriptions: []events.Subscription{{Kind: kind, Handle: handle}}}
+}
+
+// heardEvents collects the events a handler is handed.
+type heardEvents struct {
+	mu     sync.Mutex
+	events []events.Event
+}
+
+func (h *heardEvents) handle(_ context.Context, e events.Event) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.events = append(h.events, e)
+	return nil
+}
+
+func (h *heardEvents) all() []events.Event {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]events.Event(nil), h.events...)
+}
+
+// eventDispatcherGoroutines counts the goroutines of this process that a
+// dispatcher of the events point started and that have not ended. It reads
+// the line of each goroutine's stack that says who created it, which is
+// there before the goroutine first runs.
+func eventDispatcherGoroutines() int {
+	stacks := make([]byte, 1<<20)
+	for {
+		n := runtime.Stack(stacks, true)
+		if n < len(stacks) {
+			stacks = stacks[:n]
+			break
+		}
+		stacks = make([]byte, 2*len(stacks))
+	}
+	count := 0
+	for _, line := range strings.Split(string(stacks), "\n") {
+		if strings.HasPrefix(line, "created by ") && strings.Contains(line, ".startEventDispatcher ") {
+			count++
+		}
+	}
+	return count
+}
+
+// requireEventDispatcherGoroutines waits until the process has want
+// goroutines of a dispatcher. A goroutine a stop has just ended may still be
+// in the list for a moment; one that was started and not stopped stays.
+func requireEventDispatcherGoroutines(t *testing.T, want int, why string) {
+	t.Helper()
+	require.Eventually(t, func() bool { return eventDispatcherGoroutines() == want }, 5*time.Second, time.Millisecond,
+		"%s: want %d goroutines of a dispatcher", why, want)
+}
+
+// hasEventListener says whether the webhook service has a listener set.
+func hasEventListener(t *testing.T, webhooks *application.WebhookService) bool {
+	t.Helper()
+	listener := reflect.ValueOf(webhooks).Elem().FieldByName("eventListener")
+	require.True(t, listener.IsValid(), "the webhook service keeps its listener in the field eventListener")
+	return !listener.IsNil()
+}
+
+// awaitHandler waits for a handler to say it was called, and fails the test
+// when it does not.
+func awaitHandler(t *testing.T, called <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-called:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the handler was not called")
+	}
+}
+
+// eventsOver starts the events point of list on a real webhook service over
+// a mock pool, with the facades extensionCores builds for the list. The
+// dispatcher is stopped when the test ends, or by the stop returned.
+func eventsOver(t *testing.T, list ...extension) (*application.WebhookService, sqlmock.Sqlmock, func()) {
+	t.Helper()
+	require.NoError(t, checkExtensions(list))
+	db, mock := mockPool(t)
+	webhooks := application.NewWebhookService(repository.NewWebhookRepository(db))
+	cores := extensionCores(list, db, repository.NewAgentRepository(db), &logCapture{})
+	stop, err := startExtensionEvents(list, cores, webhooks)
+	require.NoError(t, err)
+	require.NotNil(t, stop)
+	t.Cleanup(stop)
+	return webhooks, mock, stop
+}
+
+// One agent.created raised for an organisation with no webhook is counted by
+// the sample once and stays one. An event of another kind is not counted.
+func TestExtensionEventsTheSampleHearsOneAgentMadeOnce(t *testing.T) {
+	ctx := context.Background()
+	heard := sample.New()
+	webhooks, mock, stop := eventsOver(t, heard)
+	require.True(t, hasEventListener(t, webhooks))
+	assert.Zero(t, heard.AgentsCreated(), "nothing is counted before an agent is made")
+
+	organizationID := uuid.New()
+	expectWebhookReads(mock, organizationID, 3)
+	data := map[string]any{"agentId": uuid.NewString(), "name": "billing-agent"}
+
+	require.NoError(t, webhooks.TriggerEvent(ctx, organizationID, domain.WebhookEventAgentUpdated, data))
+	require.NoError(t, webhooks.TriggerEvent(ctx, organizationID, domain.WebhookEventAgentCreated, data))
+	require.NoError(t, webhooks.TriggerEvent(ctx, organizationID, domain.WebhookEventAgentDeleted, data))
+
+	require.Eventually(t, func() bool { return heard.AgentsCreated() == 1 }, 5*time.Second, time.Millisecond,
+		"the sample hears the agent made")
+	assert.Never(t, func() bool { return heard.AgentsCreated() != 1 }, 100*time.Millisecond, 5*time.Millisecond,
+		"the count stays one")
+	require.NoError(t, mock.ExpectationsWereMet(), "each event went on to the read of the webhooks")
+
+	stop()
+	assert.Equal(t, int64(1), heard.AgentsCreated(), "one agent made is heard once, and the other kinds are not counted")
+
+	t.Run("the zero value of the sample counts too", func(t *testing.T) {
+		var zero sample.Extension
+		subscriptions := zero.Subscriptions(nil)
+		require.Len(t, subscriptions, 1)
+		assert.Equal(t, events.Kind(domain.WebhookEventAgentCreated), subscriptions[0].Kind)
+		require.NoError(t, subscriptions[0].Handle(ctx, events.Event{Kind: subscriptions[0].Kind}))
+		require.NoError(t, subscriptions[0].Handle(ctx, events.Event{Kind: subscriptions[0].Kind}))
+		assert.Equal(t, int64(2), zero.AgentsCreated())
+		assert.Equal(t, int64(1), heard.AgentsCreated(), "the count is the extension's own, not the package's")
+	})
+}
+
+// A handler that returns an error and a handler that panics fail no call and
+// stop no webhook: TriggerEvent returns nil, the read of the webhooks still
+// runs, the line is logged with the extension's name, and the next handler
+// and a later event are still handled.
+func TestExtensionEventsAHandlersErrorAndPanicChangeNothing(t *testing.T) {
+	ctx := context.Background()
+	logged := captureLog(t)
+	const failure = "the handler's own failure"
+	const panicText = "the handler's own panic"
+
+	failing := listening("failing", "agent.created", func(context.Context, events.Event) error { return errors.New(failure) })
+	panicking := listening("panicking", "agent.created", func(context.Context, events.Event) error { panic(panicText) })
+	after := sample.New()
+	webhooks, mock, stop := eventsOver(t, failing, panicking, after)
+
+	organizationID := uuid.New()
+	expectWebhookReads(mock, organizationID, 2)
+	data := map[string]any{"agentId": uuid.NewString()}
+
+	require.NoError(t, webhooks.TriggerEvent(ctx, organizationID, domain.WebhookEventAgentCreated, data),
+		"a handler's error and a handler's panic never reach the caller")
+	require.Eventually(t, func() bool { return after.AgentsCreated() == 1 }, 5*time.Second, time.Millisecond,
+		"the handler after the two is still called")
+	assert.Len(t, logged.lines(failure), 1)
+	assert.Len(t, logged.lines(panicText), 1)
+
+	require.NoError(t, webhooks.TriggerEvent(ctx, organizationID, domain.WebhookEventAgentCreated, data))
+	require.Eventually(t, func() bool { return after.AgentsCreated() == 2 }, 5*time.Second, time.Millisecond,
+		"a later event is still handled")
+	require.NoError(t, mock.ExpectationsWereMet(), "the read of the webhooks ran for each event")
+	stop()
+
+	failed := logged.lines(failure)
+	require.Len(t, failed, 2, "one line for each event: %q", logged.String())
+	panicked := logged.lines(panicText)
+	require.Len(t, panicked, 2, "one line for each event: %q", logged.String())
+	for _, line := range failed {
+		assert.Contains(t, line, `extension "failing"`)
+		assert.Contains(t, line, `"agent.created"`)
+		assert.Contains(t, line, "failed")
+	}
+	for _, line := range panicked {
+		assert.Contains(t, line, `extension "panicking"`)
+		assert.Contains(t, line, `"agent.created"`)
+		assert.Contains(t, line, "panicked")
+	}
+	assert.Empty(t, logged.lines(`extension "sample"`), "a handler that returns nil logs nothing")
+}
+
+// The handlers hear the events in the order they were raised, with the
+// kind, the organisation's id and the time. Each handler has a copy of the
+// data of its own: what one does to it, nested values too, another does not
+// read, and the caller's data is left as it was.
+func TestExtensionEventsAreHandledInOrderEachWithItsOwnData(t *testing.T) {
+	ctx := context.Background()
+	var order lineLog
+	changing := listening("changing", "agent.updated", func(_ context.Context, e events.Event) error {
+		order.logf("changing %v", e.Data["n"])
+		e.Data["n"] = "changed"
+		e.Data["added"] = true
+		e.Data["nested"].(map[string]any)["key"] = "changed"
+		e.Data["list"].([]any)[0] = "changed"
+		e.Data["list"].([]any)[1].(map[string]any)["key"] = "changed"
+		return nil
+	})
+	reading := &heardEvents{}
+	reader := listening("reading", "agent.updated", func(c context.Context, e events.Event) error {
+		order.logf("reading %v", e.Data["n"])
+		return reading.handle(c, e)
+	})
+	webhooks, mock, stop := eventsOver(t, changing, reader)
+
+	const raised = 20
+	organizationID := uuid.New()
+	expectWebhookReads(mock, organizationID, raised)
+	dataOf := func(n int) map[string]any {
+		return map[string]any{
+			"n":      n,
+			"nested": map[string]any{"key": "kept"},
+			"list":   []any{"kept", map[string]any{"key": "kept"}},
+		}
+	}
+	before := time.Now().UTC()
+	sent := make([]map[string]any, raised)
+	for n := range raised {
+		sent[n] = dataOf(n)
+		require.NoError(t, webhooks.TriggerEvent(ctx, organizationID, domain.WebhookEventAgentUpdated, sent[n]))
+	}
+	after := time.Now().UTC()
+	require.Eventually(t, func() bool { return len(reading.all()) == raised }, 5*time.Second, time.Millisecond)
+	stop()
+
+	var wantOrder []string
+	for n, e := range reading.all() {
+		wantOrder = append(wantOrder, fmt.Sprintf("changing %d", n), fmt.Sprintf("reading %d", n))
+		assert.Equal(t, events.Kind("agent.updated"), e.Kind)
+		assert.Equal(t, organizationID, e.OrganizationID)
+		assert.Equal(t, time.UTC, e.At.Location())
+		assert.False(t, e.At.Before(before) || e.At.After(after), "the time is the time of the call: %s", e.At)
+		assert.Equal(t, dataOf(n), e.Data, "the second handler reads what was raised, not what the first made of it")
+		assert.Equal(t, dataOf(n), sent[n], "the caller's data is left as it was")
+	}
+	assert.Equal(t, wantOrder, order.all(), "events in the order raised, handlers in the list's order")
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// A full queue drops the event and logs a line, and TriggerEvent does not
+// wait: it returns nil and goes on to the read of the webhooks. The events
+// that were queued are handled once the handler in hand returns.
+func TestExtensionEventsAFullQueueDropsAndDoesNotBlock(t *testing.T) {
+	ctx := context.Background()
+	logged := captureLog(t)
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var mu sync.Mutex
+	handled := 0
+	count := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return handled
+	}
+	slow := listening("slow", "agent.created", func(context.Context, events.Event) error {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-release // ignores its context
+		mu.Lock()
+		defer mu.Unlock()
+		handled++
+		return nil
+	})
+	webhooks, mock, stop := eventsOver(t, slow)
+	var released sync.Once
+	t.Cleanup(func() { released.Do(func() { close(release) }) })
+
+	organizationID := uuid.New()
+	// One event in hand, a full queue, and two over it.
+	const over = 2
+	expectWebhookReads(mock, organizationID, 1+extensionEventQueueLength+over)
+	raise := func() error {
+		return webhooks.TriggerEvent(ctx, organizationID, domain.WebhookEventAgentCreated, map[string]any{"agentId": uuid.NewString()})
+	}
+
+	require.NoError(t, raise())
+	awaitHandler(t, started)
+	for range extensionEventQueueLength {
+		require.NoError(t, raise())
+	}
+	assert.Empty(t, logged.lines("is dropped"), "the queue takes %d events with none dropped", extensionEventQueueLength)
+
+	returned := make(chan error, over)
+	go func() {
+		for range over {
+			returned <- raise()
+		}
+	}()
+	for range over {
+		select {
+		case err := <-returned:
+			require.NoError(t, err, "a dropped event fails no call")
+		case <-time.After(5 * time.Second):
+			t.Fatal("TriggerEvent waited on a full queue")
+		}
+	}
+	require.NoError(t, mock.ExpectationsWereMet(), "every event went on to the read of the webhooks, the dropped ones too")
+
+	dropped := logged.lines("is dropped")
+	require.Len(t, dropped, over, "one line for each dropped event: %q", logged.String())
+	for _, line := range dropped {
+		assert.Contains(t, line, "agent.created")
+		assert.Contains(t, line, organizationID.String())
+		assert.Contains(t, line, fmt.Sprintf("the queue of %d is full", extensionEventQueueLength))
+	}
+
+	released.Do(func() { close(release) })
+	require.Eventually(t, func() bool { return count() == 1+extensionEventQueueLength }, 10*time.Second, time.Millisecond,
+		"the event in hand and the queued ones are handled")
+	assert.Never(t, func() bool { return count() != 1+extensionEventQueueLength }, 50*time.Millisecond, 5*time.Millisecond,
+		"a dropped event is never handled")
+	stop()
+}
+
+// An event of a kind nobody subscribed to is not queued: with the handler
+// held, more of them than the queue holds drop nothing and log nothing.
+func TestExtensionEventsOfAKindWithNoSubscriberAreNotQueued(t *testing.T) {
+	ctx := context.Background()
+	logged := captureLog(t)
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	held := listening("held", "agent.created", func(context.Context, events.Event) error {
+		started <- struct{}{}
+		<-release
+		return nil
+	})
+	webhooks, mock, _ := eventsOver(t, held)
+	t.Cleanup(func() { close(release) })
+
+	organizationID := uuid.New()
+	const others = extensionEventQueueLength + 10
+	expectWebhookReads(mock, organizationID, 1+others+extensionEventQueueLength)
+
+	require.NoError(t, webhooks.TriggerEvent(ctx, organizationID, domain.WebhookEventAgentCreated, nil))
+	awaitHandler(t, started)
+	for range others {
+		require.NoError(t, webhooks.TriggerEvent(ctx, organizationID, domain.WebhookEventAgentDeleted, nil))
+	}
+	// The queue is still empty: it takes its full length of the kind that is
+	// subscribed to.
+	for range extensionEventQueueLength {
+		require.NoError(t, webhooks.TriggerEvent(ctx, organizationID, domain.WebhookEventAgentCreated, nil))
+	}
+	assert.Empty(t, logged.lines("is dropped"), "%q", logged.String())
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// A kind that is not a webhook kind and a subscription with no handler are
+// refused with an error that names the extension and the kind. A refusal
+// sets no listener and starts no goroutine.
+func TestExtensionEventsRefusesByName(t *testing.T) {
+	handle := func(context.Context, events.Event) error { return nil }
+	for _, cell := range []struct {
+		name string
+		list []extension
+		want []string // each is in the error
+	}{
+		{"a kind that is not a webhook kind",
+			[]extension{sample.New(), listening("first", "agent.renamed", handle)},
+			[]string{`extension "first"`, `subscription to "agent.renamed"`, "not a webhook kind"}},
+		{"an empty kind",
+			[]extension{listening("first", "", handle)},
+			[]string{`extension "first"`, `subscription to ""`, "not a webhook kind"}},
+		{"a webhook kind in another case",
+			[]extension{listening("first", "Agent.Created", handle)},
+			[]string{`extension "first"`, `subscription to "Agent.Created"`}},
+		{"the kind of a test delivery, which no webhook subscribes to",
+			[]extension{listening("first", "webhook.test", handle)},
+			[]string{`extension "first"`, `subscription to "webhook.test"`}},
+		{"a subscription with no handler",
+			[]extension{listening("first", "agent.created", handle), listening("second", "agent.deleted", nil)},
+			[]string{`extension "second"`, `subscription to "agent.deleted"`, "no handler"}},
+		{"the second subscription of an extension",
+			[]extension{&listeningExtension{name: "first", subscriptions: []events.Subscription{
+				{Kind: "agent.created", Handle: handle}, {Kind: "agent.made", Handle: handle},
+			}}},
+			[]string{`extension "first"`, `subscription to "agent.made"`}},
+	} {
+		t.Run(cell.name, func(t *testing.T) {
+			require.NoError(t, checkExtensions(cell.list), "the list itself keeps the rules")
+			db, mock := mockPool(t)
+			webhooks := application.NewWebhookService(repository.NewWebhookRepository(db))
+			cores := extensionCores(cell.list, db, repository.NewAgentRepository(db), &logCapture{})
+
+			subscriptions, err := eventSubscriptions(cell.list, cores)
+			require.Error(t, err)
+			assert.Nil(t, subscriptions)
+			for _, want := range cell.want {
+				assert.Contains(t, err.Error(), want)
+			}
+
+			stop, joinErr := startExtensionEvents(cell.list, cores, webhooks)
+			require.Error(t, joinErr)
+			assert.Equal(t, err.Error(), joinErr.Error(), "the startup error is the collector's")
+			require.NotNil(t, stop)
+			assert.NotPanics(t, stop)
+			assert.False(t, hasEventListener(t, webhooks), "a refusal sets no listener")
+			requireEventDispatcherGoroutines(t, 0, "a refusal starts no goroutine")
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+
+	t.Run("every webhook kind is taken", func(t *testing.T) {
+		var subscriptions []events.Subscription
+		for _, kind := range domain.AllWebhookEvents() {
+			subscriptions = append(subscriptions, events.Subscription{Kind: events.Kind(kind), Handle: handle})
+		}
+		list := []extension{&listeningExtension{name: "first", subscriptions: subscriptions}}
+		collected, err := eventSubscriptions(list, extensionCores(list, nil, nil, &logCapture{}))
+		require.NoError(t, err)
+		assert.Len(t, collected, len(domain.AllWebhookEvents()))
+	})
+
+	t.Run("a subscriber with no facade at its place is refused by name", func(t *testing.T) {
+		list := []extension{namedExtension("no-point"), listening("first", "agent.created", handle)}
+		for _, cores := range [][]core.Core{nil, extensionCores(list[:1], nil, nil, &logCapture{})} {
+			subscriptions, err := eventSubscriptions(list, cores)
+			require.Error(t, err)
+			assert.Nil(t, subscriptions)
+			assert.Contains(t, err.Error(), `extension "first"`)
+			assert.Contains(t, err.Error(), "no facade")
+		}
+		assert.Empty(t, list[1].(*listeningExtension).facades(), "it is not asked without its facade")
+	})
+
+	t.Run("subscriptions with no webhook service are refused", func(t *testing.T) {
+		list := []extension{sample.New()}
+		stop, err := startExtensionEvents(list, extensionCores(list, nil, nil, &logCapture{}), nil)
+		require.Error(t, err)
+		require.NotNil(t, stop)
+		assert.NotPanics(t, stop)
+		requireEventDispatcherGoroutines(t, 0, "a refusal starts no goroutine")
+	})
+}
+
+// Each extension is asked for its subscriptions once, with the facade at its
+// place, and the subscriptions come in the list's order and each extension's
+// own. No event asks again.
+func TestExtensionEventsAsksEachExtensionOnceWithItsOwnFacade(t *testing.T) {
+	ctx := context.Background()
+	heard := &heardEvents{}
+	first := &listeningExtension{name: "first", subscriptions: []events.Subscription{
+		{Kind: "agent.deleted", Handle: heard.handle},
+		{Kind: "agent.created", Handle: heard.handle},
+	}}
+	second := listening("second", "agent.created", heard.handle)
+	list := []extension{first, namedExtension("no-point"), &checkingExtension{name: "checking"}, second}
+	require.NoError(t, checkExtensions(list))
+
+	db, mock := mockPool(t)
+	cores := extensionCores(list, db, repository.NewAgentRepository(db), &logCapture{})
+	require.Len(t, cores, len(list))
+
+	t.Run("the collector", func(t *testing.T) {
+		collector := []extension{
+			&listeningExtension{name: "first", subscriptions: first.subscriptions},
+			list[1], list[2],
+			&listeningExtension{name: "second", subscriptions: second.subscriptions},
+		}
+		subscriptions, err := eventSubscriptions(collector, cores)
+		require.NoError(t, err)
+		var got []string
+		for _, subscription := range subscriptions {
+			got = append(got, subscription.extension+"/"+string(subscription.kind))
+		}
+		assert.Equal(t, []string{"first/agent.deleted", "first/agent.created", "second/agent.created"}, got)
+		for _, place := range []int{0, 3} {
+			facades := collector[place].(*listeningExtension).facades()
+			require.Len(t, facades, 1, "%s is asked once", collector[place].Name())
+			assert.Same(t, cores[place], facades[0], "%s is handed the facade at its place", collector[place].Name())
+		}
+	})
+
+	webhooks := application.NewWebhookService(repository.NewWebhookRepository(db))
+	stop, err := startExtensionEvents(list, cores, webhooks)
+	require.NoError(t, err)
+	t.Cleanup(stop)
+
+	organizationID := uuid.New()
+	expectWebhookReads(mock, organizationID, 2)
+	require.NoError(t, webhooks.TriggerEvent(ctx, organizationID, domain.WebhookEventAgentCreated, map[string]any{"n": 1}))
+	require.NoError(t, webhooks.TriggerEvent(ctx, organizationID, domain.WebhookEventAgentDeleted, map[string]any{"n": 2}))
+	// agent.created has two handlers and agent.deleted one.
+	require.Eventually(t, func() bool { return len(heard.all()) == 3 }, 5*time.Second, time.Millisecond)
+	stop()
+	require.NoError(t, mock.ExpectationsWereMet())
+
+	for place, ext := range map[int]*listeningExtension{0: first, 3: second} {
+		facades := ext.facades()
+		require.Len(t, facades, 1, "%s is asked once, at startup, and by no event", ext.name)
+		assert.Same(t, cores[place], facades[0], "%s is handed the facade at its place", ext.name)
+		built, ok := facades[0].(*extensionCore)
+		require.True(t, ok)
+		assert.Equal(t, ext.name, built.name, "the facade is bound to the extension's own name")
+	}
+}
+
+// With no subscriber, the empty list and a list of extensions that implement
+// no point, no goroutine is started, the service has no listener, the stop
+// does nothing, and an event goes to the read of the webhooks as before.
+func TestExtensionEventsWithNoSubscriberStartsNothing(t *testing.T) {
+	ctx := context.Background()
+	assert.Empty(t, extensions, "the list of this repository is empty")
+	for _, cell := range []struct {
+		name string
+		list []extension
+	}{
+		{"a nil list", nil},
+		{"an empty list", []extension{}},
+		{"the list of this repository", extensions},
+		{"extensions that implement no point", []extension{namedExtension("no-point"), namedExtension("no-point-2")}},
+		{"an extension of another point only", []extension{&checkingExtension{name: "checking", checks: []health.Check{{Name: "upstream", Probe: probeOK}}}}},
+		{"a subscriber with no subscription", []extension{&listeningExtension{name: "silent"}}},
+	} {
+		t.Run(cell.name, func(t *testing.T) {
+			logged := captureLog(t)
+			webhooks, mock, stop := eventsOver(t, cell.list...)
+			assert.False(t, hasEventListener(t, webhooks), "no listener is set")
+			requireEventDispatcherGoroutines(t, 0, "no goroutine is started")
+
+			subscriptions, err := eventSubscriptions(cell.list, extensionCores(cell.list, nil, nil, &logCapture{}))
+			require.NoError(t, err)
+			assert.Empty(t, subscriptions)
+
+			organizationID := uuid.New()
+			expectWebhookReads(mock, organizationID, 1)
+			require.NoError(t, webhooks.TriggerEvent(ctx, organizationID, domain.WebhookEventAgentCreated, map[string]any{"agentId": uuid.NewString()}))
+			require.NoError(t, mock.ExpectationsWereMet())
+
+			assert.NotPanics(t, stop)
+			assert.NotPanics(t, stop)
+			assert.Zero(t, logged.Len(), "nothing is logged")
+		})
+	}
+
+	t.Run("no webhook service is needed either", func(t *testing.T) {
+		stop, err := startExtensionEvents(extensions, nil, nil)
+		require.NoError(t, err)
+		require.NotNil(t, stop)
+		assert.NotPanics(t, stop)
+		requireEventDispatcherGoroutines(t, 0, "no goroutine is started")
+	})
+}
+
+// The stop ends the goroutine. It ends the context of the handler in hand
+// and waits for it up to a bound. After it no event is handled, and
+// TriggerEvent still returns nil.
+func TestExtensionEventsStopEndsTheGoroutine(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("the goroutine runs until the stop", func(t *testing.T) {
+		heard := sample.New()
+		webhooks, mock, stop := eventsOver(t, heard)
+		requireEventDispatcherGoroutines(t, 1, "one goroutine for the list")
+		require.True(t, hasEventListener(t, webhooks))
+
+		organizationID := uuid.New()
+		expectWebhookReads(mock, organizationID, 2)
+		require.NoError(t, webhooks.TriggerEvent(ctx, organizationID, domain.WebhookEventAgentCreated, nil))
+		require.Eventually(t, func() bool { return heard.AgentsCreated() == 1 }, 5*time.Second, time.Millisecond)
+
+		stop()
+		requireEventDispatcherGoroutines(t, 0, "the stop ends the goroutine")
+
+		require.NoError(t, webhooks.TriggerEvent(ctx, organizationID, domain.WebhookEventAgentCreated, nil),
+			"an event after the stop fails no call")
+		require.NoError(t, mock.ExpectationsWereMet(), "and still goes on to the read of the webhooks")
+		assert.Never(t, func() bool { return heard.AgentsCreated() != 1 }, 50*time.Millisecond, 5*time.Millisecond,
+			"an event after the stop is not handled")
+		assert.NotPanics(t, stop, "a second stop does nothing")
+	})
+
+	t.Run("the handler's context ends at the stop", func(t *testing.T) {
+		logged := captureLog(t)
+		started := make(chan struct{})
+		ended := make(chan error, 1)
+		waiting := listening("waiting", "agent.created", func(c context.Context, _ events.Event) error {
+			close(started)
+			<-c.Done()
+			ended <- c.Err()
+			return nil
+		})
+		webhooks, mock, stop := eventsOver(t, waiting)
+		organizationID := uuid.New()
+		expectWebhookReads(mock, organizationID, 1)
+		require.NoError(t, webhooks.TriggerEvent(ctx, organizationID, domain.WebhookEventAgentCreated, nil))
+		awaitHandler(t, started)
+		select {
+		case <-ended:
+			t.Fatal("the handler's context ended before the stop")
+		case <-time.After(20 * time.Millisecond):
+		}
+
+		begun := time.Now()
+		stop()
+		assert.Less(t, time.Since(begun), extensionEventStopTimeout, "the stop does not wait out its bound for a handler that ends with its context")
+		select {
+		case err := <-ended:
+			assert.ErrorIs(t, err, context.Canceled)
+		default:
+			t.Fatal("the stop returned before the handler in hand")
+		}
+		requireEventDispatcherGoroutines(t, 0, "the stop ends the goroutine")
+		assert.Empty(t, logged.lines("still running"))
+	})
+
+	t.Run("the stop waits for a handler that ignores its context up to its bound", func(t *testing.T) {
+		started := make(chan struct{})
+		release := make(chan struct{})
+		calls := &lineLog{}
+		handle := func(name string) func(context.Context, events.Event) error {
+			return func(context.Context, events.Event) error {
+				calls.logf("%s", name)
+				if name == "stuck" {
+					close(started)
+					<-release
+				}
+				return nil
+			}
+		}
+		dispatcher := startEventDispatcher([]eventSubscription{
+			{extension: "stuck", kind: "agent.created", handle: handle("stuck")},
+			{extension: "next", kind: "agent.created", handle: handle("next")},
+		})
+		dispatcher.raise(events.Event{Kind: "agent.created"})
+		dispatcher.raise(events.Event{Kind: "agent.created"})
+		awaitHandler(t, started)
+
+		assert.False(t, dispatcher.stop(20*time.Millisecond), "the handler in hand had not returned inside the bound")
+		requireEventDispatcherGoroutines(t, 1, "the goroutine is still in the handler")
+
+		close(release)
+		assert.True(t, dispatcher.stop(5*time.Second), "the goroutine ends once the handler in hand returns")
+		requireEventDispatcherGoroutines(t, 0, "the goroutine ends once the handler in hand returns")
+		assert.Equal(t, []string{"stuck"}, calls.all(), "after the stop no other handler and no queued event is called")
+	})
+
+	t.Run("the stop of the list logs a handler that outlasts the bound", func(t *testing.T) {
+		if testing.Short() {
+			t.Skip("waits out the stop's bound")
+		}
+		logged := captureLog(t)
+		started := make(chan struct{})
+		release := make(chan struct{})
+		returned := make(chan struct{})
+		stuck := listening("stuck", "agent.created", func(context.Context, events.Event) error {
+			defer close(returned)
+			close(started)
+			<-release
+			return nil
+		})
+		webhooks, mock, stop := eventsOver(t, stuck)
+		t.Cleanup(func() {
+			close(release)
+			// A handler that was called has returned before the test ends.
+			select {
+			case <-started:
+				<-returned
+			default:
+			}
+		})
+		organizationID := uuid.New()
+		expectWebhookReads(mock, organizationID, 1)
+		require.NoError(t, webhooks.TriggerEvent(ctx, organizationID, domain.WebhookEventAgentCreated, nil))
+		awaitHandler(t, started)
+
+		begun := time.Now()
+		stop()
+		waited := time.Since(begun)
+		assert.GreaterOrEqual(t, waited, extensionEventStopTimeout)
+		assert.Less(t, waited, extensionEventStopTimeout+3*time.Second, "the stop is bounded")
+		assert.Len(t, logged.lines("still running"), 1)
 	})
 }

@@ -9,12 +9,16 @@ import (
 	"log"
 	"log/slog"
 	"regexp"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/opena2a-org/agent-identity-management/apps/backend/ext/core"
+	"github.com/opena2a-org/agent-identity-management/apps/backend/ext/events"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/ext/health"
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/application"
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/repository"
 )
 
@@ -281,4 +285,189 @@ func extensionCores(list []extension, pool *sql.DB, agents *repository.AgentRepo
 		cores = append(cores, newExtensionCore(ext.Name(), pool, agents, logs))
 	}
 	return cores
+}
+
+// The events point, ext/events: a function of an extension subscribed to a
+// webhook kind is called after the write that raised the event.
+
+// extensionEventQueueLength is the most events that wait for the handlers at
+// once. An event raised when that many wait is dropped and logged.
+const extensionEventQueueLength = 256
+
+// extensionEventStopTimeout bounds the wait of the stop for the handler in
+// hand.
+const extensionEventStopTimeout = 2 * time.Second
+
+// eventSubscription is one subscription of an extension, as the dispatcher
+// calls it.
+type eventSubscription struct {
+	extension string // the extension's name, for the log
+	kind      events.Kind
+	handle    func(context.Context, events.Event) error
+}
+
+// eventSubscriptions returns the subscriptions of every extension of list
+// that implements events.Subscriber, in the list's order and each
+// extension's own. It asks each extension once and hands it the facade at
+// its place in cores, the slice extensionCores returns for the list. It
+// refuses, naming the extension and the kind: a kind that is not a webhook
+// kind and a subscription with no handler. It refuses a subscriber that has
+// no facade at its place, naming the extension.
+func eventSubscriptions(list []extension, cores []core.Core) ([]eventSubscription, error) {
+	var subscriptions []eventSubscription
+	for i, ext := range list {
+		subscriber, ok := ext.(events.Subscriber)
+		if !ok {
+			continue
+		}
+		if i >= len(cores) || cores[i] == nil {
+			return nil, fmt.Errorf("extension %q: subscriptions: there is no facade at its place in the list", ext.Name())
+		}
+		for _, subscription := range subscriber.Subscriptions(cores[i]) {
+			refuse := func(reason string) error {
+				return fmt.Errorf("extension %q: subscription to %q: %s", ext.Name(), subscription.Kind, reason)
+			}
+			switch {
+			case !domain.IsKnownWebhookEvent(domain.WebhookEvent(subscription.Kind)):
+				return nil, refuse("the kind is not a webhook kind")
+			case subscription.Handle == nil:
+				return nil, refuse("the subscription has no handler")
+			}
+			subscriptions = append(subscriptions, eventSubscription{
+				extension: ext.Name(),
+				kind:      subscription.Kind,
+				handle:    subscription.Handle,
+			})
+		}
+	}
+	return subscriptions, nil
+}
+
+// eventDispatcher calls the handlers of the extensions: a bounded queue and
+// one goroutine. The goroutine takes the events in the order they were
+// raised and calls, for each, the handlers subscribed to its kind in the
+// collected order. It is the only goroutine that calls a handler, so no two
+// handlers run at once.
+type eventDispatcher struct {
+	handlers map[events.Kind][]eventSubscription
+	queue    chan events.Event
+	// ctx is the context every handler is handed. It ends when the
+	// dispatcher is stopped.
+	ctx    context.Context
+	cancel context.CancelFunc
+	// done is closed when the goroutine has ended.
+	done     chan struct{}
+	stopOnce sync.Once
+}
+
+// startEventDispatcher starts the goroutine for subscriptions, which must
+// have passed eventSubscriptions.
+func startEventDispatcher(subscriptions []eventSubscription) *eventDispatcher {
+	ctx, cancel := context.WithCancel(context.Background())
+	d := &eventDispatcher{
+		handlers: make(map[events.Kind][]eventSubscription),
+		queue:    make(chan events.Event, extensionEventQueueLength),
+		ctx:      ctx,
+		cancel:   cancel,
+		done:     make(chan struct{}),
+	}
+	for _, subscription := range subscriptions {
+		d.handlers[subscription.kind] = append(d.handlers[subscription.kind], subscription)
+	}
+	go d.run()
+	return d
+}
+
+// raise hands the dispatcher one event and never blocks. An event of a kind
+// nobody subscribed to is not queued. When the queue is full the event is
+// dropped and a line is logged. After the stop an event is dropped with no
+// line: no goroutine is left to take it.
+func (d *eventDispatcher) raise(e events.Event) {
+	if len(d.handlers[e.Kind]) == 0 || d.ctx.Err() != nil {
+		return
+	}
+	select {
+	case d.queue <- e:
+	default:
+		log.Printf("Extension events: the queue of %d is full: %s of organisation %s is dropped",
+			cap(d.queue), e.Kind, e.OrganizationID)
+	}
+}
+
+// run is the dispatcher's goroutine. It ends when the dispatcher is stopped;
+// the events still in the queue then are not told.
+func (d *eventDispatcher) run() {
+	defer close(d.done)
+	for {
+		select {
+		case <-d.ctx.Done():
+			return
+		case e := <-d.queue:
+			for _, subscription := range d.handlers[e.Kind] {
+				// The stop may have come while the handler before ran.
+				if d.ctx.Err() != nil {
+					return
+				}
+				d.call(subscription, e)
+			}
+		}
+	}
+}
+
+// call calls one handler with a copy of the event's data of its own. The
+// handler's error and its panic are logged with the extension's name and the
+// kind, and reach nothing else.
+func (d *eventDispatcher) call(subscription eventSubscription, e events.Event) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			log.Printf("Extension events: extension %q: handler of %q panicked: %v", subscription.extension, subscription.kind, recovered)
+		}
+	}()
+	e.Data = application.CopyEventData(e.Data)
+	if err := subscription.handle(d.ctx, e); err != nil {
+		log.Printf("Extension events: extension %q: handler of %q failed: %v", subscription.extension, subscription.kind, err)
+	}
+}
+
+// stop ends the context of the handlers and the goroutine, and waits up to
+// timeout for the handler in hand. It returns whether the goroutine ended in
+// that time; it may be called more than once.
+func (d *eventDispatcher) stop(timeout time.Duration) bool {
+	d.stopOnce.Do(d.cancel)
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-d.done:
+		return true
+	case <-timer.C:
+		return false
+	}
+}
+
+// startExtensionEvents joins the events point for list: it collects the
+// subscriptions with cores, the facades extensionCores built for the list,
+// starts the dispatcher and sets it as the listener of webhooks. It returns
+// the stop, which waits up to extensionEventStopTimeout for the handler in
+// hand, and the startup error, which names the extension. With no
+// subscription it sets no listener, starts no goroutine and returns a stop
+// that does nothing; so it does on an error.
+func startExtensionEvents(list []extension, cores []core.Core, webhooks *application.WebhookService) (stop func(), err error) {
+	nothing := func() {}
+	subscriptions, err := eventSubscriptions(list, cores)
+	if err != nil {
+		return nothing, err
+	}
+	if len(subscriptions) == 0 {
+		return nothing, nil
+	}
+	if webhooks == nil {
+		return nothing, errors.New("extension events: there is no webhook service to listen to")
+	}
+	dispatcher := startEventDispatcher(subscriptions)
+	webhooks.SetEventListener(dispatcher.raise)
+	return func() {
+		if !dispatcher.stop(extensionEventStopTimeout) {
+			log.Printf("Extension events: a handler was still running %s after the stop", extensionEventStopTimeout)
+		}
+	}, nil
 }

@@ -6,13 +6,18 @@ package sample
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/opena2a-org/agent-identity-management/apps/backend/ext/health"
 )
 
 // Extension is the sample extension. Each point it takes part in adds its
-// methods in a file of that point's name.
-type Extension struct{}
+// methods in a file of that point's name. Its zero value is ready to use.
+type Extension struct {
+	// agentsCreated counts the agent.created events heard, for the events
+	// point.
+	agentsCreated atomic.Int64
+}
 
 // New returns the sample extension.
 func New() *Extension {
