@@ -5,6 +5,7 @@ AIM Client - Core SDK functionality for automatic identity verification
 import atexit
 import base64
 import functools
+import hashlib
 import json
 import sys
 import threading
@@ -5023,6 +5024,35 @@ def register_agent(
         # registers. With neither and no person present, it raises
         # ConfigurationError before any request.
 
+    **ENROL BY THE PLATFORM'S TOKEN** (a program that starts with no person present):
+        # AIM_ENROLL_URL=https://aim.example.com
+        # AIM_ENROLL_TOKEN_FILE=/var/run/secrets/tokens/aim
+        from aim_sdk import secure
+        agent = secure("report-runner", capabilities=["read:files"])
+        # When AIM_ENROLL_URL is set and not empty, there is no api_key, and
+        # this machine holds no credentials (no file of this agent, no stored
+        # sign-in), the call sends the token the platform signed in one
+        # POST /api/v1/workload/enroll to that address, with a new Ed25519
+        # public key and a proof that it holds the key. A workload enrolment
+        # rule stored on the server accepts the token, and the answer is a
+        # verified agent. The key stays in memory and nothing is written to
+        # disk: each start enrols again, with a new token.
+        #
+        # The token is read from exactly one of AIM_ENROLL_TOKEN (the text)
+        # and AIM_ENROLL_TOKEN_FILE (a path), never from an argument. The
+        # audience the proof names is AIM_ENROLL_AUDIENCE, or the token's
+        # `aud` when that is one string. The address is https, or http to
+        # this machine only. The route reads name, display_name, description,
+        # agent_type and capabilities; a warning names any other argument
+        # given, and any capability the rule dropped.
+        #
+        # A refusal raises AuthenticationError with the server's reason code,
+        # and every other failure ConfigurationError. The token is sent once:
+        # after a failure the call tries no other way. A stored credential
+        # wins: with the agent's file, a stored sign-in or an api_key the
+        # variables are not read. AIM_ENROLL_URL comes before the device
+        # sign-in, also with a person present.
+
     Args:
         name: Agent name (unique identifier)
         aim_url: AIM server URL (auto-detected from SDK credentials if available;
@@ -5131,7 +5161,8 @@ def register_agent(
 
     Raises:
         ConfigurationError: If registration fails or required credentials missing
-        AuthenticationError: If authentication fails
+        AuthenticationError: If authentication fails, or the server refuses an
+            enrolment by the platform's token (the text holds the reason code)
     """
     if organization_domain is not None:
         warnings.warn(
@@ -5317,7 +5348,33 @@ def register_agent(
     # 2. Detect authentication mode (SDK vs Manual)
     sdk_creds = load_sdk_credentials()
 
-    if not sdk_creds and not api_key and _a_person_can_approve_a_sign_in():
+    # Enrolment by the platform's token is taken only on its own signal:
+    # AIM_ENROLL_URL set and not empty, with no api_key and no stored sign-in
+    # (step 1 has returned or raised when the agent's own credentials exist).
+    # aim_url alone never starts one. The address, the token and the audience
+    # are checked here, before any request, and from here on the call tries no
+    # other way: no device sign-in, no saved file.
+    enrolment = None
+    enrolment_unread: List[str] = []
+    if not sdk_creds and not api_key and _os.environ.get(_ENROLL_URL_ENV):
+        enrolment = _enrolment_settings(aim_url)
+        aim_url = enrolment["address"]
+        # The arguments the route does not read and the caller gave.
+        enrolment_unread = [
+            argument for argument, given in (
+                ("tags", tags),
+                ("metadata", metadata),
+                ("repository_url", repository_url),
+                ("documentation_url", documentation_url),
+                ("mcp_servers", mcp_servers),
+                ("talks_to", talks_to),
+                ("auto_detect_mcp", auto_detect_mcp),
+                ("version", version != "1.0.0"),
+                ("sdk_token_id", sdk_token_id),
+            ) if given
+        ]
+
+    if enrolment is None and not sdk_creds and not api_key and _a_person_can_approve_a_sign_in():
         # No SDK credentials and no api_key, and a person at a terminal or in
         # a notebook: sign this machine in now with the device grant `aim-sdk
         # login` uses, then register in OAuth mode with what it stored. Stored
@@ -5325,8 +5382,11 @@ def register_agent(
         from .cli import DEFAULT_AIM_URL, sign_in_inline
         sdk_creds = sign_in_inline(aim_url or DEFAULT_AIM_URL, agent_name=name)
 
+    if enrolment is not None:
+        # ENROLMENT MODE: the platform's token, sent once in step 5
+        auth_mode = "enrolment"
     # Force API key mode if sdk_token_id is explicitly set to None
-    if sdk_token_id is None and api_key:
+    elif sdk_token_id is None and api_key:
         # FORCE API KEY MODE: Skip SDK credentials check
         auth_mode = "api_key"
         if not aim_url:
@@ -5430,7 +5490,8 @@ def register_agent(
 
         # Auto-detect MCP servers only if explicitly opted-in via auto_detect_mcp=True
         # This requires explicit consent to scan user's Claude config files for privacy
-        if auto_detect_mcp and not mcp_servers:
+        # (not in enrolment mode: its route reads no MCP server)
+        if auto_detect_mcp and not mcp_servers and enrolment is None:
             from .detection import auto_detect_mcps
 
             mcp_detections = auto_detect_mcps()
@@ -5467,7 +5528,7 @@ def register_agent(
     # URL is NOT accepted - SDK derives it from Claude Desktop config
     mcp_server_names = []
     mcp_full_definitions = []  # Store definitions for post-registration MCP creation
-    if mcp_servers:
+    if mcp_servers and enrolment is None:
         for mcp in mcp_servers:
             if isinstance(mcp, str):
                 # Simple string name
@@ -5509,7 +5570,19 @@ def register_agent(
 
     # 5. Register agent (mode-specific endpoint)
     try:
-        if auth_mode == "oauth":
+        if enrolment is not None:
+            # Enrolment Mode: one POST with the platform's token; the key
+            # stays in memory and nothing is saved
+            client = _register_via_enrolment(
+                name=name,
+                enrolment=enrolment,
+                display_name=display_name,
+                description=description,
+                agent_type=agent_type,
+                capabilities=capabilities,
+                unread_arguments=enrolment_unread
+            )
+        elif auth_mode == "oauth":
             # OAuth Mode: Use authenticated endpoint with OAuth token
             client = _register_via_oauth(
                 name=name,
@@ -6025,6 +6098,397 @@ def _register_via_api_key(
 
     # Show beautiful registration success message
     _print_registration_success(name, credentials, registration_data.get("capabilities"), mcp_server_names)
+    return client
+
+
+# =============================================================================
+# ENROLMENT BY THE PLATFORM'S TOKEN (POST /api/v1/workload/enroll)
+# =============================================================================
+# A program that starts with no person present sends the token its platform
+# signed, a new Ed25519 public key and a proof that it holds the key; a
+# workload enrolment rule stored on the server accepts the token, and the
+# answer is a verified agent. Nothing here writes a file: the key lives in the
+# client secure() returns. The token is read from the environment only, is
+# sent in one request, and is in no message, output line or log entry.
+_ENROLL_URL_ENV = "AIM_ENROLL_URL"
+_ENROLL_TOKEN_ENV = "AIM_ENROLL_TOKEN"
+_ENROLL_TOKEN_FILE_ENV = "AIM_ENROLL_TOKEN_FILE"
+_ENROLL_AUDIENCE_ENV = "AIM_ENROLL_AUDIENCE"
+_ENROLL_PROOF_CONTEXT = "aim-workload-enrollment-v1\n"
+# The server refuses a token over 16 KiB (reason token_invalid).
+_ENROLL_TOKEN_MAX_BYTES = 16 * 1024
+_ENROLL_MODE = "workload_enrollment"
+# Why secure() took this way, said in every error of it: a developer who
+# exported the variable in a shell reads here how to get the sign-in back.
+_ENROLL_WHY = (
+    f"secure() enrols by the platform's token because {_ENROLL_URL_ENV} is set and this "
+    f"machine holds no credentials; it tries no other way. Unset {_ENROLL_URL_ENV} to sign "
+    f"in as a person or to use an api_key."
+)
+# What each reason code of a 403 means (docs/API.md, POST /api/v1/workload/enroll).
+_ENROLL_REFUSALS = {
+    "token_invalid": "the token is over 16 KiB, is not a signed token of three parts, or lacks iss, sub or exp",
+    "no_rule": "no enabled workload enrolment rule on the server names the token's issuer",
+    "signature": "the token is not signed by a key of the rule's key set",
+    "audience": "the token's aud does not hold the server's audience (its WORKLOAD_ENROLL_AUDIENCE)",
+    "expired": "the token's exp has passed",
+    "not_yet_valid": "the token's iat or nbf is in the future",
+    "tenant": "the rule's tenant claim is absent from the token or has another value",
+    "claims": "a claim the rule matches is absent from the token or not equal",
+    "ambiguous_rule": "more than one rule accepts the token",
+    "proof": (
+        "the proof does not verify: the audience it names, from "
+        f"{_ENROLL_AUDIENCE_ENV} or the token's aud, is not the server's WORKLOAD_ENROLL_AUDIENCE"
+    ),
+    "name_taken": "an agent of that name exists in the organisation and this rule and this subject did not make it",
+    "agent_not_active": "the agent this rule and this subject made is revoked or suspended",
+    "replayed": "the token has enrolled before; each start needs a new token",
+}
+_ENROLL_REASON_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_ENROLL_STATUS_PATTERN = re.compile(r"[a-z][a-z_-]{0,31}")
+_ENROLL_NOT_SHOWN = re.compile(r"[^A-Za-z0-9 _.:*/@+=,-]")
+
+
+def _enrolment_refused(problem: str) -> ConfigurationError:
+    """The ConfigurationError of a check that fails before any request."""
+    return ConfigurationError(f"{problem}\n{_ENROLL_WHY}")
+
+
+def _enrolment_address(aim_url: Optional[str]) -> str:
+    """
+    The enrolment address AIM_ENROLL_URL holds, without a trailing "/". It
+    passes the checks aim_url passes (no user name or password, no query
+    string, no fragment, an http or https URL with a host) and the cleartext
+    rule: https, or http to this machine only. An aim_url argument that names
+    another server is refused. No message repeats the address.
+    """
+    from urllib.parse import urlsplit
+
+    from .cli import LOOPBACK_HOSTS
+    from .credentials import server_address_part_refusal
+
+    address = (_os.environ.get(_ENROLL_URL_ENV) or "").strip()
+    part = server_address_part_refusal(address)
+    if part:
+        raise _enrolment_refused(
+            f"{_ENROLL_URL_ENV} {part}; set it to the server's address alone, e.g. https://aim.example.com."
+        )
+    if "\\" in address or re.search(r"[\s\x00-\x1f\x7f-\x9f]", address):
+        raise _enrolment_refused(
+            f"{_ENROLL_URL_ENV} has a backslash, white space or a control character; set it to "
+            f"the server's address alone, e.g. https://aim.example.com."
+        )
+    try:
+        parts = urlsplit(address)
+        scheme, host = parts.scheme, parts.hostname
+        parts.port  # a port that is not a number raises here, not in the request
+    except ValueError:
+        scheme, host = "", None
+    if scheme not in ("http", "https") or not host:
+        raise _enrolment_refused(
+            f"{_ENROLL_URL_ENV} must be an http or https URL with a host, e.g. https://aim.example.com."
+        )
+    if scheme == "http" and host not in LOOPBACK_HOSTS:
+        raise _enrolment_refused(
+            f"{_ENROLL_URL_ENV} is an http: address of a host that is not this machine (localhost, "
+            f"127.0.0.1 or [::1]), so the platform's token is not sent to it. Set it to the "
+            f"server's https address."
+        )
+    address = address.rstrip("/")
+    if aim_url and aim_url.strip().rstrip("/") != address:
+        raise _enrolment_refused(
+            f"aim_url names another server than {_ENROLL_URL_ENV}, so the platform's token is "
+            f"not sent. Pass no aim_url, or the address {_ENROLL_URL_ENV} holds."
+        )
+    return address
+
+
+def _enrolment_token() -> str:
+    """
+    The platform's token, from exactly one of AIM_ENROLL_TOKEN (the text) and
+    AIM_ENROLL_TOKEN_FILE (a path, read as text, outer white space dropped).
+    Neither, both, empty or over 16 KiB is refused, and no message repeats the
+    token or the path.
+    """
+    text = _os.environ.get(_ENROLL_TOKEN_ENV) or ""
+    path = _os.environ.get(_ENROLL_TOKEN_FILE_ENV) or ""
+    one_of = f"exactly one of {_ENROLL_TOKEN_ENV} (the token) and {_ENROLL_TOKEN_FILE_ENV} (a file that holds it)"
+    if text and path:
+        raise _enrolment_refused(
+            f"{_ENROLL_TOKEN_ENV} and {_ENROLL_TOKEN_FILE_ENV} are both set; set {one_of}."
+        )
+    if not text and not path:
+        raise _enrolment_refused(
+            f"Neither {_ENROLL_TOKEN_ENV} nor {_ENROLL_TOKEN_FILE_ENV} is set; set {one_of}."
+        )
+    source = _ENROLL_TOKEN_ENV
+    too_long = (
+        f"The token of {_ENROLL_TOKEN_FILE_ENV if path else _ENROLL_TOKEN_ENV} is over 16 KiB, "
+        f"which the server refuses."
+    )
+    if path:
+        source = f"The file {_ENROLL_TOKEN_FILE_ENV} names"
+        try:
+            with open(path, "rb") as handle:
+                raw = handle.read(2 * _ENROLL_TOKEN_MAX_BYTES + 1)
+        except OSError as e:
+            raise _enrolment_refused(f"{source} cannot be read ({type(e).__name__}).") from None
+        if len(raw) > 2 * _ENROLL_TOKEN_MAX_BYTES:
+            raise _enrolment_refused(too_long)
+        try:
+            text = raw.decode("utf-8").strip()
+        except UnicodeDecodeError:
+            raise _enrolment_refused(f"{source} does not hold text.") from None
+    if not text.strip():
+        raise _enrolment_refused(f"{source} is empty; it must hold the token the platform signed.")
+    try:
+        size = len(text.encode("utf-8"))
+    except UnicodeEncodeError:
+        raise _enrolment_refused(f"{source} does not hold text.") from None
+    if size > _ENROLL_TOKEN_MAX_BYTES:
+        raise _enrolment_refused(too_long)
+    return text
+
+
+def _enrolment_audience(token: str) -> str:
+    """
+    The audience the proof names: AIM_ENROLL_AUDIENCE when set, otherwise the
+    token's `aud` when that is one string. The claim is read from the token's
+    middle part without checking the signature: decoding is not checking, and
+    the server checks. A list, or no `aud`, needs the variable.
+    """
+    audience = (_os.environ.get(_ENROLL_AUDIENCE_ENV) or "").strip()
+    if audience:
+        return audience
+    claimed = None
+    segments = token.split(".")
+    if len(segments) == 3:
+        middle = segments[1]
+        try:
+            claims = json.loads(base64.urlsafe_b64decode(middle + "=" * (-len(middle) % 4)))
+        except Exception:
+            claims = None
+        if isinstance(claims, dict):
+            claimed = claims.get("aud")
+    if isinstance(claimed, str) and claimed.strip():
+        return claimed
+    raise _enrolment_refused(
+        f"{_ENROLL_AUDIENCE_ENV} is not set and the token's aud is not one string (it is a "
+        f"list or absent, or the token is not a signed token of three parts). Set "
+        f"{_ENROLL_AUDIENCE_ENV} to the server's enrolment audience, its WORKLOAD_ENROLL_AUDIENCE."
+    )
+
+
+def _enrolment_settings(aim_url: Optional[str]) -> Dict[str, str]:
+    """
+    The address, the token and the audience of an enrolment, each checked
+    before any request. A failure is a ConfigurationError that names the
+    variable and never repeats a token.
+    """
+    address = _enrolment_address(aim_url)
+    token = _enrolment_token()
+    return {"address": address, "token": token, "audience": _enrolment_audience(token)}
+
+
+def _enrolment_shown(value: Any, max_chars: int = 128) -> str:
+    """Server text as part of one output line: a short run of plain characters."""
+    text = _ENROLL_NOT_SHOWN.sub("?", str(value))
+    return text if len(text) <= max_chars else text[:max_chars] + "..."
+
+
+def _enrolment_error_text(value: Any, token: str) -> Optional[str]:
+    """The server's `error` text for a message: one line, cut, and never the token."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    from .cli import _terminal_line
+
+    return _terminal_line(value.replace(token, "[the token]"), max_chars=200)
+
+
+def _raise_enrolment_failure(status: int, answer: Dict[str, Any], name: str, address: str, token: str):
+    """
+    Turn any answer but a 200 with an agentId into a typed error: 403 is an
+    AuthenticationError with the server's reason code, every other answer a
+    ConfigurationError. The token is in no message and no log entry.
+    """
+    reason = answer.get("reason")
+    if not (isinstance(reason, str) and _ENROLL_REASON_PATTERN.fullmatch(reason)):
+        reason = None
+    error_text = _enrolment_error_text(answer.get("error"), token)
+    said = f": {error_text}" if error_text else " with no error text"
+    sent_once = "The token was sent once and is not sent again."
+
+    if status == 403:
+        meaning = _ENROLL_REFUSALS.get(reason)
+        message = (
+            f"Enrolment refused by the AIM server at {address} (HTTP 403), reason "
+            f"{reason or 'not given'}{': ' + meaning if meaning else ''}."
+        )
+    elif status == 503:
+        if reason == "not_configured":
+            message = (
+                f"The AIM server at {address} has no enrolment audience (its "
+                f"WORKLOAD_ENROLL_AUDIENCE is not set), so it enrols no workload (HTTP 503, "
+                f"reason not_configured)."
+            )
+        else:
+            message = (
+                f"The AIM server at {address} answered HTTP 503 to the enrolment{said}. A "
+                f"server answers 503 when it has no enrolment audience (its "
+                f"WORKLOAD_ENROLL_AUDIENCE is not set)."
+            )
+    elif status == 200:
+        message = (
+            f"Enrolment failed: the AIM server at {address} answered HTTP 200 without an "
+            f"agentId{said if error_text else ''}, so no agent is known."
+        )
+    else:
+        message = f"Enrolment failed: the AIM server at {address} answered HTTP {status}{said}."
+
+    security_logger.log_agent_event(
+        AgentEventType.AGENT_REGISTRATION_FAILED,
+        agent_name=name,
+        error=message,
+        details={
+            "registration_mode": _ENROLL_MODE,
+            "http_status": status,
+            "reason": reason,
+        }
+    )
+    message = f"{message}\n{sent_once} {_ENROLL_WHY}"
+    if status == 403:
+        raise AuthenticationError(message)
+    raise ConfigurationError(message)
+
+
+def _register_via_enrolment(
+    name: str,
+    enrolment: Dict[str, str],
+    display_name: Optional[str],
+    description: Optional[str],
+    agent_type: str,
+    capabilities: Optional[list],
+    unread_arguments: List[str]
+) -> AIMClient:
+    """Enrol the agent by the token its platform signed (enrolment mode).
+
+    Sends one ``POST /api/v1/workload/enroll`` with no ``Authorization`` and
+    no ``X-API-Key`` header: the evidence is the token, which a stored rule
+    accepts, and the proof, the signature by the new key over
+    ``"aim-workload-enrollment-v1\\n" + audience + "\\n" + tokenHash + "\\n" + publicKey``.
+    The request is never sent twice, and a redirect is not followed: a token
+    enrols once, and a second send after an unknown outcome is answered as
+    replayed. The Ed25519 key pair is made here, as the API key mode makes
+    it, and lives only in the client this returns. Nothing is saved.
+    """
+    aim_url, token, audience = enrolment["address"], enrolment["token"], enrolment["audience"]
+
+    signing_key = SigningKey.generate()
+    private_key_bytes = bytes(signing_key) + bytes(signing_key.verify_key)
+    private_key_b64 = base64.b64encode(private_key_bytes).decode('utf-8')
+    public_key_b64 = base64.b64encode(bytes(signing_key.verify_key)).decode('utf-8')
+
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    proof_message = f"{_ENROLL_PROOF_CONTEXT}{audience}\n{token_hash}\n{public_key_b64}".encode("utf-8")
+    proof_b64 = base64.b64encode(signing_key.sign(proof_message).signature).decode('utf-8')
+
+    asked = list(capabilities) if capabilities else []
+    body: Dict[str, Any] = {
+        "token": token,
+        "publicKey": public_key_b64,
+        "proof": proof_b64,
+        "name": name,
+        "displayName": display_name or name,
+    }
+    if description:
+        body["description"] = description
+    body["agentType"] = agent_type
+    body["capabilities"] = asked
+
+    url = f"{aim_url.rstrip('/')}/api/v1/workload/enroll"
+
+    try:
+        response = requests.post(
+            url,
+            json=body,
+            headers={
+                "Content-Type": "application/json",
+                "User-Agent": f"AIM-Python-SDK/{__version__}",
+            },
+            timeout=30,
+            # The token goes to the enrolment address only, once.
+            allow_redirects=False,
+            # An auth callable that adds nothing: with none given, requests
+            # looks the host up in ~/.netrc and sends an Authorization header.
+            auth=lambda prepared: prepared,
+        )
+    except requests.RequestException as e:
+        problem = f"Could not connect to the AIM server at {aim_url} ({type(e).__name__})."
+        security_logger.log_agent_event(
+            AgentEventType.AGENT_REGISTRATION_FAILED,
+            agent_name=name,
+            error=problem,
+            details={"registration_mode": _ENROLL_MODE, "http_status": None, "reason": None}
+        )
+        # `from None`: the chain beneath adds host and port noise and no remedy.
+        raise ConfigurationError(
+            f"{problem} Check that {_ENROLL_URL_ENV} is the server's address and that an AIM "
+            f"server is listening there.\n"
+            f"The enrolment was sent at most once and is not sent again: if the server read "
+            f"it, the token is spent, and the next start needs a new one. {_ENROLL_WHY}"
+        ) from None
+
+    try:
+        answer = response.json()
+    except Exception:
+        answer = None
+    if not isinstance(answer, dict):
+        answer = {}
+    agent_id = answer.get("agentId")
+    if response.status_code != 200 or not isinstance(agent_id, str) or not agent_id.strip():
+        _raise_enrolment_failure(response.status_code, answer, name, aim_url, token)
+
+    client = AIMClient(
+        agent_id=agent_id,
+        public_key=public_key_b64,
+        private_key=private_key_b64,
+        aim_url=aim_url
+    )
+
+    status = answer.get("status")
+    if not (isinstance(status, str) and _ENROLL_STATUS_PATTERN.fullmatch(status)):
+        status = "unknown"
+    dropped = answer.get("droppedCapabilities")
+    dropped = [c for c in dropped if isinstance(c, str)] if isinstance(dropped, list) else []
+
+    security_logger.log_agent_event(
+        AgentEventType.AGENT_REGISTERED,
+        agent_id=agent_id,
+        agent_name=name,
+        details={
+            "registration_mode": _ENROLL_MODE,
+            "agent_type": agent_type,
+            "status": status,
+            "capabilities_count": len(asked),
+            "dropped_capabilities_count": len(dropped),
+            "credentials_saved": False
+        }
+    )
+
+    console.info(
+        f"Agent '{_enrolment_shown(name)}' enrolled by the platform's token: {_enrolment_shown(agent_id)}, "
+        f"status {status}. Its key is in memory only; nothing was saved."
+    )
+    if dropped:
+        console.warning(
+            f"The enrolment rule does not list these capabilities, so the agent does not hold "
+            f"them: {', '.join(_enrolment_shown(c) for c in dropped)}"
+        )
+    if unread_arguments:
+        console.warning(
+            f"Enrolment by the platform's token reads none of these arguments, so they were "
+            f"not applied: {', '.join(unread_arguments)}"
+        )
     return client
 
 

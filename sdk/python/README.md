@@ -468,6 +468,78 @@ client = AIMClient(
 def get_customer(customer_id): ...
 ```
 
+## Enrolment with no person present
+
+A program that starts with no person present (a job, a container, a service) gets its identity
+in one call from a token its platform signed. This is in a source build of this repository and
+not in 2.0.3, the published version. It needs a server that has the route
+`POST /api/v1/workload/enroll`, has `WORKLOAD_ENROLL_AUDIENCE` set, and stores a workload
+enrolment rule that accepts the platform's tokens; see the
+[route](https://github.com/opena2a-org/agent-identity-management/blob/main/docs/API.md#post-apiv1workloadenroll)
+and the [rule](https://github.com/opena2a-org/agent-identity-management/blob/main/docs/DEPLOYMENT.md#workload-enrolment-rule).
+
+```bash
+export AIM_ENROLL_URL=https://aim.example.com
+export AIM_ENROLL_TOKEN_FILE=/var/run/secrets/tokens/aim
+```
+
+```python
+from aim_sdk import secure
+
+agent = secure("report-runner", capabilities=["read:files"])
+```
+
+| Variable | What it holds |
+|----------|---------------|
+| `AIM_ENROLL_URL` | The server's address. Setting it is the signal to enrol. It is https, or http to this machine only (`localhost`, `127.0.0.1`, `[::1]`), with no user name, query string or fragment. |
+| `AIM_ENROLL_TOKEN` | The token the platform signed, as text. |
+| `AIM_ENROLL_TOKEN_FILE` | The path of a file that holds the token. It is read as text and the white space around it is dropped. Set exactly one of this and `AIM_ENROLL_TOKEN`. |
+| `AIM_ENROLL_AUDIENCE` | The server's `WORKLOAD_ENROLL_AUDIENCE`. Optional when the token's `aud` is one string, which is then used. Needed when `aud` is a list. |
+
+`secure()` enrols when `AIM_ENROLL_URL` is set and not empty, no `api_key` is passed, and the
+machine holds no credentials: no file of this agent and no stored sign-in. It then sends one
+`POST /api/v1/workload/enroll` to that address with the token, a new Ed25519 public key and a
+proof that it holds the key, and with no `Authorization` and no `X-API-Key` header. The answer
+is a verified agent, and `secure()` returns its client.
+
+- **Nothing is written.** The key lives in the returned client, in memory. No credential file
+  is saved, and the token and the key are in no output line and no line of the security log.
+- **Each start enrols again, with a new token.** A token enrols once. By the server's rule a
+  later enrolment of the same token subject and the same name is the same agent with a new
+  key. Two runs of one job that enrol at the same moment replace each other's key: the key of
+  the enrolment the server handled last stays.
+- **The token is sent once.** No answer is retried and no redirect is followed. After a
+  transport failure the outcome is unknown, and a second send of the same token would be
+  answered as `replayed`.
+- **A failure is an error, never another way in.** A `403` raises `AuthenticationError` with
+  the server's reason code (`audience`, `no_rule`, `replayed` and the others of the API
+  reference). A `503` raises `ConfigurationError` that says the server has no enrolment
+  audience. Every other answer, a check that fails before the request and a transport failure
+  raise `ConfigurationError`. After a failure the call starts no device sign-in and saves no
+  file.
+- **A stored credential wins.** With the agent's own file, a stored sign-in of the machine or
+  an `api_key`, `secure()` does what it does without the variables and reads none of them. A
+  machine that holds an old sign-in therefore never enrols: remove it with `aim-sdk logout`.
+  `force_new=True` skips only the agent's file.
+- **`AIM_ENROLL_URL` is the only signal.** `aim_url` alone never starts an enrolment, and
+  neither does a token variable alone. An `aim_url` that names another server than
+  `AIM_ENROLL_URL` is refused before any request.
+- **Enrolment comes before the device sign-in**, also with a person at a terminal. A developer
+  who exported `AIM_ENROLL_URL` in a shell gets the enrolment and its errors, and each error
+  says to unset the variable to sign in as a person.
+- **The token is never an argument**, so it is not written in source. It is read from the
+  environment or from the file only.
+- **The audience is read from the token, not checked.** The proof names the audience, and the
+  server's audience can differ from the address a workload reaches it by. Without
+  `AIM_ENROLL_AUDIENCE` the SDK decodes the token's `aud` and checks no signature; the server
+  checks the token.
+
+The route reads `name`, `display_name`, `description`, `agent_type` and `capabilities`. One
+warning names each other argument that was given and not applied (`tags`, `metadata`,
+`repository_url`, `documentation_url`, `mcp_servers`, `talks_to`, `auto_detect_mcp`, a
+`version` other than the default, `sdk_token_id`). One warning names each capability the rule
+did not grant.
+
 ## Examples
 
 Working examples in [`examples/`](https://github.com/opena2a-org/agent-identity-management/tree/main/sdk/python/examples):
