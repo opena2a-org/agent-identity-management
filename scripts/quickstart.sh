@@ -52,6 +52,9 @@ done
 docker info >/dev/null 2>&1 || error "Docker daemon is not running"
 
 # --- Setup directory ---
+# first_install is yes only in a run that sets up the directory. It is set
+# here, so a variable of the caller's environment cannot say so.
+first_install=no
 if [ -d "$INSTALL_DIR" ] && [ -f "$INSTALL_DIR/docker-compose.quickstart.yml" ]; then
   info "Existing installation found in ./$INSTALL_DIR"
   info "Starting services..."
@@ -93,6 +96,7 @@ else
   fi
 
   info "Setting up AIM in ./$INSTALL_DIR"
+  first_install=yes
   mkdir -p "$INSTALL_DIR"
   cd "$INSTALL_DIR"
 
@@ -132,20 +136,24 @@ frontend_port="${AIM_FRONTEND_PORT:-$(dotenv_value AIM_FRONTEND_PORT .env)}"
 frontend_port="${frontend_port:-3000}"
 
 # --- Wait for backend health ---
+# A first install waits twice: after its first start, and after the start that
+# gives the server the demo enrolment rule.
+wait_for_backend() {
+  local retries=0 max_retries=30
+  until curl -sf "http://localhost:$backend_port/health" >/dev/null 2>&1; do
+    retries=$((retries + 1))
+    if [ "$retries" -ge "$max_retries" ]; then
+      printf '\033[1;31m[AIM]\033[0m %s\n' "Backend did not become healthy. Check logs: docker compose -f docker-compose.quickstart.yml logs backend" >&2
+      printf '      %s\n' \
+        'If the log shows "password authentication failed", the database volume was created' \
+        'by an earlier install with a different POSTGRES_PASSWORD. List volumes: docker volume ls' >&2
+      exit 1
+    fi
+    sleep 2
+  done
+}
 info "Waiting for backend to be ready..."
-retries=0
-max_retries=30
-until curl -sf "http://localhost:$backend_port/health" >/dev/null 2>&1; do
-  retries=$((retries + 1))
-  if [ "$retries" -ge "$max_retries" ]; then
-    printf '\033[1;31m[AIM]\033[0m %s\n' "Backend did not become healthy. Check logs: docker compose -f docker-compose.quickstart.yml logs backend" >&2
-    printf '      %s\n' \
-      'If the log shows "password authentication failed", the database volume was created' \
-      'by an earlier install with a different POSTGRES_PASSWORD. List volumes: docker volume ls' >&2
-    exit 1
-  fi
-  sleep 2
-done
+wait_for_backend
 
 # --- The first administrator ---
 # The backend runs the ADMIN_PASSWORD seed at each start, before it answers
@@ -171,6 +179,133 @@ case "$seed_line" in
     exit 1 ;;
 esac
 
+# --- Enrol one demo agent (a first install only) ---
+# The server can verify an agent with no person present: a workload sends a
+# token its platform signed to POST /api/v1/workload/enroll, and a stored rule
+# accepts it. A first install shows that once, through the real route.
+# aim-enroll-demo, inside the backend container, makes a key pair for this
+# install alone. Its public key set goes to .env as the rule the server writes
+# at its next start; its private key stays in a variable of this script, is
+# piped once to the program that signs one token with it, and is then dropped.
+# It is never a file, an argument or a line of .env, and it is never printed,
+# so after this run nothing can enrol through the rule.
+#
+# The demo never fails the install. An image from before the program leaves it
+# out with one line. Any other step that fails prints one line that begins
+# "Demo enrolment did not complete:", and the run goes on to the read-back.
+# Only the health wait after the second start can stop the run, as the first
+# one can. A run over an existing install enrols nothing and writes nothing.
+demo_issuer="https://quickstart-demo.invalid"
+demo_tenant_claim="tenant"
+demo_tenant_value="quickstart-demo"
+demo_line=""
+
+# demo_incomplete WHAT ENV_WRITTEN [FILE]: the one line of a demo enrolment
+# that did not complete. FILE holds the program's standard error.
+demo_incomplete() {
+  local words="" line
+  if [ -n "${3:-}" ] && [ -f "$3" ]; then
+    words=$(sed '/^[[:space:]]*$/d' "$3" | tail -n 3 | tr '\n' ' ' | sed 's/[[:space:]]*$//') || true
+  fi
+  line="Demo enrolment did not complete: $1."
+  if [ -n "$words" ]; then
+    line="$line It said: $words"
+  fi
+  line="$line Log of the stack: cd $INSTALL_DIR && docker compose -f docker-compose.quickstart.yml logs"
+  if [ "$2" = yes ]; then
+    line="$line The WORKLOAD_ENROLL lines are in $INSTALL_DIR/.env: to turn the demo rule off, remove them and run cd $INSTALL_DIR && docker compose -f docker-compose.quickstart.yml up -d"
+  fi
+  printf '\033[1;33m[AIM]\033[0m %s\n' "$line" >&2
+}
+
+enrol_demo_agent() {
+  local rc=0 demo_err demo_keys demo_jwks demo_private demo_out
+
+  # a. Does this image have the program?
+  docker compose -f docker-compose.quickstart.yml exec -T backend sh -c 'test -x ./aim-enroll-demo' </dev/null >/dev/null 2>&1 || rc=$?
+  if [ "$rc" -eq 1 ]; then
+    info "This backend image has no aim-enroll-demo: the demo enrolment is left out. Pull the current image to see it."
+    return 0
+  fi
+  if [ "$rc" -ne 0 ]; then
+    demo_incomplete "the backend container could not be asked for aim-enroll-demo (exit $rc)" no
+    return 0
+  fi
+
+  # b. A key pair for this install: line 1 is the public key set, the rest is
+  #    the private key.
+  demo_err=$(mktemp) || { demo_incomplete "no temporary file could be made" no; return 0; }
+  demo_keys=$(docker compose -f docker-compose.quickstart.yml exec -T backend ./aim-enroll-demo keys </dev/null 2>"$demo_err") || rc=$?
+  demo_jwks=${demo_keys%%$'\n'*}
+  demo_private=""
+  case "$demo_keys" in
+    *$'\n'*) demo_private=${demo_keys#*$'\n'} ;;
+  esac
+  unset demo_keys
+  case "$demo_jwks" in
+    '{"keys":['*) ;;
+    *) demo_jwks="" ;;
+  esac
+  case "$demo_jwks" in
+    *"'"*) demo_jwks="" ;;
+  esac
+  if [ "$rc" -ne 0 ] || [ -z "$demo_jwks" ] || [ -z "$demo_private" ]; then
+    unset demo_private
+    demo_incomplete "aim-enroll-demo keys gave no key set and private key (exit $rc)" no "$demo_err"
+    rm -f "$demo_err"
+    return 0
+  fi
+
+  # c. The rule, for the server to write at its next start. The audience is
+  #    this install's API address. No capability is granted.
+  {
+    printf 'WORKLOAD_ENROLL_AUDIENCE=http://localhost:%s\n' "$backend_port"
+    printf 'WORKLOAD_ENROLL_RULE_ISSUER=%s\n' "$demo_issuer"
+    printf 'WORKLOAD_ENROLL_RULE_TENANT_CLAIM=%s\n' "$demo_tenant_claim"
+    printf 'WORKLOAD_ENROLL_RULE_TENANT_VALUE=%s\n' "$demo_tenant_value"
+    printf "WORKLOAD_ENROLL_RULE_JWKS='%s'\n" "$demo_jwks"
+  } >> .env || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    unset demo_private
+    rm -f "$demo_err"
+    demo_incomplete "the rule could not be written to $INSTALL_DIR/.env" yes
+    return 0
+  fi
+
+  # d. Start again, so the server reads the rule, and wait for it again.
+  info "Starting the backend again with the demo enrolment rule..."
+  docker compose -f docker-compose.quickstart.yml up -d || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    unset demo_private
+    rm -f "$demo_err"
+    demo_incomplete "the second start failed (exit $rc), see its output above" yes
+    wait_for_backend
+    return 0
+  fi
+  wait_for_backend
+
+  # e. Enrol: the private key goes to the program on standard input, once.
+  demo_out=$(set +o pipefail
+    printf '%s\n' "$demo_private" | docker compose -f docker-compose.quickstart.yml exec -T backend ./aim-enroll-demo enrol \
+      -audience "http://localhost:$backend_port" -issuer "$demo_issuer" \
+      -tenant-claim "$demo_tenant_claim" -tenant-value "$demo_tenant_value" \
+      "http://localhost:$issuer_port" 2>"$demo_err") || rc=$?
+  unset demo_private
+  demo_line=$(printf '%s\n' "$demo_out" | grep -E '^Demo agent enrolled at .*, status [^ ]+\.$' | tail -n 1) || true
+  if [ "$rc" -ne 0 ] || [ -z "$demo_line" ]; then
+    demo_line=""
+    demo_incomplete "aim-enroll-demo enrol did not enrol the demo agent (exit $rc)" yes "$demo_err"
+  fi
+  rm -f "$demo_err"
+}
+
+# The port the server listens on inside the backend container (the container
+# side of the backend's port in docker-compose.quickstart.yml).
+issuer_port=8080
+if [ "$first_install" = yes ]; then
+  enrol_demo_agent
+fi
+
 # --- Read back what the issuer publishes ---
 # aim-issuer-check runs inside the backend container, against the server just
 # started, at the port the server listens on there (the container side of the
@@ -179,7 +314,6 @@ esac
 # document names, and checks the list's signature with the code the server's
 # own list client uses. The "Issuer ready" line printed at the end is that
 # program's line: it is printed only from this read-back.
-issuer_port=8080
 info "Reading back the issuer's discovery document and signed revocation list..."
 issuer_err=$(mktemp)
 issuer_rc=0
@@ -213,6 +347,11 @@ printf '\n'
 printf '  Stop:       cd %s && docker compose -f docker-compose.quickstart.yml stop\n' "$INSTALL_DIR"
 printf '  Logs:       cd %s && docker compose -f docker-compose.quickstart.yml logs -f\n' "$INSTALL_DIR"
 printf '\n'
+if [ -n "$demo_line" ]; then
+  info "$demo_line"
+  printf '      %s\n' "This agent was enrolled by a demo rule made for this install. The rule's signing key and the agent's key were not kept, so nothing else can enrol through it. To turn it off, remove the WORKLOAD_ENROLL lines from $INSTALL_DIR/.env and start again."
+  printf '\n'
+fi
 info "$issuer_line"
 if [ "$backend_port" != "$issuer_port" ]; then
   printf '      %s\n' "(read inside the backend container, where the server listens on port $issuer_port; on this machine it is port $backend_port)"
