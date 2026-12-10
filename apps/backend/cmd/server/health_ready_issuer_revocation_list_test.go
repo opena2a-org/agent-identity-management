@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -134,7 +133,7 @@ func TestHealthReadyIssuerRevocationListIsNotConfiguredWithoutAList(t *testing.T
 func TestHealthReadyIssuerRevocationListSaysWhenTheListIsOverTheReadersBound(t *testing.T) {
 	schema := aim07LoadSchema(t)
 	key := readyIssuerKey(t)
-	var logged bytes.Buffer
+	var logged logCapture
 	log.SetOutput(&logged)
 	t.Cleanup(func() {
 		log.SetOutput(os.Stderr)
@@ -193,13 +192,8 @@ func TestHealthReadyIssuerRevocationListSaysWhenTheListIsOverTheReadersBound(t *
 // dependency says noList.
 func TestStartIssuerRevocationListReturnsWhenTheStoreDoesNotAnswer(t *testing.T) {
 	key := readyIssuerKey(t)
-	var logged bytes.Buffer
-	var mu sync.Mutex
-	log.SetOutput(writerFunc(func(p []byte) (int, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		return logged.Write(p)
-	}))
+	var logged logCapture
+	log.SetOutput(&logged)
 	hang := make(chan struct{})
 	agents := &readyIssuerAgents{hang: hang}
 	list, err := application.NewIssuerRevocationList(agents, key, nil)
@@ -227,17 +221,10 @@ func TestStartIssuerRevocationListReturnsWhenTheStoreDoesNotAnswer(t *testing.T)
 	agents.mu.Unlock()
 	stop()
 	log.SetOutput(os.Stderr)
-	mu.Lock()
 	text := logged.String()
-	mu.Unlock()
 	assert.Contains(t, text, "Issuer revocation list: not built at startup")
 	requireNoReadyIssuerKeyMaterial(t, key, "the log", text)
 }
-
-// writerFunc is an io.Writer made of a function.
-type writerFunc func([]byte) (int, error)
-
-func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
 // Both issuer routes carry the general rate limiter, as GET
 // /api/v1/revocations does.

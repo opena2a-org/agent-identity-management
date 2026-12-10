@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bytes"
 	"database/sql"
 	"io"
 	"log"
@@ -32,7 +31,7 @@ func TestServerReportsTheRecordPathStartState(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 
-	var logs bytes.Buffer
+	var logs logCapture
 	log.SetOutput(&logs)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	reportRecordPathStart(db)

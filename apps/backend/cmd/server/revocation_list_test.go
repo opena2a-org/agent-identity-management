@@ -1,14 +1,12 @@
 package main
 
 import (
-	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -124,54 +122,12 @@ func (a *revocationListAuthority) requested() []string {
 	return append([]string(nil), a.paths...)
 }
 
-// lockedLog is a buffer the standard logger writes to while the test reads
-// it, so a line logged from another goroutine, the refresher's or the stub
-// server's, is no data race.
-type lockedLog struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (l *lockedLog) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.buf.Write(p)
-}
-
-// lines returns the lines logged so far that contain marker.
-func (l *lockedLog) lines(marker string) []string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	var lines []string
-	for _, line := range strings.Split(l.buf.String(), "\n") {
-		if strings.Contains(line, marker) {
-			lines = append(lines, line)
-		}
-	}
-	return lines
-}
-
-// captureLockedLog sends the standard logger's lines, with no flags, to a
-// lockedLog until the test ends.
-func captureLockedLog(t *testing.T) *lockedLog {
-	t.Helper()
-	logged := &lockedLog{}
-	flags, out := log.Flags(), log.Writer()
-	log.SetFlags(0)
-	log.SetOutput(logged)
-	t.Cleanup(func() {
-		log.SetFlags(flags)
-		log.SetOutput(out)
-	})
-	return logged
-}
-
 // With REGISTRY_URL set, the server logs the line for it, and holds the list
 // the authority's discovery document names, read in the background.
 func TestStartRevocationList_HoldsTheListOfTheAuthorityAtRegistryURL(t *testing.T) {
 	const revoked = "did:web:agents.example:revoked-agent"
 	a := newRevocationListAuthority(t, revoked)
-	logged := captureLockedLog(t)
+	logged := captureLog(t)
 
 	refresher, err := startRevocationList(config.RegistryConfig{URL: a.srv.URL}, a.srv.Client())
 	if err != nil || refresher == nil {

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/binary"
@@ -223,12 +222,12 @@ var cardURLRoutes = []struct {
 	{"alias", (*cardURLFixture).registerAlias},
 }
 
-func captureCardURLLog(t *testing.T) *bytes.Buffer {
+func captureCardURLLog(t *testing.T) *logCapture {
 	t.Helper()
-	var logged bytes.Buffer
-	log.SetOutput(&logged)
+	logged := &logCapture{}
+	log.SetOutput(logged)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	return &logged
+	return logged
 }
 
 // A member who registers a card for their own agent with a card URL the server

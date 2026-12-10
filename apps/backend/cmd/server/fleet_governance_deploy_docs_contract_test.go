@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
@@ -335,7 +334,7 @@ func TestFleetGovernanceDeployStepSeedsAnAdministrator(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectDefaultPoliciesCommitted(mock, "11111111-1111-1111-1111-111111111111", sqlmock.AnyArg(), 0)
 
-	var logged bytes.Buffer
+	var logged logCapture
 	prev := log.Writer()
 	log.SetOutput(&logged)
 	err := seedAdminFromEnv(db)
