@@ -44,6 +44,19 @@ var unavailableCommands = map[string]string{
 		"(for example with dropdb and createdb), then run `migrate up`.",
 }
 
+// Migration numbers 200 to 299, both ends included, are reserved: this
+// repository never ships a file numbered there. The range is left for builds
+// outside this repository that add migrations of their own on top of these.
+const (
+	reservedMigrationNumberFirst = 200
+	reservedMigrationNumberLast  = 299
+)
+
+// migrationNumberReserved reports whether n is in the reserved range.
+func migrationNumberReserved(n int) bool {
+	return n >= reservedMigrationNumberFirst && n <= reservedMigrationNumberLast
+}
+
 var migrationNamePattern = regexp.MustCompile(`^[a-z0-9]+(_[a-z0-9]+)*$`)
 
 // parseArgs reads the command line. No arguments means up, which is how CI and
@@ -84,7 +97,7 @@ Run from apps/backend with DATABASE_URL set (create needs neither the variable n
 Commands:
   up             Apply every pending migration in migrations/ (the default when no command is given)
   status         List applied and pending migrations without changing the database
-  create <name>  Write an empty migration file numbered one above the highest existing number
+  create <name>  Write an empty migration file numbered one above the highest existing number; 200 to 299 are reserved, so 199 is followed by 300
   help           Show this message
 `)
 }
@@ -441,7 +454,9 @@ func printStatus(ctx context.Context, db *sql.DB, dir string, w io.Writer) error
 }
 
 // createMigration writes an empty migration file numbered one above the
-// highest number in dir and returns its path. It never overwrites a file.
+// highest number in dir and returns its path. Where that number is reserved,
+// the file takes the first number after the reserved range. It never
+// overwrites a file.
 func createMigration(dir, name string) (string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -465,7 +480,12 @@ func createMigration(dir, name string) (string, error) {
 		}
 	}
 
-	path := filepath.Join(dir, fmt.Sprintf("%03d_%s.sql", highest+1, name))
+	next := highest + 1
+	if migrationNumberReserved(next) {
+		next = reservedMigrationNumberLast + 1
+	}
+
+	path := filepath.Join(dir, fmt.Sprintf("%03d_%s.sql", next, name))
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return "", err
@@ -474,7 +494,7 @@ func createMigration(dir, name string) (string, error) {
 		"--\n"+
 		"-- `migrate up` applies this file once, in one transaction, and records it in\n"+
 		"-- schema_migrations by file name. There is no down script: to reverse this\n"+
-		"-- change, add another migration.\n\n", highest+1, strings.ReplaceAll(name, "_", " "))
+		"-- change, add another migration.\n\n", next, strings.ReplaceAll(name, "_", " "))
 	if _, err := file.WriteString(header); err != nil {
 		file.Close()
 		return "", err
