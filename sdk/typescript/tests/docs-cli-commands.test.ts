@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'child_process';
 import { existsSync, readFileSync } from 'fs';
-import { join, posix } from 'path';
+import { join, posix, resolve } from 'path';
 
 /**
  * Every `aim-sdk` subcommand and long flag the documents show a reader is one
@@ -473,5 +473,205 @@ describe('aim-sdk command lines in README.md and under docs/, examples/ and sdk/
     const { unlisted, mended } = compareWithListed(found, KNOWN_GAPS);
     expect(unlisted, 'aim-sdk subcommands and flags the documents show that sdk/python does not define').toEqual([]);
     expect(mended, 'listed gaps that are mended').toEqual([]);
+  });
+});
+
+/**
+ * Every `aim-sdk` subcommand, flag and install extra the README and the docs
+ * name exists in the Python SDK built from sdk/python.
+ *
+ * Read, never changed: README.md, docs/quick-start.md and every tracked
+ * Markdown file under docs/use-cases, docs/sdk, docs/guides,
+ * docs/troubleshooting and docs/tutorials. From fenced blocks and inline code
+ * it collects each `aim-sdk <subcommand>` with the `--flags` written after it
+ * (up to a pipe, `&&` or `;`, backslash continuations joined), and each extra
+ * of an `aim-sdk[...]` install.
+ *
+ * It compares them with the SDK's source: the subcommands and flags that
+ * aim_sdk/cli.py gives argparse, and the extras of extras_require in setup.py.
+ * No program is run, nothing is written, no network is used.
+ *
+ * KNOWN_NAME_GAPS lists what a document names and the SDK lacks today. A listed
+ * gap may stay, an unlisted one fails, and a listed one that is no longer a
+ * gap (or no longer at that file and line) fails, so the list only shrinks.
+ */
+
+const ROOT = resolve(__dirname, '..', '..', '..');
+
+interface NameGap {
+  file: string;
+  line: number;
+  kind: 'subcommand' | 'flag' | 'extra';
+  name: string;
+}
+
+/** Today's gaps. Remove an entry when its document or the SDK is mended. */
+const KNOWN_NAME_GAPS: NameGap[] = []; // none today: every name the documents give is defined
+
+interface Mention {
+  file: string;
+  line: number;
+  kind: 'subcommand' | 'flag' | 'extra';
+  /** For a flag, the subcommand it follows ('' for the program itself). */
+  sub: string;
+  name: string;
+}
+
+interface SdkSurface {
+  subcommands: Map<string, Set<string>>; // subcommand -> flags
+  globalFlags: Set<string>;
+  extras: Set<string>;
+}
+
+function readSdkSurface(): SdkSurface {
+  const cli = readFileSync(join(ROOT, 'sdk/python/aim_sdk/cli.py'), 'utf8');
+  const setup = readFileSync(join(ROOT, 'sdk/python/setup.py'), 'utf8');
+  const subcommands = new Map<string, Set<string>>();
+  const globalFlags = new Set<string>();
+  const varToSub = new Map<string, string>();
+  for (const m of cli.matchAll(/(\w+)\s*=\s*subparsers\.add_parser\(\s*['"]([\w-]+)['"]/g)) {
+    varToSub.set(m[1], m[2]);
+    subcommands.set(m[2], new Set());
+  }
+  for (const m of cli.matchAll(/^\s*subparsers\.add_parser\(\s*['"]([\w-]+)['"]/gm)) {
+    subcommands.set(m[1], new Set());
+  }
+  for (const m of cli.matchAll(/(\w+)\.add_argument\(\s*((?:['"]-[^'"]*['"]\s*,\s*)+)/g)) {
+    const flags = [...m[2].matchAll(/['"](-[^'"]*)['"]/g)].map((x) => x[1]);
+    const sub = varToSub.get(m[1]);
+    const target = sub !== undefined ? subcommands.get(sub)! : m[1] === 'parser' ? globalFlags : undefined;
+    for (const f of flags) target?.add(f);
+  }
+  globalFlags.add('--help');
+  globalFlags.add('-h');
+  for (const set of subcommands.values()) {
+    set.add('--help');
+    set.add('-h');
+  }
+  const extras = new Set<string>();
+  const block = setup.slice(setup.indexOf('extras_require'));
+  for (const m of block.slice(0, block.indexOf('keywords=')).matchAll(/^\s{8}"([\w-]+)":\s*\[/gm)) {
+    extras.add(m[1]);
+  }
+  return { subcommands, globalFlags, extras };
+}
+
+function docFiles(): string[] {
+  const out = execFileSync(
+    'git',
+    ['ls-files', '-z', '--cached', '--', 'README.md', 'docs/quick-start.md', 'docs/use-cases', 'docs/sdk', 'docs/guides', 'docs/troubleshooting', 'docs/tutorials'],
+    { cwd: ROOT, encoding: 'utf8' },
+  );
+  return out.split('\0').filter((f) => f.endsWith('.md'));
+}
+
+/** Code segments of a document: [line, text] for fenced lines (continuations joined) and inline spans. */
+function codeSegments(text: string): Array<[number, string]> {
+  const segs: Array<[number, string]> = [];
+  const lines = text.split('\n');
+  let fence: string | null = null;
+  let pending: [number, string] | null = null;
+  lines.forEach((raw, i) => {
+    const fm = /^\s*(`{3,}|~{3,})/.exec(raw);
+    if (fm) {
+      if (pending) segs.push(pending);
+      pending = null;
+      fence = fence === null ? fm[1][0] : fence === fm[1][0] ? null : fence;
+      return;
+    }
+    if (fence !== null) {
+      const cont = raw.replace(/\s+$/, '');
+      if (pending) {
+        pending[1] += ' ' + cont.replace(/\\$/, '').trim();
+      } else {
+        pending = [i + 1, cont.replace(/\\$/, '')];
+      }
+      if (!cont.endsWith('\\')) {
+        segs.push(pending);
+        pending = null;
+      }
+      return;
+    }
+    for (const m of raw.matchAll(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g)) segs.push([i + 1, m[2]]);
+  });
+  if (pending) segs.push(pending);
+  return segs;
+}
+
+export function collect(file: string, text: string): Mention[] {
+  const found: Mention[] = [];
+  for (const [line, seg] of codeSegments(text)) {
+    for (const m of seg.matchAll(/aim-sdk\[([^\]]*)\]/g)) {
+      for (const e of m[1].split(',')) {
+        if (e.trim()) found.push({ file, line, kind: 'extra', sub: '', name: e.trim() });
+      }
+    }
+    for (const m of seg.matchAll(/aim-sdk(?![\w\-[/.@])/g)) {
+      const before = seg.slice(0, m.index).replace(/\s+$/, '');
+      if (!(before === '' || /(?:^|[;&|(]|\$|then|do)$/.test(before) || /^\$|^>/.test(before) || /(?:pipx run|uvx|sudo)$/.test(before))) continue;
+      let rest = seg.slice(m.index! + 'aim-sdk'.length).split(/\|\||&&|[|;]|#|\)|`/)[0];
+      const words = rest.trim().split(/\s+/).filter(Boolean);
+      let sub = '';
+      for (const w of words) {
+        if (/^--?[A-Za-z][\w-]*/.test(w)) {
+          found.push({ file, line, kind: 'flag', sub, name: /^(--?[A-Za-z][\w-]*)/.exec(w)![1] });
+        } else if (sub === '' && /^[a-z][a-z-]*$/.test(w)) {
+          sub = w;
+          found.push({ file, line, kind: 'subcommand', sub: '', name: w });
+        }
+      }
+    }
+  }
+  return found;
+}
+
+export function findGaps(mentions: Mention[], sdk: SdkSurface): NameGap[] {
+  const gaps: NameGap[] = [];
+  for (const m of mentions) {
+    let missing = false;
+    if (m.kind === 'extra') missing = !sdk.extras.has(m.name);
+    else if (m.kind === 'subcommand') missing = !sdk.subcommands.has(m.name);
+    else if (m.sub === '') missing = !sdk.globalFlags.has(m.name);
+    else if (!sdk.subcommands.has(m.sub)) continue; // reported as a subcommand
+    else missing = !sdk.subcommands.get(m.sub)!.has(m.name);
+    if (missing) gaps.push({ file: m.file, line: m.line, kind: m.kind, name: m.kind === 'flag' && m.sub ? `${m.sub} ${m.name}` : m.name });
+  }
+  return gaps;
+}
+
+const key = (g: NameGap) => `${g.file}:${g.line} ${g.kind} ${g.name}`;
+const dedupe = (gs: NameGap[]) => [...new Set(gs.map(key))].sort();
+
+const sdk = readSdkSurface();
+const mentions = docFiles().flatMap((f) => collect(f, readFileSync(join(ROOT, f), 'utf8')));
+
+describe('docs name only aim-sdk commands, flags and extras the SDK has', () => {
+  it('reads the SDK surface', () => {
+    expect([...sdk.subcommands.keys()]).toEqual(expect.arrayContaining(['login', 'init', 'status']));
+    expect(sdk.subcommands.get('login')).toContain('--url');
+    expect(sdk.extras.has('rich')).toBe(true);
+  });
+
+  it('collected the README login command and its install extra', () => {
+    expect(mentions.some((m) => m.file === 'README.md' && m.kind === 'subcommand' && m.name === 'login')).toBe(true);
+    expect(mentions.some((m) => m.file === 'README.md' && m.kind === 'extra' && m.name === 'rich')).toBe(true);
+    expect(mentions.some((m) => m.file === 'README.md' && m.kind === 'flag' && m.sub === 'login' && m.name === '--url')).toBe(true);
+  });
+
+  it('reports a made-up subcommand, flag and extra', () => {
+    const fake = collect('fake.md', '```bash\npip install "aim-sdk[nope]"\naim-sdk frobnicate --now\naim-sdk login --bogus\n```\n');
+    const gaps = dedupe(findGaps(fake, sdk));
+    expect(gaps).toEqual([
+      'fake.md:2 extra nope',
+      'fake.md:3 subcommand frobnicate',
+      'fake.md:4 flag login --bogus',
+    ]);
+  });
+
+  it('has no gap that is neither listed nor defined, and no listed gap that is mended', () => {
+    const actual = dedupe(findGaps(mentions, sdk));
+    const listed = dedupe(KNOWN_NAME_GAPS);
+    expect(actual.filter((g) => !listed.includes(g)), 'named by a document, not defined or listed').toEqual([]);
+    expect(listed.filter((g) => !actual.includes(g)), 'listed, no longer a gap').toEqual([]);
   });
 });
