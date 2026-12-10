@@ -148,6 +148,64 @@ func TestCreateMigrationNumbersAfterTheHighestFile(t *testing.T) {
 	assert.Equal(t, filepath.Join(dir, "012_add_index.sql"), path)
 }
 
+// The numbers 200 to 299 are reserved: the number after 199 is 300, and a
+// folder that already holds a file numbered in the range gets 300 too.
+func TestCreateMigrationSkipsTheReservedRange(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		existing []string
+		want     string
+		header   string
+	}{
+		{"highest 198 writes 199", []string{"001_a.sql", "198_b.sql"}, "199_add_index.sql", "-- Migration 199: add index\n"},
+		{"highest 199 writes 300", []string{"001_a.sql", "199_b.sql"}, "300_add_index.sql", "-- Migration 300: add index\n"},
+		{"highest 300 writes 301", []string{"199_a.sql", "300_b.sql"}, "301_add_index.sql", "-- Migration 301: add index\n"},
+		{"a folder holding 200 writes 300", []string{"001_a.sql", "200_b.sql"}, "300_add_index.sql", "-- Migration 300: add index\n"},
+		{"a folder holding 250 and 299 writes 300", []string{"250_a.sql", "299_b.sql"}, "300_add_index.sql", "-- Migration 300: add index\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := writeMigrations(t, tc.existing...)
+			path, err := createMigration(dir, "add_index")
+			require.NoError(t, err)
+			assert.Equal(t, filepath.Join(dir, tc.want), path)
+			content, err := os.ReadFile(path)
+			require.NoError(t, err)
+			assert.True(t, strings.HasPrefix(string(content), tc.header), string(content))
+		})
+	}
+}
+
+// Nothing changes below the reserved range: the file after 145 is 146, with
+// the header the tool wrote before the range was reserved.
+func TestCreateMigrationBelowTheReservedRangeIsUnchanged(t *testing.T) {
+	dir := writeMigrations(t, "001_initial_schema.sql", "145_agent_revoked_at.sql")
+	path, err := createMigration(dir, "add_column_to_agents")
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(dir, "146_add_column_to_agents.sql"), path)
+	content, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "-- Migration 146: add column to agents\n"+
+		"--\n"+
+		"-- `migrate up` applies this file once, in one transaction, and records it in\n"+
+		"-- schema_migrations by file name. There is no down script: to reverse this\n"+
+		"-- change, add another migration.\n\n", string(content))
+}
+
+// The usage text of create says the reserved range.
+func TestUsageSaysTheReservedRange(t *testing.T) {
+	var out bytes.Buffer
+	printUsage(&out)
+	var createLine string
+	for _, line := range strings.Split(out.String(), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "create <name>") {
+			createLine = line
+		}
+	}
+	require.NotEmpty(t, createLine, out.String())
+	assert.Contains(t, createLine, fmt.Sprintf("%d to %d are reserved", reservedMigrationNumberFirst, reservedMigrationNumberLast))
+	assert.Contains(t, createLine, fmt.Sprintf("%d is followed by %d", reservedMigrationNumberFirst-1, reservedMigrationNumberLast+1))
+}
+
 func TestCreateMigrationNeedsTheDirectory(t *testing.T) {
 	_, err := createMigration(filepath.Join(t.TempDir(), "missing"), "x")
 	require.Error(t, err)
