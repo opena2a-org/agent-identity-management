@@ -9,6 +9,7 @@ Practical guides organized by what you are trying to accomplish. Each guide incl
 | [Enforce capabilities](use-cases/enforce-capabilities.md) | Any developer | 5 min |
 | [Embed in my app](use-cases/embed-in-my-app.md) | Library/framework developers | 10 min |
 | [Fleet governance](use-cases/fleet-governance.md) | Teams managing multiple agents | 30 min |
+| [Enrol a workload by its platform's token](use-cases/enrol-a-workload.md) | Developers whose agent runs with no person present | 15 min |
 
 ## Where to Start
 
@@ -29,5 +30,6 @@ Practical guides organized by what you are trying to accomplish. Each guide incl
 - Restrict what an agent can do: [Enforce capabilities](use-cases/enforce-capabilities.md).
 - Add identity to your agent framework: [Embed in an app](use-cases/embed-in-my-app.md).
 - Govern many agents: [Fleet governance](use-cases/fleet-governance.md).
+- Verify an agent that runs with no person present, from its platform's signed token: [Enrol a workload](use-cases/enrol-a-workload.md).
 - Gate privileged actions, attest MCP servers and forward audit logs to Splunk: [Server features](server-features.md).
 - Run AIM on your own machines: [Install AIM (self-hosted)](../README.md#install-aim-self-hosted).
