@@ -310,7 +310,18 @@ func main() {
 	// apps/backend/contracts/health-ready.schema.json. Its revision is the
 	// Container Apps revision the server runs in.
 	servingRevision = cfg.Server.Revision
-	app.Get("/health/ready", newHealthReadyHandler(db.PingContext, redisReadyCheck(cfg.Redis.Configured, redisClient),
+
+	// The extensions of this build; the list is empty in this repository. A
+	// list or a readiness check that breaks a rule ends startup, and the line
+	// names the extension. With no extension the route is the one before.
+	if err := checkExtensions(extensions); err != nil {
+		log.Fatal("Extensions: ", err)
+	}
+	extensionChecks, err := readinessChecks(extensions)
+	if err != nil {
+		log.Fatal("Extensions: ", err)
+	}
+	app.Get("/health/ready", healthReadyExtensionChecks(extensionChecks).newHealthReadyHandler(db.PingContext, redisReadyCheck(cfg.Redis.Configured, redisClient),
 		revocationReadyCheck(revocationList), issuerRevocationListReadyCheck(services.IssuerRevocationList)))
 
 	// System status endpoint (no auth required). Its version is the stamped
