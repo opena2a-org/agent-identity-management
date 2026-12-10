@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"log"
 	"regexp"
+	"sync"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -181,15 +183,59 @@ func issuerRevocationListReadyCheck(list *application.IssuerRevocationList) func
 // one of them: its delivery state is read on /metrics, as the gauge
 // aim_siem_forwarding_failing, which requires METRICS_AUTH_TOKEN off loopback.
 func newHealthReadyHandler(checkDB, checkRedis func(context.Context) error, checkRevocation func() (bool, string), checkIssuerRevocationList ...func() (bool, string)) fiber.Handler {
+	return newHealthReadyHandlerWith(nil, checkDB, checkRedis, checkRevocation, checkIssuerRevocationList...)
+}
+
+// healthReadyExtensionChecks is the extensions' readiness checks, as
+// readinessChecks collects them at startup.
+type healthReadyExtensionChecks []extensionCheck
+
+// newHealthReadyHandler is newHealthReadyHandlerWith with these checks. main
+// builds the route through it, so the one call in main keeps the name and the
+// four arguments, each in its place, that the tests of main read.
+func (checks healthReadyExtensionChecks) newHealthReadyHandler(checkDB, checkRedis func(context.Context) error, checkRevocation func() (bool, string), checkIssuerRevocationList ...func() (bool, string)) fiber.Handler {
+	return newHealthReadyHandlerWith(checks, checkDB, checkRedis, checkRevocation, checkIssuerRevocationList...)
+}
+
+// newHealthReadyHandlerWith is newHealthReadyHandler with the readiness
+// checks of the extensions (see readinessChecks). With none the handler is
+// the one newHealthReadyHandler builds.
+//
+// Each check gives one entry under its name. It is never required: a failed
+// one sets degraded and leaves ready and the status code alone. Its reason is
+// one of the two fixed ones; the probe's error goes to the log, when the
+// check first fails and once when it is ok again, since the route is polled.
+//
+// The checks start when the handler starts, beside the fixed checks, each
+// under its own bound, and are collected after them. A check that never
+// answers holds the response for its bound at most, counted from the start.
+func newHealthReadyHandlerWith(extensionChecks []extensionCheck, checkDB, checkRedis func(context.Context) error, checkRevocation func() (bool, string), checkIssuerRevocationList ...func() (bool, string)) fiber.Handler {
 	var checkIssuerList func() (bool, string)
 	if len(checkIssuerRevocationList) > 0 {
 		checkIssuerList = checkIssuerRevocationList[0]
+	}
+	extensionChecks = append([]extensionCheck(nil), extensionChecks...)
+	// failing[i] is whether extensionChecks[i] failed when last collected.
+	var failingMu sync.Mutex
+	failing := make([]bool, len(extensionChecks))
+	type extensionResult struct {
+		entry healthReadyDependency
+		err   error
 	}
 	return func(c fiber.Ctx) error {
 		ctx, cancel := context.WithTimeout(context.Background(), healthReadyDeadline)
 		defer cancel()
 
-		deps := make(map[string]healthReadyDependency, 4)
+		deps := make(map[string]healthReadyDependency, 4+len(extensionChecks))
+
+		results := make([]chan extensionResult, len(extensionChecks))
+		for i, check := range extensionChecks {
+			results[i] = make(chan extensionResult, 1)
+			go func() {
+				entry, err := check.run(ctx)
+				results[i] <- extensionResult{entry: entry, err: err}
+			}()
+		}
 
 		dbStatus, dbLatency, dbReason := runBoundedCheck(ctx, healthReadyDBTimeout, checkDB)
 		deps["database"] = healthReadyDependency{
@@ -229,6 +275,28 @@ func newHealthReadyHandler(checkDB, checkRedis func(context.Context) error, chec
 		} else {
 			deps["issuerRevocationList"] = healthReadyDependency{Status: depStatusUnavailable, Required: false, Reason: reason}
 			degraded = true
+		}
+
+		for i, check := range extensionChecks {
+			result := <-results[i]
+			deps[check.name] = result.entry
+			if result.err != nil {
+				degraded = true
+			}
+			failingMu.Lock()
+			was := failing[i]
+			failing[i] = result.err != nil
+			failingMu.Unlock()
+			logf := check.logf
+			if logf == nil {
+				logf = log.Printf
+			}
+			switch {
+			case result.err != nil && !was:
+				logf("Readiness: extension %q: check %q failed: %v", check.extension, check.name, result.err)
+			case result.err == nil && was:
+				logf("Readiness: extension %q: check %q is ok again", check.extension, check.name)
+			}
 		}
 
 		ready := dbStatus == depStatusOK
