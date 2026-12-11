@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/opena2a-org/agent-identity-management/apps/backend/ext/events"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/repository"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/utils"
@@ -90,6 +91,10 @@ type WebhookService struct {
 	boundsOnce     sync.Once
 	deliveryBounds *deliveryBounds
 	stopOnce       sync.Once
+
+	// eventListener is told every event TriggerEvent raises; nil is no
+	// listener. It is set through SetEventListener.
+	eventListener func(events.Event)
 }
 
 func NewWebhookService(webhookRepo *repository.WebhookRepository) *WebhookService {
@@ -139,6 +144,63 @@ func (s *WebhookService) httpClient(timeout time.Duration) *http.Client {
 // SetConfig allows overriding default configuration
 func (s *WebhookService) SetConfig(config *WebhookConfig) {
 	s.config = config
+}
+
+// SetEventListener sets the one function that is told every event
+// TriggerEvent raises, before the organisation's webhooks are read; nil sets
+// none. It is set at startup, before the first event. The listener is called
+// on the goroutine of TriggerEvent's caller, so it must not block.
+func (s *WebhookService) SetEventListener(listener func(events.Event)) {
+	s.eventListener = listener
+}
+
+// tellEventListener hands the listener the event with a copy of data, so
+// nothing the listener does changes what a webhook is sent. Nothing of the
+// listener reaches the caller: a panic is recovered and logged.
+func (s *WebhookService) tellEventListener(orgID uuid.UUID, event domain.WebhookEvent, data map[string]interface{}) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			log.Printf("webhook event listener panicked on %s: %v", event, recovered)
+		}
+	}()
+	s.eventListener(events.Event{
+		Kind:           events.Kind(event),
+		OrganizationID: orgID,
+		At:             time.Now().UTC(),
+		Data:           CopyEventData(data),
+	})
+}
+
+// CopyEventData returns a copy of the data of an event. A map[string]any or
+// a []any in it is copied too, at every depth; a value of any other type is
+// carried over as it is. The copy of nil is nil.
+func CopyEventData(data map[string]interface{}) map[string]interface{} {
+	if data == nil {
+		return nil
+	}
+	copied := make(map[string]interface{}, len(data))
+	for key, value := range data {
+		copied[key] = copyEventValue(value)
+	}
+	return copied
+}
+
+func copyEventValue(value interface{}) interface{} {
+	switch typed := value.(type) {
+	case map[string]interface{}:
+		return CopyEventData(typed)
+	case []interface{}:
+		if typed == nil {
+			return typed
+		}
+		copied := make([]interface{}, len(typed))
+		for i, item := range typed {
+			copied[i] = copyEventValue(item)
+		}
+		return copied
+	default:
+		return value
+	}
 }
 
 // CreateWebhookRequest represents the request to create a webhook
@@ -525,8 +587,15 @@ func createSignature(message []byte, secret string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// TriggerEvent triggers webhooks for a specific event
+// TriggerEvent triggers webhooks for a specific event. A listener set through
+// SetEventListener is told first, so it hears an organisation with no webhook
+// and a call whose read of the webhooks fails. Nothing of the listener
+// reaches the result.
 func (s *WebhookService) TriggerEvent(ctx context.Context, orgID uuid.UUID, event domain.WebhookEvent, data map[string]interface{}) error {
+	if s.eventListener != nil {
+		s.tellEventListener(orgID, event, data)
+	}
+
 	// Get all active webhooks subscribed to this event
 	webhooks, err := s.webhookRepo.GetByOrganization(orgID)
 	if err != nil {
