@@ -413,8 +413,9 @@ jobs:
               return 0
             fi
 
+            # awk, not bc: bc is not on every runner image (ubuntu-latest is 26.04).
             local pass
-            pass=$(echo "$pct >= $min_pct" | bc -l)
+            pass=$(awk -v a="$pct" -v b="$min_pct" 'BEGIN { print (a + 0 >= b + 0) ? 1 : 0 }')
             if [ "$pass" -eq 1 ]; then
               echo "✓ $label: ${pct}% (minimum: ${min_pct}%)"
             else
@@ -432,7 +433,7 @@ jobs:
           # Overall coverage (30% minimum — cmd/ and infra/ have 0% which drags average)
           TOTAL=$(grep "^total:" coverage.txt | awk '{print $NF}' | sed 's/%//')
           if [ -n "$TOTAL" ]; then
-            PASS=$(echo "$TOTAL >= 30" | bc -l)
+            PASS=$(awk -v a="$TOTAL" 'BEGIN { print (a + 0 >= 30) ? 1 : 0 }')
             if [ "$PASS" -eq 1 ]; then
               echo "✓ Overall: ${TOTAL}% (minimum: 30%)"
             else
