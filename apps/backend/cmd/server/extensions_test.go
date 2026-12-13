@@ -20,6 +20,7 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -991,11 +992,12 @@ func (h *heardEvents) all() []events.Event {
 	return append([]events.Event(nil), h.events...)
 }
 
-// eventDispatcherGoroutines counts the goroutines of this process that a
-// dispatcher of the events point started and that have not ended. It reads
-// the line of each goroutine's stack that says who created it, which is
-// there before the goroutine first runs.
-func eventDispatcherGoroutines() int {
+// eventDispatcherStacks returns, by goroutine id, the stack of each goroutine
+// of this process that a dispatcher of the events point started and that has
+// not ended. It reads the line of each goroutine's stack that says who
+// created it, which is there before the goroutine first runs. A goroutine id
+// is never given twice in a process.
+func eventDispatcherStacks() map[int64]string {
 	stacks := make([]byte, 1<<20)
 	for {
 		n := runtime.Stack(stacks, true)
@@ -1005,22 +1007,107 @@ func eventDispatcherGoroutines() int {
 		}
 		stacks = make([]byte, 2*len(stacks))
 	}
-	count := 0
-	for _, line := range strings.Split(string(stacks), "\n") {
-		if strings.HasPrefix(line, "created by ") && strings.Contains(line, ".startEventDispatcher ") {
-			count++
+	dispatchers := map[int64]string{}
+	for _, stack := range strings.Split(string(stacks), "\n\n") {
+		var id int64
+		if _, err := fmt.Sscanf(stack, "goroutine %d ", &id); err != nil {
+			continue
+		}
+		for _, line := range strings.Split(stack, "\n") {
+			if strings.HasPrefix(line, "created by ") && strings.Contains(line, ".startEventDispatcher ") {
+				dispatchers[id] = strings.TrimSpace(stack)
+				break
+			}
 		}
 	}
-	return count
+	return dispatchers
+}
+
+// eventDispatcherOwners names, by goroutine id, the test that started each
+// dispatcher goroutine through endEventDispatchersWithTheTest and has not yet
+// seen it end.
+var eventDispatcherOwners sync.Map // int64 -> string
+
+// describeEventDispatchers says, for each goroutine of stacks, the test that
+// started it when it is known, and its stack: what it is doing and who
+// created it.
+func describeEventDispatchers(stacks map[int64]string) string {
+	ids := make([]int64, 0, len(stacks))
+	for id := range stacks {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	var b strings.Builder
+	for _, id := range ids {
+		owner := "a test that did not say"
+		if name, ok := eventDispatcherOwners.Load(id); ok {
+			owner = name.(string)
+		}
+		fmt.Fprintf(&b, "\n--- goroutine %d, started by %s:\n%s\n", id, owner, stacks[id])
+	}
+	return b.String()
 }
 
 // requireEventDispatcherGoroutines waits until the process has want
 // goroutines of a dispatcher. A goroutine a stop has just ended may still be
-// in the list for a moment; one that was started and not stopped stays.
+// in the list for a moment; one that was started and not stopped stays. When
+// the count is still wrong after the wait, the failure holds the stack of each
+// dispatcher goroutine still alive and the test that started it.
 func requireEventDispatcherGoroutines(t *testing.T, want int, why string) {
 	t.Helper()
-	require.Eventually(t, func() bool { return eventDispatcherGoroutines() == want }, 5*time.Second, time.Millisecond,
-		"%s: want %d goroutines of a dispatcher", why, want)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		stacks := eventDispatcherStacks()
+		if len(stacks) == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			require.Failf(t, "Condition never satisfied",
+				"%s: want %d goroutines of a dispatcher, have %d:%s", why, want, len(stacks), describeEventDispatchers(stacks))
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// endEventDispatchersWithTheTest is called right after a start: the
+// dispatcher goroutines that are new since before are the test's own. When
+// the test ends, after the cleanups registered later, it stops them with stop
+// and waits until each goroutine has ended, so no test that runs after it
+// counts one of them. A goroutine that does not end fails the test with its
+// stack.
+func endEventDispatchersWithTheTest(t *testing.T, before map[int64]string, stop func()) {
+	t.Helper()
+	own := map[int64]bool{}
+	for id := range eventDispatcherStacks() {
+		if _, ok := before[id]; !ok {
+			own[id] = true
+			eventDispatcherOwners.Store(id, t.Name())
+		}
+	}
+	t.Cleanup(func() {
+		stop()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			alive := map[int64]string{}
+			for id, stack := range eventDispatcherStacks() {
+				if own[id] {
+					alive[id] = stack
+				}
+			}
+			if len(alive) == 0 {
+				for id := range own {
+					eventDispatcherOwners.Delete(id)
+				}
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Errorf("the test returns with %d goroutines of a dispatcher it started still alive after the stop:%s",
+					len(alive), describeEventDispatchers(alive))
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+	})
 }
 
 // hasEventListener says whether the webhook service has a listener set.
@@ -1044,17 +1131,19 @@ func awaitHandler(t *testing.T, called <-chan struct{}) {
 
 // eventsOver starts the events point of list on a real webhook service over
 // a mock pool, with the facades extensionCores builds for the list. The
-// dispatcher is stopped when the test ends, or by the stop returned.
+// dispatcher is stopped by the stop returned, and when the test ends, which
+// waits until its goroutine has ended.
 func eventsOver(t *testing.T, list ...extension) (*application.WebhookService, sqlmock.Sqlmock, func()) {
 	t.Helper()
 	require.NoError(t, checkExtensions(list))
 	db, mock := mockPool(t)
 	webhooks := application.NewWebhookService(repository.NewWebhookRepository(db))
 	cores := extensionCores(list, db, repository.NewAgentRepository(db), &logCapture{})
+	before := eventDispatcherStacks()
 	stop, err := startExtensionEvents(list, cores, webhooks)
-	require.NoError(t, err)
 	require.NotNil(t, stop)
-	t.Cleanup(stop)
+	endEventDispatchersWithTheTest(t, before, stop)
+	require.NoError(t, err)
 	return webhooks, mock, stop
 }
 
@@ -1285,14 +1374,18 @@ func TestExtensionEventsOfAKindWithNoSubscriberAreNotQueued(t *testing.T) {
 	ctx := context.Background()
 	logged := captureLog(t)
 	started := make(chan struct{}, 1)
-	release := make(chan struct{})
-	held := listening("held", "agent.created", func(context.Context, events.Event) error {
-		started <- struct{}{}
-		<-release
+	// The handler is held until the stop ends its context. It says that it
+	// was called without waiting for anyone to hear it: a send that waits
+	// would hold a later call, which the context does not end, past the test.
+	held := listening("held", "agent.created", func(c context.Context, _ events.Event) error {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-c.Done()
 		return nil
 	})
 	webhooks, mock, _ := eventsOver(t, held)
-	t.Cleanup(func() { close(release) })
 
 	organizationID := uuid.New()
 	const others = extensionEventQueueLength + 10
@@ -1439,9 +1532,11 @@ func TestExtensionEventsAsksEachExtensionOnceWithItsOwnFacade(t *testing.T) {
 	})
 
 	webhooks := application.NewWebhookService(repository.NewWebhookRepository(db))
+	before := eventDispatcherStacks()
 	stop, err := startExtensionEvents(list, cores, webhooks)
+	require.NotNil(t, stop)
+	endEventDispatchersWithTheTest(t, before, stop)
 	require.NoError(t, err)
-	t.Cleanup(stop)
 
 	organizationID := uuid.New()
 	expectWebhookReads(mock, organizationID, 2)
@@ -1585,9 +1680,17 @@ func TestExtensionEventsStopEndsTheGoroutine(t *testing.T) {
 				return nil
 			}
 		}
+		var released sync.Once
+		before := eventDispatcherStacks()
 		dispatcher := startEventDispatcher([]eventSubscription{
 			{extension: "stuck", kind: "agent.created", handle: handle("stuck")},
 			{extension: "next", kind: "agent.created", handle: handle("next")},
+		})
+		// On a path that fails early too, the handler is let go and the
+		// goroutine ends before the test returns.
+		endEventDispatchersWithTheTest(t, before, func() {
+			released.Do(func() { close(release) })
+			dispatcher.stop(5 * time.Second)
 		})
 		dispatcher.raise(events.Event{Kind: "agent.created"})
 		dispatcher.raise(events.Event{Kind: "agent.created"})
@@ -1596,7 +1699,7 @@ func TestExtensionEventsStopEndsTheGoroutine(t *testing.T) {
 		assert.False(t, dispatcher.stop(20*time.Millisecond), "the handler in hand had not returned inside the bound")
 		requireEventDispatcherGoroutines(t, 1, "the goroutine is still in the handler")
 
-		close(release)
+		released.Do(func() { close(release) })
 		assert.True(t, dispatcher.stop(5*time.Second), "the goroutine ends once the handler in hand returns")
 		requireEventDispatcherGoroutines(t, 0, "the goroutine ends once the handler in hand returns")
 		assert.Equal(t, []string{"stuck"}, calls.all(), "after the stop no other handler and no queued event is called")
