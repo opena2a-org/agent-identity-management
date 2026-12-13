@@ -632,8 +632,10 @@ jobs:
       - name: Apply migrations
         run: go run ./cmd/migrate
 
+      # -p 1: the packages share one database and some tests drop or lock
+      # tables inside a transaction, so packages run side by side deadlock.
       - name: Run integration tests
-        run: go test -tags=integration -race ./...
+        run: go test -tags=integration -race -p 1 ./...
 
       # These tests call t.Skip when TEST_DATABASE_URL is unset, so a broken env
       # would leave the job green having asserted nothing — the same silent
@@ -663,7 +665,7 @@ jobs:
       - name: Assert integration tests were not skipped
         run: |
           set -o pipefail
-          go test -tags=integration -v \
+          go test -tags=integration -p 1 -v \
             -run 'Trigger|Backfill|OutOfScale|AgentRevocation|UpdateDoesNotWriteTrustScore|RoundTrip|SeededMCPPoliciesAreNotEnabled|RevocationList|AgentRepositoryList|NullDescription|NakedTimestamp|CrossTenant|ConsentGrantorOwnership|A2AListAllTenantScope|ReplacesRescaledPlaceholders|TestAlertCoalesce_|TestAlertDedupe_|Rewrap' \
             ./internal/application/... ./internal/interfaces/http/middleware/... \
             ./internal/infrastructure/repository/... \
