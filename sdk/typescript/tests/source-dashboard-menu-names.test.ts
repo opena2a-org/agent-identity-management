@@ -1,5 +1,4 @@
 import { describe, it, expect } from 'vitest';
-import { execFileSync } from 'child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
 
@@ -17,11 +16,12 @@ import { join } from 'path';
  * are repeated here from tests/docs-root-menu-names.test.ts (that file exports
  * nothing, and importing a test file would run its tests a second time).
  *
- * Sources: the tracked, non-test source files (.py, .ts, .java, .go) under
- * sdk/python, sdk/typescript/src, sdk/java/src/main and apps/backend. Test
- * files (tests/ and test/ folders, __tests__, test_*.py, *_test.py,
- * conftest.py, *.test.ts, *.spec.ts, *_test.go), testdata and node_modules and
- * build output folders are left out. The test fails when it finds none.
+ * Sources: the non-test source files (.py, .ts, .java, .go) found by walking
+ * sdk/python, sdk/typescript/src, sdk/java/src/main and apps/backend on disk.
+ * Test files (tests/ and test/ folders, __tests__, test_*.py, *_test.py,
+ * conftest.py, *.test.ts, *.spec.ts, *_test.go), testdata, node_modules,
+ * virtualenvs, caches, *.egg-info, hidden folders and build output folders are
+ * left out. The test fails when it finds none.
  *
  * Messages. Each file is read as text by a small lexer of its language that
  * skips comments and yields its string literals (Python's prefixed, triple
@@ -157,15 +157,9 @@ function read(path: string): string {
   return readFileSync(join(REPO_ROOT, path), 'utf8');
 }
 
-function git(args: string[]): string[] {
-  return execFileSync('git', args, { cwd: REPO_ROOT, maxBuffer: 256 * 1024 * 1024 })
-    .toString('utf8')
-    .split('\0')
-    .filter((p) => p.length > 0);
-}
-
-/** Folders of installed packages, build output and test data, at any depth. */
-const LEFT_OUT_DIR = /(^|\/)(node_modules|dist|build|out|\.next|coverage|target|\.venv|venv|testdata|tests?|__tests__)\//;
+/** Folders of installed packages, build output, caches and test data, at any depth. */
+const LEFT_OUT_DIR =
+  /(^|\/)(node_modules|dist|build|out|\.next|coverage|target|\.venv|venv|testdata|tests?|__tests__|__pycache__|[^/]*\.egg-info|\.[^/]+)\//;
 /** Test files by name. */
 const TEST_FILE = /(^|\/)(test_[^/]*\.py|[^/]*_test\.py|conftest\.py|[^/]*\.(test|spec)\.ts|[^/]*_test\.go)$/;
 
@@ -191,11 +185,27 @@ function inScope(paths: string[]): string[] {
     .sort();
 }
 
-/** The tracked source files this test reads. */
+/**
+ * The source files this test reads, found by walking the four roots on disk.
+ * Left-out folders (see LEFT_OUT_DIR) are not entered, so a local virtualenv,
+ * cache or build output is never read; symbolic links are not followed.
+ */
 function sourceFiles(): string[] {
-  return inScope(git(['ls-files', '-z', '--cached', '--', ...SOURCE_ROOTS])).filter(
-    (p) => existsSync(join(REPO_ROOT, p)) && statSync(join(REPO_ROOT, p)).isFile(),
-  );
+  const out: string[] = [];
+  const walk = (rel: string) => {
+    for (const entry of readdirSync(join(REPO_ROOT, rel), { withFileTypes: true })) {
+      const next = `${rel}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (!LEFT_OUT_DIR.test(`${next}/`)) walk(next);
+      } else if (entry.isFile()) {
+        out.push(next);
+      }
+    }
+  };
+  for (const root of SOURCE_ROOTS) {
+    if (existsSync(join(REPO_ROOT, root))) walk(root);
+  }
+  return inScope(out);
 }
 
 /** Every source file under a folder of the web app, test files left out. */
@@ -728,6 +738,12 @@ describe("dashboard menu names in the SDKs' and the backend's messages", () => {
     }
   });
 
+  it('only reads files: it imports no module that starts a program', () => {
+    const own = readFileSync(__filename, 'utf8');
+    const startsPrograms = /\b(?:from\s*|require\(\s*|import\(\s*)['"](?:node:)?(?:child_process|worker_threads|cluster)['"]/;
+    expect(startsPrograms.exec(own)).toBeNull();
+  });
+
   it('reads the non-test source under the SDKs and the backend, test files and test data left out', () => {
     for (const lang of ['py', 'ts', 'java', 'go']) {
       expect(files.some((f) => langOf(f) === lang)).toBe(true);
@@ -748,6 +764,10 @@ describe("dashboard menu names in the SDKs' and the backend's messages", () => {
         'apps/backend/cmd/server/main.go',
         'apps/backend/cmd/server/main_test.go',
         'apps/backend/testdata/x.go',
+        'sdk/python/.venv/lib/python3.12/site-packages/x/y.py',
+        'sdk/python/aim_sdk/__pycache__/client.py',
+        'sdk/python/aim_sdk.egg-info/x.py',
+        'sdk/python/build/lib/aim_sdk/client.py',
         'apps/backend/internal/infrastructure/email/templates/welcome.html',
         'apps/web/app/page.tsx',
         'examples/a.py',
