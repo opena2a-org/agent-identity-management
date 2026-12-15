@@ -153,7 +153,6 @@ function literalsOf(src: string, lang: Lang): Literal[] {
       advance(i + (m ? m[0].length : 1));
       continue;
     }
-    if (lang === 'ts' && c === "'" && false) continue;
     const startLine = line;
     const before = src.slice(Math.max(0, i - 60), i);
     const triple = (lang === 'py' || lang === 'java') && src.startsWith(c.repeat(3), i);
