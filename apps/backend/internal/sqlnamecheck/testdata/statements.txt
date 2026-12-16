@@ -1,0 +1,33 @@
+A sample for TestReaderOnSamples. A line starting == says what the reader takes
+from the statement under it; {hole} stands for a part the Go code adds at run time.
+== tables: widgets gizmos
+SELECT w.id FROM widgets w LEFT JOIN gizmos AS g ON g.id = w.id
+WHERE EXTRACT(EPOCH FROM w.made) > 0 AND w.a IS DISTINCT FROM g.a -- FROM nothing
+== tables: widgets
+WITH recent AS (SELECT id FROM widgets), older (id) AS (SELECT id FROM recent)
+SELECT r.id FROM recent r JOIN older o ON o.id = r.id, (SELECT 1) AS sub, unnest($1::int[]) AS u(n)
+== tables:
+SELECT 1 FROM information_schema.tables t, pg_indexes i JOIN pg_catalog.pg_class c ON true
+== tables: widgets missing ; insert: widgets(id name colour)
+INSERT INTO widgets (id, name, colour) SELECT id, name, 'FROM nowhere' FROM missing
+ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name
+== tables: gizmos widgets
+UPDATE gizmos SET weight = 1 FROM public.widgets w WHERE w.id = gizmos.id
+== tables: gizmos gizmos
+DELETE FROM gizmos WHERE id IN (SELECT id FROM gizmos FOR UPDATE)
+== tables: widgets
+SELECT {hole} FROM widgets WHERE {hole}
+== tables: widgets ; insert left out
+INSERT INTO widgets ({hole}) VALUES ($1)
+== tables: widgets ; insert left out
+INSERT INTO widgets (id, %s) VALUES ($1, $2)
+== left out
+SELECT id FROM {hole} WHERE id = $1
+== left out
+SELECT id FROM widgets_%s
+== left out
+DELETE FROM %s WHERE id = $1
+== left out
+SELECT w.id FROM widgets w JOIN {hole} x ON x.id = w.id
+== left out ; insert left out
+INSERT INTO %s (id) VALUES ($1)
