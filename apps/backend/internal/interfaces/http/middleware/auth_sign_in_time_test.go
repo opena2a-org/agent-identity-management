@@ -45,7 +45,7 @@ func TestAuthMiddleware_ExposesTheActingTokensSignInTime(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer "+token)
 		resp, err := app.Test(req)
 		require.NoError(t, err)
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		return resp.StatusCode
 	}
 

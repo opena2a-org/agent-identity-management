@@ -155,7 +155,7 @@ func signedGet(t *testing.T, app *fiber.App, agentID uuid.UUID, pub ed25519.Publ
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
@@ -287,7 +287,7 @@ func TestAgentRevocation_APIKeyMiddleware(t *testing.T) {
 
 			resp, err := app.Test(req)
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			body, err := io.ReadAll(resp.Body)
 			require.NoError(t, err)
 
@@ -363,7 +363,7 @@ func TestAgentRevocation_APIKeyMiddlewareEnforcesKeyFields(t *testing.T) {
 
 			resp, err := app.Test(req)
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			body, err := io.ReadAll(resp.Body)
 			require.NoError(t, err)
 
@@ -411,7 +411,7 @@ func TestAgentRevocation_OptionalAPIKeyMiddleware(t *testing.T) {
 
 			resp, err := app.Test(req)
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			require.Equal(t, fiber.StatusOK, resp.StatusCode,
 				"optional auth always reaches the handler")
 

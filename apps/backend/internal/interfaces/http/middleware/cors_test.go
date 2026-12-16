@@ -132,7 +132,7 @@ func TestCORSMiddleware_AllowsValidOrigin(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Should return the origin header
 	assert.Equal(t, "https://example.com", resp.Header.Get("Access-Control-Allow-Origin"))
@@ -152,7 +152,7 @@ func TestCORSMiddleware_AllowsMethods(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	allowedMethods := resp.Header.Get("Access-Control-Allow-Methods")
 	assert.Contains(t, allowedMethods, "GET")
@@ -176,7 +176,7 @@ func TestCORSMiddleware_AllowsCustomHeaders(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	allowedHeaders := resp.Header.Get("Access-Control-Allow-Headers")
 	assert.Contains(t, allowedHeaders, "Authorization")
@@ -197,7 +197,7 @@ func TestCORSMiddleware_ExposesHeaders(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	exposedHeaders := resp.Header.Get("Access-Control-Expose-Headers")
 	assert.Contains(t, exposedHeaders, "Content-Disposition")
@@ -220,7 +220,7 @@ func TestCORSMiddleware_DefaultsToLocalhostForInvalidConfig(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Should allow localhost as it's the default fallback
 	assert.Equal(t, "http://localhost:3000", resp.Header.Get("Access-Control-Allow-Origin"))

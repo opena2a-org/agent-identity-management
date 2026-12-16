@@ -28,7 +28,7 @@ func TestAPIKeyMiddleware_NoAPIKey(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -48,7 +48,7 @@ func TestAPIKeyMiddleware_SkipsVerificationsEndpoint(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.True(t, handlerCalled)
@@ -68,7 +68,7 @@ func TestAPIKeyMiddleware_SkipsVerificationsSubpath(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.True(t, handlerCalled)
@@ -101,13 +101,14 @@ func TestAPIKeyMiddleware_InvalidBearerFormat(t *testing.T) {
 			parts := strings.Split(tc.header, " ")
 			isValid := len(parts) == 2 && parts[0] == "Bearer"
 			// All these should be invalid
-			if tc.name == "Three parts" {
+			switch tc.name {
+			case "Three parts":
 				// "Bearer extra token" splits into 3 parts
 				assert.NotEqual(t, 2, len(parts))
-			} else if tc.name == "No value" {
+			case "No value":
 				// "Bearer" splits into 1 part
 				assert.Equal(t, 1, len(parts))
-			} else {
+			default:
 				assert.False(t, isValid)
 			}
 		})
@@ -140,7 +141,7 @@ func TestOptionalAPIKeyMiddleware_NoAPIKey_PassesThrough(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.True(t, handlerCalled)

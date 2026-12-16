@@ -76,7 +76,7 @@ func callBearer(t *testing.T, method, pattern string, gate, activeKey bool) (int
 	req.Header.Set("Authorization", "Bearer aim_live_test_machine_key")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, string(body)
 }

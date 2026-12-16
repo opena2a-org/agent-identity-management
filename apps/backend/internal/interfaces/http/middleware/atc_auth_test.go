@@ -53,7 +53,7 @@ func TestATCAuthMiddleware_RefusesJWTFormatToken(t *testing.T) {
 	req.Header.Set("Authorization", "ATC "+token)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 	assert.False(t, reached, "the route handler ran for a JWT-format token")

@@ -75,7 +75,7 @@ func getWithBearer(t *testing.T, app *fiber.App, token string) (int, map[string]
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	var result map[string]interface{}

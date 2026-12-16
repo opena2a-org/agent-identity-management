@@ -130,7 +130,7 @@ func TestAnalyticsTracking_NilDB_PassesThrough(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.True(t, handlerCalled)
@@ -156,7 +156,7 @@ func TestAnalyticsTracking_CapturesRequestDetails(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.Equal(t, "POST", capturedMethod)
@@ -179,7 +179,7 @@ func TestAnalyticsTracking_CapturingOrgIDFromLocals(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.True(t, handlerCalled)
@@ -203,7 +203,7 @@ func TestAnalyticsTracking_TracksUserAgent(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.Equal(t, "CustomAgent/2.0", capturedUserAgent)
@@ -223,7 +223,7 @@ func TestAnalyticsTracking_CalculatesDuration(t *testing.T) {
 	duration := time.Since(start)
 
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.GreaterOrEqual(t, duration.Milliseconds(), int64(10))
@@ -241,7 +241,7 @@ func TestAnalyticsTracking_PropagatesErrors(t *testing.T) {
 	req := httptest.NewRequest("GET", "/error", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -261,7 +261,7 @@ func TestAnalyticsTracking_TracksAgentID(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.True(t, handlerCalled)
@@ -282,7 +282,7 @@ func TestAnalyticsTracking_TracksUserID(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.True(t, handlerCalled)

@@ -21,10 +21,10 @@ import (
 func TestGetClientIP_NoTrustedProxies(t *testing.T) {
 	// Without trusted proxies configured, should use direct IP
 	originalEnv := os.Getenv("TRUSTED_PROXIES")
-	os.Unsetenv("TRUSTED_PROXIES")
+	require.NoError(t, os.Unsetenv("TRUSTED_PROXIES"))
 	defer func() {
 		if originalEnv != "" {
-			os.Setenv("TRUSTED_PROXIES", originalEnv)
+			require.NoError(t, os.Setenv("TRUSTED_PROXIES", originalEnv))
 		}
 	}()
 
@@ -42,7 +42,7 @@ func TestGetClientIP_NoTrustedProxies(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Should ignore X-Forwarded-For and X-Real-IP since no trusted proxies
 	assert.NotEqual(t, "1.2.3.4", capturedIP)
@@ -53,12 +53,12 @@ func TestGetClientIP_WithTrustedProxy(t *testing.T) {
 	// With trusted proxies, should respect X-Real-IP
 	originalEnv := os.Getenv("TRUSTED_PROXIES")
 	// Note: In test environment, the direct IP is typically "0.0.0.0"
-	os.Setenv("TRUSTED_PROXIES", "0.0.0.0")
+	require.NoError(t, os.Setenv("TRUSTED_PROXIES", "0.0.0.0"))
 	defer func() {
 		if originalEnv != "" {
-			os.Setenv("TRUSTED_PROXIES", originalEnv)
+			require.NoError(t, os.Setenv("TRUSTED_PROXIES", originalEnv))
 		} else {
-			os.Unsetenv("TRUSTED_PROXIES")
+			require.NoError(t, os.Unsetenv("TRUSTED_PROXIES"))
 		}
 	}()
 
@@ -75,7 +75,7 @@ func TestGetClientIP_WithTrustedProxy(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Should use X-Real-IP when direct connection IP matches a trusted proxy
 	assert.Equal(t, "203.0.113.50", capturedIP)
@@ -109,7 +109,7 @@ func clientIPFor(t *testing.T, forwardedFor string) string {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	return capturedIP
 }
@@ -180,7 +180,7 @@ func TestRateLimitMiddlewareKeyIgnoresClientChosenForwardedForEntries(t *testing
 			resp, err := app.Test(req)
 			require.NoError(t, err)
 			lastStatus = resp.StatusCode
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			if lastStatus == fiber.StatusTooManyRequests {
 				break
 			}
@@ -211,7 +211,7 @@ func TestRateLimitMiddleware_WithAuthenticatedUser(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -227,7 +227,7 @@ func TestRateLimitMiddleware_WithoutAuthentication(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -250,12 +250,12 @@ func TestStrictRateLimitMiddleware_LimitReached(t *testing.T) {
 			hitLimit = true
 			body, _ := io.ReadAll(resp.Body)
 			var result map[string]interface{}
-			json.Unmarshal(body, &result)
+			require.NoError(t, json.Unmarshal(body, &result))
 			assert.Contains(t, result["error"], "Rate limit exceeded")
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			break
 		}
-		resp.Body.Close()
+		_ = resp.Body.Close()
 	}
 
 	assert.True(t, hitLimit, "Should hit rate limit after 10 requests")
@@ -280,12 +280,12 @@ func TestRateLimitMiddleware_RateLimitExceeded(t *testing.T) {
 			hitLimit = true
 			body, _ := io.ReadAll(resp.Body)
 			var result map[string]interface{}
-			json.Unmarshal(body, &result)
+			require.NoError(t, json.Unmarshal(body, &result))
 			assert.Contains(t, result["error"], "Rate limit exceeded")
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			break
 		}
-		resp.Body.Close()
+		_ = resp.Body.Close()
 	}
 
 	assert.True(t, hitLimit, "Should hit rate limit after 100 requests")
@@ -311,7 +311,7 @@ func admitted(t *testing.T, h fiber.Handler, upTo int) int {
 	for i := 0; i < upTo; i++ {
 		resp, err := app.Test(httptest.NewRequest("GET", "/", nil))
 		require.NoError(t, err)
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		switch resp.StatusCode {
 		case fiber.StatusOK:
 		case fiber.StatusTooManyRequests:
@@ -391,12 +391,12 @@ func TestRateLimitsInForceAreLoggedOnceAtStart(t *testing.T) {
 
 func TestGetClientIP_SpecificTrustedProxy(t *testing.T) {
 	originalEnv := os.Getenv("TRUSTED_PROXIES")
-	os.Setenv("TRUSTED_PROXIES", "127.0.0.1, 10.0.0.1")
+	require.NoError(t, os.Setenv("TRUSTED_PROXIES", "127.0.0.1, 10.0.0.1"))
 	defer func() {
 		if originalEnv != "" {
-			os.Setenv("TRUSTED_PROXIES", originalEnv)
+			require.NoError(t, os.Setenv("TRUSTED_PROXIES", originalEnv))
 		} else {
-			os.Unsetenv("TRUSTED_PROXIES")
+			require.NoError(t, os.Unsetenv("TRUSTED_PROXIES"))
 		}
 	}()
 
@@ -414,7 +414,7 @@ func TestGetClientIP_SpecificTrustedProxy(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Since the test connection doesn't come from 127.0.0.1 or 10.0.0.1,
 	// headers should be ignored and direct IP should be used
@@ -423,12 +423,12 @@ func TestGetClientIP_SpecificTrustedProxy(t *testing.T) {
 
 func TestGetClientIP_XRealIPPreferredOverXForwardedFor(t *testing.T) {
 	originalEnv := os.Getenv("TRUSTED_PROXIES")
-	os.Setenv("TRUSTED_PROXIES", "0.0.0.0")
+	require.NoError(t, os.Setenv("TRUSTED_PROXIES", "0.0.0.0"))
 	defer func() {
 		if originalEnv != "" {
-			os.Setenv("TRUSTED_PROXIES", originalEnv)
+			require.NoError(t, os.Setenv("TRUSTED_PROXIES", originalEnv))
 		} else {
-			os.Unsetenv("TRUSTED_PROXIES")
+			require.NoError(t, os.Unsetenv("TRUSTED_PROXIES"))
 		}
 	}()
 
@@ -446,7 +446,7 @@ func TestGetClientIP_XRealIPPreferredOverXForwardedFor(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// X-Real-IP should be preferred over X-Forwarded-For
 	assert.Equal(t, "203.0.113.100", capturedIP)

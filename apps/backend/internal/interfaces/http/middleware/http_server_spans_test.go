@@ -39,7 +39,7 @@ func spanRequest(t *testing.T, app *fiber.App, method, target string, header map
 	}
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	return resp.StatusCode
 }
 
@@ -88,7 +88,7 @@ func TestHTTPServerSpans_NamesTheSpanFromTheMatchedRoute(t *testing.T) {
 	assert.Equal(t, codes.Unset, span.Status().Code)
 	for key, value := range attrs {
 		for _, marker := range []string{"query-marker", "filter=", "header-marker", "Bearer"} {
-			assert.NotContains(t, string(key)+"="+value.Emit(), marker, "attribute %s records the query string or a header", key)
+			assert.NotContains(t, string(key)+"="+value.String(), marker, "attribute %s records the query string or a header", key)
 		}
 	}
 }
@@ -126,7 +126,7 @@ func TestHTTPServerSpans_StatusIsErrorFor5xxAndUnsetFor4xx(t *testing.T) {
 			if tc.wantError {
 				assert.Equal(t, codes.Error, span.Status().Code)
 				assert.True(t, hasErrorType, "a 5xx sets error.type")
-				assert.Equal(t, attrs["http.response.status_code"].Emit(), errorType.AsString())
+				assert.Equal(t, attrs["http.response.status_code"].String(), errorType.AsString())
 			} else {
 				assert.Equal(t, codes.Unset, span.Status().Code)
 				assert.False(t, hasErrorType, "error.type is set below 500")

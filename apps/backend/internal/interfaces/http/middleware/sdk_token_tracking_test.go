@@ -153,7 +153,7 @@ func TestSDKTokenTrackingMiddleware_NoHeaders(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.Nil(t, isSDKRegistration)
@@ -192,7 +192,7 @@ func TestSDKTokenTrackingMiddleware_WithSDKTokenHeader(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.Equal(t, true, isSDKRegistration)
@@ -222,7 +222,7 @@ func TestSDKTokenTrackingMiddleware_WithSDKTokenHeader_TokenNotFound(t *testing.
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.Nil(t, capturedUserID) // User ID not set when token not found
@@ -246,7 +246,7 @@ func TestSDKTokenTrackingMiddleware_WithPythonSDKUserAgent(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.Equal(t, true, isSDKRegistration)
@@ -270,7 +270,7 @@ func TestSDKTokenTrackingMiddleware_WithJavaSDKUserAgent(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.Equal(t, true, isSDKRegistration)
@@ -301,7 +301,7 @@ func TestSDKTokenTrackingMiddleware_WithBearerToken(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.Equal(t, "test-jti-123", accessTokenJTI)
@@ -325,7 +325,7 @@ func TestSDKTokenTrackingMiddleware_WithInvalidBearerToken(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Should still succeed, just won't set the JTI
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
@@ -363,7 +363,7 @@ func TestSDKTokenTrackingMiddleware_CombinedHeadersAndUserAgent(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.Equal(t, true, isSDKRegistration)
@@ -388,13 +388,13 @@ func TestSDKTokenTrackingMiddleware_PassesRequestThrough(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
 	body, _ := io.ReadAll(resp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(body, &result)
+	require.NoError(t, json.Unmarshal(body, &result))
 
 	assert.Equal(t, "agent-123", result["id"])
 	assert.Equal(t, "Test Agent", result["name"])

@@ -20,7 +20,7 @@ func TestSecurityHeadersMiddleware_SetsAllHeaders(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -44,7 +44,7 @@ func TestSecurityHeadersMiddleware_SetsCacheControl(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	cacheControl := resp.Header.Get("Cache-Control")
 	assert.Contains(t, cacheControl, "no-store")
@@ -65,7 +65,7 @@ func TestSecurityHeadersMiddleware_SetsCSP(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	csp := resp.Header.Get("Content-Security-Policy")
 	assert.Contains(t, csp, "default-src 'self'")
@@ -76,8 +76,8 @@ func TestSecurityHeadersMiddleware_SetsCSP(t *testing.T) {
 func TestSecurityHeadersMiddleware_NoHSTSInDevelopment(t *testing.T) {
 	// Ensure we're in development mode
 	originalEnv := os.Getenv("ENVIRONMENT")
-	os.Setenv("ENVIRONMENT", "development")
-	defer os.Setenv("ENVIRONMENT", originalEnv)
+	require.NoError(t, os.Setenv("ENVIRONMENT", "development"))
+	defer func() { _ = os.Setenv("ENVIRONMENT", originalEnv) }()
 
 	app := fiber.New()
 	app.Use(SecurityHeadersMiddleware())
@@ -88,7 +88,7 @@ func TestSecurityHeadersMiddleware_NoHSTSInDevelopment(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// HSTS should NOT be set in development
 	assert.Empty(t, resp.Header.Get("Strict-Transport-Security"))
@@ -97,8 +97,8 @@ func TestSecurityHeadersMiddleware_NoHSTSInDevelopment(t *testing.T) {
 func TestSecurityHeadersMiddleware_HSTSInProduction(t *testing.T) {
 	// Set production environment
 	originalEnv := os.Getenv("ENVIRONMENT")
-	os.Setenv("ENVIRONMENT", "production")
-	defer os.Setenv("ENVIRONMENT", originalEnv)
+	require.NoError(t, os.Setenv("ENVIRONMENT", "production"))
+	defer func() { _ = os.Setenv("ENVIRONMENT", originalEnv) }()
 
 	app := fiber.New()
 	app.Use(SecurityHeadersMiddleware())
@@ -109,7 +109,7 @@ func TestSecurityHeadersMiddleware_HSTSInProduction(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	hsts := resp.Header.Get("Strict-Transport-Security")
 	assert.NotEmpty(t, hsts)
@@ -128,7 +128,7 @@ func TestAPISecurityHeadersMiddleware_SetsHeaders(t *testing.T) {
 	req := httptest.NewRequest("GET", "/api/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -149,7 +149,7 @@ func TestAPISecurityHeadersMiddleware_SetsCacheControl(t *testing.T) {
 	req := httptest.NewRequest("GET", "/api/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	cacheControl := resp.Header.Get("Cache-Control")
 	assert.Contains(t, cacheControl, "no-store")
@@ -160,8 +160,8 @@ func TestAPISecurityHeadersMiddleware_SetsCacheControl(t *testing.T) {
 
 func TestAPISecurityHeadersMiddleware_NoHSTSInDevelopment(t *testing.T) {
 	originalEnv := os.Getenv("ENVIRONMENT")
-	os.Setenv("ENVIRONMENT", "development")
-	defer os.Setenv("ENVIRONMENT", originalEnv)
+	require.NoError(t, os.Setenv("ENVIRONMENT", "development"))
+	defer func() { _ = os.Setenv("ENVIRONMENT", originalEnv) }()
 
 	app := fiber.New()
 	app.Use(APISecurityHeadersMiddleware())
@@ -172,15 +172,15 @@ func TestAPISecurityHeadersMiddleware_NoHSTSInDevelopment(t *testing.T) {
 	req := httptest.NewRequest("GET", "/api/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Empty(t, resp.Header.Get("Strict-Transport-Security"))
 }
 
 func TestAPISecurityHeadersMiddleware_HSTSInProduction(t *testing.T) {
 	originalEnv := os.Getenv("ENVIRONMENT")
-	os.Setenv("ENVIRONMENT", "production")
-	defer os.Setenv("ENVIRONMENT", originalEnv)
+	require.NoError(t, os.Setenv("ENVIRONMENT", "production"))
+	defer func() { _ = os.Setenv("ENVIRONMENT", originalEnv) }()
 
 	app := fiber.New()
 	app.Use(APISecurityHeadersMiddleware())
@@ -191,7 +191,7 @@ func TestAPISecurityHeadersMiddleware_HSTSInProduction(t *testing.T) {
 	req := httptest.NewRequest("GET", "/api/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	hsts := resp.Header.Get("Strict-Transport-Security")
 	assert.NotEmpty(t, hsts)

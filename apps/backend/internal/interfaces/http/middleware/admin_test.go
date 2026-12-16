@@ -22,13 +22,13 @@ func TestAdminMiddleware_NoRole(t *testing.T) {
 	req := httptest.NewRequest("GET", "/admin", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 
 	body, _ := io.ReadAll(resp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(body, &result)
+	require.NoError(t, json.Unmarshal(body, &result))
 	assert.Equal(t, "Authentication required", result["error"])
 }
 
@@ -54,13 +54,13 @@ func TestAdminMiddleware_NotAdmin(t *testing.T) {
 			req := httptest.NewRequest("GET", "/admin", nil)
 			resp, err := app.Test(req)
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, fiber.StatusForbidden, resp.StatusCode)
 
 			body, _ := io.ReadAll(resp.Body)
 			var result map[string]interface{}
-			json.Unmarshal(body, &result)
+			require.NoError(t, json.Unmarshal(body, &result))
 			assert.Equal(t, "Admin access required", result["error"])
 		})
 	}
@@ -80,7 +80,7 @@ func TestAdminMiddleware_IsAdmin(t *testing.T) {
 	req := httptest.NewRequest("GET", "/admin", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -95,13 +95,13 @@ func TestManagerMiddleware_NoRole(t *testing.T) {
 	req := httptest.NewRequest("GET", "/manage", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 
 	body, _ := io.ReadAll(resp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(body, &result)
+	require.NoError(t, json.Unmarshal(body, &result))
 	assert.Equal(t, "Authentication required", result["error"])
 }
 
@@ -126,13 +126,13 @@ func TestManagerMiddleware_NotManager(t *testing.T) {
 			req := httptest.NewRequest("GET", "/manage", nil)
 			resp, err := app.Test(req)
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, fiber.StatusForbidden, resp.StatusCode)
 
 			body, _ := io.ReadAll(resp.Body)
 			var result map[string]interface{}
-			json.Unmarshal(body, &result)
+			require.NoError(t, json.Unmarshal(body, &result))
 			assert.Equal(t, "Manager or admin access required", result["error"])
 		})
 	}
@@ -152,7 +152,7 @@ func TestManagerMiddleware_IsManager(t *testing.T) {
 	req := httptest.NewRequest("GET", "/manage", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -171,7 +171,7 @@ func TestManagerMiddleware_IsAdmin(t *testing.T) {
 	req := httptest.NewRequest("GET", "/manage", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -186,7 +186,7 @@ func TestMemberMiddleware_NoRole(t *testing.T) {
 	req := httptest.NewRequest("GET", "/member", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -205,13 +205,13 @@ func TestMemberMiddleware_IsViewer(t *testing.T) {
 	req := httptest.NewRequest("GET", "/member", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusForbidden, resp.StatusCode)
 
 	body, _ := io.ReadAll(resp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(body, &result)
+	require.NoError(t, json.Unmarshal(body, &result))
 	assert.Contains(t, result["error"], "viewers cannot perform this action")
 }
 
@@ -237,7 +237,7 @@ func TestMemberMiddleware_IsMember(t *testing.T) {
 			req := httptest.NewRequest("GET", "/member", nil)
 			resp, err := app.Test(req)
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 		})
@@ -273,7 +273,7 @@ func TestMemberOrAPIKey_APIKeyPasses(t *testing.T) {
 	req := httptest.NewRequest("POST", "/agents", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, fiber.StatusCreated, resp.StatusCode, "a valid API key must be allowed to register agents")
 }
 
@@ -286,7 +286,7 @@ func TestMemberOrAPIKey_MemberJWTPasses(t *testing.T) {
 	req := httptest.NewRequest("POST", "/agents", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, fiber.StatusCreated, resp.StatusCode)
 }
 
@@ -299,7 +299,7 @@ func TestMemberOrAPIKey_ViewerBlocked(t *testing.T) {
 	req := httptest.NewRequest("POST", "/agents", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, fiber.StatusForbidden, resp.StatusCode)
 }
 
@@ -311,7 +311,7 @@ func TestMemberOrAPIKey_UnauthenticatedBlocked(t *testing.T) {
 	req := httptest.NewRequest("POST", "/agents", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
 
@@ -329,7 +329,7 @@ func TestMemberOrAPIKey_AgentSignatureBlocked(t *testing.T) {
 			req := httptest.NewRequest("POST", "/agents", nil)
 			resp, err := app.Test(req)
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode, "agent-signature auth must not register agents")
 		})
 	}
@@ -348,7 +348,7 @@ func TestMemberMiddleware_StillBlocksAPIKey(t *testing.T) {
 	req := httptest.NewRequest("POST", "/agents/x/rotate-credentials", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode,
 		"API keys must NOT pass plain MemberMiddleware — key-material routes stay JWT-only")
 }

@@ -220,13 +220,13 @@ const testJWTSecret = "test-secret-at-least-32-characters-long!"
 // still be presented to the middleware.
 func craftServiceToken(t *testing.T, claims auth.JWTClaims) string {
 	t.Helper()
-	if claims.RegisteredClaims.ExpiresAt == nil {
-		claims.RegisteredClaims.ExpiresAt = jwt.NewNumericDate(time.Now().Add(time.Hour))
+	if claims.ExpiresAt == nil {
+		claims.ExpiresAt = jwt.NewNumericDate(time.Now().Add(time.Hour))
 	}
-	claims.RegisteredClaims.IssuedAt = jwt.NewNumericDate(time.Now())
-	claims.RegisteredClaims.Issuer = auth.IssuerService
-	if claims.RegisteredClaims.ID == "" {
-		claims.RegisteredClaims.ID = uuid.NewString()
+	claims.IssuedAt = jwt.NewNumericDate(time.Now())
+	claims.Issuer = auth.IssuerService
+	if claims.ID == "" {
+		claims.ID = uuid.NewString()
 	}
 	signed, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(testJWTSecret))
 	require.NoError(t, err)

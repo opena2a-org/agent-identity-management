@@ -89,7 +89,7 @@ func presentATC(t *testing.T, source atcdomain.RevocationSource, agentID uuid.UU
 	req.Header.Set("Authorization", "ATC "+issueServerATC(t, key, agentID))
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
 	return resp.StatusCode, resp.Header.Get("Retry-After"), body, reached
 }

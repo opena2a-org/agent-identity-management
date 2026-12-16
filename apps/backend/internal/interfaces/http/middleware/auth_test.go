@@ -44,13 +44,13 @@ func TestAuthMiddleware_NoToken(t *testing.T) {
 	req := httptest.NewRequest("GET", "/protected", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 
 	body, _ := io.ReadAll(resp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(body, &result)
+	require.NoError(t, json.Unmarshal(body, &result))
 	assert.Equal(t, "No authentication token provided", result["error"])
 }
 
@@ -69,13 +69,13 @@ func TestAuthMiddleware_InvalidHeaderFormat(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 
 	body, _ := io.ReadAll(resp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(body, &result)
+	require.NoError(t, json.Unmarshal(body, &result))
 	assert.Equal(t, "Invalid authorization header format", result["error"])
 }
 
@@ -94,13 +94,13 @@ func TestAuthMiddleware_InvalidToken(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 
 	body, _ := io.ReadAll(resp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(body, &result)
+	require.NoError(t, json.Unmarshal(body, &result))
 	assert.Equal(t, "Invalid or expired token", result["error"])
 }
 
@@ -138,7 +138,7 @@ func TestAuthMiddleware_ValidToken(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.Equal(t, userID, capturedUserID)
@@ -179,14 +179,14 @@ func TestAuthMiddleware_CookieIsNotACredential(t *testing.T) {
 
 	cookieResp, err := app.Test(cookieReq)
 	require.NoError(t, err)
-	defer cookieResp.Body.Close()
+	defer func() { _ = cookieResp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, cookieResp.StatusCode)
 	assert.Equal(t, 0, handlerCalls, "the handler must not run for a cookie-only request")
 
 	body, _ := io.ReadAll(cookieResp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(body, &result)
+	require.NoError(t, json.Unmarshal(body, &result))
 	assert.Equal(t, "No authentication token provided", result["error"])
 
 	// The same token in the Authorization header signs the request in as its user.
@@ -195,7 +195,7 @@ func TestAuthMiddleware_CookieIsNotACredential(t *testing.T) {
 
 	headerResp, err := app.Test(headerReq)
 	require.NoError(t, err)
-	defer headerResp.Body.Close()
+	defer func() { _ = headerResp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, headerResp.StatusCode)
 	assert.Equal(t, 1, handlerCalls)
@@ -237,7 +237,7 @@ func TestOptionalAuthMiddleware_CookieIsNotACredential(t *testing.T) {
 
 	cookieResp, err := app.Test(cookieReq)
 	require.NoError(t, err)
-	defer cookieResp.Body.Close()
+	defer func() { _ = cookieResp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, cookieResp.StatusCode)
 	assert.False(t, hasUserID, "a cookie-only request must not carry a user_id")
@@ -248,7 +248,7 @@ func TestOptionalAuthMiddleware_CookieIsNotACredential(t *testing.T) {
 
 	headerResp, err := app.Test(headerReq)
 	require.NoError(t, err)
-	defer headerResp.Body.Close()
+	defer func() { _ = headerResp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, headerResp.StatusCode)
 	assert.True(t, hasUserID, "the header must sign the request in")
@@ -276,7 +276,7 @@ func TestAuthMiddleware_SkipsIfEd25519Authenticated(t *testing.T) {
 	req := httptest.NewRequest("GET", "/protected", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -312,7 +312,7 @@ func TestAuthMiddleware_SkipsIfAgentSignedWithAnyAlgorithm(t *testing.T) {
 
 			resp, err := app.Test(httptest.NewRequest("GET", "/protected", nil))
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, tc.status, resp.StatusCode)
 		})
@@ -339,7 +339,7 @@ func TestAuthMiddleware_SkipsIfAPIKeyAuthenticated(t *testing.T) {
 	req := httptest.NewRequest("GET", "/protected", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -368,13 +368,13 @@ func TestAuthMiddleware_RejectsSDKToken(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 
 	body, _ := io.ReadAll(resp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(body, &result)
+	require.NoError(t, json.Unmarshal(body, &result))
 	assert.Equal(t, "SDK tokens cannot be used for API access; exchange it at /auth/refresh", result["error"])
 }
 
@@ -404,7 +404,7 @@ func TestOptionalAuthMiddleware_RejectsSDKToken(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Request still succeeds (optional), but the SDK token must not authenticate.
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
@@ -436,7 +436,7 @@ func TestOptionalAuthMiddleware_ServiceTokenIsAnonymous(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.False(t, hasUserID, "a service token must not set user context")
@@ -480,7 +480,7 @@ func TestOptionalAuthMiddleware_LegacyTokenWithoutTypeIsAnonymous(t *testing.T) 
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.False(t, hasUserID, "legacy typ-less token must not set user context")
@@ -505,13 +505,13 @@ func TestAuthMiddleware_RejectsRefreshToken(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 
 	body, _ := io.ReadAll(resp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(body, &result)
+	require.NoError(t, json.Unmarshal(body, &result))
 	assert.Equal(t, "This token cannot be used for API access", result["error"])
 }
 
@@ -556,7 +556,7 @@ func TestAuthMiddleware_RejectsLegacyTokenWithoutTypeOnAccessPath(t *testing.T) 
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -580,7 +580,7 @@ func TestAuthMiddleware_RejectsRevokedToken(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+access)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
 	// Revoke it, then the same token must be rejected.
@@ -590,12 +590,12 @@ func TestAuthMiddleware_RejectsRevokedToken(t *testing.T) {
 	req2.Header.Set("Authorization", "Bearer "+access)
 	resp2, err := app.Test(req2)
 	require.NoError(t, err)
-	defer resp2.Body.Close()
+	defer func() { _ = resp2.Body.Close() }()
 	assert.Equal(t, fiber.StatusUnauthorized, resp2.StatusCode)
 
 	body, _ := io.ReadAll(resp2.Body)
 	var result map[string]interface{}
-	json.Unmarshal(body, &result)
+	require.NoError(t, json.Unmarshal(body, &result))
 	assert.Equal(t, "Token has been revoked", result["error"])
 }
 
@@ -620,7 +620,7 @@ func TestOptionalAuthMiddleware_RejectsRevokedToken(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+access)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Request still succeeds (optional), but the revoked token must not authenticate.
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
@@ -643,7 +643,7 @@ func TestOptionalAuthMiddleware_NoToken(t *testing.T) {
 	req := httptest.NewRequest("GET", "/public", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.False(t, hasUserID, "user_id should not be set without token")
@@ -667,7 +667,7 @@ func TestOptionalAuthMiddleware_InvalidToken(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Should succeed but without user context
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
@@ -707,7 +707,7 @@ func TestOptionalAuthMiddleware_ValidToken(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.True(t, hasUserID, "user_id should be set with valid token")
@@ -742,7 +742,7 @@ func TestAuthMiddleware_ExposesTheActingTokensFamilyAndID(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer "+token)
 		resp, err := app.Test(req)
 		require.NoError(t, err)
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		return resp.StatusCode
 	}
 	assert.Equal(t, fiber.StatusOK, call(accessToken))
