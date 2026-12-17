@@ -39,7 +39,10 @@ import { join } from 'path';
  * json names of the struct the body is parsed into (c.Bind().JSON, c.Body,
  * c.BodyParser; embedded structs followed) or the literal keys read from a
  * parsed map. A helper handed the context is followed. Names match as
- * encoding/json matches them, ignoring case.
+ * encoding/json matches them, ignoring case. A body the handler parses with
+ * utils.UnmarshalFlexibleJSON (directly, or through a helper it hands the
+ * bytes to) has every snake_case key turned into camelCase first, so a sent
+ * key is compared as the key that parser hands on.
  *
  * NOT CHECKED. A request to an AIM API route with a JSON body that cannot be
  * read (built at run time, a spread, a file) or whose route or handler cannot
@@ -949,8 +952,24 @@ function backendFiles(): string[] {
 const CTX_TYPE = /^\*?fiber\.Ctx$/;
 const GO_NAME = '[A-Za-z_]\\w*';
 
-/** What a handler reads of the body: the field names, or why that cannot be said. */
-type BodyReads = { fields: Set<string> } | { why: string };
+/**
+ * What a handler reads of the body: the field names, or why that cannot be
+ * said. `flexible` marks a body parsed by utils.UnmarshalFlexibleJSON, which
+ * turns every snake_case key into camelCase before the struct reads it.
+ */
+type BodyReads = { fields: Set<string>; flexible: boolean } | { why: string };
+
+/** The body parser that rewrites keys before the struct reads them. */
+const FLEXIBLE_PARSE = /\bUnmarshalFlexibleJSON\(/;
+
+/** The key UnmarshalFlexibleJSON hands on for a key (snakeToCamel in apps/backend/internal/infrastructure/utils/json.go). */
+function snakeToCamel(key: string): string {
+  if (!key.includes('_')) return key;
+  return key
+    .split('_')
+    .map((p, i) => (i > 0 && p.length > 0 ? p[0].toUpperCase() + p.slice(1) : p))
+    .join('');
+}
 
 interface BackendBodies {
   readsOf(handler: string | null): BodyReads;
@@ -1030,6 +1049,14 @@ function backendBodiesFrom(sources: Map<string, string>): BackendBodies {
   const bare = (f: GoFunc) => f.name.split('.').pop()!;
   const byBare = new Map<string, GoFunc[]>();
   for (const f of ctxFuncs) byBare.set(bare(f), [...(byBare.get(bare(f)) ?? []), f]);
+  // A function that hands the bytes it is given to UnmarshalFlexibleJSON parses as flexibly as a direct call.
+  const flexibleHelpers = new Set(
+    funcs
+      .filter((f) => f.params.some((p) => p.type === '[]byte' && new RegExp(String.raw`\bUnmarshalFlexibleJSON\(\s*${p.name}\b`).test(f.body)))
+      .map(bare),
+  );
+  const parsesFlexibly = (stmt: string) =>
+    FLEXIBLE_PARSE.test(stmt) || [...stmt.matchAll(new RegExp(String.raw`(?<![\w])(${GO_NAME})\(`, 'g'))].some((m) => flexibleHelpers.has(m[1]));
 
   /** The field names of the value a variable holds in a function body. */
   const namesOfVariable = (body: string, v: string): string[] => {
@@ -1055,25 +1082,28 @@ function backendBodiesFrom(sources: Map<string, string>): BackendBodies {
   interface Found {
     fields: Set<string>;
     reads: number;
+    /** How many of `reads` go through utils.UnmarshalFlexibleJSON. */
+    flexibleReads: number;
     why: string[];
-    /** Indexes of this function's parameters the body is read into. */
-    intoParams: Set<number>;
+    /** Indexes of this function's parameters the body is read into, each with whether it is read through UnmarshalFlexibleJSON. */
+    intoParams: Map<number, boolean>;
   }
   const memo = new Map<GoFunc, Found>();
   const reads = (f: GoFunc, stack: Set<GoFunc>): Found => {
     const known = memo.get(f);
     if (known) return known;
-    const out: Found = { fields: new Set(), reads: 0, why: [], intoParams: new Set() };
+    const out: Found = { fields: new Set(), reads: 0, flexibleReads: 0, why: [], intoParams: new Map() };
     if (stack.has(f)) return out;
     stack.add(f);
     const ctxNames = f.params.filter((p) => CTX_TYPE.test(p.type)).map((p) => p.name);
-    const take = (v: string) => {
+    const take = (v: string, flexible: boolean) => {
       const at = f.params.findIndex((p) => p.name === v);
       if (at >= 0) {
-        out.intoParams.add(at);
+        out.intoParams.set(at, flexible || (out.intoParams.get(at) ?? false));
         return;
       }
       out.reads++;
+      if (flexible) out.flexibleReads++;
       try {
         for (const n of namesOfVariable(f.body, v)) out.fields.add(n);
       } catch (e) {
@@ -1082,13 +1112,13 @@ function backendBodiesFrom(sources: Map<string, string>): BackendBodies {
       }
     };
     for (const c of ctxNames) {
-      for (const m of f.body.matchAll(new RegExp(String.raw`\b${c}\.(?:Bind\(\)\.(?:JSON|Body)|BodyParser)\(\s*&?(${GO_NAME})`, 'g'))) take(m[1]);
+      for (const m of f.body.matchAll(new RegExp(String.raw`\b${c}\.(?:Bind\(\)\.(?:JSON|Body)|BodyParser)\(\s*&?(${GO_NAME})`, 'g'))) take(m[1], false);
       for (const m of f.body.matchAll(new RegExp(String.raw`\b${c}\.Body\(\)`, 'g'))) {
         const from = f.body.lastIndexOf('\n', m.index!) + 1;
         const to = f.body.indexOf('\n', m.index!);
         const stmt = f.body.slice(from, to < 0 ? undefined : to);
         const target = stmt.match(new RegExp(String.raw`&(${GO_NAME})\b`));
-        if (target) take(target[1]);
+        if (target) take(target[1], parsesFlexibly(stmt));
         else if (!/\blen\(/.test(stmt)) {
           out.reads++;
           out.why.push(`${c}.Body() is read without a target the reader can follow`);
@@ -1103,11 +1133,12 @@ function backendBodiesFrom(sources: Map<string, string>): BackendBodies {
           if (g === f) continue;
           const r = reads(g, stack);
           out.reads += r.reads;
+          out.flexibleReads += r.flexibleReads;
           for (const n of r.fields) out.fields.add(n);
           out.why.push(...r.why);
-          for (const i of r.intoParams) {
+          for (const [i, flexible] of r.intoParams) {
             const arg = (args[i] ?? '').replace(/^&/, '');
-            if (/^\w+$/.test(arg)) take(arg);
+            if (/^\w+$/.test(arg)) take(arg, flexible);
             else out.why.push(`${bare(g)} reads the body into an argument the reader cannot follow`);
           }
         }
@@ -1135,7 +1166,8 @@ function backendBodiesFrom(sources: Map<string, string>): BackendBodies {
       const r = reads(candidates[0], new Set());
       if (r.why.length > 0) return { why: `${handler}: ${r.why[0]}` };
       if (r.reads === 0) return { why: `${handler} reads no body the reader recognises` };
-      return { fields: r.fields };
+      if (r.flexibleReads > 0 && r.flexibleReads < r.reads) return { why: `${handler} reads the body both through UnmarshalFlexibleJSON and through plain json tags` };
+      return { fields: r.fields, flexible: r.flexibleReads > 0 };
     },
   };
 }
@@ -1167,8 +1199,9 @@ function judge(bodies: readonly SentBody[], earlier: readonly NotChecked[], rout
       notChecked.push({ file: sent.file, line: sent.line, why: `${routeOf(sent)}: ${bad.why}` });
       continue;
     }
-    const read = new Set(reads.flatMap((r) => ('fields' in r ? [...r.fields].map(lower) : [])));
-    judged.push({ sent, unread: sent.fields.filter((f) => !read.has(lower(f))) });
+    // A field is read when one handler of the route reads it under the key that handler's parser hands on.
+    const readBy = (f: string) => reads.some((r) => 'fields' in r && [...r.fields].map(lower).includes(lower(r.flexible ? snakeToCamel(f) : f)));
+    judged.push({ sent, unread: sent.fields.filter((f) => !readBy(f)) });
   }
   return { judged, notChecked };
 }
@@ -1231,85 +1264,15 @@ const KNOWN_GAPS: readonly Gap[] = [
     file: 'tests/e2e/test_drift_e2e.py',
     line: 47,
     route: 'POST /api/v1/agents',
-    field: 'display_name',
-    reason: 'the agent create handler reads displayName, not display_name, so the value is dropped and the agent is created without it',
-  },
-  {
-    file: 'tests/e2e/test_drift_e2e.py',
-    line: 47,
-    route: 'POST /api/v1/agents',
-    field: 'agent_type',
-    reason: 'the agent create handler reads agentType, not agent_type, so the value is dropped and the agent is created without it',
-  },
-  {
-    file: 'tests/e2e/test_drift_e2e.py',
-    line: 47,
-    route: 'POST /api/v1/agents',
-    field: 'talks_to',
-    reason: 'the agent create handler reads talksTo, not talks_to, so the value is dropped and the agent is created without it',
-  },
-  {
-    file: 'tests/e2e/test_drift_e2e.py',
-    line: 47,
-    route: 'POST /api/v1/agents',
     field: 'rate_limit',
-    reason: 'the agent create handler reads no rate_limit field, so the value the script sends is dropped and the agent gets the server default',
+    reason: 'the agent create handler turns rate_limit into rateLimit (UnmarshalFlexibleJSON) and its request struct has no rateLimit, so the value the script sends is dropped and the agent gets the server default',
   },
   {
     file: 'tests/e2e/test_drift_e2e.py',
     line: 47,
     route: 'POST /api/v1/agents',
     field: 'status',
-    reason: 'the agent create handler reads no status field, so the value the script sends is dropped and the agent gets the server default',
-  },
-  {
-    file: 'tests/scripts/test_auto_verification.sh',
-    line: 23,
-    route: 'POST /api/v1/agents',
-    field: 'display_name',
-    reason: 'the agent create handler reads displayName, not display_name, so the value is dropped and the agent is created without it',
-  },
-  {
-    file: 'tests/scripts/test_auto_verification.sh',
-    line: 23,
-    route: 'POST /api/v1/agents',
-    field: 'agent_type',
-    reason: 'the agent create handler reads agentType, not agent_type, so the value is dropped and the agent is created without it',
-  },
-  {
-    file: 'tests/scripts/test_auto_verification.sh',
-    line: 23,
-    route: 'POST /api/v1/agents',
-    field: 'repository_url',
-    reason: 'the agent create handler reads repositoryUrl, not repository_url, so the value is dropped and the agent is created without it',
-  },
-  {
-    file: 'tests/scripts/test_auto_verification.sh',
-    line: 23,
-    route: 'POST /api/v1/agents',
-    field: 'documentation_url',
-    reason: 'the agent create handler reads documentationUrl, not documentation_url, so the value is dropped and the agent is created without it',
-  },
-  {
-    file: 'tests/scripts/test_python_sdk_simple.py',
-    line: 71,
-    route: 'POST /api/v1/agents',
-    field: 'display_name',
-    reason: 'the agent create handler reads displayName, not display_name, so the value is dropped and the agent is created without it',
-  },
-  {
-    file: 'tests/scripts/test_python_sdk_simple.py',
-    line: 71,
-    route: 'POST /api/v1/agents',
-    field: 'agent_type',
-    reason: 'the agent create handler reads agentType, not agent_type, so the value is dropped and the agent is created without it',
-  },
-  {
-    file: 'tests/scripts/test_python_sdk_simple.py',
-    line: 71,
-    route: 'POST /api/v1/agents',
-    field: 'public_key',
-    reason: 'the agent create handler reads publicKey, not public_key, so the value is dropped and the agent is created without it',
+    reason: 'the agent create handler request struct has no status, so the status the script sends is dropped and the agent gets the status the server gives a new agent',
   },
 ];
 
@@ -1365,6 +1328,39 @@ describe('JSON body fields the examples, scripts and tests send are ones the bac
     const r = judge(made, [], table.routes, backend);
     expect(r.judged).toHaveLength(1);
     expect(r.judged[0].unread).toEqual(['no_such_field_for_this_test']);
+  });
+
+  it('reads a snake_case key sent to a handler that parses with utils.UnmarshalFlexibleJSON as the camelCase key it becomes', () => {
+    // agent_handler.go CreateAgent and UpdateAgent turn display_name into displayName before the struct reads it.
+    const fields = ['display_name', 'agent_type', 'talks_to', 'repository_url', 'documentation_url', 'public_key', 'rate_limit', 'status'];
+    const made: SentBody[] = [
+      { file: 'tests/x.py', line: 1, method: 'POST', path: '/api/v1/agents', fields },
+      { file: 'tests/x.py', line: 2, method: 'PUT', path: '/api/v1/agents/:param', fields },
+    ];
+    const r = judge(made, [], table.routes, backend);
+    expect(r.notChecked).toEqual([]);
+    expect(r.judged.map((j) => j.unread)).toEqual([
+      ['rate_limit', 'status'],
+      ['rate_limit', 'status'],
+    ]);
+  });
+
+  it('keeps a snake_case key unread where the handler decodes with plain json tags', () => {
+    const go = (parse: string) =>
+      new Map([
+        [
+          `${HANDLERS_DIR}x_handler.go`,
+          `package handlers\n\ntype XRequest struct {\n\tDisplayName string \`json:"displayName"\`\n}\n\nfunc (h *XHandler) Make(c fiber.Ctx) error {\n\tvar req XRequest\n\tif err := ${parse}; err != nil {\n\t\treturn err\n\t}\n\treturn nil\n}\n`,
+        ],
+      ]);
+    const plain = backendBodiesFrom(go('json.Unmarshal(c.Body(), &req)')).readsOf('h.x.Make');
+    const flexible = backendBodiesFrom(go('utils.UnmarshalFlexibleJSON(c.Body(), &req)')).readsOf('h.x.Make');
+    expect(plain).toEqual({ fields: new Set(['displayName']), flexible: false });
+    expect(flexible).toEqual({ fields: new Set(['displayName']), flexible: true });
+    const routes: Registration[] = [{ method: 'POST', path: '/api/v1/x', handler: 'h.x.Make', file: 'x.go', line: 1 }];
+    const sent: SentBody[] = [{ file: 'tests/x.py', line: 1, method: 'POST', path: '/api/v1/x', fields: ['display_name', 'displayName'] }];
+    expect(judge(sent, [], routes, backendBodiesFrom(go('json.Unmarshal(c.Body(), &req)'))).judged[0].unread).toEqual(['display_name']);
+    expect(judge(sent, [], routes, backendBodiesFrom(go('utils.UnmarshalFlexibleJSON(c.Body(), &req)'))).judged[0].unread).toEqual([]);
   });
 
   it('reads the senders it is built for from small samples', () => {
