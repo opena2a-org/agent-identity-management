@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"context"
+	"errors"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -186,7 +188,7 @@ func TestRedisRateLimiter_Middleware_NilCache(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Should pass through when cache is nil
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
@@ -213,7 +215,7 @@ func TestRedisRateLimiter_StrictMiddleware_NilCache(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Should pass through when cache is nil
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
@@ -243,7 +245,7 @@ func TestRedisRateLimiter_GetKey_WithUserID(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -267,7 +269,7 @@ func TestRedisRateLimiter_GetKey_WithOrgID(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -286,7 +288,7 @@ func TestRedisRateLimiter_GetKey_FallsBackToIP(t *testing.T) {
 	// No user_id or organization_id set
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -320,7 +322,7 @@ func TestRedisRateLimiter_OrganizationLimitMiddleware_NilCache(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.True(t, handlerCalled)
@@ -356,7 +358,7 @@ func TestRedisRateLimiter_OrganizationLimitMiddleware_WithOrgID(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -389,7 +391,61 @@ func TestRedisRateLimiter_OrganizationLimitMiddleware_NoOrgLimit(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
+}
+
+// ===========================
+// Reset write failure
+// ===========================
+
+// failingResetStore counts like Redis but refuses every Set, standing in for a
+// Redis that accepts INCR and then fails the reset-key write.
+type failingResetStore struct {
+	counts map[string]int64
+	setErr error
+	sets   int
+}
+
+func (s *failingResetStore) Increment(_ context.Context, key string) (int64, error) {
+	s.counts[key]++
+	return s.counts[key], nil
+}
+
+func (s *failingResetStore) Set(_ context.Context, _ string, _ interface{}, _ time.Duration) error {
+	s.sets++
+	return s.setErr
+}
+
+func TestRedisRateLimiter_CheckLimit_ReturnsResetWriteFailure(t *testing.T) {
+	setErr := errors.New("redis: connection reset by peer")
+	store := &failingResetStore{counts: map[string]int64{}, setErr: setErr}
+	limiter := NewRedisRateLimiter(&RateLimitConfig{DefaultMaxRequests: 5, DefaultWindow: time.Minute})
+	limiter.store = store
+
+	info, allowed, err := limiter.checkLimit(context.Background(), "user:test", 5, time.Minute)
+
+	require.Error(t, err, "a failed reset write is reported, not dropped")
+	assert.ErrorIs(t, err, setErr)
+	assert.Equal(t, 1, store.sets)
+	assert.True(t, allowed, "the first request is still within the limit")
+	require.NotNil(t, info, "the count taken before the failed write is still reported")
+	assert.Equal(t, int64(5), info.Limit)
+	assert.Equal(t, int64(4), info.Remaining)
+
+	// Later requests in the window do not write the reset key, so they report no error.
+	_, _, err = limiter.checkLimit(context.Background(), "user:test", 5, time.Minute)
+	assert.NoError(t, err)
+	assert.Equal(t, 1, store.sets)
+}
+
+func TestRedisRateLimiter_CheckLimit_NilCacheAllowsWithoutStore(t *testing.T) {
+	limiter := NewRedisRateLimiter(&RateLimitConfig{Cache: nil})
+
+	info, allowed, err := limiter.checkLimit(context.Background(), "user:test", 5, time.Minute)
+
+	assert.NoError(t, err)
+	assert.True(t, allowed)
+	assert.Nil(t, info)
 }

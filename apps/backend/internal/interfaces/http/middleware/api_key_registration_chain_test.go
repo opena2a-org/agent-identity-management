@@ -45,7 +45,7 @@ func apiKeyHashForTest(key string) string {
 func TestXAPIKeyHeaderIsAdmittedAtPostAgents(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	key := "aim_live_test_key_not_real"
 	orgID, agentID, userID, keyID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
@@ -73,7 +73,7 @@ func TestXAPIKeyHeaderIsAdmittedAtPostAgents(t *testing.T) {
 func TestNoCredentialAtPostAgentsIs401(t *testing.T) {
 	db, _, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	app := apiKeyRegistrationApp(t, db)
 	resp, err := app.Test(httptest.NewRequest("POST", "/api/v1/agents", nil))
 	require.NoError(t, err)
@@ -85,7 +85,7 @@ func TestNoCredentialAtPostAgentsIs401(t *testing.T) {
 func TestUnknownXAPIKeyAtPostAgentsIs401(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	mock.ExpectQuery("SELECT ak.id, ak.organization_id, ak.agent_id").WillReturnError(sql.ErrNoRows)
 	app := apiKeyRegistrationApp(t, db)
 	req := httptest.NewRequest("POST", "/api/v1/agents", nil)
@@ -101,7 +101,7 @@ func TestUnknownXAPIKeyAtPostAgentsIs401(t *testing.T) {
 func TestXAIMAPIKeyHeaderIsNotRead(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	app := apiKeyRegistrationApp(t, db)
 	req := httptest.NewRequest("POST", "/api/v1/agents", nil)
 	req.Header.Set("X-AIM-API-Key", "aim_live_test_key_not_real")

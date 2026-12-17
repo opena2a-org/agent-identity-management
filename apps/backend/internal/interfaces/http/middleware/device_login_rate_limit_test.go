@@ -59,7 +59,7 @@ func TestStrictRateLimit_DeviceLoginBusiestMinute_IsNotThrottledInProduction(t *
 	for i, req := range requests {
 		resp, err := app.Test(req)
 		require.NoError(t, err)
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		assert.NotEqual(t, fiber.StatusTooManyRequests, resp.StatusCode,
 			fmt.Sprintf("request %d of %d (%s %s) was throttled: a %d s poll interval sends %d requests in one minute",
 				i+1, len(requests), req.Method, req.URL.Path, start.Interval, len(requests)))

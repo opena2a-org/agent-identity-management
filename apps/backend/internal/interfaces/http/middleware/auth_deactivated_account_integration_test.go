@@ -52,7 +52,7 @@ func TestAuthMiddleware_DeactivatedAccountsSessionIsRefusedOnItsNextRequest(t *t
 		req.Header.Set("Authorization", "Bearer "+access)
 		resp, err := app.Test(req)
 		require.NoError(t, err)
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		return resp.StatusCode
 	}
 

@@ -65,7 +65,7 @@ func newMockDB(t *testing.T) (*sql.DB, sqlmock.Sqlmock) {
 	t.Helper()
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { _ = db.Close() })
 	return db, mock
 }
 
@@ -105,7 +105,7 @@ func TestLogAPICall_BrokenConnectionIsReplacedOnce(t *testing.T) {
 	// fresh one after the broken connection is closed.
 	held, err := db.Conn(context.Background())
 	require.NoError(t, err)
-	defer held.Close()
+	defer func() { _ = held.Close() }()
 	mock.ExpectExec("INSERT INTO api_calls").WillReturnError(driver.ErrBadConn)
 	mock.ExpectExec("INSERT INTO api_calls").WillReturnResult(sqlmock.NewResult(1, 1))
 
@@ -136,7 +136,7 @@ func TestLogAPICall_NoFreeConnectionIsCountedAsPool(t *testing.T) {
 	db.SetMaxOpenConns(1)
 	held, err := db.Conn(context.Background())
 	require.NoError(t, err)
-	defer held.Close()
+	defer func() { _ = held.Close() }()
 
 	logAPICall(db, APICallLog{Method: "GET", Endpoint: "/api/v1/agents", StatusCode: 200})
 	FlushAPICallInsertFailures()

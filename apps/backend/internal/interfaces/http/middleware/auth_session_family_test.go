@@ -73,7 +73,7 @@ func sessionFamilyGet(t *testing.T, app *fiber.App, token string) (int, []byte) 
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	return resp.StatusCode, body
@@ -207,7 +207,7 @@ func TestOptionalAuthMiddleware_RevokedSessionIsAnonymous(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer "+access)
 		resp, err := app.Test(req)
 		require.NoError(t, err)
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		return resp.StatusCode
 	}
 

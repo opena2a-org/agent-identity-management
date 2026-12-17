@@ -72,7 +72,7 @@ func sendBearer(t *testing.T, app *fiber.App, method, path, token string) (int, 
 	req.Header.Set("User-Agent", credentialRefusalUA)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	return resp.StatusCode, body
@@ -286,8 +286,7 @@ func TestAuthMiddleware_CredentialRouteIsRecognisedAsTheRouterMatchesIt(t *testi
 			require.Equal(t, 1, reached)
 
 			revokeSessionOf(t, svc, refresh)
-			var logged string
-			logged = captureLog(t, func() { status, _ = sendBearer(t, app, tc.method, tc.path, access) })
+			logged := captureLog(t, func() { status, _ = sendBearer(t, app, tc.method, tc.path, access) })
 			assert.Equal(t, fiber.StatusUnauthorized, status)
 			assert.Equal(t, 1, reached)
 			require.Len(t, audit.rows, 1)

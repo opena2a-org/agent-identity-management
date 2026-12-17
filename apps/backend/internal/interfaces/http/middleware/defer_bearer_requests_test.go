@@ -42,7 +42,7 @@ func deferBearerGet(t *testing.T, app *fiber.App, authorization string) string {
 	}
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, fiber.StatusOK, resp.StatusCode)
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)

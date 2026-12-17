@@ -55,9 +55,18 @@ func getEnvDefault(key, defaultVal string) string {
 	return defaultVal
 }
 
+// rateLimitStore is the part of the cache the limiter uses: a counter and a
+// TTL write. *cache.RedisCache satisfies it; tests supply their own.
+type rateLimitStore interface {
+	Increment(ctx context.Context, key string) (int64, error)
+	Set(ctx context.Context, key string, value interface{}, ttl time.Duration) error
+}
+
 // RedisRateLimiter provides Redis-based distributed rate limiting
 type RedisRateLimiter struct {
 	config *RateLimitConfig
+	// store overrides config.Cache when set (tests use it to inject failures).
+	store rateLimitStore
 }
 
 // NewRedisRateLimiter creates a new Redis-based rate limiter
@@ -66,8 +75,21 @@ func NewRedisRateLimiter(config *RateLimitConfig) *RedisRateLimiter {
 }
 
 // checkLimit checks if the request should be allowed and returns rate limit info
+// counterStore returns the store the limiter counts in, or nil when there is
+// none. A nil *cache.RedisCache is reported as nil, not as a non-nil interface.
+func (r *RedisRateLimiter) counterStore() rateLimitStore {
+	if r.store != nil {
+		return r.store
+	}
+	if r.config.Cache != nil {
+		return r.config.Cache
+	}
+	return nil
+}
+
 func (r *RedisRateLimiter) checkLimit(ctx context.Context, key string, limit int64, window time.Duration) (*RateLimitInfo, bool, error) {
-	if r.config.Cache == nil {
+	store := r.counterStore()
+	if store == nil {
 		// No Redis, always allow (will use in-memory fallback middleware)
 		return nil, true, nil
 	}
@@ -77,17 +99,20 @@ func (r *RedisRateLimiter) checkLimit(ctx context.Context, key string, limit int
 	resetTime := now.Add(window)
 
 	// Increment counter
-	count, err := r.config.Cache.Increment(ctx, fullKey)
+	count, err := store.Increment(ctx, fullKey)
 	if err != nil {
 		// Redis error - fail open (allow request)
 		return nil, true, err
 	}
 
 	// Set expiration on first request
+	var resetErr error
 	if count == 1 {
 		ttl := window
 		// Use raw client for expire (we need to access it through the cache interface)
-		r.config.Cache.Set(ctx, fullKey+"_reset", resetTime.Unix(), ttl)
+		if err := store.Set(ctx, fullKey+"_reset", resetTime.Unix(), ttl); err != nil {
+			resetErr = fmt.Errorf("record rate limit reset for %s: %w", fullKey, err)
+		}
 	}
 
 	remaining := limit - count
@@ -101,7 +126,9 @@ func (r *RedisRateLimiter) checkLimit(ctx context.Context, key string, limit int
 		Reset:     resetTime,
 	}
 
-	return info, count <= limit, nil
+	// The count is still enforced when the reset write fails; the error is
+	// returned so the caller logs it rather than it being dropped.
+	return info, count <= limit, resetErr
 }
 
 // Middleware creates a Fiber middleware for rate limiting

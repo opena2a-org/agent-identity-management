@@ -62,7 +62,7 @@ func TestAgentActivityTouchMiddleware_FiresOnSdkAuth(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
 	require.True(t, toucher.waitForCalls(1, 200*time.Millisecond),
@@ -88,7 +88,7 @@ func TestAgentActivityTouchMiddleware_SkipsJwtOnlyRequests(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
 	// Give any stray goroutine time to fire if the gate is broken.
@@ -114,7 +114,7 @@ func TestAgentActivityTouchMiddleware_SkipsErrorResponses(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, fiber.StatusForbidden, resp.StatusCode)
 
 	time.Sleep(50 * time.Millisecond)
@@ -140,7 +140,7 @@ func TestAgentActivityTouchMiddleware_SkipsWhenAgentIDWrongType(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
 	time.Sleep(50 * time.Millisecond)
@@ -165,7 +165,7 @@ func TestAgentActivityTouchMiddleware_SwallowsServiceErrors(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Handler must return success even if the touch fails. The
 	// touch is fire-and-forget; an UPDATE error never escapes.

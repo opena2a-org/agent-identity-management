@@ -614,7 +614,7 @@ func scrapeS1(t *testing.T) (map[string]float64, string) {
 	app.Get("/metrics", metrics.PrometheusHandler())
 	resp, err := app.Test(httptest.NewRequest("GET", "/metrics", nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 
@@ -709,7 +709,7 @@ func driveS1(t *testing.T, f *s1Fixture, tc s1Case, userAgent string) (status in
 	}
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 
