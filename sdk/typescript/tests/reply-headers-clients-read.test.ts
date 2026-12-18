@@ -197,7 +197,6 @@ describe('reply headers the clients read are headers the backend sets', () => {
   const read = collectRead();
   const set = collectSet();
   const framework = new Set(FRAMEWORK.map((f) => f.header.toLowerCase()));
-  const gapped = new Set(KNOWN_GAPS.map((g) => g.header.toLowerCase()));
 
   it('finds header names on both sides', () => {
     expect(read.size).toBeGreaterThanOrEqual(MIN_READ_NAMES);
