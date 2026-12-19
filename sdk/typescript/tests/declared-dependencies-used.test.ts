@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'fs';
-import { join, relative, resolve, sep } from 'path';
+import { join, resolve } from 'path';
 
 /**
  * The reverse of sdk-imports-declared.test.ts and web-app-imports-declared.test.ts:
@@ -35,6 +35,10 @@ interface Unused {
   reason: string;
 }
 
+const PY_MANIFEST = 'sdk/python/setup.py';
+const TS_MANIFEST = 'sdk/typescript/package.json';
+const WEB_MANIFEST = 'apps/web/package.json';
+
 const KNOWN_UNUSED: readonly Unused[] = [
   { manifest: WEB_MANIFEST, dependency: '@alloc/quick-lru', reason: 'really unused: no file under apps/web imports it' },
   { manifest: WEB_MANIFEST, dependency: '@hookform/resolvers', reason: 'really unused: no file under apps/web imports it' },
@@ -59,10 +63,6 @@ const PY_ROOT = join(REPO_ROOT, 'sdk', 'python');
 const TS_ROOT = join(REPO_ROOT, 'sdk', 'typescript');
 const WEB_ROOT = join(REPO_ROOT, 'apps', 'web');
 
-const PY_MANIFEST = 'sdk/python/setup.py';
-const TS_MANIFEST = 'sdk/typescript/package.json';
-const WEB_MANIFEST = 'apps/web/package.json';
-
 /** Where a distribution's name differs from the module it provides (normalised distribution → module). */
 const PYTHON_DISTRIBUTION_TO_MODULE: Readonly<Record<string, string>> = {
   pynacl: 'nacl',
@@ -75,10 +75,6 @@ const PYTHON_DISTRIBUTION_TO_MODULE: Readonly<Record<string, string>> = {
 
 function normalise(name: string): string {
   return name.toLowerCase().replace(/[-_.]+/g, '-');
-}
-
-function rel(path: string): string {
-  return relative(REPO_ROOT, path).split(sep).join('/');
 }
 
 function walk(dir: string, skip: (name: string) => boolean, out: string[] = []): string[] {
