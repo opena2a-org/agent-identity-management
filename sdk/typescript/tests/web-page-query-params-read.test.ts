@@ -147,7 +147,7 @@ interface Sender {
 
 const ADDRESS = /(\/[A-Za-z0-9_\-${}\[\].][A-Za-z0-9_\-\/${}\[\].]*)\?([^\s"'`\\<>)]*)/g;
 
-function queryNames(file: string, text: string, query: string): (string | null)[] {
+function queryNames(text: string, query: string): (string | null)[] {
   if (query.startsWith('${')) {
     const built = [...text.matchAll(/\b\w+\.(?:set|append)\(\s*["']([\w.-]+)["']/g)].map((m) => m[1]);
     return built.length ? [...new Set(built)] : [null];
@@ -167,7 +167,7 @@ function scanText(file: string, text: string, out: Sender[], isCode: boolean) {
     // "http://host/path?x" is not an address of the web app's page by itself,
     // but "%s/path?x" and "{{.DashboardURL}}/path?x" are.
     if (!pageFor(path)) continue;
-    for (const param of queryNames(file, text, m[2])) out.push({ file: rel(file), path, param, via: m[0] });
+    for (const param of queryNames(text, m[2])) out.push({ file: rel(file), path, param, via: m[0] });
   }
 }
 
