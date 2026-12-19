@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'fs';
 import { builtinModules } from 'module';
-import { dirname, join, relative, resolve, sep } from 'path';
+import { join, relative, resolve, sep } from 'path';
 
 /**
  * Every package the shipped code of the Python and TypeScript SDKs imports is
