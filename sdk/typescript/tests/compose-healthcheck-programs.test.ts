@@ -82,7 +82,7 @@ const IMAGE_FAMILIES: Family[] = [
   { name: 'loki', match: /^grafana\/loki(:|$)/, programs: ['wget', 'nc', 'sh'], note: 'alpine base' },
 ];
 
-/** Dockerfile base images the stage walk knows: same table, keyed by image name. */
+/** Shell words that are not programs. */
 const BUILTINS = new Set([
   'exit', 'true', 'false', 'test', '[', '[[', 'echo', ':', 'cd', 'set', 'export', 'if', 'then', 'fi',
   'while', 'do', 'done', 'for', 'case', 'esac', '!', '{', '}', '(', ')',
@@ -214,7 +214,6 @@ function parseDockerfile(text: string): Stage[] {
   return stages;
 }
 
-const imageKey = (ref: string) => ref.replace(/@sha256:\w+$/, '').replace(/^(?:[\w.-]+\.[\w.-]+(?::\d+)?|localhost)\//, (m) => (m.startsWith('docker.io') ? '' : m));
 
 function familyOf(ref: string): Family | undefined {
   const key = ref.replace(/@sha256:\w+$/, '');
