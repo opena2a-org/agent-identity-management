@@ -28,7 +28,7 @@ import { load } from 'js-yaml';
  *    Must have the web origin's scheme, host and port.
  * Other web-looking variables the backend reads (AIM_PUBLIC_URL, AIM_BASE_URL,
  * AIM_PUBLIC_ORIGIN) name the API's own address, not the dashboard's, and are
- * not compared. CORS_ORIGINS in apps/backend/.env.example is read by no Go code.
+ * not compared. The backend env example names one more origins setting that no Go code reads.
  *
  * RESOLUTION: the service's `environment:`, interpolated with the variables of
  * the env file shipped for the compose file (.env.quickstart for the quickstart
