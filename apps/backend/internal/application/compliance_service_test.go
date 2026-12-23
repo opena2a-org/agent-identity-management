@@ -778,3 +778,40 @@ func TestComplianceService_MapRoleToAccessLevel(t *testing.T) {
 		})
 	}
 }
+
+// ========================================
+// orphanedResources check
+// ========================================
+
+func orphanCheckAgent(updatedDaysAgo int, trust float64) *domain.Agent {
+	return &domain.Agent{
+		ID:          uuid.New(),
+		DisplayName: "agent",
+		TrustScore:  trust,
+		UpdatedAt:   time.Now().AddDate(0, 0, -updatedDaysAgo),
+	}
+}
+
+func TestEvaluateCheckWithDetails_OrphanedResources_FlagsOnlyInactiveAndLowTrust(t *testing.T) {
+	service := NewComplianceService(nil, nil, nil, nil)
+
+	tests := []struct {
+		name       string
+		agent      *domain.Agent
+		wantPassed bool
+		wantCount  int
+	}{
+		{"inactive but healthy trust is not orphaned", orphanCheckAgent(120, 0.90), true, 0},
+		{"recently active with low trust is not orphaned", orphanCheckAgent(1, 0.10), true, 0},
+		{"inactive and low trust is orphaned", orphanCheckAgent(120, 0.10), false, 1},
+		{"recently active and healthy trust is not orphaned", orphanCheckAgent(1, 0.90), true, 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := service.evaluateCheckWithDetails("orphanedResources", []*domain.Agent{tt.agent}, uuid.New())
+			assert.Equal(t, tt.wantPassed, result["passed"])
+			assert.Equal(t, tt.wantCount, result["count"])
+		})
+	}
+}
