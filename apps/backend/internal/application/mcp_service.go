@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -496,6 +497,16 @@ func (s *MCPService) DeleteMCPServer(ctx context.Context, id uuid.UUID) error {
 	return s.mcpRepo.Delete(id)
 }
 
+// detectCapabilitiesAfterVerification runs the capability detection that
+// follows a successful verification. Nobody waits for its result, so a
+// failure is written to the server log with the server's ID. Its context is
+// detached, so the verifying caller returning does not cancel detection.
+func (s *MCPService) detectCapabilitiesAfterVerification(id uuid.UUID) {
+	if err := s.capabilityService.DetectCapabilities(context.Background(), id); err != nil {
+		log.Printf("DetectCapabilities failed for MCP server %s after verification: %v", id, err)
+	}
+}
+
 // VerifyMCPServer performs cryptographic verification of an MCP server
 func (s *MCPService) VerifyMCPServer(ctx context.Context, id uuid.UUID, userID uuid.UUID, userIP string) error {
 	startTime := time.Now()
@@ -622,14 +633,8 @@ func (s *MCPService) VerifyMCPServer(ctx context.Context, id uuid.UUID, userID u
 		// ✅ AUTOMATIC CAPABILITY DETECTION
 		// After successful verification, automatically detect MCP server capabilities
 		if s.capabilityService != nil {
-			go func() {
-				// Run asynchronously to avoid blocking verification; detached
-				// context so the caller returning does not cancel detection.
-				bgCtx := context.Background()
-				if err := s.capabilityService.DetectCapabilities(bgCtx, id); err != nil {
-					fmt.Printf("Failed to detect capabilities for MCP server %s: %v\n", server.Name, err)
-				}
-			}()
+			// Run asynchronously to avoid blocking verification.
+			go s.detectCapabilitiesAfterVerification(id)
 		}
 
 		verificationStatus = domain.VerificationEventStatusSuccess

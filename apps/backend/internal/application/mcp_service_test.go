@@ -1,8 +1,13 @@
 package application
 
 import (
+	"bytes"
 	"database/sql"
+	"errors"
+	"log"
+	"os"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -635,4 +640,43 @@ func TestMCPServerRepository_GetByURL_CrossOrgReturnsNotFound(t *testing.T) {
 		"GetByURL must return nil on cross-org URL collision; returning a populated server would leak cross-tenant existence")
 	require.Error(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// ========================================
+// Capability detection after verification
+// ========================================
+
+// The capability detection that follows a successful verification runs in the
+// background, where no caller reads its error. A failure is written to the
+// server log, naming the call, the server's ID and the error.
+func TestMCPService_FailedCapabilityDetectionAfterVerificationIsLogged(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+
+	const storageDetail = "FAKE-storage-detail connection reset"
+	serverID := uuid.MustParse("77777777-7777-7777-7777-777777777777")
+	// The stand-in store fails the detection's read of the server.
+	mock.ExpectQuery("mcp_servers").WillReturnError(errors.New(storageDetail))
+
+	mcpRepo := repository.NewMCPServerRepository(db)
+	service := NewMCPService(mcpRepo, nil, nil, nil, NewMCPCapabilityService(nil, mcpRepo), nil, nil, nil, nil, nil)
+
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	service.detectCapabilitiesAfterVerification(serverID)
+
+	var line string
+	for _, l := range strings.Split(logged.String(), "\n") {
+		if strings.Contains(l, "DetectCapabilities failed") {
+			line = l
+			break
+		}
+	}
+	require.NotEmpty(t, line, "the server log names no failed DetectCapabilities call:\n%s", logged.String())
+	assert.Contains(t, line, serverID.String(), "the log line names the server by its ID")
+	assert.Contains(t, line, storageDetail, "the log line carries the error")
+	assert.NoError(t, mock.ExpectationsWereMet())
 }
