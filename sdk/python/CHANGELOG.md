@@ -22,8 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   challenge or organization could not be read: a proof is never a condition of registering. Both are asked for at
   the registration's own address with its credentials, and no redirect is followed, from `create_new_agent()` too.
 - With the proof, the server verifies the agent at registration on an organization in monitoring mode; on one in
-  strict mode the agent stays pending. Enrolment by a platform's token and `aim-sdk init` use other routes and are
-  unchanged.
+  strict mode the agent stays pending. Enrolment by a platform's token and `aim-sdk init` use other routes, which
+  read no such proof, and are unchanged: an agent registered with `aim-sdk init` stays pending.
 - No new dependency. The signing code is `aim_sdk/registration_proof.py`; the tests are
   `tests/test_registration_possession_proof.py`, which hold the backend's fixed vector.
 

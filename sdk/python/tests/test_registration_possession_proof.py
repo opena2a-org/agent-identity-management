@@ -228,8 +228,10 @@ def create_by_client(url):
     return creator.create_new_agent(name=NAME, description="d")
 
 
-# Every way the SDK registers an agent. Each asks the organization route too:
-# the sign-in's token names no organization.
+# Every way the SDK registers an agent with POST /api/v1/agents. Each asks the
+# organization route too: the sign-in's token names no organization. `aim-sdk
+# init` and enrolment by a platform's token use other routes and send no proof
+# (tests/test_registration_proof_documents.py).
 REGISTRATIONS = {
     "api key": lambda url, monkeypatch: register_by_api_key(url),
     "sign-in": lambda url, monkeypatch: register_by_sign_in(url, access_token(user_id="u-1"), monkeypatch),

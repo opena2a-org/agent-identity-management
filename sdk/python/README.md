@@ -42,7 +42,7 @@ agent = secure("my-first-agent", capabilities=["db:read"])
 
 The agent starts `pending` until an administrator verifies it under Agents in the dashboard, unless the server verified it at registration (next paragraph). On a new organization, which starts in monitoring mode (described below), a pending agent's call runs and AIM raises an `Unverified Agent Action (Monitoring Mode)` alert for it. On a strict-mode organization every call is refused with `Agent not verified - all actions denied` until the agent is verified. Verify the agent before its first call: on a strict-mode organization, calls refused while pending are recorded against the agent's trust score, and a denied call after that can suspend it (measured 2026-09-23; an agent verified first is not affected).
 
-Against a server that offers the registration challenge, an agent registered with the SDK built from this repository is verified at registration in monitoring mode, because it proves it holds its key, and stays pending in strict mode.
+With the SDK built from this repository, against a server that offers the registration challenge, an agent that `secure()` or `register_agent()` registers after a sign-in or with an API key, or that `AIMClient.create_new_agent()` registers, is verified at registration in monitoring mode, because it proves it holds its key, and stays pending in strict mode; an agent registered with `aim-sdk init` sends no proof and stays pending.
 
 Once it is verified, protect a function with the capability the agent holds and call it:
 
