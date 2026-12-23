@@ -39,6 +39,8 @@
         <maven.compiler.source>17</maven.compiler.source>
         <maven.compiler.target>17</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!-- Names the test run's home folder (see surefire below); no colons, so it is a valid path everywhere. -->
+        <maven.build.timestamp.format>yyyyMMdd-HHmmss</maven.build.timestamp.format>
 
         <!-- Dependency versions -->
         <jackson.version>2.18.11</jackson.version>
@@ -162,6 +164,9 @@
                     <redirectTestOutputToFile>true</redirectTestOutputToFile>
                     <argLine>-Xshare:off</argLine>
                     <systemPropertyVariables>
+                        <!-- The SDK keeps its keystore, credentials and caches under user.home. Each test run
+                             gets its own folder, so no test writes to the home directory of whoever runs it. -->
+                        <user.home>${project.build.directory}/test-home/${maven.build.timestamp}</user.home>
                         <org.slf4j.simpleLogger.defaultLogLevel>warn</org.slf4j.simpleLogger.defaultLogLevel>
                         <aim.test.jacksonVersion>${jackson.version}</aim.test.jacksonVersion>
                     </systemPropertyVariables>
