@@ -244,16 +244,29 @@ def _sign_in(url_override: Optional[str]) -> Optional[dict]:
         return None
 
 
-def _stored_address_refusal(creds: dict) -> Optional[str]:
-    """The message to print when the stored sign-in's server address is not a
-    string (a number, a list, null after a hand edit or a damaged write), else None."""
-    from .credentials import SDK_CREDENTIALS_FILE
+class _StoredAddressNotAUrl(Exception):
+    """The stored sign-in's server address is not a string; str() is the one line to print."""
 
+
+def _load_stored_sign_in() -> Optional[dict]:
+    """
+    The sign-in stored on this machine, or None when there is none: the one
+    place the demo loads it, for every demo command.
+
+    Raises _StoredAddressNotAUrl, which run() prints as one line, when the
+    server address in it is not a string (a number, a list, null after a hand
+    edit or a damaged write), so no command goes on to use it as one.
+    """
+    from .credentials import SDK_CREDENTIALS_FILE, load_sdk_credentials
+
+    creds = load_sdk_credentials()
     for key in ("aimUrl", "aim_url"):
-        if key in creds and not isinstance(creds[key], str):
-            return (f"Error: the server address in {SDK_CREDENTIALS_FILE} is not valid. "
-                    "Run `aim-sdk login` again.")
-    return None
+        if creds and key in creds and not isinstance(creds[key], str):
+            raise _StoredAddressNotAUrl(
+                f"The stored sign-in's server address is not a URL (see {SDK_CREDENTIALS_FILE}); "
+                "sign in again with: aim-sdk login --force"
+            )
+    return creds
 
 
 def _shown_address(address) -> str:
@@ -305,10 +318,10 @@ def _setup(url_override: Optional[str], interactive: bool, delay: float,
     the demo agent.
     """
     from .client import _a_person_can_approve_a_sign_in
-    from .credentials import STORED_ADDRESS_HAS_USER_INFO, has_user_info, load_sdk_credentials
+    from .credentials import STORED_ADDRESS_HAS_USER_INFO, has_user_info
     from .strict_mode import strict_mode_override
 
-    creds = load_sdk_credentials()
+    creds = _load_stored_sign_in()
     if not creds and (ci or not _a_person_can_approve_a_sign_in()):
         print("Not authenticated. The demo registers an agent in your own")
         print("organization, so it needs a login first:")
@@ -320,11 +333,6 @@ def _setup(url_override: Optional[str], interactive: bool, delay: float,
         creds = _sign_in(url_override)
         if not creds:
             return None
-
-    refusal = _stored_address_refusal(creds)
-    if refusal:
-        print(refusal)
-        return None
 
     aim_url = (url_override or creds.get("aimUrl") or creds.get("aim_url") or "http://localhost:8080").rstrip("/")
     if has_user_info(aim_url):
@@ -1005,18 +1013,12 @@ def _cleanup(url_override: Optional[str]) -> int:
     """
     import requests
 
-    from .credentials import (
-        STORED_ADDRESS_HAS_USER_INFO, delete_agent_credentials, has_user_info, load_sdk_credentials,
-    )
+    from .credentials import STORED_ADDRESS_HAS_USER_INFO, delete_agent_credentials, has_user_info
     from .oauth import OAuthTokenManager
 
-    creds = load_sdk_credentials()
+    creds = _load_stored_sign_in()
     if not creds:
         print("Not authenticated. Run: aim-sdk login")
-        return 1
-    refusal = _stored_address_refusal(creds)
-    if refusal:
-        print(refusal)
         return 1
     aim_url = (url_override or creds.get("aimUrl") or creds.get("aim_url") or "http://localhost:8080").rstrip("/")
     if has_user_info(aim_url):
@@ -1094,10 +1096,14 @@ def run(interactive: bool = False, ci: bool = False, cleanup: bool = False, url:
         print("  aim-sdk demo --url https://aim.example.com")
         print(f"or omit --url to use {DEFAULT_AIM_URL}.")
         return 1
-    if cleanup:
-        return _cleanup(url)
-    delay = 0.0 if ci else 0.3
-    ctx = _setup(url, interactive=interactive and not ci, delay=delay, ci=ci)
+    try:
+        if cleanup:
+            return _cleanup(url)
+        delay = 0.0 if ci else 0.3
+        ctx = _setup(url, interactive=interactive and not ci, delay=delay, ci=ci)
+    except _StoredAddressNotAUrl as refused:
+        print(refused)
+        return 1
     if ctx is None:
         return 1
     if ctx.interactive:
