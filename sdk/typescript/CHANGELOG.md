@@ -7,6 +7,18 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed: `A2AClient.verifyRequest` sends the request the server reads
+
+- `POST /api/v1/a2a/verify` reads `agentId`, `timestamp`, `nonce`, `signature` and `requestHash`. `verifyRequest(signature,
+  publicKey, timestamp, nonce, method, path, body)` sent no `agentId` and no `requestHash`, so the server looked up the
+  zero agent and answered every request `401` `agent not found`.
+- **Breaking change.** It is now `verifyRequest(agentId, timestamp, nonce, signature, requestHash)`, the arguments of the
+  Python SDK's `verify_request`: the ID of the agent that signed, the Unix timestamp in seconds, and the SHA-256 hash of
+  the request in hex. The server verifies with the public key it holds for the agent, so none is passed. The answer is the
+  new `A2AVerificationResult`. A request the server refuses still rejects.
+- The request is pinned in `tests/fixtures/sdk_requests/a2a_verify_request.json`, which the backend's handler test POSTs
+  to the route. Tests: `src/a2a/verifyRequest.wire.test.ts`.
+
 ## [1.4.0] - 2026-12-08
 
 1.4.0 changes defaults and refuses configs that 1.3.1 accepted: L2 is off unless the config turns it on and names an

@@ -39,21 +39,12 @@ import (
 // call is fixed and lower the ceiling with it; never add an entry or raise the
 // ceiling.
 var sdkRouteContractAllowList = map[string]string{
-	a2aClient + " verifyRequest POST /api/v1/a2a/verify member body":      allowVerifyRequestShape,
-	a2aClient + " verifyRequest POST /api/v1/a2a/verify member method":    allowVerifyRequestShape,
-	a2aClient + " verifyRequest POST /api/v1/a2a/verify member path":      allowVerifyRequestShape,
-	a2aClient + " verifyRequest POST /api/v1/a2a/verify member publicKey": allowVerifyRequestShape,
-
 	a2aClient + " updateTrustScore PUT /api/v1/a2a/trust/{targetAgentId} route": "the server answers 405 to every trust score write and names the interaction route instead; whether the method stays is an API decision",
 }
 
-const sdkRouteContractAllowListCeiling = 5
+const sdkRouteContractAllowListCeiling = 1
 
-const (
-	a2aClient = "sdk/typescript/src/a2a/A2AClient.ts"
-
-	allowVerifyRequestShape = "the server verifies an agentId and requestHash, while the client sends the method, path, body and public key; matching them changes the protocol, not a name"
-)
+const a2aClient = "sdk/typescript/src/a2a/A2AClient.ts"
 
 // sdkCall is one HTTP call an SDK makes, as read from its source.
 type sdkCall struct {

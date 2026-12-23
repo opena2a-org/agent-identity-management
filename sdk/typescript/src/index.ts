@@ -185,6 +185,7 @@ export {
   type A2ASkillAttestation,
   type A2AConsensusResult,
   type A2APolicyDecision,
+  type A2AVerificationResult,
 } from './a2a';
 
 // Post-Quantum Crypto utilities (ML-DSA)

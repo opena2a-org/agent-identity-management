@@ -216,6 +216,20 @@ export interface A2ARequestSignature {
 }
 
 /**
+ * The server's answer to a request whose signature it verified
+ * (POST /api/v1/a2a/verify). A request it refuses is answered 401.
+ */
+export interface A2AVerificationResult {
+  valid: boolean;
+  agentId: string;
+  agentName: string;
+  trustScore: number;
+  /** The agent's active capability grants. */
+  capabilities: string[];
+  attestationValid: boolean;
+}
+
+/**
  * A2A Security Check Result
  */
 export interface A2ASecurityCheckResult {
