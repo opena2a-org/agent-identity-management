@@ -102,16 +102,18 @@ echo "AIM_PRIVATE_KEY=your-private-key-from-dashboard" >> .env
 
 ## Step 3: Install the AIM SDK (15 seconds)
 
-The SDK is published on PyPI as `aim-sdk`. Install it and sign in to your AIM instance:
+Self-hosted, such as the AIM you started in Step 1: install the SDK download in your dashboard, with the steps in [Sign in from your dashboard](#sign-in-from-your-dashboard).
+
+On AIM Cloud, install the SDK from PyPI, where it is published as `aim-sdk`, and sign in:
 
 ```bash
 pip install aim-sdk
-aim-sdk login --url http://localhost:8080
+aim-sdk login
 ```
 
-`aim-sdk login` prints a code; approve it on your dashboard's `/device` page. The SDK saves its credentials to `~/.aim/`.
+The SDK saves its credentials to `~/.aim/`.
 
-That is how the SDK in this repository signs in. The release on PyPI, aim-sdk 2.0.3, has no device sign-in: with it, `aim-sdk login --url http://localhost:8080` prints `Opening browser for authentication...` and an `http://localhost:8080/auth/login?response_type=code&...` address, then waits, and the API at that address registers no `/auth/login` route. Until this repository's SDK is published to PyPI ([#789](https://github.com/opena2a-org/agent-identity-management/issues/789)), [sign in from your dashboard](#sign-in-from-your-dashboard) on a self-hosted AIM instead.
+The SDK in this repository signs in with a code: `aim-sdk login --url http://localhost:8080` prints it, and you approve it on your dashboard's `/device` page. The release on PyPI, aim-sdk 2.0.3, has no device sign-in: with it, `aim-sdk login --url http://localhost:8080` prints `Opening browser for authentication...` and an `http://localhost:8080/auth/login?response_type=code&...` address, then waits, and the API at that address registers no `/auth/login` route. [#789](https://github.com/opena2a-org/agent-identity-management/issues/789) tracks publishing this repository's SDK to PyPI.
 
 ### Sign in from your dashboard
 
@@ -130,9 +132,9 @@ mkdir -p ~/.aim && cp aim-sdk-python/.aim/sdk_credentials.json ~/.aim/sdk_creden
 chmod 600 ~/.aim/sdk_credentials.json
 ```
 
-The sign-in is `aim-sdk-python/.aim/sdk_credentials.json` inside the archive. `~/.aim/sdk_credentials.json` is the first file the SDK reads its sign-in from, in the release on PyPI as in this repository's SDK, so with the release installed by `pip install aim-sdk` above, `secure()` signs in with it and registers the agent.
+The sign-in is `aim-sdk-python/.aim/sdk_credentials.json` inside the archive. `~/.aim/sdk_credentials.json` is the first file the SDK reads its sign-in from, so `secure()` signs in with it and registers the agent.
 
-To use the SDK the archive carries in place of the release on PyPI, install it from the folder you unzipped; with the editable install, it reads the sign-in from any directory:
+5. **Install** the SDK from the folder you unzipped; with the editable install, it also finds the archive's sign-in from any directory:
 
 ```bash
 cd ~/projects  # the folder you unzipped the archive in

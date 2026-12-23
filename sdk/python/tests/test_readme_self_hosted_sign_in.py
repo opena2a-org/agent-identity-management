@@ -1,15 +1,16 @@
 """
-The root README's Quick start installs the SDK from PyPI, then signs in with
-`aim-sdk login`, which in this repository's SDK prints a code you approve on
-the dashboard's `/device` page. The release on PyPI, aim-sdk 2.0.3, has no
-device sign-in: its `aim-sdk login --url http://localhost:8080` prints an
+The root README's Quick start and docs/quick-start.md install the SDK from PyPI
+for AIM Cloud. The release on PyPI, aim-sdk 2.0.3, has no device sign-in: its
+`aim-sdk login --url http://localhost:8080` prints an
 `http://localhost:8080/auth/login?response_type=code&...` address and waits,
-and the API registers no `/auth/login` route. So the README sentence that
-describes the code says the PyPI release does not yet, and links the issue
-that records the publish and the self-hosted sign-in in docs/quick-start.md:
-the sign-in in the SDK archive the dashboard's SDK & docs page downloads,
-copied to the file the release on PyPI reads it from, or the archive's SDK
-installed in place of that release.
+and the API registers no `/auth/login` route. So both pages send a self-hosted
+user to the SDK download in the dashboard as the install, and neither puts the
+release on PyPI in one fence with the self-hosted sign-in. The README sentence
+that says `aim-sdk login` prints a code you approve on the dashboard's
+`/device` page says the PyPI release does not yet, and links the issue that
+records the publish and the self-hosted sign-in in docs/quick-start.md: the
+archive the dashboard's SDK & docs page downloads, its sign-in copied to the
+first file the SDK reads one from, and its SDK installed from the unzipped folder.
 
 The steps there are held to what the server and the dashboard send: the page
 and its button, the archive's file name, its top folder and the path of the
@@ -23,6 +24,8 @@ Everything here runs offline and reads only files in this repository.
 import json
 import re
 from pathlib import Path
+
+import pytest
 
 from aim_sdk import credentials
 
@@ -109,6 +112,51 @@ def test_the_device_sign_in_sentence_says_the_pypi_release_does_not_yet_and_link
     assert f"]({TRACKING_ISSUE})" in sentence, f"the sentence must link {TRACKING_ISSUE}: {sentence!r}"
 
 
+# `pip install aim-sdk`, quoted or with extras: the published package, by name.
+PUBLISHED_INSTALL = re.compile(r"""pip install\s+["']?aim-sdk(?![\w-])""")
+SELF_HOSTED_LOGIN = "aim-sdk login --url"
+
+
+def bash_fences(text):
+    return re.findall(r"^```bash\n(.*?)^```\s*$", text, re.MULTILINE | re.DOTALL)
+
+
+@pytest.mark.parametrize("page, heading, link", [
+    pytest.param(ROOT_README, "Quick start", f"](docs/quick-start.md#{github_anchor(SELF_HOSTED_HEADING)})",
+                 id="root-README"),
+    pytest.param(QUICK_START_DOC, "Step 3: Install the AIM SDK (15 seconds)",
+                 f"](#{github_anchor(SELF_HOSTED_HEADING)})", id="docs-quick-start"),
+])
+def test_the_self_hosted_path_installs_the_dashboard_download_not_the_published_package(page, heading, link):
+    """The release on PyPI cannot complete `aim-sdk login --url`; the SDK in the dashboard's
+    download can. The paragraph that opens the self-hosted path names that download as the
+    install and links its steps, and no fence installs the release and then signs in with it."""
+    section = "\n".join(doc_section(page, heading))
+    mixed = [f for f in bash_fences(section) if PUBLISHED_INSTALL.search(f) and SELF_HOSTED_LOGIN in f]
+    assert not mixed, f"{page.name} installs the published package for a self-hosted sign-in: {mixed}"
+
+    paragraphs = re.split(r"\n\s*\n", re.sub(r"^```\w*\n.*?^```\s*$", "\n\n", section, flags=re.M | re.S))
+    path = [p.strip() for p in paragraphs if p.strip().lower().startswith("self-hosted")]
+    assert len(path) == 1, f"{page.name} must open the self-hosted path in one paragraph under {heading!r}: {path}"
+    assert re.search(r"\binstall the SDK download in your dashboard\b", path[0]) and link in path[0], (
+        f"the self-hosted path must install the SDK download in the dashboard and link {link!r}: {path[0]!r}"
+    )
+    assert not PUBLISHED_INSTALL.search(path[0]), f"the self-hosted path names the published package: {path[0]!r}"
+
+
+def test_the_self_hosted_steps_install_the_archives_sdk_after_its_sign_in():
+    """The steps both pages link end with the archive's own SDK installed, from the folder the
+    first fence unzips, and never install the published package."""
+    section = "\n".join(doc_section(QUICK_START_DOC, SELF_HOSTED_HEADING))
+    assert not PUBLISHED_INSTALL.search(section), (
+        f"the steps under {SELF_HOSTED_HEADING!r} name the published package as an install"
+    )
+    assert "in place of the release on PyPI" not in section, "the archive's SDK is the install, not an alternative"
+    fenced = bash_fences(section)
+    installs = [i for i, body in enumerate(fenced) if re.search(r"^pip install -e ", body, re.MULTILINE)]
+    assert installs == [1], f"the fence after the one that unzips must install the archive's SDK: {fenced}"
+
+
 def test_the_quick_start_doc_names_the_issue_that_tracks_the_publish():
     assert f"]({TRACKING_ISSUE})" in QUICK_START_DOC.read_text(encoding="utf-8"), (
         f"docs/quick-start.md must link {TRACKING_ISSUE}, the issue that tracks the publish"
@@ -150,10 +198,10 @@ def test_the_self_hosted_install_names_the_page_button_archive_folder_and_sign_i
 
 
 def test_the_self_hosted_sign_in_copies_the_archives_sign_in_to_the_file_the_pypi_release_reads():
-    """The release on PyPI is the SDK the Quick start installs, and its `aim-sdk login --url`
-    cannot sign in to this server. The first fence of the self-hosted sign-in unzips the
-    archive and copies its sign-in to the file that release reads first, and restricts it,
-    with no editable install: the archive's SDK is the alternative, in a fence of its own."""
+    """The first fence of the self-hosted sign-in unzips the archive, copies its sign-in to the
+    file the SDK reads first, and restricts it. The release on PyPI reads the same file first,
+    so a reader who already has it is signed in by this fence alone. The archive's SDK is
+    installed in the fence after it."""
     section = doc_section(QUICK_START_DOC, SELF_HOSTED_HEADING)
     fenced = re.findall(r"^```bash\n(.*?)^```\s*$", "\n".join(section), re.MULTILINE | re.DOTALL)
     assert fenced, f"docs/quick-start.md has no bash fence under {SELF_HOSTED_HEADING!r}"
@@ -174,7 +222,7 @@ def test_the_self_hosted_sign_in_copies_the_archives_sign_in_to_the_file_the_pyp
         f"the first fence must unzip the archive, then copy its sign-in, then restrict the copy: {first}"
     )
     assert not [c for c in first if c.startswith("pip install")], (
-        f"the release on PyPI signs in with the copy alone; the first fence installs nothing: {first}"
+        f"the copy alone signs in; the first fence installs nothing: {first}"
     )
 
 
