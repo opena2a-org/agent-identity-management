@@ -18,22 +18,40 @@ deterministic digests stand in for signatures, which is sufficient because the
 offline suite only ever talks to its own fakes, which do not verify
 signatures. They exist to satisfy imports and produce byte-shaped values.
 
-The ``isolated_home`` fixture at the end of this file runs every test against
+Importing this file points HOME and USERPROFILE at a temporary folder made for
+the session, so test collection does not see the real home directory either. The
+``isolated_home`` fixture at the end of this file then runs every test against
 an empty temporary home directory, which is also its working directory.
 """
 
+import atexit
 import base64
 import hashlib
 import importlib.machinery
 import importlib.util
 import json as _json
+import os
+import shutil
 import socket
 import sys
+import tempfile
 import types
 import urllib.parse
 from pathlib import Path
 
 import pytest
+
+# ---------------------------------------------------------------------------
+# Isolation: the session's home is a temporary folder from here on
+# ---------------------------------------------------------------------------
+# pytest imports this file before any test module, and so before aim_sdk. What
+# aim_sdk or a test module computes from the home directory when it is imported,
+# what a module-scoped fixture reads, and what a child process inherits all land
+# in this folder. isolated_home below gives each test a home of its own.
+
+_SESSION_HOME = Path(tempfile.mkdtemp(prefix="aim-sdk-tests-home-"))
+atexit.register(shutil.rmtree, _SESSION_HOME, ignore_errors=True)
+os.environ["HOME"] = os.environ["USERPROFILE"] = str(_SESSION_HOME)
 
 
 def _module(name):
@@ -467,6 +485,12 @@ if _UNSHIMMED_MARKERS:
 # stored credentials (#828). This fixture imports aim_sdk.oauth before it
 # patches anything, ahead of the function-scoped fixtures a test requests and of
 # the test itself (tests/test_patched_credentials_do_not_outlive_the_test.py).
+
+@pytest.fixture(scope="session")
+def session_home():
+    """The home directory outside a test: at collection and in wider fixtures."""
+    return _SESSION_HOME
+
 
 @pytest.fixture(autouse=True)
 def isolated_home(monkeypatch, tmp_path_factory):
