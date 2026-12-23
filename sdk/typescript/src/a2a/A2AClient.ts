@@ -49,6 +49,7 @@ import type {
   A2ASkillAttestation,
   A2AConsensusResult,
   A2APolicyDecision,
+  A2AVerificationResult,
 } from './types';
 
 const A2A_BASE_PATH = '/api/v1/a2a';
@@ -304,24 +305,36 @@ export class A2AClient {
 
   /**
    * Verify an incoming A2A request signature.
+   *
+   * The server looks up the public key it holds for `agentId` and checks the
+   * signature over the bytes of `requestHash`. It accepts a timestamp close to
+   * its own clock and a nonce it has not recorded before.
+   *
+   * The server computes the hash it signs as the SHA-256 of the method, path,
+   * timestamp, nonce and the hex SHA-256 of the body, joined by newlines. Compute
+   * `requestHash` from the request you received, not from a value its sender gives.
+   *
+   * Rejects when the server refuses the request, which it answers with 401.
+   *
+   * @param agentId ID of the agent that signed the request
+   * @param timestamp Unix timestamp the request was signed with, in seconds
+   * @param nonce Nonce the request was signed with
+   * @param signature Ed25519 signature, base64
+   * @param requestHash SHA-256 hash of the request, hex
    */
   async verifyRequest(
-    signature: string,
-    publicKey: string,
+    agentId: string,
     timestamp: number,
     nonce: string,
-    method: string,
-    path: string,
-    body?: string
-  ): Promise<{ valid: boolean; agentId?: string; error?: string }> {
-    return this.post('/api/v1/a2a/verify', {
-      signature,
-      publicKey,
+    signature: string,
+    requestHash: string
+  ): Promise<A2AVerificationResult> {
+    return this.post<A2AVerificationResult>('/api/v1/a2a/verify', {
+      agentId,
       timestamp,
       nonce,
-      method,
-      path,
-      body,
+      signature,
+      requestHash,
     });
   }
 

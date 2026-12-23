@@ -150,6 +150,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Breaking change for code that calls `A2AClient.verifyRequest`.** `POST /api/v1/a2a/verify` reads `agentId`,
+  `timestamp`, `nonce`, `signature` and `requestHash`. `verifyRequest(signature, publicKey, timestamp, nonce, method,
+  path, body)` sent no `agentId` and no `requestHash`, so the server looked up the zero agent and answered every
+  request `401` `agent not found`. It is now `verifyRequest(agentId, timestamp, nonce, signature, requestHash)`, the
+  arguments of the Python SDK's `verify_request`: the timestamp is in seconds and the hash is the request's SHA-256
+  in hex. The server verifies with the public key it holds for the agent, so none is passed. The request is pinned in
+  `sdk/typescript/tests/fixtures/sdk_requests/a2a_verify_request.json`, which the backend's handler test POSTs to
+  that route and the TypeScript SDK's tests hold its client to.
+
 - **Breaking change for code that calls `A2AClient.evaluatePolicy`.** `POST /api/v1/a2a/policies/evaluate`
   reads `event`, `clientAgentId`, `remoteAgentId` and `skillId`. `evaluatePolicy(targetAgentId, action,
   resource, context)` sent none of them, so every policy was evaluated for the zero client agent with no skill.

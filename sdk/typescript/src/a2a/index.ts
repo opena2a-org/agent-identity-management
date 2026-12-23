@@ -34,4 +34,5 @@ export type {
   A2ASkillAttestation,
   A2AConsensusResult,
   A2APolicyDecision,
+  A2AVerificationResult,
 } from './types';

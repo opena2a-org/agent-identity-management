@@ -1,0 +1,13 @@
+{
+  "description": "The request A2AClient.verifyRequest sends, in the TypeScript and Java SDKs: the members POST /api/v1/a2a/verify binds (VerifyA2ARequestRequest). The timestamp is in seconds. The signature is a placeholder of a signature's length; the backend's handler test posts these members with a current timestamp and a signature that verifies, and the route answers 200 with valid true.",
+  "method": "POST",
+  "path": "/api/v1/a2a/verify",
+  "requestType": "VerifyA2ARequestRequest",
+  "body": {
+    "agentId": "550e8400-e29b-41d4-a716-446655440000",
+    "timestamp": 1767225600,
+    "nonce": "4f1c2a9be07d4c5e8a3b6d7f90e1c2d3",
+    "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+    "requestHash": "7ea50a2712480369031450dab9fc6bb721320fb8d28ab7f4c1714df2e2d26301"
+  }
+}

@@ -109,7 +109,7 @@ const KNOWN_GAPS: readonly Gap[] = [
   { file: "sdk/python/docs/VERSIONING.md", line: 31, kind: "untagged", detail: "no language tag" },
   { file: "sdk/python/docs/VERSIONING.md", line: 45, kind: "untagged", detail: "no language tag" },
   { file: "sdk/python/tests/README.md", line: 32, kind: "untagged", detail: "no language tag" },
-  { file: "sdk/typescript/CHANGELOG.md", line: 1343, kind: "untagged", detail: "no language tag" },
+  { file: "sdk/typescript/CHANGELOG.md", line: 1355, kind: "untagged", detail: "no language tag" },
   { file: "sdk/typescript/README.md", line: 60, kind: "untagged", detail: "no language tag" },
 ];
 
