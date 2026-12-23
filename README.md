@@ -13,10 +13,12 @@ If your AI agent calls tools, AIM gives each agent an identity, checks each acti
 ```bash
 pip install "aim-sdk[rich]"
 aim-sdk login                              # OAuth to aim.opena2a.org
-aim-sdk login --url http://localhost:8080  # or to your self-hosted AIM
 ```
-
-The `[rich]` extra is optional and formats the output shown below; plain `pip install aim-sdk` works and prints the same fields in a panel. Then register an agent, in a Python session, with the capability it holds. What the SDK built from this repository prints, trimmed ([full output](docs/captures/quick-start.txt)); the release on PyPI prints `✓` where it prints `[OK]`:
+Self-hosted: [install the SDK download in your dashboard](docs/quick-start.md#sign-in-from-your-dashboard) instead. Later sign-ins:
+```bash
+aim-sdk login --url http://localhost:8080
+```
+The `[rich]` extra is optional and formats the output below; plain `pip install aim-sdk` works and prints the same fields in a panel. Then register an agent, in a Python session, with the capability it holds. What the SDK built from this repository prints, trimmed ([full output](docs/captures/quick-start.txt)); the release on PyPI prints `✓` where it prints `[OK]`:
 
 ```python
 from aim_sdk import secure

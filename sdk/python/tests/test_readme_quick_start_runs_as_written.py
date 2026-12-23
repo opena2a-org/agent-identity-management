@@ -247,13 +247,18 @@ def test_steps_come_in_the_order_a_reader_can_follow(path):
     )
 
 
-def test_both_readmes_sign_in_with_the_same_lines_including_self_hosted():
+def test_both_readmes_sign_in_with_the_same_commands_including_self_hosted():
+    """The root README gives the self-hosted sign-in a fence of its own, after the dashboard's
+    SDK download it needs; the commands, in order, are the SDK README's first fence."""
+    def commands(body):
+        return [re.sub(r"\s+#.*$", "", line) for line in body.split("\n") if line.strip()]
+
     root_bash = [b for lang, b in fences(quick_start(ROOT_README)) if lang == "bash"]
     sdk_bash = [b for lang, b in fences(quick_start(SDK_README)) if lang == "bash"]
-    assert root_bash and root_bash[0] == sdk_bash[0], (
-        "the root README's sign-in fence must match the SDK README's, byte for byte"
+    assert sdk_bash and [c for b in root_bash for c in commands(b)] == commands(sdk_bash[0]), (
+        "the root README's sign-in commands must be the SDK README's, in the same order"
     )
-    assert "aim-sdk login --url http://localhost:8080" in root_bash[0]
+    assert commands(root_bash[-1]) == ["aim-sdk login --url http://localhost:8080"]
     assert "`/device`" in quick_start(ROOT_README)
 
 
