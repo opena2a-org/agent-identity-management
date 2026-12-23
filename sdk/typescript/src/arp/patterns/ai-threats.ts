@@ -381,6 +381,11 @@ function kindOf(value: unknown): string {
   return typeof value;
 }
 
+/** How scanText's error for a bad entry of `patterns` begins: the parameter, then the entry. */
+function badEntryPrefix(index: number): string {
+  return `scanText(text, patterns): patterns must be an array of ThreatPattern (patterns[${index}] has no RegExp in pattern):`;
+}
+
 /**
  * Throw a TypeError naming the parameter when `text` is not a string or
  * `patterns` is not an array of entries whose `pattern` has an `exec` method,
@@ -399,7 +404,7 @@ function validateScanTextArgs(text: unknown, patterns: unknown): void {
     const entry: unknown = patterns[i];
     if (entry === null || typeof entry !== 'object') {
       throw new TypeError(
-        `scanText(text, patterns): patterns[${i}] must be a ThreatPattern object (received ${kindOf(entry)})`,
+        `${badEntryPrefix(i)} patterns[${i}] must be a ThreatPattern object (received ${kindOf(entry)})`,
       );
     }
     const pattern = (entry as { pattern?: unknown }).pattern;
@@ -409,7 +414,7 @@ function validateScanTextArgs(text: unknown, patterns: unknown): void {
       typeof (pattern as { exec?: unknown }).exec !== 'function'
     ) {
       throw new TypeError(
-        `scanText(text, patterns): patterns[${i}].pattern must be a RegExp (an object with exec) (received ${kindOf(pattern)})`,
+        `${badEntryPrefix(i)} patterns[${i}].pattern must be a RegExp (an object with exec) (received ${kindOf(pattern)})`,
       );
     }
   }
