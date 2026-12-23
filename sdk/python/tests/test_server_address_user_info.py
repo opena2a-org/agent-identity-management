@@ -424,6 +424,9 @@ def test_an_address_with_user_info_in_a_registration_answer_is_not_saved(home, c
         body = {"id": AGENT_ID, "publicKey": sent, "aimUrl": WITH_USER_INFO}
         return 201, {"Content-Type": "application/json"}, json.dumps(body)
 
+    # Asked before the registration; a server without the route answers 404.
+    challenge_url = f"{CLEAN}/api/v1/agents/registration-challenges"
+    responses.add(responses.POST, challenge_url, json={"error": "no such route"}, status=404)
     responses.add_callback(responses.POST, f"{CLEAN}/api/v1/agents", callback=registered)
     responses.add(responses.GET, f"{CLEAN}/api/v1/agents/{AGENT_ID}", json={"id": AGENT_ID}, status=200)
 
@@ -434,7 +437,11 @@ def test_an_address_with_user_info_in_a_registration_answer_is_not_saved(home, c
 
     assert json.loads(saved)["aim_url"] == CLEAN
     assert first.aim_url == second.aim_url == CLEAN
-    assert [call.request.method for call in responses.calls] == ["POST", "GET"]
+    assert [(call.request.method, call.request.url) for call in responses.calls] == [
+        ("POST", challenge_url),
+        ("POST", f"{CLEAN}/api/v1/agents"),
+        ("GET", f"{CLEAN}/api/v1/agents/{AGENT_ID}"),
+    ]
     for call in responses.calls:
         assert call.request.url.startswith(f"{CLEAN}/")
         assert not call.request.headers.get("Authorization", "").startswith("Basic")

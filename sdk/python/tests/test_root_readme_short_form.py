@@ -92,12 +92,13 @@ def test_readme_is_under_the_word_budget():
 
 
 # Sentences the short form keeps, so a reader meets no state the README does not name:
-# what AIM does for a developer whose agent calls tools, what pending means, the setting the refusal needs, where secure() writes, how the
+# what AIM does for a developer whose agent calls tools, what pending means, when an agent is verified at registration, the setting the refusal needs, where secure() writes, how the
 # release on PyPI prints the captures, what the self-hosted install needs and writes,
 # where its login comes from, and that it is unpinned.
 KEPT_SENTENCES = [
     "AIM gives each agent an identity",
     "until an administrator verifies it under Agents",
+    "is verified at registration in monitoring mode",
     "needs strict mode",
     "stores credentials at `~/.aim/`",
     "the release on PyPI prints",

@@ -43,6 +43,8 @@ This directory contains comprehensive integration guides and configuration docum
 
 For basic usage and getting started, see the main [README.md](../README.md) in the SDK root directory.
 
+Against a server that offers the registration challenge, an agent registered with the SDK built from this repository is verified at registration in monitoring mode, because it proves it holds its key, and stays pending in strict mode.
+
 For working code examples, check the [examples/](../examples/) directory.
 
 ## Additional Resources

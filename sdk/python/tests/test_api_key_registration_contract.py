@@ -30,6 +30,8 @@ AIM_URL = "http://aim.test"
 API_KEY = "aim_live_test_not_real"
 AGENT_NAME = "my-first-agent"
 AGENTS_URL = f"{AIM_URL}/api/v1/agents"
+# Asked before the registration; a server without the route answers 404.
+CHALLENGE_URL = f"{AGENTS_URL}/registration-challenges"
 AGENT_ID = "550e8400-e29b-41d4-a716-446655440000"
 
 
@@ -67,12 +69,14 @@ def _register(**overrides):
 @patch("aim_sdk.client._print_registration_success")
 @patch("aim_sdk.client.security_logger")
 def test_register_via_api_key_posts_to_agents_route_with_x_api_key(mock_logger, mock_print, mock_save):
+    responses.add(responses.POST, CHALLENGE_URL, status=404, json={"error": "no such route"})
     responses.add_callback(responses.POST, AGENTS_URL, callback=_echo_public_key)
 
     client = _register()
 
-    assert len(responses.calls) == 1
-    request = responses.calls[0].request
+    assert [call.request.url for call in responses.calls] == [CHALLENGE_URL, AGENTS_URL]
+    assert responses.calls[0].request.headers["X-API-Key"] == API_KEY
+    request = responses.calls[1].request
     assert request.url == AGENTS_URL
     assert request.headers["X-API-Key"] == API_KEY
     assert "X-AIM-API-Key" not in request.headers
@@ -85,7 +89,8 @@ def test_register_via_api_key_posts_to_agents_route_with_x_api_key(mock_logger, 
     assert saved["agent_id"] == AGENT_ID
     assert saved["public_key"] == body["publicKey"]
     assert len(saved["private_key"]) == 88, "the private key is the locally generated one"
-    assert saved["private_key"] not in responses.calls[0].response.text
+    for call in responses.calls:
+        assert saved["private_key"] not in call.response.text
     assert len(base64.b64decode(saved["private_key"])) == 64
     assert isinstance(client, AIMClient)
     assert client.agent_id == AGENT_ID

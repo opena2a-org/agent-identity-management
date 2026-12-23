@@ -32,6 +32,8 @@ from aim_sdk.exceptions import AIMError
 
 
 AIM_URL = "https://aim.example.com"
+# Asked before a registration; a server without the route answers 404.
+CHALLENGE_URL = f"{AIM_URL}/api/v1/agents/registration-challenges"
 AGENT_ID = "550e8400-e29b-41d4-a716-446655440000"
 VERIFICATION_ID = "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
 AGENT_NAME = "route-body-agent"
@@ -170,13 +172,14 @@ def _register(**kwargs):
 @responses.activate
 def test_register_agent_with_an_api_key_posts_no_organization_domain(monkeypatch):
     monkeypatch.setattr(client_module, "load_sdk_credentials", lambda: None)
+    responses.add(responses.POST, CHALLENGE_URL, json={"error": "no such route"}, status=404)
     responses.add(responses.POST, f"{AIM_URL}/api/v1/agents", json={"error": "recorded"}, status=400)
 
     _register(aim_url=AIM_URL, api_key="not-a-real-key")
 
-    assert len(responses.calls) == 1
-    assert responses.calls[0].request.headers["X-API-Key"] == "not-a-real-key"
-    assert _registration_body(responses.calls[0]) == REGISTRATION_BODY
+    assert [call.request.url for call in responses.calls] == [CHALLENGE_URL, f"{AIM_URL}/api/v1/agents"]
+    assert responses.calls[1].request.headers["X-API-Key"] == "not-a-real-key"
+    assert _registration_body(responses.calls[1]) == REGISTRATION_BODY
 
 
 class _TokenManager:
@@ -194,12 +197,17 @@ def test_register_agent_with_sdk_credentials_posts_no_organization_domain(monkey
     monkeypatch.setattr(client_module, "load_sdk_credentials", lambda: {"aimUrl": AIM_URL})
     monkeypatch.setattr(client_module, "OAuthTokenManager", _TokenManager)
     responses.add(responses.GET, f"{AIM_URL}/api/v1/sdk-api/agents/{AGENT_NAME}", json={"error": "not found"}, status=404)
+    responses.add(responses.POST, CHALLENGE_URL, json={"error": "no such route"}, status=404)
     responses.add(responses.POST, f"{AIM_URL}/api/v1/agents", json={"error": "recorded"}, status=400)
 
     _register()
 
-    assert [call.request.method for call in responses.calls] == ["GET", "POST"]
-    assert _registration_body(responses.calls[1]) == REGISTRATION_BODY
+    assert [(call.request.method, call.request.url) for call in responses.calls] == [
+        ("GET", f"{AIM_URL}/api/v1/sdk-api/agents/{AGENT_NAME}"),
+        ("POST", CHALLENGE_URL),
+        ("POST", f"{AIM_URL}/api/v1/agents"),
+    ]
+    assert _registration_body(responses.calls[2]) == REGISTRATION_BODY
 
 
 # ---------------------------------------------------------------------------

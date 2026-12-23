@@ -63,6 +63,11 @@ from .telemetry import (
     mint_correlation_id,
     open_a2a_home,
 )
+from .registration_proof import (
+    CALLER_ORGANIZATION_PATH,
+    REGISTRATION_CHALLENGE_PATH,
+    possession_proof,
+)
 from .credentials import (
     load_agent_credentials as _load_agent_creds_from_module,
     save_agent_credentials as _save_agent_creds_to_module,
@@ -905,7 +910,9 @@ class AIMClient:
         data: Optional[Dict] = None,
         retry_count: int = 0,
         custom_headers: Optional[Dict] = None,
-        accept_status: tuple = ()
+        accept_status: tuple = (),
+        allow_redirects: bool = True,
+        timeout: Optional[float] = None
     ) -> Optional[Dict]:
         """
         Make authenticated HTTP request to AIM server.
@@ -918,6 +925,11 @@ class AIMClient:
             accept_status: Error status codes whose JSON body is returned
                 instead of raised, for routes that answer an outcome with one
                 (capability registration answers a repeat with 409 and a body)
+            allow_redirects: False sends the request, with its credentials, to
+                this client's server only: a 3xx answer is then raised, not
+                followed and not returned
+            timeout: Seconds this request waits, in place of the client's
+                ``timeout``
 
         Returns:
             Response JSON data, or None for a status in ``accept_status``
@@ -1006,6 +1018,12 @@ class AIMClient:
                 if k not in additional_headers:
                     merged_headers[k] = v
 
+        # What the caller set for this one request. A request that sets nothing
+        # is sent as it always was.
+        transport = {"timeout": self.timeout if timeout is None else timeout}
+        if not allow_redirects:
+            transport["allow_redirects"] = False
+
         try:
             # CRITICAL: If we have pre-serialized JSON (for Ed25519 signing), use it directly
             # Otherwise use json=data to let requests serialize it
@@ -1015,7 +1033,7 @@ class AIMClient:
                     url=url,
                     data=json_body_str,
                     headers=merged_headers,
-                    timeout=self.timeout
+                    **transport
                 )
             else:
                 response = self.session.request(
@@ -1023,7 +1041,14 @@ class AIMClient:
                     url=url,
                     json=data,
                     headers=merged_headers,
-                    timeout=self.timeout
+                    **transport
+                )
+
+            # A redirect the caller said not to follow is not the route's
+            # answer, whatever body it carries.
+            if not allow_redirects and 300 <= response.status_code < 400:
+                raise VerificationError(
+                    f"{method} {endpoint} answered a redirect ({response.status_code}), which is not followed"
                 )
 
             # Handle authentication errors
@@ -1044,7 +1069,9 @@ class AIMClient:
             # Retry on server errors if enabled
             if response.status_code >= 500 and self.auto_retry and retry_count < self.max_retries:
                 time.sleep(2 ** retry_count)  # Exponential backoff
-                return self._make_request(method, endpoint, data, retry_count + 1, custom_headers, accept_status)
+                return self._make_request(
+                    method, endpoint, data, retry_count + 1, custom_headers, accept_status, allow_redirects, timeout
+                )
 
             # Debug 400 errors (disabled in production)
             # if response.status_code == 400:
@@ -1064,7 +1091,9 @@ class AIMClient:
         except requests.exceptions.Timeout as e:
             if self.auto_retry and retry_count < self.max_retries:
                 time.sleep(2 ** retry_count)
-                return self._make_request(method, endpoint, data, retry_count + 1, custom_headers, accept_status)
+                return self._make_request(
+                    method, endpoint, data, retry_count + 1, custom_headers, accept_status, allow_redirects, timeout
+                )
             raise VerificationError(_transport_failure_message(e, self.aim_url))
 
         except requests.exceptions.ConnectionError as e:
@@ -3444,6 +3473,35 @@ class AIMClient:
             registration_data["talksTo"] = mcp_servers  # Backend still uses talksTo
 
         try:
+            # The proof that this process holds the new key, when the server
+            # offers the challenge route. One attempt each, with no retry: a
+            # registration without a proof is the registration of before. The
+            # proof sets the timeout and that no redirect is followed.
+            def ask_for_proof(method: str, path: str, timeout: float, allow_redirects: bool) -> Any:
+                # Each route is written out, as every other call of this client is.
+                answer = None
+                if path == REGISTRATION_CHALLENGE_PATH:
+                    answer = self._make_request(
+                        method="POST",
+                        endpoint="/api/v1/agents/registration-challenges",
+                        retry_count=self.max_retries,
+                        allow_redirects=allow_redirects,
+                        timeout=timeout
+                    )
+                elif path == CALLER_ORGANIZATION_PATH:
+                    answer = self._make_request(
+                        method="GET",
+                        endpoint="/api/v1/a2a/security/settings",
+                        retry_count=self.max_retries,
+                        allow_redirects=allow_redirects,
+                        timeout=timeout
+                    )
+                return answer
+
+            proof = possession_proof(signing_key, public_key_b64, ask_for_proof)
+            if proof:
+                registration_data["possessionProof"] = proof
+
             # Use authenticated endpoint
             result = self._make_request(
                 method="POST",
@@ -5736,6 +5794,42 @@ def _log_malformed_registration_body(response, name: str, registration_mode: str
     raise ConfigurationError(message)
 
 
+def _attach_possession_proof(
+    registration_data: Dict[str, Any],
+    signing_key: SigningKey,
+    public_key_b64: str,
+    aim_url: str,
+    headers: Dict[str, str],
+    access_token: Optional[str] = None,
+) -> None:
+    """Set ``possessionProof`` in a registration body when the server offers
+    the challenge route (``aim_sdk.registration_proof``).
+
+    The challenge is asked for at the registration's own address, with its own
+    headers, and with the timeout and the no-redirect rule the proof sets.
+    Against a server without the route (404), or when the proof cannot be
+    made, the body is left as it was before the route existed.
+    """
+    base = aim_url.rstrip('/')
+
+    def ask(method: str, path: str, timeout: float, allow_redirects: bool) -> Any:
+        send = requests.post if method == "POST" else requests.get
+        response = send(
+            f"{base}{path}",
+            headers=headers,
+            timeout=timeout,
+            allow_redirects=allow_redirects,
+        )
+        if response.status_code not in (200, 201):
+            return None
+        return response.json()
+
+    registration_data.pop("possessionProof", None)
+    proof = possession_proof(signing_key, public_key_b64, ask, access_token)
+    if proof:
+        registration_data["possessionProof"] = proof
+
+
 def _register_via_oauth(
     name: str,
     aim_url: str,
@@ -5904,6 +5998,7 @@ def _register_via_oauth(
             return client
 
     # Agent doesn't exist - create it
+    _attach_possession_proof(registration_data, signing_key, public_key_b64, aim_url, headers, access_token)
     url = f"{aim_url.rstrip('/')}/api/v1/agents"
     response = requests.post(
         url,
@@ -6015,6 +6110,8 @@ def _register_via_api_key(
 
     if sdk_token_id:
         headers["X-SDK-Token"] = sdk_token_id
+
+    _attach_possession_proof(registration_data, signing_key, public_key_b64, aim_url, headers)
 
     response = requests.post(
         url,

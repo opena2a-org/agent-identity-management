@@ -63,6 +63,8 @@ AIM_URL = "https://aim.example.com"
 API_KEY = "aim_live_test_not_real"
 AGENT_NAME = "test-agent"
 REGISTER_URL = f"{AIM_URL}/api/v1/agents"
+# Asked before the registration; a server without the route answers 404.
+CHALLENGE_URL = f"{REGISTER_URL}/registration-challenges"
 
 _ECHO_KEYS = ("publicKey", "public_key")
 
@@ -74,6 +76,7 @@ def _serve(template, status=201):
         sent = json.loads(request.body)["publicKey"]
         body = {k: (sent if k in _ECHO_KEYS and v == "<echoed>" else v) for k, v in template.items()}
         return status, {"Content-Type": "application/json"}, json.dumps(body)
+    responses.add(responses.POST, CHALLENGE_URL, status=404, json={"error": "no such route"})
     responses.add_callback(responses.POST, REGISTER_URL, callback=callback)
 
 
@@ -89,14 +92,20 @@ def _register():
     )
 
 
+def _registration_call():
+    """The one registration, sent after the request for a challenge."""
+    assert [call.request.url for call in responses.calls] == [CHALLENGE_URL, REGISTER_URL]
+    return responses.calls[1]
+
+
 def _sent_public_key():
-    return json.loads(responses.calls[0].request.body)["publicKey"]
+    return json.loads(_registration_call().request.body)["publicKey"]
 
 
 def _assert_local_private_key(saved):
     assert len(saved["private_key"]) == 88
     assert len(base64.b64decode(saved["private_key"])) == 64
-    assert saved["private_key"] not in responses.calls[0].response.text
+    assert saved["private_key"] not in _registration_call().response.text
 
 
 # ---------------------------------------------------------------------------

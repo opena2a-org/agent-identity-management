@@ -35,7 +35,9 @@ agent = secure("my-first-agent", capabilities=["db:read"])
 
 `aim-sdk login` prints a code you approve on your dashboard's `/device` page; the PyPI release does not yet ([self-hosted sign-in](docs/quick-start.md#sign-in-from-your-dashboard), [#789](https://github.com/opena2a-org/agent-identity-management/issues/789)). `secure()` generates an Ed25519 keypair and stores credentials at `~/.aim/`.
 
-The agent starts `pending` until an administrator verifies it under Agents in the dashboard. On a new organization, which starts in monitoring mode, a pending agent's call runs and raises an `Unverified Agent Action (Monitoring Mode)` alert. On a strict-mode organization every call is refused with `Agent not verified - all actions denied` until then.
+The agent starts `pending` until an administrator verifies it under Agents in the dashboard, unless the server verified it at registration (next paragraph). On a new organization, which starts in monitoring mode, a pending agent's call runs and raises an `Unverified Agent Action (Monitoring Mode)` alert. On a strict-mode organization every call is refused with `Agent not verified - all actions denied` until then.
+
+Against a server that offers the registration challenge, an agent registered with the SDK built from this repository is verified at registration in monitoring mode, because it proves it holds its key, and stays pending in strict mode.
 
 Once it is verified, protect a function with that capability and call it:
 

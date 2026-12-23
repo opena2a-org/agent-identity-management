@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added: a registration proves that the agent holds its key, when the server offers the challenge route
+
+- Before it registers an agent, the SDK asks `POST /api/v1/agents/registration-challenges` for a challenge, signs
+  `"aim-agent-registration-v1\n" + organizationId + "\n" + challengeId + "\n" + challenge + "\n" + publicKey` with
+  the new agent's Ed25519 private key, and sends `possessionProof: {challengeId, signature}` with
+  `POST /api/v1/agents`. The ids are lowercase hyphenated UUID text, and the challenge and the public key are the
+  base64 text the API carries them in. This holds for `secure()` and `register_agent()` after a sign-in or with an
+  `api_key`, and for `AIMClient.create_new_agent()`.
+- The organization is the `organization_id` claim of the bearer token the registration is sent with. A registration
+  with an `api_key`, or with a token that names none, asks `GET /api/v1/a2a/security/settings`, which answers the
+  organization of the caller's credentials.
+- Against a server without the route (404) the registration is sent as before, with no proof. So is one whose
+  challenge or organization could not be read: a proof is never a condition of registering. Both are asked for at
+  the registration's own address with its credentials, and no redirect is followed, from `create_new_agent()` too.
+- With the proof, the server verifies the agent at registration on an organization in monitoring mode; on one in
+  strict mode the agent stays pending. Enrolment by a platform's token and `aim-sdk init` use other routes and are
+  unchanged.
+- No new dependency. The signing code is `aim_sdk/registration_proof.py`; the tests are
+  `tests/test_registration_possession_proof.py`, which hold the backend's fixed vector.
+
 ### Added: `secure()` enrols by the platform's token when `AIM_ENROLL_URL` is set and the machine holds no credentials
 
 - A program that starts with no person present gets its identity in one call. When `AIM_ENROLL_URL` is set and not
