@@ -88,7 +88,11 @@ type LoginResponse struct {
 	RefreshToken string
 }
 
-// OAuth functions removed - OAuth infrastructure has been completely removed
+// AuthService serves none of the OAuth endpoints; the server still has them.
+// POST /api/v1/oauth/token (RFC 7523 jwt-bearer grant) is OAuthTokenHandler in
+// the HTTP handlers, the device grant (RFC 8628) under /api/v1/oauth/device is
+// DeviceAuthService, and sign-in through an organization's OpenID Connect
+// provider is OIDCSignInService.
 
 // LoginWithPassword authenticates a user with email and password
 func (s *AuthService) LoginWithPassword(ctx context.Context, email, password string) (*domain.User, error) {
