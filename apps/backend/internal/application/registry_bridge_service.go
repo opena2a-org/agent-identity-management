@@ -21,8 +21,9 @@ const (
 	registryBridgeToolVersion = "1.5.0"
 )
 
-// RegistryBridgeService aggregates anonymized attestation data from opted-in
-// organizations and pushes contribution batches to the OpenA2A Registry.
+// RegistryBridgeService aggregates anonymized attestation data from every active
+// organization and pushes contribution batches to the OpenA2A Registry. It does
+// not read an organization's CommunityIntelligenceEnabled setting.
 type RegistryBridgeService struct {
 	orgRepo         domain.OrganizationRepository
 	agentRepo       domain.AgentRepository
@@ -106,8 +107,10 @@ func (s *RegistryBridgeService) AggregateAndPush(ctx context.Context) error {
 }
 
 // buildOrgContribution creates anonymized contribution events for one organization.
-// Privacy: only MCP package names, aggregate counts, and trust score averages
-// are included. No org names, agent names, user emails, or raw audit entries.
+// Each event covers one agent and one MCP server, and sends that agent's own trust
+// score as successRate, not an average over agents.
+// Privacy: only MCP package names, versions and ecosystems, counts, and trust
+// scores are included. No org names, agent names, user emails, or raw audit entries.
 func (s *RegistryBridgeService) buildOrgContribution(ctx context.Context, orgID uuid.UUID) ([]domain.ContributionEvent, error) {
 	agents, err := s.agentRepo.GetByOrganization(orgID)
 	if err != nil {
