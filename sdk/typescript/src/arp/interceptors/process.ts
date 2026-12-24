@@ -1,4 +1,5 @@
 import * as path from 'path';
+import { promisify } from 'util';
 import type { Monitor, MonitorType } from '../types';
 import type { EventEngine } from '../engine/event-engine';
 import { nodeRequire } from '../node-require';
@@ -31,7 +32,13 @@ function analyzeCommandComplexity(command: string): { subcommandCount: number; i
   };
 }
 
-/** The options object of a spawn, spawnSync, execFile or execFileSync call:
+/** The argument list of a spawn, spawnSync, execFile, execFileSync or fork
+ *  call: the second argument when it is an array, and empty otherwise. */
+function spawnArgs(args: unknown[]): string[] {
+  return Array.isArray(args[1]) ? args[1] as string[] : [];
+}
+
+/** The options object of a spawn, spawnSync, execFile, execFileSync or fork call:
  *  the argument after the args array, or the second when args are left out. */
 function spawnOptions(args: unknown[]): { argv0?: unknown } | undefined {
   const options = Array.isArray(args[1]) ? args[2] : args[1];
@@ -74,39 +81,46 @@ export class ProcessInterceptor implements Monitor {
     const orig = this.originals;
 
     mod.spawn = function (...args: unknown[]) {
-      self.handleSpawn(args[0] as string, Array.isArray(args[1]) ? args[1] as string[] : [], spawnOptions(args));
+      self.report(() => self.handleSpawn(args[0] as string, spawnArgs(args), spawnOptions(args)));
       return orig.spawn.apply(mod, args);
     };
 
     mod.spawnSync = function (...args: unknown[]) {
-      self.handleSpawn(args[0] as string, Array.isArray(args[1]) ? args[1] as string[] : [], spawnOptions(args));
+      self.report(() => self.handleSpawn(args[0] as string, spawnArgs(args), spawnOptions(args)));
       return orig.spawnSync.apply(mod, args);
     };
 
     mod.exec = function (...args: unknown[]) {
-      self.handleExec(args[0] as string);
+      self.report(() => self.handleExec(args[0] as string));
       return orig.exec.apply(mod, args);
     };
 
     mod.execSync = function (...args: unknown[]) {
-      self.handleExec(args[0] as string);
+      self.report(() => self.handleExec(args[0] as string));
       return orig.execSync.apply(mod, args);
     };
 
     mod.execFile = function (...args: unknown[]) {
-      self.handleSpawn(args[0] as string, Array.isArray(args[1]) ? args[1] as string[] : [], spawnOptions(args));
+      self.report(() => self.handleSpawn(args[0] as string, spawnArgs(args), spawnOptions(args)));
       return orig.execFile.apply(mod, args);
     };
 
     mod.execFileSync = function (...args: unknown[]) {
-      self.handleSpawn(args[0] as string, Array.isArray(args[1]) ? args[1] as string[] : [], spawnOptions(args));
+      self.report(() => self.handleSpawn(args[0] as string, spawnArgs(args), spawnOptions(args)));
       return orig.execFileSync.apply(mod, args);
     };
 
     mod.fork = function (...args: unknown[]) {
-      self.handleSpawn('node', [args[0] as string, ...((args[1] as string[]) ?? [])]);
+      self.report(() => self.handleSpawn('node', [args[0] as string, ...spawnArgs(args)], spawnOptions(args)));
       return orig.fork.apply(mod, args);
     };
+
+    // exec and execFile carry their own promise form, which util.promisify
+    // uses: it resolves to { stdout, stderr }. Without it on the replacement,
+    // a promisified call resolves to stdout alone.
+    this.keepPromiseForm('exec', (args) => self.handleExec(args[0] as string));
+    this.keepPromiseForm('execFile', (args) =>
+      self.handleSpawn(args[0] as string, spawnArgs(args), spawnOptions(args)));
 
     this.active = true;
   }
@@ -127,10 +141,37 @@ export class ProcessInterceptor implements Monitor {
     return this.active;
   }
 
+  /** Makes a report. The caller's own call must run whatever happens here, so
+   *  an error thrown while the report is built or sent, or a rejected send, is
+   *  dropped. */
+  private report(send: () => unknown): void {
+    try {
+      Promise.resolve(send()).catch(() => {});
+    } catch {
+      // A failed report does not stop the caller's call
+    }
+  }
+
+  /** Gives the replacement of `name` a promise form that reports the call and
+   *  then runs the original's promise form. */
+  private keepPromiseForm(name: 'exec' | 'execFile', handle: (args: unknown[]) => unknown): void {
+    const mod = this.cpModule;
+    const original = (this.originals?.[name] as { [promisify.custom]?: Function } | undefined)?.[promisify.custom];
+    if (typeof original !== 'function') return;
+    Object.defineProperty(mod[name], promisify.custom, {
+      value: (...args: unknown[]) => {
+        this.report(() => handle(args));
+        return original.apply(mod, args);
+      },
+      enumerable: false,
+      configurable: true,
+    });
+  }
+
   /** A spawn is suspicious when the binary it runs is, or when the argv[0]
    *  it gives that binary (`options.argv0`) is: a renamed or framework
    *  interpreter started as `python3` is reported under the name it was given. */
-  private handleSpawn(command: string, args: string[], options?: { argv0?: unknown }): void {
+  private handleSpawn(command: string, args: string[], options?: { argv0?: unknown }): Promise<unknown> {
     const argv0 = typeof options?.argv0 === 'string' ? options.argv0 : undefined;
     const binary = !isSuspiciousBinary(command) && argv0 !== undefined && isSuspiciousBinary(argv0)
       ? path.basename(argv0)
@@ -138,7 +179,7 @@ export class ProcessInterceptor implements Monitor {
     const fullCommand = [command, ...args].join(' ');
     const isSuspicious = isSuspiciousBinary(binary);
 
-    this.engine.emit({
+    return this.engine.emit({
       source: 'process',
       category: isSuspicious ? 'violation' : 'normal',
       severity: isSuspicious ? 'high' : 'info',
@@ -156,7 +197,7 @@ export class ProcessInterceptor implements Monitor {
     });
   }
 
-  private handleExec(command: string): void {
+  private handleExec(command: string): Promise<unknown> {
     const parts = command.trim().split(/\s+/);
     const binary = path.basename(parts[0]);
     const isSuspicious = isSuspiciousBinary(binary);
@@ -175,7 +216,7 @@ export class ProcessInterceptor implements Monitor {
         ? `Intercepted suspicious exec: ${binary} -- ${command.slice(0, 100)}`
         : `Intercepted exec: ${command.slice(0, 100)}`;
 
-    this.engine.emit({
+    return this.engine.emit({
       source: 'process',
       category,
       severity,
