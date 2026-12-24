@@ -27,7 +27,7 @@
 
 ## ⚠️ Missing (Non-Blocking, 4 hours total)
 
-- [ ] API Keys UI page (2 hours)
+- [x] API keys are managed in Developers → Credentials, at `/dashboard/credentials`
 - [ ] Settings UI page (2 hours)
 
 ---
@@ -201,10 +201,10 @@ curl -X POST http://localhost:8080/api/v1/auth/login/local \
 
 ### Medium Priority (Non-Blocking)
 
-1. **Missing API Keys UI Page**
-   - Impact: Medium
-   - Workaround: Backend API functional
-   - Effort: 2 hours
+1. **Resolved: API keys are managed in Developers → Credentials**, at `/dashboard/credentials`
+   - Impact: None
+   - Workaround: Not needed
+   - Effort: None
 
 2. **Missing Settings UI Page**
    - Impact: Low
@@ -343,9 +343,8 @@ ENVIRONMENT=production ./server
 # Day 1: Create missing UI pages (4 hours)
 cd apps/web/app/dashboard
 
-# Create api-keys/page.tsx
-mkdir -p api-keys
-touch api-keys/page.tsx
+# API keys need no new page: they are managed in
+# Developers → Credentials, at /dashboard/credentials
 
 # Create settings/page.tsx
 mkdir -p settings
