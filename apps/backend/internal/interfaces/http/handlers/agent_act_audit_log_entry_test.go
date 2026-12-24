@@ -76,7 +76,7 @@ func serveAgentAct(t *testing.T, method, path string, status domain.AgentStatus,
 
 	resp, err := app.Test(httptest.NewRequest(method, "/agents/"+agent.ID.String()+path, nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	return resp.StatusCode, audit, mock
 }
 
@@ -105,7 +105,7 @@ func TestAgentVerifyReactivateAndDeleteWriteOneAuditLogEntry(t *testing.T) {
 // The negative control: a delete the agent service refuses attempts no audit log write,
 // and the audit_logs row the mock expects is not written.
 func TestAgentDeleteTheServiceRefusesWritesNoAuditLogEntry(t *testing.T) {
-	code, audit, mock := serveAgentAct(t, "DELETE", "", domain.AgentStatusVerified, domain.AuditActionDelete, repositoryFailure)
+	code, audit, mock := serveAgentAct(t, "DELETE", "", domain.AgentStatusVerified, domain.AuditActionDelete, errRepositoryFailure)
 
 	assert.Equal(t, fiber.StatusInternalServerError, code)
 	assert.Empty(t, audit.errs)

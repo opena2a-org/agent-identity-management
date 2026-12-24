@@ -163,7 +163,7 @@ func (f *cardReplaceFixture) put(t *testing.T, body string) (int, map[string]any
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := f.app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	var out map[string]any

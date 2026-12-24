@@ -38,8 +38,8 @@ func TestAuthTime_ReauthenticatedPairCarriesTheReauthenticationTime(t *testing.T
 	assert.NotEqual(t, presented.ID, r.ID, "the successor is a new token")
 	require.NotNil(t, r.AuthTime)
 	assert.Equal(t, r.IssuedAt.Unix(), r.AuthTime.Unix(), "auth_time equals the successor's iat")
-	assert.False(t, r.AuthTime.Time.Before(before), "auth_time is the re-authentication's, not the sign-in's")
-	assert.False(t, r.AuthTime.Time.After(after))
+	assert.False(t, r.AuthTime.Before(before), "auth_time is the re-authentication's, not the sign-in's")
+	assert.False(t, r.AuthTime.After(after))
 	assert.Empty(t, r.Email, "a login refresh token carries no email")
 	assert.Empty(t, r.Role, "a login refresh token carries no role")
 

@@ -98,7 +98,7 @@ func bearerRequest(t *testing.T, app *fiber.App, method, path, token, body strin
 	req.Header.Set("User-Agent", "sign-in-cell/1")
 	resp, err := app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, string(raw)
 }

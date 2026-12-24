@@ -93,7 +93,7 @@ func TestPublicAgentHandler_Register_InvalidJSON(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -108,7 +108,7 @@ func TestPublicAgentHandler_Register_MissingRequiredFields(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -122,7 +122,7 @@ func TestPublicAgentHandler_Register_InvalidAgentType(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -170,7 +170,7 @@ func TestPublicAgentHandler_Register_WithoutUserTokenAnswers401(t *testing.T) {
 
 			resp, err := app.Test(req)
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 
@@ -207,7 +207,7 @@ func TestPublicAgentHandler_Register_WithUserAccessTokenReachesTheService(t *tes
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 
@@ -227,7 +227,7 @@ func TestPublicAgentHandler_Register_MissingAgentType(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }

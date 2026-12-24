@@ -160,7 +160,7 @@ func (h *AgentHandler) RegisterPQCKey(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -174,7 +174,9 @@ func (h *AgentHandler) RegisterPQCKey(c fiber.Ctx) error {
 			"algorithm":  algStr,
 			"hybridMode": req.EnableHybrid,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	// UpdateAgentPQCKey stored the request's enableHybrid. agent was loaded
 	// before that, so its HybridModeEnabled is the value the store replaced.
@@ -288,7 +290,7 @@ func (h *AgentHandler) RotatePQCKey(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -302,7 +304,9 @@ func (h *AgentHandler) RotatePQCKey(c fiber.Ctx) error {
 			"newAlgorithm":  algStr,
 			"rotationCount": agent.RotationCount + 1,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		"agentId":           agentID.String(),
@@ -399,7 +403,7 @@ func (h *AgentHandler) SetHybridMode(c fiber.Ctx) error {
 	if !req.Enable {
 		action = "disabled"
 	}
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -413,7 +417,9 @@ func (h *AgentHandler) SetHybridMode(c fiber.Ctx) error {
 			"hybridMode": req.Enable,
 			"action":     action,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		"agentId":           agentID.String(),
@@ -539,7 +545,7 @@ func (h *AgentHandler) GetPQCKeyVault(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -551,7 +557,9 @@ func (h *AgentHandler) GetPQCKeyVault(c fiber.Ctx) error {
 		map[string]interface{}{
 			"agentName": agent.Name,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	// Determine PQC status
 	pqcStatus := "not_configured"

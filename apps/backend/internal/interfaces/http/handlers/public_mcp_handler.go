@@ -180,7 +180,7 @@ func (h *PublicMCPHandler) RegisterMCPServer(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		agent.OrganizationID,
 		agentID,
@@ -194,7 +194,9 @@ func (h *PublicMCPHandler) RegisterMCPServer(c fiber.Ctx) error {
 			"serverUrl":           server.URL,
 			"registered_by_agent": agent.Name,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.Status(fiber.StatusCreated).JSON(server)
 }

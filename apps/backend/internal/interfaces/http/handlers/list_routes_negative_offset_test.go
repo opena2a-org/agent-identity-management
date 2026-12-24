@@ -259,12 +259,12 @@ func listOffsetGet(t *testing.T, route listOffsetRoute, query string, wantLimit,
 	t.Helper()
 	db, store, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	app, target, recordID := route.serve(t, store, db, wantLimit, wantOffset)
 	resp, err := app.Test(httptest.NewRequest("GET", target+"?"+query, nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	assert.NoError(t, store.ExpectationsWereMet(),

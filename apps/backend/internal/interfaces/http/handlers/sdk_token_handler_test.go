@@ -40,7 +40,7 @@ func TestSDKTokenHandler_ListUserTokens_NoUserContext(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -57,7 +57,7 @@ func TestSDKTokenHandler_ListUserTokens_InvalidUserIDType(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -75,7 +75,7 @@ func TestSDKTokenHandler_GetActiveTokenCount_NoUserContext(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -92,7 +92,7 @@ func TestSDKTokenHandler_GetActiveTokenCount_InvalidUserIDType(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -110,7 +110,7 @@ func TestSDKTokenHandler_RevokeToken_NoUserContext(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -124,7 +124,7 @@ func TestSDKTokenHandler_RevokeToken_InvalidTokenID(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -141,7 +141,7 @@ func TestSDKTokenHandler_RevokeToken_InvalidUserIDType(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -159,7 +159,7 @@ func TestSDKTokenHandler_RevokeAllTokens_NoUserContext(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -176,7 +176,7 @@ func TestSDKTokenHandler_RevokeAllTokens_InvalidUserIDType(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }

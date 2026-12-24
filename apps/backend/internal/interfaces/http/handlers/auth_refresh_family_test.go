@@ -100,7 +100,7 @@ func postRefreshUA(t *testing.T, app *fiber.App, refreshToken string) (string, i
 	req.Header.Set("User-Agent", familyTestUA)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(resp.Body)
 	return string(body), resp.StatusCode
 }

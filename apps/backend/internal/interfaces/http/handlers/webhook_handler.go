@@ -219,7 +219,7 @@ func (h *WebhookHandler) CreateWebhook(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.getAuditService().LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -232,7 +232,9 @@ func (h *WebhookHandler) CreateWebhook(c fiber.Ctx) error {
 			"webhookName": webhook.Name,
 			"webhookUrl":  webhook.URL,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	c.Set(fiber.HeaderCacheControl, "no-store")
 	return c.Status(fiber.StatusCreated).JSON(WebhookCreatedResponse{Webhook: webhook, Secret: webhook.Secret})
@@ -346,7 +348,7 @@ func (h *WebhookHandler) DeleteWebhook(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.getAuditService().LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -356,7 +358,9 @@ func (h *WebhookHandler) DeleteWebhook(c fiber.Ctx) error {
 		c.IP(),
 		c.Get("User-Agent"),
 		nil,
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.SendStatus(fiber.StatusNoContent)
 }
@@ -418,7 +422,7 @@ func (h *WebhookHandler) UpdateWebhook(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.getAuditService().LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -431,7 +435,9 @@ func (h *WebhookHandler) UpdateWebhook(c fiber.Ctx) error {
 			"webhookName": webhook.Name,
 			"isActive":    webhook.IsActive,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(webhook)
 }
@@ -488,7 +494,7 @@ func (h *WebhookHandler) RotateWebhookSecret(c fiber.Ctx) error {
 	}
 
 	// Log audit. The secret is never written to the audit log.
-	h.getAuditService().LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -501,7 +507,9 @@ func (h *WebhookHandler) RotateWebhookSecret(c fiber.Ctx) error {
 			"webhookName":   webhook.Name,
 			"rotatedSecret": true,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	c.Set(fiber.HeaderCacheControl, "no-store")
 	return c.JSON(WebhookSecretResponse{ID: webhookID, Secret: secret})
@@ -549,7 +557,7 @@ func (h *WebhookHandler) TestWebhook(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.getAuditService().LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -563,7 +571,9 @@ func (h *WebhookHandler) TestWebhook(c fiber.Ctx) error {
 			"statusCode": result.StatusCode,
 			"success":    result.Success,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	// Always return 200 to frontend with the actual webhook response details
 	message := fmt.Sprintf("Webhook responded with status %d", result.StatusCode)

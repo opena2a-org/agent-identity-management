@@ -460,7 +460,7 @@ func (h *AgentHandler) CreateAgent(c fiber.Ctx) error {
 	}
 
 	// Log audit for agent creation
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -475,7 +475,9 @@ func (h *AgentHandler) CreateAgent(c fiber.Ctx) error {
 			"apiKeyCreated":   apiKeyCreated,
 			"sdkRegistration": sdkTokenID != nil,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	// Build response with agent details and API key
 	response := h.enrichAgentResponse(c, agent)
@@ -578,7 +580,7 @@ func (h *AgentHandler) UpdateAgent(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -590,7 +592,9 @@ func (h *AgentHandler) UpdateAgent(c fiber.Ctx) error {
 		map[string]interface{}{
 			"agentName": agent.Name,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(h.enrichAgentResponse(c, agent))
 }
@@ -638,7 +642,7 @@ func (h *AgentHandler) DeleteAgent(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -648,7 +652,9 @@ func (h *AgentHandler) DeleteAgent(c fiber.Ctx) error {
 		c.IP(),
 		c.Get("User-Agent"),
 		nil,
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.SendStatus(fiber.StatusNoContent)
 }
@@ -687,7 +693,7 @@ func (h *AgentHandler) VerifyAgent(c fiber.Ctx) error {
 	agent, _ = h.agentService.GetAgent(c.Context(), agentID)
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -700,7 +706,9 @@ func (h *AgentHandler) VerifyAgent(c fiber.Ctx) error {
 			"agentName":  agent.Name,
 			"trustScore": agent.TrustScore,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		"verified":   true,
@@ -865,7 +873,7 @@ func (h *AgentHandler) VerifyCapability(c fiber.Ctx) error {
 	}
 
 	// decision is the server's capability check, so the event is an observation.
-	h.verificationEventService.LogVerificationEvent(
+	if _, err := h.verificationEventService.LogVerificationEvent(
 		c.Context(),
 		domain.VerificationEventSourceService,
 		orgID,
@@ -884,7 +892,9 @@ func (h *AgentHandler) VerifyCapability(c fiber.Ctx) error {
 			"riskLevel":        detectedRiskLevel,
 			"riskAutoDetected": riskAutoDetected,
 		},
-	)
+	); err != nil {
+		log.Printf("agent %s: the capability verification event was not written: %v", agentID, err)
+	}
 
 	// 3. CREATE SECURITY ALERT for a denial because the agent has no granted
 	// capabilities. VerifyCapability raises the alerts for its other
@@ -1145,7 +1155,7 @@ func (h *AgentHandler) DownloadSDK(c fiber.Ctx) error {
 	// agents route table), so userID is always present here; the optional read stays
 	// defensive. Bare API keys can no longer reach this handler.
 	userID, _ := GetUserID(c)
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -1158,7 +1168,9 @@ func (h *AgentHandler) DownloadSDK(c fiber.Ctx) error {
 			"language":  language,
 			"agentName": agent.Name,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.Send(sdkBytes)
 }
@@ -1211,7 +1223,7 @@ func (h *AgentHandler) GetCredentials(c fiber.Ctx) error {
 	}
 
 	// Log audit - viewing credentials is a sensitive action
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -1223,7 +1235,9 @@ func (h *AgentHandler) GetCredentials(c fiber.Ctx) error {
 		map[string]interface{}{
 			"agentName": agent.Name,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		"agentId":    agentID.String(),
@@ -1345,7 +1359,7 @@ func (h *AgentHandler) AddMCPServersToAgent(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		auditUserID,
@@ -1361,7 +1375,9 @@ func (h *AgentHandler) AddMCPServersToAgent(c fiber.Ctx) error {
 			"total_talks_to":  len(updatedAgent.TalksTo),
 			"auth_method":     c.Locals("auth_method"), // API key or JWT
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		"message":       fmt.Sprintf("Successfully added %d MCP server(s)", len(addedServers)),
@@ -1423,7 +1439,7 @@ func (h *AgentHandler) RemoveMCPServerFromAgent(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -1437,7 +1453,9 @@ func (h *AgentHandler) RemoveMCPServerFromAgent(c fiber.Ctx) error {
 			"removed_server": mcpServerID,
 			"total_talks_to": len(updatedAgent.TalksTo),
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		"message":     "Successfully removed MCP server",
@@ -1674,7 +1692,7 @@ func (h *AgentHandler) DetectAndMapMCPServers(c fiber.Ctx) error {
 
 	// Log audit
 	if !req.DryRun {
-		h.auditService.LogAction(
+		if err := h.auditService.LogAction(
 			c.Context(),
 			orgID,
 			userID,
@@ -1691,7 +1709,9 @@ func (h *AgentHandler) DetectAndMapMCPServers(c fiber.Ctx) error {
 				"config_path":      req.ConfigPath,
 				"auto_register":    req.AutoRegister,
 			},
-		)
+		); err != nil {
+			logAuditFailure(c, err)
+		}
 	}
 
 	return c.JSON(result)
@@ -1962,7 +1982,7 @@ func (h *AgentHandler) UpdateAgentTrustScore(c fiber.Ctx) error {
 	}
 
 	// Log audit - manual trust score override is a sensitive admin action
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -1978,7 +1998,9 @@ func (h *AgentHandler) UpdateAgentTrustScore(c fiber.Ctx) error {
 			"reason":        req.Reason,
 			"action":        "manual_override",
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		"success":    true,
@@ -2055,7 +2077,7 @@ func (h *AgentHandler) SuspendAgent(c fiber.Ctx) error {
 	agent, _ = h.agentService.GetAgent(c.Context(), agentID)
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -2070,7 +2092,9 @@ func (h *AgentHandler) SuspendAgent(c fiber.Ctx) error {
 			"status":     agent.Status,
 			"trustScore": agent.TrustScore,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		"success":    true,
@@ -2128,7 +2152,7 @@ func (h *AgentHandler) ReactivateAgent(c fiber.Ctx) error {
 	agent, _ = h.agentService.GetAgent(c.Context(), agentID)
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -2143,7 +2167,9 @@ func (h *AgentHandler) ReactivateAgent(c fiber.Ctx) error {
 			"status":     agent.Status,
 			"trustScore": agent.TrustScore,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		"success":    true,
@@ -2199,7 +2225,7 @@ func (h *AgentHandler) RevokeAgent(c fiber.Ctx) error {
 	agent, _ = h.agentService.GetAgent(c.Context(), agentID)
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -2214,7 +2240,9 @@ func (h *AgentHandler) RevokeAgent(c fiber.Ctx) error {
 			"status":     agent.Status,
 			"trustScore": agent.TrustScore,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	retentionUntil := time.Now().AddDate(0, 0, 30)
 
@@ -2277,7 +2305,7 @@ func (h *AgentHandler) RotateCredentials(c fiber.Ctx) error {
 	agent, _ = h.agentService.GetAgent(c.Context(), agentID)
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -2293,7 +2321,9 @@ func (h *AgentHandler) RotateCredentials(c fiber.Ctx) error {
 			"keyCreatedAt":  agent.KeyCreatedAt,
 			"keyExpiresAt":  agent.KeyExpiresAt,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		"success":           true,
@@ -2383,7 +2413,7 @@ func (h *AgentHandler) UpdateAgentKeys(c fiber.Ctx) error {
 	agent, _ = h.agentService.GetAgent(c.Context(), agentID)
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -2398,7 +2428,9 @@ func (h *AgentHandler) UpdateAgentKeys(c fiber.Ctx) error {
 			"rotationCount": agent.RotationCount,
 			"keyCreatedAt":  agent.KeyCreatedAt,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		"success":             true,

@@ -74,7 +74,7 @@ func serveAuditRoute(t *testing.T, path, pattern string, role string, orgID uuid
 	})
 	resp, err := app.Test(httptest.NewRequest("GET", path, nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	require.Equal(t, fiber.StatusOK, resp.StatusCode, "body: %s", raw)

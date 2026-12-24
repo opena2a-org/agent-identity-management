@@ -132,7 +132,7 @@ func TestAdminHandler_UserLifecycle_CrossOrgReturns404(t *testing.T) {
 
 			resp, err := app.Test(req)
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, fiber.StatusNotFound, resp.StatusCode,
 				"%s: cross-tenant request must return 404, got %d", tt.name, resp.StatusCode)
@@ -207,7 +207,7 @@ func TestAdminHandler_UserLifecycle_SelfTargetReturns400(t *testing.T) {
 			req := httptest.NewRequest(tc.method, tc.requestPath, nil)
 			resp, err := app.Test(req)
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode,
 				"%s: self-target must return 400, got %d", tc.name, resp.StatusCode)
 		})

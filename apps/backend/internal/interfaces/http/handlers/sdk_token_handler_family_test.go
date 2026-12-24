@@ -119,7 +119,7 @@ func (a *dashboardRevokeApps) sessionCheckedWith(t *testing.T, accessToken strin
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	resp, err := a.session.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, string(body)
 }
@@ -145,7 +145,7 @@ func (a *dashboardRevokeApps) downloadWith(t *testing.T, accessToken string) (in
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	resp, err := a.download.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode == fiber.StatusOK {
 		return resp.StatusCode, ""

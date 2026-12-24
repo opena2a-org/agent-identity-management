@@ -86,7 +86,7 @@ func TestSDKTokenHandler_RevokeToken_CrossUserReturns404(t *testing.T) {
 	req := httptest.NewRequest("POST", "/users/me/sdk-tokens/"+victimTokenID.String()+"/revoke", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode,
 		"cross-user revoke must return 404, got %d", resp.StatusCode)
@@ -135,7 +135,7 @@ func TestSDKTokenHandler_RevokeToken_NotFoundReturns404(t *testing.T) {
 	req := httptest.NewRequest("POST", "/users/me/sdk-tokens/"+nonExistentTokenID.String()+"/revoke", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode,
 		"not-found revoke must return same 404 as cross-user revoke")

@@ -64,12 +64,6 @@ func (m *challengeRows) Consume(_ context.Context, id uuid.UUID, now time.Time) 
 
 func (m *challengeRows) DeleteExpired(context.Context, time.Time) (int64, error) { return 0, nil }
 
-func (m *challengeRows) used(id uuid.UUID) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.rows[id].UsedAt != nil
-}
-
 // postCreateAgentWithKey registers an agent that supplies publicKey and the
 // proof the build function returns (nil for none), as a signed-in user of an
 // organization in monitoring mode, and returns the status and the answer.
@@ -102,7 +96,7 @@ func postCreateAgentWithKey(t *testing.T, repo *registeringAgentRepo, publicKey 
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	out, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	var answer map[string]any

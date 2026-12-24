@@ -117,7 +117,7 @@ func (f *secretsAuditFixture) send(t *testing.T, method, path, body string) int 
 	req.Header.Set("User-Agent", "secrets-audit-test/1.0")
 	resp, err := f.app().Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	_, _ = io.ReadAll(resp.Body)
 	return resp.StatusCode
 }

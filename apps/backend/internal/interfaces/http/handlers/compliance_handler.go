@@ -73,7 +73,7 @@ func (h *ComplianceHandler) GetComplianceStatus(c fiber.Ctx) error {
 
 	// Log audit
 	auditSvc := h.getAuditService()
-	auditSvc.LogAction(
+	if err := auditSvc.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -83,7 +83,9 @@ func (h *ComplianceHandler) GetComplianceStatus(c fiber.Ctx) error {
 		c.IP(),
 		c.Get("User-Agent"),
 		nil,
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(status)
 }
@@ -149,7 +151,7 @@ func (h *ComplianceHandler) GetComplianceMetrics(c fiber.Ctx) error {
 
 	// Log audit
 	auditSvc := h.getAuditService()
-	auditSvc.LogAction(
+	if err := auditSvc.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -163,7 +165,9 @@ func (h *ComplianceHandler) GetComplianceMetrics(c fiber.Ctx) error {
 			"endDate":   endDate,
 			"interval":  req.Interval,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		"metrics":   metrics,
@@ -191,7 +195,7 @@ func (h *ComplianceHandler) GetAccessReview(c fiber.Ctx) error {
 
 	// Log audit
 	auditSvc := h.getAuditService()
-	auditSvc.LogAction(
+	if err := auditSvc.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -201,7 +205,9 @@ func (h *ComplianceHandler) GetAccessReview(c fiber.Ctx) error {
 		c.IP(),
 		c.Get("User-Agent"),
 		nil,
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(review)
 }
@@ -244,7 +250,7 @@ func (h *ComplianceHandler) RunComplianceCheck(c fiber.Ctx) error {
 
 	// Log audit
 	auditSvc := h.getAuditService()
-	auditSvc.LogAction(
+	if err := auditSvc.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -256,7 +262,9 @@ func (h *ComplianceHandler) RunComplianceCheck(c fiber.Ctx) error {
 		map[string]interface{}{
 			"checkType": req.CheckType,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(results)
 }
@@ -313,7 +321,7 @@ func (h *ComplianceHandler) ExportComplianceReport(c fiber.Ctx) error {
 
 	// Log audit
 	auditSvc := h.getAuditService()
-	auditSvc.LogAction(
+	if err := auditSvc.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -328,7 +336,9 @@ func (h *ComplianceHandler) ExportComplianceReport(c fiber.Ctx) error {
 			"startDate": startDate,
 			"endDate":   endDate,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	compSvc := h.getComplianceService()
 	if format == "json" {
@@ -422,7 +432,7 @@ func (h *ComplianceHandler) GetComplianceTrending(c fiber.Ctx) error {
 
 	// Log audit
 	auditSvc := h.getAuditService()
-	auditSvc.LogAction(
+	if err := auditSvc.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -436,7 +446,9 @@ func (h *ComplianceHandler) GetComplianceTrending(c fiber.Ctx) error {
 			"startDate": startDate,
 			"endDate":   endDate,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(trending)
 }
@@ -491,7 +503,7 @@ func (h *ComplianceHandler) RecordComplianceSnapshot(c fiber.Ctx) error {
 
 	// Log audit
 	auditSvc := h.getAuditService()
-	auditSvc.LogAction(
+	if err := auditSvc.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -504,7 +516,9 @@ func (h *ComplianceHandler) RecordComplianceSnapshot(c fiber.Ctx) error {
 			"framework": req.Framework,
 			"score":     snapshot.Score,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(snapshot)
 }
@@ -547,7 +561,7 @@ func (h *ComplianceHandler) ListEvidence(c fiber.Ctx) error {
 
 	// Log audit
 	auditSvc := h.getAuditService()
-	auditSvc.LogAction(
+	if err := auditSvc.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -561,7 +575,9 @@ func (h *ComplianceHandler) ListEvidence(c fiber.Ctx) error {
 			"limit":     p.Limit,
 			"offset":    p.Offset,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		"evidence": evidence,
@@ -622,7 +638,7 @@ func (h *ComplianceHandler) CollectEvidence(c fiber.Ctx) error {
 
 	// Log audit
 	auditSvc := h.getAuditService()
-	auditSvc.LogAction(
+	if err := auditSvc.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -635,7 +651,9 @@ func (h *ComplianceHandler) CollectEvidence(c fiber.Ctx) error {
 			"framework": req.Framework,
 			"checkName": req.CheckName,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(evidence)
 }
@@ -676,7 +694,7 @@ func (h *ComplianceHandler) GetEvidenceForCheck(c fiber.Ctx) error {
 
 	// Log audit
 	auditSvc := h.getAuditService()
-	auditSvc.LogAction(
+	if err := auditSvc.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -688,7 +706,9 @@ func (h *ComplianceHandler) GetEvidenceForCheck(c fiber.Ctx) error {
 		map[string]interface{}{
 			"checkName": checkName,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		"checkName": checkName,

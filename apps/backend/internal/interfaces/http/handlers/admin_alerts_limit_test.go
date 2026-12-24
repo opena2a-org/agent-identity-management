@@ -75,7 +75,7 @@ func adminAlertsLimitGet(t *testing.T, query string, wantOffset int) adminAlerts
 	t.Helper()
 	db, store, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	org := uuid.New()
 	audit := &adminAlertsLimitAudit{}
@@ -104,7 +104,7 @@ func adminAlertsLimitGet(t *testing.T, query string, wantOffset int) adminAlerts
 	app.Get("/api/v1/admin/alerts", adminAlertsLimitAdmin(org), middleware.AdminMiddleware(), h.GetAlerts)
 	resp, err := app.Test(httptest.NewRequest("GET", "/api/v1/admin/alerts?"+query, nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	assert.NoError(t, store.ExpectationsWereMet(), "the route sends each of its queries")

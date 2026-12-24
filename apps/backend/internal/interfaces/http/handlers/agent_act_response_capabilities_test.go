@@ -79,7 +79,7 @@ func postAgentAct(t *testing.T, agent *domain.Agent, capabilities *MockCapabilit
 
 	resp, err := app.Test(httptest.NewRequest("POST", "/agents/"+agent.ID.String()+"/"+act, nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, 200, resp.StatusCode)
 	var body map[string]any
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))

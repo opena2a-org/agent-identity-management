@@ -142,7 +142,7 @@ func TestSecurityPolicyHandler_CrossOrg_AllPathIDRoutesReturn404(t *testing.T) {
 			}
 			resp, err := app.Test(r)
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, fiber.StatusNotFound, resp.StatusCode,
 				"cross-org policy request must return 404 (existence-secrecy)")

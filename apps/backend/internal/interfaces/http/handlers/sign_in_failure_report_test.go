@@ -47,7 +47,7 @@ func postSignIn(t *testing.T, app *fiber.App, path, body string) (int, string) {
 	req.Header.Set("User-Agent", "sign-in-report-test/1.0")
 	resp, err := app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second, FailOnTimeout: true})
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	return resp.StatusCode, string(raw)

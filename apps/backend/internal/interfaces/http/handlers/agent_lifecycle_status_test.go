@@ -59,7 +59,7 @@ func postLifecycleAct(t *testing.T, agent *domain.Agent, act string) (int, map[s
 
 	resp, err := app.Test(httptest.NewRequest("POST", "/agents/"+agent.ID.String()+"/"+act, nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var body map[string]any
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
 	return resp.StatusCode, body

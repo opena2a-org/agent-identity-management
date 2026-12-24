@@ -15,6 +15,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
+	"github.com/stretchr/testify/require"
 )
 
 // ===========================
@@ -50,7 +51,7 @@ func TestComplianceHandler_GetComplianceStatus_Integration_Success(t *testing.T)
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("Expected status 200, got %d", resp.StatusCode)
@@ -58,7 +59,7 @@ func TestComplianceHandler_GetComplianceStatus_Integration_Success(t *testing.T)
 
 	body, _ := io.ReadAll(resp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(body, &result)
+	require.NoError(t, json.Unmarshal(body, &result))
 
 	if result["overallScore"] != 85.5 {
 		t.Errorf("Expected overallScore 85.5, got %v", result["overallScore"])
@@ -91,7 +92,7 @@ func TestComplianceHandler_GetComplianceStatus_Integration_ServiceError(t *testi
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusInternalServerError {
 		t.Errorf("Expected status 500, got %d", resp.StatusCode)
@@ -129,7 +130,7 @@ func TestComplianceHandler_GetComplianceMetrics_Integration_Success(t *testing.T
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("Expected status 200, got %d", resp.StatusCode)
@@ -162,7 +163,7 @@ func TestComplianceHandler_GetComplianceMetrics_Integration_ServiceError(t *test
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusInternalServerError {
 		t.Errorf("Expected status 500, got %d", resp.StatusCode)
@@ -199,7 +200,7 @@ func TestComplianceHandler_GetAccessReview_Integration_Success(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("Expected status 200, got %d", resp.StatusCode)
@@ -232,7 +233,7 @@ func TestComplianceHandler_GetAccessReview_Integration_ServiceError(t *testing.T
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusInternalServerError {
 		t.Errorf("Expected status 500, got %d", resp.StatusCode)
@@ -271,7 +272,7 @@ func TestComplianceHandler_RunComplianceCheck_Integration_Success(t *testing.T) 
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("Expected status 200, got %d", resp.StatusCode)
@@ -302,7 +303,7 @@ func TestComplianceHandler_RunComplianceCheck_Integration_InvalidBody(t *testing
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("Expected status 400, got %d", resp.StatusCode)
@@ -338,7 +339,7 @@ func TestComplianceHandler_RunComplianceCheck_Integration_ServiceError(t *testin
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusInternalServerError {
 		t.Errorf("Expected status 500, got %d", resp.StatusCode)
@@ -373,7 +374,7 @@ func TestComplianceHandler_ExportComplianceReport_Integration_JSON(t *testing.T)
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("Expected status 200, got %d", resp.StatusCode)
@@ -411,7 +412,7 @@ func TestComplianceHandler_ExportComplianceReport_Integration_CSV(t *testing.T) 
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("Expected status 200, got %d", resp.StatusCode)
@@ -444,7 +445,7 @@ func TestComplianceHandler_ExportComplianceReport_Integration_InvalidFormat(t *t
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("Expected status 400, got %d", resp.StatusCode)
@@ -472,7 +473,7 @@ func TestComplianceHandler_ExportComplianceReport_Integration_InvalidFramework(t
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("Expected status 400, got %d", resp.StatusCode)
@@ -509,7 +510,7 @@ func TestComplianceHandler_GetComplianceTrending_Integration_Success(t *testing.
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("Expected status 200, got %d", resp.StatusCode)
@@ -537,7 +538,7 @@ func TestComplianceHandler_GetComplianceTrending_Integration_InvalidFramework(t 
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("Expected status 400, got %d", resp.StatusCode)
@@ -570,7 +571,7 @@ func TestComplianceHandler_GetComplianceTrending_Integration_ServiceError(t *tes
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusInternalServerError {
 		t.Errorf("Expected status 500, got %d", resp.StatusCode)
@@ -611,7 +612,7 @@ func TestComplianceHandler_RecordComplianceSnapshot_Integration_Success(t *testi
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("Expected status 200, got %d", resp.StatusCode)
@@ -642,7 +643,7 @@ func TestComplianceHandler_RecordComplianceSnapshot_Integration_InvalidBody(t *t
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("Expected status 400, got %d", resp.StatusCode)
@@ -673,7 +674,7 @@ func TestComplianceHandler_RecordComplianceSnapshot_Integration_InvalidFramework
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("Expected status 400, got %d", resp.StatusCode)
@@ -713,7 +714,7 @@ func TestComplianceHandler_ListEvidence_Integration_Success(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("Expected status 200, got %d", resp.StatusCode)
@@ -721,7 +722,7 @@ func TestComplianceHandler_ListEvidence_Integration_Success(t *testing.T) {
 
 	body, _ := io.ReadAll(resp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(body, &result)
+	require.NoError(t, json.Unmarshal(body, &result))
 
 	if result["count"] != float64(1) {
 		t.Errorf("Expected count 1, got %v", result["count"])
@@ -754,7 +755,7 @@ func TestComplianceHandler_ListEvidence_Integration_ServiceError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusInternalServerError {
 		t.Errorf("Expected status 500, got %d", resp.StatusCode)
@@ -795,7 +796,7 @@ func TestComplianceHandler_CollectEvidence_Integration_Success(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("Expected status 200, got %d", resp.StatusCode)
@@ -827,7 +828,7 @@ func TestComplianceHandler_CollectEvidence_Integration_MissingFields(t *testing.
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("Expected status 400, got %d", resp.StatusCode)
@@ -858,7 +859,7 @@ func TestComplianceHandler_CollectEvidence_Integration_InvalidFramework(t *testi
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("Expected status 400, got %d", resp.StatusCode)
@@ -897,7 +898,7 @@ func TestComplianceHandler_GetEvidenceForCheck_Integration_Success(t *testing.T)
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("Expected status 200, got %d", resp.StatusCode)
@@ -905,7 +906,7 @@ func TestComplianceHandler_GetEvidenceForCheck_Integration_Success(t *testing.T)
 
 	body, _ := io.ReadAll(resp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(body, &result)
+	require.NoError(t, json.Unmarshal(body, &result))
 
 	if result["checkName"] != "test_check" {
 		t.Errorf("Expected checkName test_check, got %v", result["checkName"])
@@ -934,7 +935,7 @@ func TestComplianceHandler_GetEvidenceForCheck_Integration_EmptyCheckName(t *tes
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// With Fiber, an empty param will result in 404 since the route won't match
 	if resp.StatusCode != http.StatusNotFound {
@@ -968,7 +969,7 @@ func TestComplianceHandler_GetEvidenceForCheck_Integration_ServiceError(t *testi
 	if err != nil {
 		t.Fatalf("Failed to test request: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusInternalServerError {
 		t.Errorf("Expected status 500, got %d", resp.StatusCode)

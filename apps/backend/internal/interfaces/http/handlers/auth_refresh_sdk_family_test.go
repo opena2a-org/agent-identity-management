@@ -224,7 +224,7 @@ func (f *sdkFamilyFixture) downloadSDK(t *testing.T) string {
 	req := httptest.NewRequest("GET", "/sdk/download?sdk=python", nil)
 	resp, err := f.download.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(resp.Body)
 	require.Equal(t, fiber.StatusOK, resp.StatusCode, string(raw))
 	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))

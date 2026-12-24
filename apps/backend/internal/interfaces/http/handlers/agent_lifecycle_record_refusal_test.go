@@ -70,7 +70,7 @@ func postRefusedLifecycleAct(t *testing.T, status domain.AgentStatus, act string
 
 	resp, err := app.Test(httptest.NewRequest("POST", "/agents/"+agent.ID.String()+"/"+act, nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var body map[string]any
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
 	return resp.StatusCode, resp.Header.Get("Retry-After"), body, audited
@@ -113,7 +113,7 @@ func TestLifecycleActOtherFailureKeepsTheGenericLineWithoutRetryAfter(t *testing
 		"suspend":    domain.AgentStatusVerified,
 	} {
 		t.Run(act, func(t *testing.T) {
-			status, retryAfter, body, audited := postRefusedLifecycleAct(t, agentStatus, act, repositoryFailure)
+			status, retryAfter, body, audited := postRefusedLifecycleAct(t, agentStatus, act, errRepositoryFailure)
 
 			assert.Equal(t, fiber.StatusInternalServerError, status)
 			assert.Empty(t, retryAfter)

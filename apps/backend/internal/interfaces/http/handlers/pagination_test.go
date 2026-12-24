@@ -6,6 +6,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestParsePagination(t *testing.T) {
@@ -51,7 +52,8 @@ func TestParsePagination(t *testing.T) {
 				return nil
 			})
 			req2 := httptest.NewRequest("GET", "/test"+tt.query, nil)
-			app2.Test(req2)
+			_, err = app2.Test(req2)
+			require.NoError(t, err)
 
 			assert.Equal(t, tt.wantLimit, gotLimit, "limit mismatch")
 			assert.Equal(t, tt.wantOffset, gotOffset, "offset mismatch")
@@ -86,7 +88,8 @@ func TestParseDays(t *testing.T) {
 			})
 
 			req := httptest.NewRequest("GET", "/test"+tt.query, nil)
-			app.Test(req)
+			_, err := app.Test(req)
+			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 		})
 	}
@@ -102,12 +105,14 @@ func TestParseWeeks(t *testing.T) {
 
 	// Test max capping
 	req := httptest.NewRequest("GET", "/test?weeks=100", nil)
-	app.Test(req)
+	_, err := app.Test(req)
+	require.NoError(t, err)
 	assert.Equal(t, 52, got, "should cap at 52 weeks")
 
 	// Test normal value
 	req = httptest.NewRequest("GET", "/test?weeks=8", nil)
-	app.Test(req)
+	_, err = app.Test(req)
+	require.NoError(t, err)
 	assert.Equal(t, 8, got, "should accept valid value")
 }
 
@@ -121,11 +126,13 @@ func TestParseMonths(t *testing.T) {
 
 	// Test max capping
 	req := httptest.NewRequest("GET", "/test?months=100", nil)
-	app.Test(req)
+	_, err := app.Test(req)
+	require.NoError(t, err)
 	assert.Equal(t, 24, got, "should cap at 24 months")
 
 	// Test normal value
 	req = httptest.NewRequest("GET", "/test?months=12", nil)
-	app.Test(req)
+	_, err = app.Test(req)
+	require.NoError(t, err)
 	assert.Equal(t, 12, got, "should accept valid value")
 }

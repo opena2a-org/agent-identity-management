@@ -107,7 +107,7 @@ func TestGetUsageStatistics(t *testing.T) {
 
 		body, _ := io.ReadAll(resp.Body)
 		var result map[string]interface{}
-		json.Unmarshal(body, &result)
+		require.NoError(t, json.Unmarshal(body, &result))
 		assert.Equal(t, "Last 7 days", result["period"])
 	})
 
@@ -137,7 +137,7 @@ func TestGetUsageStatistics(t *testing.T) {
 
 		body, _ := io.ReadAll(resp.Body)
 		var result map[string]interface{}
-		json.Unmarshal(body, &result)
+		require.NoError(t, json.Unmarshal(body, &result))
 		assert.Equal(t, "Last 14 days", result["period"])
 	})
 
@@ -222,7 +222,7 @@ func TestGetTrustScoreTrends(t *testing.T) {
 
 		body, _ := io.ReadAll(resp.Body)
 		var result map[string]interface{}
-		json.Unmarshal(body, &result)
+		require.NoError(t, json.Unmarshal(body, &result))
 
 		assert.Contains(t, result, "trends")
 		assert.Contains(t, result, "period")
@@ -258,7 +258,7 @@ func TestGetTrustScoreTrends(t *testing.T) {
 
 		body, _ := io.ReadAll(resp.Body)
 		var result map[string]interface{}
-		json.Unmarshal(body, &result)
+		require.NoError(t, json.Unmarshal(body, &result))
 
 		assert.Equal(t, "daily", result["dataType"])
 	})
@@ -329,7 +329,7 @@ func TestGetVerificationActivity(t *testing.T) {
 
 		body, _ := io.ReadAll(resp.Body)
 		var result map[string]interface{}
-		json.Unmarshal(body, &result)
+		require.NoError(t, json.Unmarshal(body, &result))
 
 		assert.Contains(t, result, "activity")
 		assert.Contains(t, result, "currentStats")
@@ -419,7 +419,7 @@ func TestGetAgentActivity(t *testing.T) {
 
 		body, _ := io.ReadAll(resp.Body)
 		var result map[string]interface{}
-		json.Unmarshal(body, &result)
+		require.NoError(t, json.Unmarshal(body, &result))
 
 		activities := result["activities"].([]interface{})
 		assert.Equal(t, 0, len(activities))
@@ -529,7 +529,7 @@ func TestGetDashboardStats(t *testing.T) {
 
 		body, _ := io.ReadAll(resp.Body)
 		var result map[string]interface{}
-		json.Unmarshal(body, &result)
+		require.NoError(t, json.Unmarshal(body, &result))
 
 		assert.Equal(t, float64(3), result["totalAgents"])
 		assert.Equal(t, float64(2), result["verifiedAgents"])
@@ -601,7 +601,7 @@ func TestGetDashboardStats(t *testing.T) {
 
 		body, _ := io.ReadAll(resp.Body)
 		var result map[string]interface{}
-		json.Unmarshal(body, &result)
+		require.NoError(t, json.Unmarshal(body, &result))
 
 		// Should still have agent and MCP metrics
 		assert.Equal(t, float64(1), result["totalAgents"])
@@ -709,7 +709,7 @@ func TestGetActivitySummary(t *testing.T) {
 
 		body, _ := io.ReadAll(resp.Body)
 		var result map[string]interface{}
-		json.Unmarshal(body, &result)
+		require.NoError(t, json.Unmarshal(body, &result))
 
 		assert.Contains(t, result, "period")
 		assert.Contains(t, result, "summary")
@@ -739,7 +739,7 @@ func TestGetActivitySummary(t *testing.T) {
 
 		body, _ := io.ReadAll(resp.Body)
 		var result map[string]interface{}
-		json.Unmarshal(body, &result)
+		require.NoError(t, json.Unmarshal(body, &result))
 
 		period := result["period"].(map[string]interface{})
 		assert.Equal(t, float64(14), period["days"])

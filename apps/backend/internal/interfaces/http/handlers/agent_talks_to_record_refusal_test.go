@@ -23,10 +23,10 @@ import (
 // transition.ErrRecordUnavailable. The route answers that refusal with 503, its reason and
 // Retry-After, as the agent delete does.
 
-// talksToAddRecordRefusal is the error AgentService.AddMCPServers returns for an addition
+// errTalksToAddRecordRefusal is the error AgentService.AddMCPServers returns for an addition
 // whose record write failed: the recorder's refusal under the service's own prefix, with
 // a cause the answer must not carry.
-var talksToAddRecordRefusal = fmt.Errorf("failed to update agent: %w", fmt.Errorf("%w (%s): %w",
+var errTalksToAddRecordRefusal = fmt.Errorf("failed to update agent: %w", fmt.Errorf("%w (%s): %w",
 	transition.ErrRecordUnavailable, transition.TriggerTalksToAdded,
 	errors.New(`pq: canceling statement due to lock timeout on "record_chains"`)))
 
@@ -70,14 +70,14 @@ func putRefusedTalksToAdd(t *testing.T, addErr error) (int, string, map[string]a
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var body map[string]any
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
 	return resp.StatusCode, resp.Header.Get("Retry-After"), body, audited
 }
 
 func TestTalksToAddRefusedByTheRecordPathAnswers503WithReasonAndRetryAfter(t *testing.T) {
-	status, retryAfter, body, audited := putRefusedTalksToAdd(t, talksToAddRecordRefusal)
+	status, retryAfter, body, audited := putRefusedTalksToAdd(t, errTalksToAddRecordRefusal)
 
 	assert.Equal(t, fiber.StatusServiceUnavailable, status)
 	assert.Equal(t, "300", retryAfter, "the record path window is 300 s today")
@@ -93,7 +93,7 @@ func TestTalksToAddRefusedByTheRecordPathAnswers503WithReasonAndRetryAfter(t *te
 // Any other failure of the addition keeps the generic server error line and sends no
 // Retry-After: only the record path's refusal promises a time to try again.
 func TestTalksToAddOtherFailureKeepsTheGenericLineWithoutRetryAfter(t *testing.T) {
-	status, retryAfter, body, audited := putRefusedTalksToAdd(t, repositoryFailure)
+	status, retryAfter, body, audited := putRefusedTalksToAdd(t, errRepositoryFailure)
 
 	assert.Equal(t, fiber.StatusInternalServerError, status)
 	assert.Empty(t, retryAfter)

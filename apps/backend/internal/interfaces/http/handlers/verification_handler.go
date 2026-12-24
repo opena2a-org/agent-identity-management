@@ -695,15 +695,16 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 	// Map status to verification event status
 	var eventStatus domain.VerificationEventStatus
 	var result *domain.VerificationResult
-	if status == "approved" || status == "auto-approved" {
+	switch status {
+	case "approved", "auto-approved":
 		eventStatus = domain.VerificationEventStatusSuccess
 		verifiedResult := domain.VerificationResultVerified
 		result = &verifiedResult
-	} else if status == "denied" {
+	case "denied":
 		eventStatus = domain.VerificationEventStatusFailed
 		deniedResult := domain.VerificationResultDenied
 		result = &deniedResult
-	} else {
+	default:
 		eventStatus = domain.VerificationEventStatusPending
 	}
 
@@ -806,14 +807,15 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 		RiskAutoDetected: riskAutoDetected,
 	}
 
-	if status == "approved" || status == "auto-approved" {
+	switch status {
+	case "approved", "auto-approved":
 		if status == "auto-approved" {
 			response.ApprovedBy = "monitoring-mode" // Auto-approved due to monitoring mode
 		} else {
 			response.ApprovedBy = "system" // Auto-approved by policy
 		}
 		response.ExpiresAt = time.Now().Add(24 * time.Hour)
-	} else if status == "denied" {
+	case "denied":
 		response.DenialReason = denialReason
 	}
 

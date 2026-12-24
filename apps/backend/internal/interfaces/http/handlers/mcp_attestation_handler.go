@@ -220,7 +220,7 @@ func (h *MCPAttestationHandler) AttestMCP(c fiber.Ctx) error {
 	// Use appropriate method based on whether this is a user or agent action
 	if userIDLocal != nil {
 		// User-initiated action (JWT auth)
-		h.auditService.LogAction(
+		if err := h.auditService.LogAction(
 			c.Context(),
 			actorOrgID,
 			userIDLocal.(uuid.UUID),
@@ -238,7 +238,9 @@ func (h *MCPAttestationHandler) AttestMCP(c fiber.Ctx) error {
 				"connection_latency_ms": req.Attestation.ConnectionLatencyMs,
 				"auth_method":           "jwt",
 			},
-		)
+		); err != nil {
+			logAuditFailure(c, err)
+		}
 	} else {
 		// Agent-initiated action (Ed25519 SDK auth)
 		var agentID uuid.UUID
@@ -248,7 +250,7 @@ func (h *MCPAttestationHandler) AttestMCP(c fiber.Ctx) error {
 			agentID = parsedID
 		}
 
-		h.auditService.LogAgentAction(
+		if err := h.auditService.LogAgentAction(
 			c.Context(),
 			actorOrgID,
 			agentID,
@@ -266,7 +268,9 @@ func (h *MCPAttestationHandler) AttestMCP(c fiber.Ctx) error {
 				"connection_latency_ms": req.Attestation.ConnectionLatencyMs,
 				"auth_method":           "ed25519",
 			},
-		)
+		); err != nil {
+			logAuditFailure(c, err)
+		}
 	}
 
 	return c.Status(fiber.StatusOK).JSON(response)
@@ -511,7 +515,7 @@ func (h *MCPAttestationHandler) ManualAttestMCP(c fiber.Ctx) error {
 	}
 
 	// Audit log
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -528,7 +532,9 @@ func (h *MCPAttestationHandler) ManualAttestMCP(c fiber.Ctx) error {
 			"capabilities_verified": req.CapabilitiesVerified,
 			"connection_tested":     req.ConnectionTested,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.Status(fiber.StatusOK).JSON(response)
 }
@@ -612,7 +618,7 @@ func (h *MCPAttestationHandler) RevokeAttestation(c fiber.Ctx) error {
 	}
 
 	// Audit log
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -625,7 +631,9 @@ func (h *MCPAttestationHandler) RevokeAttestation(c fiber.Ctx) error {
 			"attestation_id": attestationID,
 			"reason":         req.Reason,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	// SECURITY: No logging of revocation events to prevent information leakage
 
@@ -725,7 +733,7 @@ func (h *MCPAttestationHandler) RevokeAllAttestationsByAgent(c fiber.Ctx) error 
 	}
 
 	// Audit log
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -739,7 +747,9 @@ func (h *MCPAttestationHandler) RevokeAllAttestationsByAgent(c fiber.Ctx) error 
 			"revokedCount": revokedCount,
 			"reason":       req.Reason,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	// SECURITY: No logging of revocation events to prevent information leakage
 
@@ -866,7 +876,7 @@ func (h *MCPAttestationHandler) RecordMCPConnection(c fiber.Ctx) error {
 	}
 
 	// Audit log
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		uuid.Nil, // No organization context for SDK endpoints
 		agentID,
@@ -882,7 +892,9 @@ func (h *MCPAttestationHandler) RecordMCPConnection(c fiber.Ctx) error {
 			"connection_type":   connection.ConnectionType,
 			"attestation_count": connection.AttestationCount,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{
 		"success":           true,
@@ -1033,7 +1045,7 @@ func (h *MCPAttestationHandler) RecordMCPUsageReport(c fiber.Ctx) error {
 	}
 
 	// Audit log
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		uuid.Nil, // No organization context for SDK endpoints
 		agentID,
@@ -1047,7 +1059,9 @@ func (h *MCPAttestationHandler) RecordMCPUsageReport(c fiber.Ctx) error {
 			"total_invocations": totalInvocations,
 			"reported_at":       req.ReportedAt,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{
 		"success":          true,

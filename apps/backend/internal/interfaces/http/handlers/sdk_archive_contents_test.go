@@ -62,7 +62,7 @@ func fetchSDKDownloadQuery(t *testing.T, query string) (int, http.Header, []byte
 	app.Get("/sdk/download", f.acting(f.family, h.DownloadSDK))
 	resp, err := app.Test(httptest.NewRequest("GET", "/sdk/download"+query, nil), fiber.TestConfig{Timeout: 30 * time.Second})
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	return resp.StatusCode, resp.Header, body

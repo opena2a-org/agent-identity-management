@@ -1568,7 +1568,7 @@ func TestVerificationHandler_ListPendingVerifications_BulkAgentNames(t *testing.
 	req := httptest.NewRequest("GET", "/api/v1/admin/verifications/pending", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
 	// Exactly one bulk call, for the two distinct name-missing agents only.

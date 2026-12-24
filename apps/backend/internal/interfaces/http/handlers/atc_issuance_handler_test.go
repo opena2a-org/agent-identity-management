@@ -130,7 +130,7 @@ func atcIssuerWithService(t *testing.T, callerOrg uuid.UUID, agent *domain.Agent
 		if err != nil {
 			t.Fatalf("app.Test: %v", err)
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		body, err := io.ReadAll(resp.Body)
 		if err != nil {
 			t.Fatalf("read body: %v", err)

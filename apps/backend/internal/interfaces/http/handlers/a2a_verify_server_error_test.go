@@ -23,7 +23,7 @@ import (
 func TestA2AVerifyAnswersServerErrorWhenTheNonceCannotBeChecked(t *testing.T) {
 	nonceDB, nonceMock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer nonceDB.Close()
+	defer func() { _ = nonceDB.Close() }()
 	nonceMock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM a2a_request_nonces WHERE nonce = \$1\)`).
 		WillReturnError(errors.New("a2a_request_nonces: connection reset"))
 
@@ -48,7 +48,7 @@ func TestA2AVerifyAnswersServerErrorWhenTheNonceCannotBeChecked(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 	var got map[string]any
@@ -75,7 +75,7 @@ func postVerify(t *testing.T, svc *application.A2AService, agentID uuid.UUID, no
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var got map[string]any
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&got))
 	return resp.StatusCode, got
@@ -92,7 +92,7 @@ func TestA2AVerifyAnswersValidFalseForABodyItCannotRead(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			nonceDB, nonceMock, err := sqlmock.New()
 			require.NoError(t, err)
-			defer nonceDB.Close()
+			defer func() { _ = nonceDB.Close() }()
 			svc := application.NewA2AService(
 				nil, nil, nil, nil, nil, nil,
 				repository.NewA2ARequestNonceRepository(nonceDB),
@@ -105,7 +105,7 @@ func TestA2AVerifyAnswersValidFalseForABodyItCannotRead(t *testing.T) {
 
 			resp, err := app.Test(req)
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 			var got map[string]any
@@ -128,7 +128,7 @@ func TestA2AVerifyAnswersBadRequestForANonceThatCannotBeRecorded(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			nonceDB, nonceMock, err := sqlmock.New()
 			require.NoError(t, err)
-			defer nonceDB.Close()
+			defer func() { _ = nonceDB.Close() }()
 			svc := application.NewA2AService(
 				nil, nil, nil, nil, nil, nil,
 				repository.NewA2ARequestNonceRepository(nonceDB),
@@ -148,10 +148,10 @@ func TestA2AVerifyAnswersBadRequestForANonceThatCannotBeRecorded(t *testing.T) {
 func TestA2AVerifyAnswersServerErrorWhenTheAgentCannotBeRead(t *testing.T) {
 	nonceDB, nonceMock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer nonceDB.Close()
+	defer func() { _ = nonceDB.Close() }()
 	agentDB, agentMock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer agentDB.Close()
+	defer func() { _ = agentDB.Close() }()
 	agentID := uuid.New()
 	nonceMock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM a2a_request_nonces WHERE nonce = \$1\)`).
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))

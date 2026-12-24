@@ -49,15 +49,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// repositoryFailure is the text of a real foreign-key violation, the kind of
+// errRepositoryFailure is the text of a real foreign-key violation, the kind of
 // error a 5xx used to hand to the browser.
-var repositoryFailure = errors.New(`failed to delete agent: pq: update or delete on table "agents" violates foreign key constraint "fk_verification_events_agent" on table "verification_events"`)
+var errRepositoryFailure = errors.New(`failed to delete agent: pq: update or delete on table "agents" violates foreign key constraint "fk_verification_events_agent" on table "verification_events"`)
 
 func decodeErrorBody(t *testing.T, app *fiber.App, method, path string) (int, map[string]any) {
 	t.Helper()
 	resp, err := app.Test(httptest.NewRequest(method, path, nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var body map[string]any
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
 	return resp.StatusCode, body
@@ -66,7 +66,7 @@ func decodeErrorBody(t *testing.T, app *fiber.App, method, path string) (int, ma
 func TestRespondServerErrorWritesTheFixedLine(t *testing.T) {
 	app := fiber.New()
 	app.Get("/probe", func(c fiber.Ctx) error {
-		return respondServerError(c, fiber.StatusServiceUnavailable, repositoryFailure)
+		return respondServerError(c, fiber.StatusServiceUnavailable, errRepositoryFailure)
 	})
 
 	status, body := decodeErrorBody(t, app, "GET", "/probe")
@@ -86,7 +86,7 @@ func TestRespondServerErrorLogsWhatTheBodyLeavesOut(t *testing.T) {
 	})
 	resp, err := app.Test(httptest.NewRequest("GET", "/probe", nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 
@@ -103,7 +103,7 @@ func TestDeleteAgentRepositoryFailureAnswersItsStatedLine(t *testing.T) {
 				return &domain.Agent{ID: agentID, OrganizationID: orgID}, nil
 			},
 			DeleteAgentFunc: func(ctx context.Context, id uuid.UUID) error {
-				return repositoryFailure
+				return errRepositoryFailure
 			},
 		},
 		&MockMCPServiceImpl{},
@@ -256,18 +256,18 @@ func responsesBuiltFromErrorValues(file *ast.File) (responses int, leaking []tok
 // (handsOnErrorValue), such as detail := err.Error(), reason :=
 // fmt.Sprintf("...: %v", err) or cause := err, and each variable assigned from
 // such a variable in turn. Variables are told apart by the parser's resolution
-// of identifiers within the file, so a variable that shares a name with one of
-// these elsewhere is not included. A value reaching a response through a
-// function's result or parameters, a struct field or a map element is not
-// followed.
-func errorValueVariables(file *ast.File) map[*ast.Object]bool {
-	errorValues := make(map[*ast.Object]bool)
+// of identifiers within the file, and kept by the position of their
+// declaration, so a variable that shares a name with one of these elsewhere is
+// not included. A value reaching a response through a function's result or
+// parameters, a struct field or a map element is not followed.
+func errorValueVariables(file *ast.File) map[token.Pos]bool {
+	errorValues := make(map[token.Pos]bool)
 	mark := func(lhs, rhs ast.Expr) bool {
 		name, ok := lhs.(*ast.Ident)
-		if !ok || name.Obj == nil || errorValues[name.Obj] || !handsOnErrorValue(rhs, errorValues, true) {
+		if !ok || name.Obj == nil || errorValues[name.Obj.Pos()] || !handsOnErrorValue(rhs, errorValues, true) {
 			return false
 		}
-		errorValues[name.Obj] = true
+		errorValues[name.Obj.Pos()] = true
 		return true
 	}
 	for changed := true; changed; {
@@ -308,12 +308,12 @@ var textForwardingCalls = map[string]map[string]bool{
 // resolveRefusalLine(err) maps the error to a line of its own, and a response
 // literal it builds is read where it is built. .Error() counts wherever it is
 // called, inside such a function's arguments too.
-func handsOnErrorValue(expr ast.Expr, errorValues map[*ast.Object]bool, valuesCount bool) bool {
+func handsOnErrorValue(expr ast.Expr, errorValues map[token.Pos]bool, valuesCount bool) bool {
 	switch e := expr.(type) {
 	case nil:
 		return false
 	case *ast.Ident:
-		return valuesCount && (isErrorVariableName(e.Name) || (e.Obj != nil && errorValues[e.Obj]))
+		return valuesCount && (isErrorVariableName(e.Name) || (e.Obj != nil && errorValues[e.Obj.Pos()]))
 	case *ast.SelectorExpr:
 		return handsOnErrorValue(e.X, errorValues, valuesCount)
 	case *ast.KeyValueExpr:
@@ -403,7 +403,7 @@ func isResponseLiteral(lit *ast.CompositeLit) bool {
 // (errorValueVariables). Composite-literal keys and selector names
 // (ErrorResponse{Error: ...}, x.Err) are names of fields, not values, and are
 // skipped.
-func mentionsErrorValue(expr ast.Expr, errorValues map[*ast.Object]bool) bool {
+func mentionsErrorValue(expr ast.Expr, errorValues map[token.Pos]bool) bool {
 	found := false
 	ast.Inspect(expr, func(n ast.Node) bool {
 		if found {
@@ -424,7 +424,7 @@ func mentionsErrorValue(expr ast.Expr, errorValues map[*ast.Object]bool) bool {
 			found = mentionsErrorValue(e.X, errorValues)
 			return false
 		case *ast.Ident:
-			found = isErrorVariableName(e.Name) || (e.Obj != nil && errorValues[e.Obj])
+			found = isErrorVariableName(e.Name) || (e.Obj != nil && errorValues[e.Obj.Pos()])
 		}
 		return true
 	})

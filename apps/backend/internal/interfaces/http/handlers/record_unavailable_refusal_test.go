@@ -24,9 +24,9 @@ import (
 // wraps transition.ErrRecordUnavailable. The route answers that refusal with 503, its
 // reason and Retry-After, so the dashboard can say nothing changed and when to try again.
 
-// recordRefusal is the error AgentService.DeleteAgent returns when the record write fails,
+// errRecordRefusal is the error AgentService.DeleteAgent returns when the record write fails,
 // built the way the recorder builds it, with a cause the answer must not carry.
-var recordRefusal = fmt.Errorf("%w (%s): %w", transition.ErrRecordUnavailable,
+var errRecordRefusal = fmt.Errorf("%w (%s): %w", transition.ErrRecordUnavailable,
 	transition.TriggerAgentDeleted, errors.New(`pq: relation "authorization_records" chain head locked`))
 
 func deleteAgentApp(t *testing.T, deleteErr error, audited *int) (*fiber.App, string) {
@@ -62,8 +62,8 @@ func deleteAgentApp(t *testing.T, deleteErr error, audited *int) (*fiber.App, st
 
 func TestDeleteAgentRefusedByTheRecordPathAnswers503WithReasonAndRetryAfter(t *testing.T) {
 	causes := map[string]error{
-		"the recorder's refusal":        recordRefusal,
-		"the refusal wrapped once more": fmt.Errorf("delete agent: %w", recordRefusal),
+		"the recorder's refusal":        errRecordRefusal,
+		"the refusal wrapped once more": fmt.Errorf("delete agent: %w", errRecordRefusal),
 	}
 	for name, cause := range causes {
 		t.Run(name, func(t *testing.T) {
@@ -72,7 +72,7 @@ func TestDeleteAgentRefusedByTheRecordPathAnswers503WithReasonAndRetryAfter(t *t
 
 			resp, err := app.Test(httptest.NewRequest("DELETE", path, nil))
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			var body map[string]interface{}
 			require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
 
@@ -93,11 +93,11 @@ func TestDeleteAgentRefusedByTheRecordPathAnswers503WithReasonAndRetryAfter(t *t
 
 func TestDeleteAgentOtherFailureKeepsItsStatedLineWithoutRetryAfter(t *testing.T) {
 	audited := 0
-	app, path := deleteAgentApp(t, repositoryFailure, &audited)
+	app, path := deleteAgentApp(t, errRepositoryFailure, &audited)
 
 	resp, err := app.Test(httptest.NewRequest("DELETE", path, nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var body map[string]interface{}
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
 

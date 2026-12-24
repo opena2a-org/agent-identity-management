@@ -71,7 +71,7 @@ func changeFixturePassword(t *testing.T, f *sdkFamilyFixture) {
 	// The new password is hashed at the production bcrypt cost.
 	resp, err := app.Test(req, fiber.TestConfig{Timeout: 30 * time.Second, FailOnTimeout: true})
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, fiber.StatusOK, resp.StatusCode, "the change itself")
 	require.NotNil(t, users.passwordChangedAt(), "the change is recorded")
 }

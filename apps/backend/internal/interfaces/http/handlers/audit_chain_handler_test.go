@@ -16,6 +16,6 @@ func TestAuditChainHeadNeedsTheCallersOrganization(t *testing.T) {
 	app.Get("/api/v1/admin/audit-logs/chain/head", NewAuditChainHandler(nil).GetChainHead)
 	resp, err := app.Test(httptest.NewRequest("GET", "/api/v1/admin/audit-logs/chain/head", nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }

@@ -83,7 +83,7 @@ func TestVerificationEventHandler_ListVerificationEvents_NoOrgContext(t *testing
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -97,7 +97,7 @@ func TestVerificationEventHandler_ListVerificationEvents_InvalidAgentID(t *testi
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -115,7 +115,7 @@ func TestVerificationEventHandler_GetVerificationEvent_NoOrgContext(t *testing.T
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -129,7 +129,7 @@ func TestVerificationEventHandler_GetVerificationEvent_InvalidID(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -149,7 +149,7 @@ func TestVerificationEventHandler_CreateVerificationEvent_NoOrgContext(t *testin
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// The handler refuses every caller before reading anything, including the
 	// caller's organization. The mounted route answers 401 first (AuthMiddleware).
@@ -166,7 +166,7 @@ func TestVerificationEventHandler_CreateVerificationEvent_InvalidJSON(t *testing
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Refused before the body is parsed.
 	assert.Equal(t, fiber.StatusForbidden, resp.StatusCode)
@@ -183,7 +183,7 @@ func TestVerificationEventHandler_CreateVerificationEvent_InvalidAgentID(t *test
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Refused before the body is parsed.
 	assert.Equal(t, fiber.StatusForbidden, resp.StatusCode)
@@ -202,7 +202,7 @@ func TestVerificationEventHandler_GetRecentEvents_NoOrgContext(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -220,7 +220,7 @@ func TestVerificationEventHandler_GetStatistics_NoOrgContext(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -238,7 +238,7 @@ func TestVerificationEventHandler_GetAgentVerificationEvents_NoOrgContext(t *tes
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -252,7 +252,7 @@ func TestVerificationEventHandler_GetAgentVerificationEvents_InvalidAgentID(t *t
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -270,7 +270,7 @@ func TestVerificationEventHandler_GetMCPVerificationEvents_NoOrgContext(t *testi
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -284,7 +284,7 @@ func TestVerificationEventHandler_GetMCPVerificationEvents_InvalidMCPID(t *testi
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -302,7 +302,7 @@ func TestVerificationEventHandler_GetVerificationStats_NoOrgContext(t *testing.T
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -320,7 +320,7 @@ func TestVerificationEventHandler_DeleteVerificationEvent_NoOrgContext(t *testin
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -334,7 +334,7 @@ func TestVerificationEventHandler_DeleteVerificationEvent_InvalidID(t *testing.T
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -358,7 +358,7 @@ func TestGetOrganizationID_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
 
@@ -374,7 +374,7 @@ func TestGetOrganizationID_MissingContext(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
 
@@ -391,7 +391,7 @@ func TestGetOrganizationID_WrongType(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
 
@@ -513,7 +513,7 @@ func TestVerificationEventHandler_CrossOrgReturns404(t *testing.T) {
 			req := httptest.NewRequest(tt.method, tt.requestPath, nil)
 			resp, err := app.Test(req)
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, fiber.StatusNotFound, resp.StatusCode,
 				"%s: cross-tenant request must return 404, got %d", tt.name, resp.StatusCode)

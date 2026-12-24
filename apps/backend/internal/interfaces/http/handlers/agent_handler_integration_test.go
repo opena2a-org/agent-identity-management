@@ -86,13 +86,13 @@ func TestAgentHandler_ListAgents_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
 	body, _ := io.ReadAll(resp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(body, &result)
+	require.NoError(t, json.Unmarshal(body, &result))
 
 	agents, ok := result["agents"].([]interface{})
 	assert.True(t, ok)
@@ -129,7 +129,7 @@ func TestAgentHandler_ListAgents_ServiceError(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -197,13 +197,13 @@ func TestAgentHandler_GetAgent_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/"+agentID.String(), nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
 	body, _ := io.ReadAll(resp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(body, &result)
+	require.NoError(t, json.Unmarshal(body, &result))
 
 	assert.Equal(t, agentID.String(), result["id"])
 	assert.Equal(t, "test-agent", result["name"])
@@ -240,7 +240,7 @@ func TestAgentHandler_GetAgent_NotFound(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/"+agentID.String(), nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 }
@@ -281,7 +281,7 @@ func TestAgentHandler_GetAgent_WrongOrganization(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/"+agentID.String(), nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// A3b: cross-tenant access returns 404 (not 403) to avoid leaking
 	// resource existence across orgs. See tenant_scope.go:41-46.
@@ -342,13 +342,13 @@ func TestAgentHandler_CreateAgent_Success(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusCreated, resp.StatusCode)
 
 	respBody, _ := io.ReadAll(resp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(respBody, &result)
+	require.NoError(t, json.Unmarshal(respBody, &result))
 
 	assert.Equal(t, newAgentID.String(), result["id"])
 	assert.Equal(t, "new-agent", result["name"])
@@ -417,7 +417,7 @@ func TestAgentHandler_CreateAgent_RegistrationErrorStatusCodes(t *testing.T) {
 
 			resp, err := app.Test(req)
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, tt.wantStatus, resp.StatusCode)
 		})
@@ -476,7 +476,7 @@ func TestAgentHandler_CreateAgent_InvalidJSON_WithMocks(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -518,7 +518,7 @@ func TestAgentHandler_CreateAgent_MissingName(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Service validation returns error, handler returns 500 (internal server error)
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
@@ -566,7 +566,7 @@ func TestAgentHandler_DeleteAgent_Success(t *testing.T) {
 	req := httptest.NewRequest("DELETE", "/agents/"+agentID.String(), nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNoContent, resp.StatusCode)
 }
@@ -602,7 +602,7 @@ func TestAgentHandler_DeleteAgent_NotFound(t *testing.T) {
 	req := httptest.NewRequest("DELETE", "/agents/"+agentID.String(), nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 }
@@ -651,7 +651,7 @@ func TestAgentHandler_DeleteAgent_FailureStatesAReasonNotTheDatabaseError(t *tes
 
 	resp, err := app.Test(httptest.NewRequest("DELETE", "/agents/"+agentID.String(), nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 
@@ -709,7 +709,7 @@ func TestAgentHandler_VerifyAgent_Success(t *testing.T) {
 	req := httptest.NewRequest("POST", "/agents/"+agentID.String()+"/verify", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -757,7 +757,7 @@ func TestAgentHandler_SuspendAgent_Success(t *testing.T) {
 	req := httptest.NewRequest("POST", "/agents/"+agentID.String()+"/suspend", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -805,7 +805,7 @@ func TestAgentHandler_ReactivateAgent_Success(t *testing.T) {
 	req := httptest.NewRequest("POST", "/agents/"+agentID.String()+"/reactivate", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -852,13 +852,13 @@ func TestAgentHandler_RotateCredentials_Success(t *testing.T) {
 	req := httptest.NewRequest("POST", "/agents/"+agentID.String()+"/rotate-credentials", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
 	body, _ := io.ReadAll(resp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(body, &result)
+	require.NoError(t, json.Unmarshal(body, &result))
 
 	assert.Equal(t, "new-public-key", result["publicKey"])
 	assert.Equal(t, "new-private-key", result["privateKey"])
@@ -921,13 +921,13 @@ func TestAgentHandler_VerifyCapability_Allowed(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
 	respBody, _ := io.ReadAll(resp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(respBody, &result)
+	require.NoError(t, json.Unmarshal(respBody, &result))
 
 	assert.Equal(t, true, result["allowed"])
 
@@ -983,14 +983,14 @@ func TestAgentHandler_VerifyCapability_Denied(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Handler returns 403 Forbidden when capability is denied
 	assert.Equal(t, fiber.StatusForbidden, resp.StatusCode)
 
 	respBody, _ := io.ReadAll(resp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(respBody, &result)
+	require.NoError(t, json.Unmarshal(respBody, &result))
 
 	assert.Equal(t, false, result["allowed"])
 }
@@ -1053,13 +1053,13 @@ func TestEnrichAgentResponse_WithCapabilities(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
 	body, _ := io.ReadAll(resp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(body, &result)
+	require.NoError(t, json.Unmarshal(body, &result))
 
 	// Check capabilities are enriched
 	capabilities, ok := result["capabilities"].([]interface{})
@@ -1125,7 +1125,7 @@ func TestAgentHandler_AddMCPServersToAgent_Success(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -1177,7 +1177,7 @@ func TestAgentHandler_RemoveMCPServerFromAgent_Success(t *testing.T) {
 	req := httptest.NewRequest("DELETE", "/agents/"+agentID.String()+"/mcp-servers/"+mcpServerID.String(), nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -1255,13 +1255,13 @@ func TestAgentHandler_UpdateAgent_Success(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
 	respBody, _ := io.ReadAll(resp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(respBody, &result)
+	require.NoError(t, json.Unmarshal(respBody, &result))
 
 	assert.Equal(t, "updated-agent", result["name"])
 }
@@ -1300,7 +1300,7 @@ func TestAgentHandler_UpdateAgent_NotFound(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 }
@@ -1353,13 +1353,13 @@ func TestAgentHandler_GetAgentActivity_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/"+agentID.String()+"/activity", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
 	body, _ := io.ReadAll(resp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(body, &result)
+	require.NoError(t, json.Unmarshal(body, &result))
 
 	activities, ok := result["activities"].([]interface{})
 	assert.True(t, ok)
@@ -1414,13 +1414,13 @@ func TestAgentHandler_GetAgentAlerts_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/"+agentID.String()+"/alerts", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
 	body, _ := io.ReadAll(resp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(body, &result)
+	require.NoError(t, json.Unmarshal(body, &result))
 
 	alerts, ok := result["alerts"].([]interface{})
 	assert.True(t, ok)
@@ -1473,7 +1473,7 @@ func TestAgentHandler_UpdateAgentTrustScore_Success(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -1517,7 +1517,7 @@ func TestAgentHandler_UpdateAgentTrustScore_InvalidScore(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -1569,7 +1569,7 @@ func TestAgentHandler_UpdateAgentKeys_Success(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -1612,7 +1612,7 @@ func TestAgentHandler_UpdateAgentKeys_MissingPublicKey(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -1654,7 +1654,7 @@ func TestAgentHandler_UpdateAgentKeys_RefusedKeyIsAValidationError(t *testing.T)
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 	var out map[string]string
@@ -1708,13 +1708,13 @@ func TestAgentHandler_GetAgentByIdentifier_ByUUID(t *testing.T) {
 	req := httptest.NewRequest("GET", "/sdk-api/agents/"+agentID.String(), nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
 	body, _ := io.ReadAll(resp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(body, &result)
+	require.NoError(t, json.Unmarshal(body, &result))
 
 	assert.Equal(t, true, result["success"])
 }
@@ -1761,7 +1761,7 @@ func TestAgentHandler_GetAgentByIdentifier_ByName(t *testing.T) {
 	req := httptest.NewRequest("GET", "/sdk-api/agents/my-agent-name", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -1808,13 +1808,13 @@ func TestAgentHandler_GetCredentials_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/"+agentID.String()+"/credentials", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
 	body, _ := io.ReadAll(resp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(body, &result)
+	require.NoError(t, json.Unmarshal(body, &result))
 
 	assert.Equal(t, "public-key-base64", result["publicKey"])
 	assert.Equal(t, "private-key-base64", result["privateKey"])
@@ -1866,7 +1866,7 @@ func TestAgentHandler_LogCapabilityResult_Success(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -1899,7 +1899,7 @@ func TestAgentHandler_LogCapabilityResult_InvalidAgentID_WithMocks(t *testing.T)
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -1964,13 +1964,13 @@ func TestAgentHandler_GetAgentMCPServers_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/"+agentID.String()+"/mcp-servers", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
 	body, _ := io.ReadAll(resp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(body, &result)
+	require.NoError(t, json.Unmarshal(body, &result))
 
 	mcpServers, ok := result["mcpServers"].([]interface{})
 	assert.True(t, ok)
@@ -2033,7 +2033,7 @@ func TestAgentHandler_InvalidAgentID_Various(t *testing.T) {
 
 			resp, err := app.Test(req)
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 		})
@@ -2069,7 +2069,7 @@ func TestAgentHandler_GetAgentAlerts_InvalidAgentID(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -2106,7 +2106,7 @@ func TestAgentHandler_GetAgentAlerts_AgentNotFound(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 }
@@ -2148,7 +2148,7 @@ func TestAgentHandler_GetAgentAlerts_AccessDenied(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// A3b: cross-tenant access returns 404 (not 403) to avoid leaking
 	// resource existence across orgs. See tenant_scope.go:41-46.
@@ -2201,13 +2201,13 @@ func TestAgentHandler_GetAgentAlerts_SuccessWithPagination(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
 	body, _ := io.ReadAll(resp.Body)
 	var result map[string]interface{}
-	json.Unmarshal(body, &result)
+	require.NoError(t, json.Unmarshal(body, &result))
 
 	alerts, ok := result["alerts"].([]interface{})
 	assert.True(t, ok)
@@ -2256,7 +2256,7 @@ func TestAgentHandler_GetAgentAlerts_ServiceError(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -2291,7 +2291,7 @@ func TestAgentHandler_DetectAndMapMCPServers_InvalidAgentID_WithMocks(t *testing
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -2323,7 +2323,7 @@ func TestAgentHandler_DetectAndMapMCPServers_InvalidJSON(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -2363,7 +2363,7 @@ func TestAgentHandler_DetectAndMapMCPServers_AgentNotFound(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 }
@@ -2408,7 +2408,7 @@ func TestAgentHandler_DetectAndMapMCPServers_AccessDenied(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// A3b-ii: cross-tenant access returns 404 (not 403) to avoid leaking
 	// resource existence across orgs. See tenant_scope.go:41-46.
@@ -2463,7 +2463,7 @@ func TestAgentHandler_DownloadSDK_Success(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.Equal(t, "application/zip", resp.Header.Get("Content-Type"))
@@ -2494,7 +2494,7 @@ func TestAgentHandler_DownloadSDK_InvalidAgentID(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -2535,7 +2535,7 @@ func TestAgentHandler_DownloadSDK_InvalidLanguage(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -2572,7 +2572,7 @@ func TestAgentHandler_DownloadSDK_AgentNotFound(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 }
@@ -2614,7 +2614,7 @@ func TestAgentHandler_DownloadSDK_WrongOrganization(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// A3b: cross-tenant access returns 404 (not 403) to avoid leaking
 	// resource existence across orgs. See tenant_scope.go:41-46.
@@ -2662,7 +2662,7 @@ func TestAgentHandler_DownloadSDK_CredentialsError(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -2706,7 +2706,7 @@ func TestAgentHandler_DownloadSDK_NodejsNotImplemented(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotImplemented, resp.StatusCode)
 }
@@ -2750,7 +2750,7 @@ func TestAgentHandler_DownloadSDK_GoNotImplemented(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotImplemented, resp.StatusCode)
 }
@@ -2784,7 +2784,7 @@ func TestAgentHandler_RecalculateAgentTrustScore_InvalidAgentID(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// The handler delegates to trustScoreHandler which is nil, so expect 500
 	assert.True(t, resp.StatusCode >= 400, "Expected error status")
@@ -2819,7 +2819,7 @@ func TestAgentHandler_GetAgentTrustScore_InvalidAgentID(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// The handler delegates to trustScoreHandler which is nil, so expect 500
 	assert.True(t, resp.StatusCode >= 400, "Expected error status")
@@ -2854,7 +2854,7 @@ func TestAgentHandler_GetAgentTrustScoreHistory_InvalidAgentID(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// The handler delegates to trustScoreHandler which is nil, so expect 500
 	assert.True(t, resp.StatusCode >= 400, "Expected error status")
@@ -2903,7 +2903,7 @@ func TestAgentHandler_GetCredentials_CrossOrgReturns404(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/"+agentID.String()+"/credentials", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 	body, _ := io.ReadAll(resp.Body)
@@ -2946,7 +2946,7 @@ func TestAgentHandler_GetAgentMCPServers_CrossOrgReturns404(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/"+agentID.String()+"/mcp-servers", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 	body, _ := io.ReadAll(resp.Body)
@@ -2989,7 +2989,7 @@ func TestAgentHandler_GetAgentByIdentifier_UUID_CrossOrgReturns404(t *testing.T)
 	req := httptest.NewRequest("GET", "/agents/by-identifier/"+agentID.String(), nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 	body, _ := io.ReadAll(resp.Body)
@@ -3032,7 +3032,7 @@ func TestAgentHandler_GetAgentActivity_CrossOrgReturns404(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/"+agentID.String()+"/activity", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 	body, _ := io.ReadAll(resp.Body)
@@ -3202,7 +3202,7 @@ func TestAgentHandler_MutationHandlers_CrossOrgReturns404(t *testing.T) {
 
 			resp, err := app.Test(req)
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, fiber.StatusNotFound, resp.StatusCode,
 				"%s: cross-tenant request must return 404, got %d", tt.name, resp.StatusCode)
@@ -3268,7 +3268,7 @@ func TestEnrichAgentResponse_WithPQCFields(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	require.Equal(t, fiber.StatusOK, resp.StatusCode)
 	body, _ := io.ReadAll(resp.Body)
@@ -3318,7 +3318,7 @@ func TestEnrichAgentResponse_PQCFields_OmittedWhenUnset(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	require.Equal(t, fiber.StatusOK, resp.StatusCode)
 	body, _ := io.ReadAll(resp.Body)
@@ -3383,7 +3383,7 @@ func TestAgentHandler_GetAgentKeyVault_IncludesPQCFields(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/"+agentID.String()+"/key-vault", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	require.Equal(t, fiber.StatusOK, resp.StatusCode)
 	body, _ := io.ReadAll(resp.Body)
@@ -3472,7 +3472,7 @@ func TestAgentHandler_ListAgents_UsesBulkEnrichment(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.Equal(t, 1, bulkCapCalls)
@@ -3535,7 +3535,7 @@ func TestAgentHandler_ListAgents_Pagination(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents?limit=20&offset=20", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.Equal(t, 20, gotLimit)
@@ -3593,7 +3593,7 @@ func TestAgentHandler_ListAgents_InvalidPagingParams(t *testing.T) {
 			req := httptest.NewRequest("GET", "/agents"+query, nil)
 			resp, err := app.Test(req)
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 			assert.Equal(t, 20, gotLimit)
@@ -3646,7 +3646,7 @@ func TestAgentHandler_ListAgents_BulkEnrichmentErrorsDegrade(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 

@@ -45,7 +45,7 @@ func TestMCPAttestationHandler_GetAttestationChallenge_InvalidMCPID(t *testing.T
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -59,7 +59,7 @@ func TestMCPAttestationHandler_GetAttestationChallenge_MissingAgentID(t *testing
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -73,7 +73,7 @@ func TestMCPAttestationHandler_GetAttestationChallenge_InvalidAgentID(t *testing
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -93,7 +93,7 @@ func TestMCPAttestationHandler_AttestMCP_InvalidMCPID(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -108,7 +108,7 @@ func TestMCPAttestationHandler_AttestMCP_InvalidJSON(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -126,7 +126,7 @@ func TestMCPAttestationHandler_GetMCPAttestations_InvalidMCPID(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -144,7 +144,7 @@ func TestMCPAttestationHandler_GetConnectedAgents_InvalidMCPID(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -162,7 +162,7 @@ func TestMCPAttestationHandler_GetAgentMCPServers_InvalidAgentID(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -182,7 +182,7 @@ func TestMCPAttestationHandler_ManualAttestMCP_NoUserContext(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -202,7 +202,7 @@ func TestMCPAttestationHandler_ManualAttestMCP_NoOrgContext(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -218,7 +218,7 @@ func TestMCPAttestationHandler_ManualAttestMCP_InvalidMCPID(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -233,7 +233,7 @@ func TestMCPAttestationHandler_ManualAttestMCP_InvalidJSON(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -254,7 +254,7 @@ func TestMCPAttestationHandler_RevokeAttestation_InvalidAttestationID(t *testing
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -270,7 +270,7 @@ func TestMCPAttestationHandler_RevokeAttestation_NoUserContext(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -290,7 +290,7 @@ func TestMCPAttestationHandler_RevokeAttestation_NoOrgContext(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -305,7 +305,7 @@ func TestMCPAttestationHandler_RevokeAttestation_InvalidJSON(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -321,7 +321,7 @@ func TestMCPAttestationHandler_RevokeAttestation_MissingReason(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -341,7 +341,7 @@ func TestMCPAttestationHandler_RevokeAllAttestationsByAgent_InvalidAgentID(t *te
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -357,7 +357,7 @@ func TestMCPAttestationHandler_RevokeAllAttestationsByAgent_NoUserContext(t *tes
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -377,7 +377,7 @@ func TestMCPAttestationHandler_RevokeAllAttestationsByAgent_NoOrgContext(t *test
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -392,7 +392,7 @@ func TestMCPAttestationHandler_RevokeAllAttestationsByAgent_InvalidJSON(t *testi
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -408,7 +408,7 @@ func TestMCPAttestationHandler_RevokeAllAttestationsByAgent_MissingReason(t *tes
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -434,7 +434,7 @@ func TestMCPAttestationHandler_RevokeAllAttestationsByAgent_RouteBindingParamKey
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// With a wrong param key, the handler would return 400 with body
 	// {"error":"Invalid agent ID","message":"invalid UUID length: 0"}.
@@ -459,7 +459,7 @@ func TestMCPAttestationHandler_RecordMCPConnection_InvalidJSON(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -475,7 +475,7 @@ func TestMCPAttestationHandler_RecordMCPConnection_InvalidAgentID(t *testing.T) 
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -491,7 +491,7 @@ func TestMCPAttestationHandler_RecordMCPConnection_MissingMCPServerID(t *testing
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -507,7 +507,7 @@ func TestMCPAttestationHandler_RecordMCPConnection_MissingToolName(t *testing.T)
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -534,7 +534,7 @@ func TestMCPAttestationHandler_RecordMCPConnection_MalformedMCPServerID_Returns4
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode,
 		"malformed body mcpServerId must return 404 to match cross-org response (defect #41 status-oracle)")
@@ -588,7 +588,7 @@ func TestMCPAttestationHandler_RecordMCPConnection_CrossOrgMCPServerID_Returns40
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode, "cross-org body mcpServerId must return 404")
 	bodyBytes, _ := io.ReadAll(resp.Body)
@@ -611,7 +611,7 @@ func TestMCPAttestationHandler_RecordMCPUsageReport_InvalidJSON(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -627,7 +627,7 @@ func TestMCPAttestationHandler_RecordMCPUsageReport_InvalidAgentID(t *testing.T)
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -686,7 +686,7 @@ func TestMCPAttestationHandler_RecordMCPUsageReport_CrossOrgMCPServerID_Returns4
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode, "any cross-org body mcpServerId must abort the whole batch with 404")
 	bodyBytes, _ := io.ReadAll(resp.Body)
@@ -745,7 +745,7 @@ func TestMCPAttestationHandler_RecordMCPUsageReport_MalformedBatchEntry_Returns4
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode,
 		"malformed UUID in batch map must abort the whole batch with 404 to match cross-org response (defect #41)")
@@ -772,7 +772,7 @@ func TestMCPAttestationHandler_GetConsensusStatus_InvalidMCPID(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -954,7 +954,7 @@ func TestMCPAttestationHandler_CrossOrgReturns404(t *testing.T) {
 
 			resp, err := app.Test(r)
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, fiber.StatusNotFound, resp.StatusCode,
 				"cross-org request must return 404 (existence-secrecy); 500 would mean LoadOwned was bypassed and the nil service was reached")
@@ -1006,7 +1006,7 @@ func TestMCPAttestationHandler_GetAttestationChallenge_CrossOrgQueryAgent(t *tes
 		"/mcp-servers/"+mcpID.String()+"/challenge?agent_id="+queryAgentID.String(), nil)
 	resp, err := app.Test(r)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode,
 		"cross-org query-supplied agent_id must yield 404")

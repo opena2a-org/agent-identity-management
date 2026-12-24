@@ -33,7 +33,7 @@ func getLatestReport(t *testing.T, orgID, agentID uuid.UUID, expect func(mock sq
 	t.Helper()
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	expect(mock)
 
 	handler := NewDetectionHandler(application.NewDetectionService(db, nil, nil), nil)
@@ -45,7 +45,7 @@ func getLatestReport(t *testing.T, orgID, agentID uuid.UUID, expect func(mock sq
 
 	resp, err := app.Test(httptest.NewRequest("GET", "/api/v1/detection/agents/"+agentID.String()+"/capabilities/latest", nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())

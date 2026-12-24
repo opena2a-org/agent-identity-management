@@ -265,7 +265,7 @@ func (h *AdminHandler) ListUsers(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.getAuditService().LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -279,7 +279,9 @@ func (h *AdminHandler) ListUsers(c fiber.Ctx) error {
 			"pendingRegistrations": len(pendingRequests),
 			"totalCombined":        len(allUsers),
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		"users":                allUsers,
@@ -347,7 +349,7 @@ func (h *AdminHandler) UpdateUserRole(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.getAuditService().LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		adminID,
@@ -360,7 +362,9 @@ func (h *AdminHandler) UpdateUserRole(c fiber.Ctx) error {
 			"user_email": user.Email,
 			"new_role":   req.Role,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		"id":    user.ID,
@@ -417,7 +421,7 @@ func (h *AdminHandler) DeactivateUser(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.getAuditService().LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		adminID,
@@ -430,7 +434,9 @@ func (h *AdminHandler) DeactivateUser(c fiber.Ctx) error {
 			"action": "deactivate",
 			"type":   "soft_delete",
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{
 		"message": "User deactivated successfully",
@@ -466,7 +472,7 @@ func (h *AdminHandler) ActivateUser(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.getAuditService().LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		adminID,
@@ -478,7 +484,9 @@ func (h *AdminHandler) ActivateUser(c fiber.Ctx) error {
 		map[string]interface{}{
 			"action": "activate",
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{
 		"message": "User activated successfully",
@@ -534,7 +542,7 @@ func (h *AdminHandler) PermanentlyDeleteUser(c fiber.Ctx) error {
 
 	// Log audit. The row outlives the user it records, so it names the user
 	// by id only and keeps no copy of the user's email or name.
-	h.getAuditService().LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		adminID,
@@ -547,7 +555,9 @@ func (h *AdminHandler) PermanentlyDeleteUser(c fiber.Ctx) error {
 			"action":  "permanent_delete",
 			"warning": "irreversible_hard_delete",
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{
 		"message": "User permanently deleted",
@@ -688,7 +698,7 @@ func (h *AdminHandler) GetAuditLogs(c fiber.Ctx) error {
 		metadata["filter_end_date"] = filters.EndDate
 	}
 
-	h.getAuditService().LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -698,7 +708,9 @@ func (h *AdminHandler) GetAuditLogs(c fiber.Ctx) error {
 		c.IP(),
 		c.Get("User-Agent"),
 		metadata,
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		"logs":   logs,
@@ -816,7 +828,7 @@ func (h *AdminHandler) ExportAuditLogs(c fiber.Ctx) error {
 	}
 
 	// Log the export action
-	h.getAuditService().LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -830,7 +842,9 @@ func (h *AdminHandler) ExportAuditLogs(c fiber.Ctx) error {
 			"total_records": total,
 			"exported":      len(logs),
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	if format == "json" {
 		// Return as JSON array
@@ -978,7 +992,7 @@ func (h *AdminHandler) GetAlerts(c fiber.Ctx) error {
 		metadata["filter_status"] = status
 	}
 
-	h.getAuditService().LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -988,7 +1002,9 @@ func (h *AdminHandler) GetAlerts(c fiber.Ctx) error {
 		c.IP(),
 		c.Get("User-Agent"),
 		metadata,
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		"alerts":              alerts,
@@ -1035,7 +1051,7 @@ func (h *AdminHandler) AcknowledgeAlert(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.getAuditService().LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -1045,7 +1061,9 @@ func (h *AdminHandler) AcknowledgeAlert(c fiber.Ctx) error {
 		c.IP(),
 		c.Get("User-Agent"),
 		nil,
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.SendStatus(fiber.StatusNoContent)
 }
@@ -1096,7 +1114,7 @@ func (h *AdminHandler) BulkAcknowledgeAlerts(c fiber.Ctx) error {
 	}
 
 	// Log audit with metadata
-	h.getAuditService().LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -1108,7 +1126,9 @@ func (h *AdminHandler) BulkAcknowledgeAlerts(c fiber.Ctx) error {
 		map[string]interface{}{
 			"bulk_acknowledge_scope": "all_alerts",
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{
 		"message":           fmt.Sprintf("Acknowledged %d alerts", ackCount),
@@ -1154,7 +1174,7 @@ func (h *AdminHandler) ResolveAlert(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.getAuditService().LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -1166,7 +1186,9 @@ func (h *AdminHandler) ResolveAlert(c fiber.Ctx) error {
 		map[string]interface{}{
 			"resolution": req.Resolution,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.SendStatus(fiber.StatusNoContent)
 }
@@ -1272,7 +1294,7 @@ func (h *AdminHandler) GetDashboardStats(c fiber.Ctx) error {
 	}
 
 	// Log audit with dashboard metrics
-	h.getAuditService().LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -1289,7 +1311,9 @@ func (h *AdminHandler) GetDashboardStats(c fiber.Ctx) error {
 			"activeAlerts":    total,
 			"criticalAlerts":  criticalAlerts,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		// Agent metrics
@@ -1333,7 +1357,7 @@ func (h *AdminHandler) GetPendingUsers(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.getAuditService().LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -1345,7 +1369,9 @@ func (h *AdminHandler) GetPendingUsers(c fiber.Ctx) error {
 		map[string]interface{}{
 			"totalPending": len(users),
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	// The users are answered as the service read them, so lastLoginAt is put
 	// in UTC here, as the other routes that name it do.
@@ -1390,7 +1416,7 @@ func (h *AdminHandler) ApproveUser(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.getAuditService().LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		adminID,
@@ -1402,7 +1428,9 @@ func (h *AdminHandler) ApproveUser(c fiber.Ctx) error {
 		map[string]interface{}{
 			"action": "approved",
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		"message": "User approved successfully",
@@ -1443,7 +1471,7 @@ func (h *AdminHandler) RejectUser(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.getAuditService().LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		adminID,
@@ -1456,7 +1484,9 @@ func (h *AdminHandler) RejectUser(c fiber.Ctx) error {
 			"action": "rejected",
 			"reason": req.Reason,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		"message": "User rejected successfully",
@@ -1533,7 +1563,7 @@ func (h *AdminHandler) ApproveRegistrationRequest(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.getAuditService().LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		adminID,
@@ -1547,7 +1577,9 @@ func (h *AdminHandler) ApproveRegistrationRequest(c fiber.Ctx) error {
 			"user_email": newUser.Email,
 			"user_name":  newUser.Name,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	newUser.LastLoginAt = utcTime(newUser.LastLoginAt)
 	return c.JSON(fiber.Map{
@@ -1599,7 +1631,7 @@ func (h *AdminHandler) RejectRegistrationRequest(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.getAuditService().LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		adminID,
@@ -1612,7 +1644,9 @@ func (h *AdminHandler) RejectRegistrationRequest(c fiber.Ctx) error {
 			"action": "rejected",
 			"reason": req.Reason,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		"message": "Registration request rejected successfully",
@@ -1658,7 +1692,7 @@ func (h *AdminHandler) GetOrganizationSettings(c fiber.Ctx) error {
 	}
 
 	// Log audit with settings viewed
-	h.getAuditService().LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -1671,7 +1705,9 @@ func (h *AdminHandler) GetOrganizationSettings(c fiber.Ctx) error {
 			"organizationName": org.Name,
 			"isActive":         org.IsActive,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		"id":        org.ID,
@@ -1801,7 +1837,7 @@ func (h *AdminHandler) UpdateEnforcementSettings(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.getAuditService().LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -1813,7 +1849,9 @@ func (h *AdminHandler) UpdateEnforcementSettings(c fiber.Ctx) error {
 		map[string]interface{}{
 			"newEnforcementMode": req.EnforcementMode,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	// Return updated settings
 	settings, err := h.getAdminService().GetEnforcementSettings(c.Context(), orgID)

@@ -382,7 +382,7 @@ func (h *AnalyticsHandler) GetTrustScoreTrends(c fiber.Ctx) error {
 				"dataType":       "weekly",
 			})
 		}
-		defer rows.Close()
+		defer func() { _ = rows.Close() }()
 
 		for rows.Next() {
 			var weekStart time.Time
@@ -542,7 +542,7 @@ func (h *AnalyticsHandler) GetTrustScoreTrends(c fiber.Ctx) error {
 				"dataType":       "daily",
 			})
 		}
-		defer rows.Close()
+		defer func() { _ = rows.Close() }()
 
 		for rows.Next() {
 			var date time.Time
@@ -853,7 +853,7 @@ func (h *AnalyticsHandler) GetVerificationActivity(c fiber.Ctx) error {
 			},
 		})
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
 		var monthStart time.Time
@@ -1152,7 +1152,7 @@ func (h *AnalyticsHandler) GetAgentActivity(c fiber.Ctx) error {
 			"note":   note,
 		})
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	// Build activity data from REAL activity events
 	activities := []map[string]interface{}{}
@@ -1197,7 +1197,9 @@ func (h *AnalyticsHandler) GetAgentActivity(c fiber.Ctx) error {
 		) combined
 	`
 	if h.db != nil {
-		h.db.QueryRow(countQuery, orgID).Scan(&total)
+		if err := h.db.QueryRow(countQuery, orgID).Scan(&total); err != nil {
+			log.Printf("agent activity count query failed for org %s: %v", orgID, err)
+		}
 	}
 
 	// Calculate summary statistics for the activity timeline
@@ -1487,7 +1489,7 @@ func (h *AnalyticsHandler) GetActivitySummary(c fiber.Ctx) error {
 			log.Printf("Error fetching activity by day: %v", err)
 			activityByDay = []DailyActivity{}
 		} else {
-			defer rows.Close()
+			defer func() { _ = rows.Close() }()
 			for rows.Next() {
 				var activity DailyActivity
 				if err := rows.Scan(&activity.Date, &activity.Count); err != nil {
@@ -1535,7 +1537,7 @@ func (h *AnalyticsHandler) GetActivitySummary(c fiber.Ctx) error {
 			log.Printf("Error fetching recent activity: %v", err)
 			recentActivity = []RecentActivity{}
 		} else {
-			defer activityRows.Close()
+			defer func() { _ = activityRows.Close() }()
 			for activityRows.Next() {
 				var activity RecentActivity
 				if err := activityRows.Scan(

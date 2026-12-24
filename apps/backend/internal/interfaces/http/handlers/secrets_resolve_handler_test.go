@@ -75,7 +75,7 @@ func resolveFieldsOverHTTP(t *testing.T, agentID uuid.UUID, registered ed25519.P
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	var out map[string]string

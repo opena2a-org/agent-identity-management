@@ -99,7 +99,7 @@ func (h *DetectionHandler) ReportDetection(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -113,7 +113,9 @@ func (h *DetectionHandler) ReportDetection(c fiber.Ctx) error {
 			"newMcps":             len(response.NewMCPs),
 			"existingMcps":        len(response.ExistingMCPs),
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.Status(fiber.StatusOK).JSON(response)
 }
@@ -246,7 +248,7 @@ func (h *DetectionHandler) ReportCapabilities(c fiber.Ctx) error {
 		}
 	}
 
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -256,7 +258,9 @@ func (h *DetectionHandler) ReportCapabilities(c fiber.Ctx) error {
 		c.IP(),
 		c.Get("User-Agent"),
 		auditData,
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.Status(fiber.StatusOK).JSON(response)
 }

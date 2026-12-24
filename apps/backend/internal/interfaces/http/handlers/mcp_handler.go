@@ -333,7 +333,7 @@ func (h *MCPHandler) CreateMCPServer(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -347,7 +347,9 @@ func (h *MCPHandler) CreateMCPServer(c fiber.Ctx) error {
 			"serverUrl":  server.URL,
 			"authMethod": c.Locals("auth_method"), // Ed25519 or JWT
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.Status(fiber.StatusCreated).JSON(server)
 }
@@ -542,7 +544,7 @@ func (h *MCPHandler) UpdateMCPServer(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -554,7 +556,9 @@ func (h *MCPHandler) UpdateMCPServer(c fiber.Ctx) error {
 		map[string]interface{}{
 			"serverName": server.Name,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(server)
 }
@@ -591,7 +595,7 @@ func (h *MCPHandler) DeleteMCPServer(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -601,7 +605,9 @@ func (h *MCPHandler) DeleteMCPServer(c fiber.Ctx) error {
 		c.IP(),
 		c.Get("User-Agent"),
 		nil,
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.SendStatus(fiber.StatusNoContent)
 }
@@ -655,7 +661,7 @@ func (h *MCPHandler) VerifyMCPServer(c fiber.Ctx) error {
 		// the organization's members read the audit log, so the reason stays in
 		// the server log.
 		log.Printf("mcp server %s: verification failed: %v", serverID, err)
-		auditSvc.LogAction(
+		if err := auditSvc.LogAction(
 			c.Context(),
 			orgID,
 			userID,
@@ -668,7 +674,9 @@ func (h *MCPHandler) VerifyMCPServer(c fiber.Ctx) error {
 				"serverName": server.Name,
 				"status":     "unreachable",
 			},
-		)
+		); err != nil {
+			logAuditFailure(c, err)
+		}
 
 		return c.JSON(fiber.Map{
 			"verified":  false,
@@ -682,7 +690,7 @@ func (h *MCPHandler) VerifyMCPServer(c fiber.Ctx) error {
 	server, _ = mcpSvc.GetMCPServer(c.Context(), serverID)
 
 	// Log audit
-	auditSvc.LogAction(
+	if err := auditSvc.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -696,7 +704,9 @@ func (h *MCPHandler) VerifyMCPServer(c fiber.Ctx) error {
 			"trustScore": server.TrustScore,
 			"challenge":  challenge,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		"verified":        true,
@@ -758,7 +768,7 @@ func (h *MCPHandler) AddPublicKey(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -771,7 +781,9 @@ func (h *MCPHandler) AddPublicKey(c fiber.Ctx) error {
 			"action":  "add_public_key",
 			"keyType": req.KeyType,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{
 		"message":  "Public key added successfully",
@@ -1234,9 +1246,8 @@ func (h *MCPHandler) GetMCPServerAuditLogs(c fiber.Ctx) error {
 
 	offset := 0 // default
 	if offsetStr := c.Query("offset"); offsetStr != "" {
-		fmt.Sscanf(offsetStr, "%d", &offset)
-		if offset < 0 {
-			offset = 0 // read a negative offset as the first page
+		if _, err := fmt.Sscanf(offsetStr, "%d", &offset); err != nil || offset < 0 {
+			offset = 0 // read an offset that is negative or not a number as the first page
 		}
 	}
 
