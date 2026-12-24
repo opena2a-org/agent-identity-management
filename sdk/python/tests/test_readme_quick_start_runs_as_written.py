@@ -247,6 +247,29 @@ def test_steps_come_in_the_order_a_reader_can_follow(path):
     )
 
 
+@pytest.mark.parametrize("path", READMES)
+def test_the_quick_start_gives_one_account_of_whether_a_new_agent_is_pending(path):
+    """An agent is pending unless the server verified it at registration. The sentence
+    that says it starts pending names that exception, and the paragraph directly below
+    says when it holds, so no reader meets "starts pending" and "is verified at
+    registration" as two accounts of the same registration."""
+    blocks = [" ".join(block.split()) for block in re.split(r"\n\s*\n", quick_start(path))]
+    pending = [i for i, block in enumerate(blocks) if "starts `pending`" in block]
+    assert len(pending) == 1, f"{path.name}: the Quick start must say once that the agent starts pending"
+    said = [s for s in re.split(r"(?<=[.!?])\s+", blocks[pending[0]]) if "starts `pending`" in s]
+    assert len(said) == 1 and "unless the server verified it at registration" in said[0], (
+        f"{path.name}: the sentence that says the agent starts pending must name the exception: {said!r}"
+    )
+    below = blocks[pending[0] + 1]
+    assert "is verified at registration in monitoring mode" in below and "stays pending in strict mode" in below, (
+        f"{path.name}: the paragraph below must say when the agent is verified at registration: {below!r}"
+    )
+    verified = [block for block in blocks if re.search(r"verified (it )?at registration", block)]
+    assert verified == [blocks[pending[0]], below], (
+        f"{path.name}: verification at registration is described in these two paragraphs only"
+    )
+
+
 def test_both_readmes_sign_in_with_the_same_commands_including_self_hosted():
     """The root README gives the self-hosted sign-in a fence of its own, after the dashboard's
     SDK download it needs; the commands, in order, are the SDK README's first fence."""
