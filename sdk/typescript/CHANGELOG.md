@@ -7,6 +7,17 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed: `fork` with an options object and no argument list works while the process interceptor is on
+
+- `ProcessInterceptor` read the second argument of `fork` as a list. `fork(modulePath, options)` passes an options object
+  there, so the call threw a `TypeError` and no child started. The argument list is now taken only when it is an array,
+  and `options.argv0` is reported, as for `spawn`.
+- An error thrown or rejected while a report is built or sent no longer reaches the caller of `spawn`, `spawnSync`,
+  `exec`, `execSync`, `execFile`, `execFileSync` or `fork`. The original function is always called.
+- `util.promisify(exec)` and `util.promisify(execFile)`, called after the interceptor started, resolved to the stdout
+  string. They resolve to `{ stdout, stderr }` again, and each call is reported as before.
+- Tests: `tests/arp/interceptors/process.test.ts`.
+
 ### Fixed: `A2AClient.verifyRequest` sends the request the server reads
 
 - `POST /api/v1/a2a/verify` reads `agentId`, `timestamp`, `nonce`, `signature` and `requestHash`. `verifyRequest(signature,
