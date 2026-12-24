@@ -46,6 +46,7 @@ import {
 import { DonutChart, TrendChart, chartSeries } from "@/components/charts";
 import { api } from "@/lib/api";
 import { formatDateTime } from "@/lib/date-utils";
+import { ALLOWED_WITH_WARNING, isAllowedWithWarning } from "@/lib/verification-outcome";
 import { AuthGuard } from "@/components/auth-guard";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
@@ -835,8 +836,8 @@ export default function CompliancePage() {
       events.push({
         id: `verification-${event.id}`,
         type: "capability",
-        severity: isFailed ? "high" : isSuccess ? "low" : "medium",
-        title: `Capability ${isSuccess ? "Allowed" : isFailed ? "Denied" : "Checked"}: ${event.action || event.verificationType || "Unknown"}`,
+        severity: isFailed ? "high" : isSuccess && !isAllowedWithWarning(event) ? "low" : "medium",
+        title: `Capability ${isAllowedWithWarning(event) ? ALLOWED_WITH_WARNING : isSuccess ? "Allowed" : isFailed ? "Denied" : "Checked"}: ${event.action || event.verificationType || "Unknown"}`,
         description: event.resource ? `Resource: ${event.resource}` : `Agent verification ${event.status}`,
         resourceType: "agent",
         agentName: event.agentName,
@@ -845,6 +846,7 @@ export default function CompliancePage() {
           trustScore: event.trustScore,
           durationMs: event.durationMs,
           status: event.status,
+          enforcementMode: event.enforcementMode,
           reason: event.reason || event.errorReason,
         },
       });

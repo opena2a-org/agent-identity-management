@@ -1560,7 +1560,7 @@ export const apiDocumentation: EndpointCategory[] = [
         method: "GET",
         path: "/api/v1/verification-events",
         description:
-          "Get all verification events. Supports filtering and pagination.",
+          "Get all verification events. Supports filtering and pagination. Each event carries enforcementMode, the mode in force when it was recorded, and allowedWithWarning, true when the action was let through although a check found a violation.",
         summary: "List verification events",
         auth: "Bearer Token (JWT)",
         requiresAuth: true,

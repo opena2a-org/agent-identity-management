@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added: a decision says when an action was allowed with a warning
+
+- `VerificationDecision` has `allowed_with_warning` and `warning_reason`, and the dict `verify_capability()` returns has
+  the same two keys. The flag is true when AIM let the action through although a check found a violation, such as a
+  missing permission in monitoring mode. It is false against a server that does not send it.
+
 ### Added: a registration proves that the agent holds its key, when the server offers the challenge route
 
 - Before it registers an agent, the SDK asks `POST /api/v1/agents/registration-challenges` for a challenge, signs

@@ -1027,19 +1027,23 @@ func (h *AnalyticsHandler) GetAgentActivity(c fiber.Ctx) error {
 				ve.agent_id,
 				COALESCE(ve.agent_name, a.name, 'Unknown Agent') as agent_name,
 				CASE
+					WHEN ve.status = 'success' AND ve.metadata ->> 'allowedWithWarning' = 'true' THEN 'Allowed with a warning'
 					WHEN ve.status = 'success' OR ve.status = 'approved' THEN 'Verification passed'
 					WHEN ve.status = 'failed' OR ve.status = 'denied' THEN 'Verification failed'
 					ELSE 'Verification ' || ve.status
 				END as action,
 				CASE
+					WHEN ve.status = 'success' AND ve.metadata ->> 'allowedWithWarning' = 'true' THEN 'warning'
 					WHEN ve.status = 'success' OR ve.status = 'approved' THEN 'success'
 					WHEN ve.status = 'failed' OR ve.status = 'denied' THEN 'failure'
 					ELSE 'pending'
 				END as status,
 				ve.created_at as timestamp,
 				COALESCE(ve.verification_type || ' verification', 'Verification') ||
-					CASE WHEN ve.status = 'failed' OR ve.status = 'denied' THEN ': ' || COALESCE(ve.error_reason, 'Access denied') ELSE '' END as details,
-				COALESCE(ve.trust_score, 0) as trust_score
+					CASE WHEN ve.status = 'failed' OR ve.status = 'denied' THEN ': ' || COALESCE(ve.error_reason, 'Access denied') ELSE '' END ||
+					CASE WHEN ve.metadata ->> 'allowedWithWarning' = 'true' THEN COALESCE(': ' || (ve.metadata ->> 'warningReason'), ': ' || (ve.metadata ->> 'reason'), '') ELSE '' END as details,
+				COALESCE(ve.trust_score, 0) as trust_score,
+				COALESCE(ve.metadata ->> 'enforcementMode', '') as enforcement_mode
 			FROM verification_events ve
 			LEFT JOIN agents a ON ve.agent_id = a.id
 			WHERE ve.organization_id = $1 AND ve.agent_id IS NOT NULL
@@ -1052,19 +1056,23 @@ func (h *AnalyticsHandler) GetAgentActivity(c fiber.Ctx) error {
 				ve.mcp_server_id as agent_id,
 				COALESCE(ve.mcp_server_name, m.name, 'Unknown MCP Server') as agent_name,
 				CASE
+					WHEN ve.status = 'success' AND ve.metadata ->> 'allowedWithWarning' = 'true' THEN 'Allowed with a warning'
 					WHEN ve.status = 'success' OR ve.status = 'approved' THEN 'MCP Verification passed'
 					WHEN ve.status = 'failed' OR ve.status = 'denied' THEN 'MCP Verification failed'
 					ELSE 'MCP Verification ' || ve.status
 				END as action,
 				CASE
+					WHEN ve.status = 'success' AND ve.metadata ->> 'allowedWithWarning' = 'true' THEN 'warning'
 					WHEN ve.status = 'success' OR ve.status = 'approved' THEN 'success'
 					WHEN ve.status = 'failed' OR ve.status = 'denied' THEN 'failure'
 					ELSE 'pending'
 				END as status,
 				ve.created_at as timestamp,
 				COALESCE(ve.verification_type || ' verification', 'Verification') ||
-					CASE WHEN ve.status = 'failed' OR ve.status = 'denied' THEN ': ' || COALESCE(ve.error_reason, 'Access denied') ELSE '' END as details,
-				COALESCE(ve.trust_score, 0) as trust_score
+					CASE WHEN ve.status = 'failed' OR ve.status = 'denied' THEN ': ' || COALESCE(ve.error_reason, 'Access denied') ELSE '' END ||
+					CASE WHEN ve.metadata ->> 'allowedWithWarning' = 'true' THEN COALESCE(': ' || (ve.metadata ->> 'warningReason'), ': ' || (ve.metadata ->> 'reason'), '') ELSE '' END as details,
+				COALESCE(ve.trust_score, 0) as trust_score,
+				COALESCE(ve.metadata ->> 'enforcementMode', '') as enforcement_mode
 			FROM verification_events ve
 			LEFT JOIN mcp_servers m ON ve.mcp_server_id = m.id
 			WHERE ve.organization_id = $1 AND ve.mcp_server_id IS NOT NULL
@@ -1080,7 +1088,8 @@ func (h *AnalyticsHandler) GetAgentActivity(c fiber.Ctx) error {
 				'failure' as status,
 				cv.created_at as timestamp,
 				'Attempted: ' || cv.attempted_capability || ' (severity: ' || cv.severity || ')' as details,
-				COALESCE(a.trust_score, 0) as trust_score
+				COALESCE(a.trust_score, 0) as trust_score,
+				'' as enforcement_mode
 			FROM capability_violations cv
 			JOIN agents a ON cv.agent_id = a.id
 			WHERE a.organization_id = $1
@@ -1096,7 +1105,8 @@ func (h *AnalyticsHandler) GetAgentActivity(c fiber.Ctx) error {
 				'success' as status,
 				a.created_at as timestamp,
 				'New agent registered with status: ' || a.status as details,
-				COALESCE(a.trust_score, 0) as trust_score
+				COALESCE(a.trust_score, 0) as trust_score,
+				'' as enforcement_mode
 			FROM agents a
 			WHERE a.organization_id = $1
 			AND a.created_at > NOW() - INTERVAL '7 days'
@@ -1112,13 +1122,14 @@ func (h *AnalyticsHandler) GetAgentActivity(c fiber.Ctx) error {
 				'success' as status,
 				a.verified_at as timestamp,
 				'Agent status changed to verified' as details,
-				COALESCE(a.trust_score, 0) as trust_score
+				COALESCE(a.trust_score, 0) as trust_score,
+				'' as enforcement_mode
 			FROM agents a
 			WHERE a.organization_id = $1
 			AND a.verified_at IS NOT NULL
 			AND a.verified_at > NOW() - INTERVAL '7 days'
 		)
-		SELECT id, agent_id, agent_name, action, status, timestamp, details, trust_score
+		SELECT id, agent_id, agent_name, action, status, timestamp, details, trust_score, enforcement_mode
 		FROM unified_activities
 		ORDER BY timestamp DESC
 		LIMIT $2 OFFSET $3
@@ -1143,6 +1154,7 @@ func (h *AnalyticsHandler) GetAgentActivity(c fiber.Ctx) error {
 			"summary": fiber.Map{
 				"totalActivities": 0,
 				"successCount":    0,
+				"warningCount":    0,
 				"failureCount":    0,
 				"successRate":     0.0,
 			},
@@ -1163,8 +1175,9 @@ func (h *AnalyticsHandler) GetAgentActivity(c fiber.Ctx) error {
 		var timestamp time.Time
 		var details string
 		var trustScore float64
+		var enforcementMode string
 
-		if err := rows.Scan(&id, &agentID, &agentName, &action, &status, &timestamp, &details, &trustScore); err != nil {
+		if err := rows.Scan(&id, &agentID, &agentName, &action, &status, &timestamp, &details, &trustScore, &enforcementMode); err != nil {
 			continue
 		}
 
@@ -1177,6 +1190,8 @@ func (h *AnalyticsHandler) GetAgentActivity(c fiber.Ctx) error {
 			"timestamp":  timestamp,
 			"details":    details,
 			"trustScore": trustScore,
+
+			"enforcementMode": enforcementMode,
 		})
 	}
 
@@ -1203,6 +1218,10 @@ func (h *AnalyticsHandler) GetAgentActivity(c fiber.Ctx) error {
 	// Calculate summary statistics for the activity timeline
 	totalActivities := len(activities)
 	successCount := 0
+	// Actions let through with a violation. The verification event is counted;
+	// the capability violation recorded for the same action is not, so each
+	// action counts once.
+	warningCount := 0
 	failureCount := 0
 
 	for _, activity := range activities {
@@ -1213,6 +1232,8 @@ func (h *AnalyticsHandler) GetAgentActivity(c fiber.Ctx) error {
 		switch status {
 		case "success":
 			successCount++
+		case "warning":
+			warningCount++
 		case "failure", "failed", "pending":
 			failureCount++
 		}
@@ -1220,7 +1241,8 @@ func (h *AnalyticsHandler) GetAgentActivity(c fiber.Ctx) error {
 
 	successRate := 0.0
 	if totalActivities > 0 {
-		successRate = (float64(successCount) / float64(totalActivities)) * 100
+		// An action allowed with a warning was allowed, so the rate includes it.
+		successRate = (float64(successCount+warningCount) / float64(totalActivities)) * 100
 	}
 
 	return c.JSON(fiber.Map{
@@ -1228,6 +1250,7 @@ func (h *AnalyticsHandler) GetAgentActivity(c fiber.Ctx) error {
 		"summary": fiber.Map{
 			"totalActivities": totalActivities,
 			"successCount":    successCount,
+			"warningCount":    warningCount,
 			"failureCount":    failureCount,
 			"successRate":     successRate,
 		},
@@ -1383,6 +1406,7 @@ func (h *AnalyticsHandler) GetDashboardStats(c fiber.Ctx) error {
 		// Verification metrics (last 24 hours)
 		"totalVerifications":      stats.TotalVerifications,
 		"successfulVerifications": stats.SuccessCount,
+		"allowedWithWarning":      stats.AllowedWithWarningCount,
 		"failedVerifications":     stats.FailedCount,
 		"avgResponseTime":         stats.AvgDurationMs,
 

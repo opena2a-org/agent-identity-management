@@ -1313,7 +1313,7 @@ var knownDroppedErrors = map[droppedErrorSite]int{
 	{"handlers/verification_handler.go", "VerificationHandler.decideAndRecord", "CreateSecurityAlert"}:                               1,
 	{"handlers/verification_handler.go", "VerificationHandler.decideAndRecord", "CreateVerificationEvent"}:                           1,
 	{"handlers/verification_handler.go", "VerificationHandler.decideAndRecord", "DetectUnusualAccessPatterns"}:                       1,
-	{"handlers/verification_handler.go", "VerificationHandler.decideAndRecord", "GetByID"}:                                           2,
+	{"handlers/verification_handler.go", "VerificationHandler.decideAndRecord", "GetByID"}:                                           1,
 	{"handlers/verification_handler.go", "VerificationHandler.decideAndRecord", "HasCapabilityNoAlert"}:                              1,
 	{"handlers/verification_handler.go", "VerificationHandler.decideAndRecord", "LogVerification"}:                                   1,
 	{"handlers/verification_handler.go", "VerificationHandler.statusRefusalAuditEntry", "GetByID"}:                                   1,

@@ -46,6 +46,7 @@ import {
   Eye,
 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { ALLOWED_WITH_WARNING, enforcementModeLabel, isAllowedWithWarning } from "@/lib/verification-outcome";
 
 interface PendingVerification {
   id: string;
@@ -57,6 +58,8 @@ interface PendingVerification {
   riskLevel: string;
   trustScore: number;
   status: string;
+  allowedWithWarning?: boolean;
+  enforcementMode?: string;
   requestedAt: string;
   expiresAt: string;
 }
@@ -581,8 +584,11 @@ export default function PendingVerificationsPage() {
               verifications.map((verification) => {
                 const riskKey = normalizeRisk(verification.riskLevel);
                 const riskMeta = riskStyles[riskKey];
-                const statusClass =
-                  statusStyles[verification.status] ||
+                const warning = isAllowedWithWarning(verification);
+                const modeLabel = enforcementModeLabel(verification.enforcementMode);
+                const statusClass = warning
+                  ? "bg-amber-100 text-amber-900 border border-amber-200"
+                  : statusStyles[verification.status] ||
                   "bg-muted text-muted-foreground border";
                 const isExpanded = expandedContextId === verification.id;
                 return (
@@ -600,8 +606,11 @@ export default function PendingVerificationsPage() {
                             {riskMeta.label} Risk
                           </Badge>
                           <Badge className={statusClass}>
-                            {statusLabels[verification.status] || verification.status}
+                            {warning
+                              ? ALLOWED_WITH_WARNING
+                              : statusLabels[verification.status] || verification.status}
                           </Badge>
+                          {modeLabel && <Badge variant="outline">{modeLabel}</Badge>}
                         </div>
                         <p className="text-sm text-muted-foreground">
                           Requested by {verification.agentName || "Unknown agent"} •{" "}

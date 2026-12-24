@@ -11,11 +11,13 @@ import {
   XCircle,
   Clock,
   AlertCircle,
+  AlertTriangle,
   RefreshCw,
   TrendingUp,
   ExternalLink
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { ALLOWED_WITH_WARNING, enforcementModeLabel } from '@/lib/verification-outcome';
 import { formatDistanceToNow } from 'date-fns';
 import Link from 'next/link';
 
@@ -28,9 +30,10 @@ interface AgentActivity {
   agentId: string;
   agentName: string;
   action: string;
-  status: "success" | "failure" | "pending";
+  status: "success" | "warning" | "failure" | "pending";
   timestamp: string;
   details?: string;
+  enforcementMode?: string;
 }
 
 interface ActivityData {
@@ -38,6 +41,7 @@ interface ActivityData {
   summary: {
     totalActivities: number;
     successCount: number;
+    warningCount?: number;
     failureCount: number;
     successRate: number;
   };
@@ -79,6 +83,8 @@ export function ActivityTimeline({ defaultLimit = 50 }: ActivityTimelineProps) {
     switch (status) {
       case 'success':
         return <CheckCircle className="h-5 w-5 text-success-text" />;
+      case 'warning':
+        return <AlertTriangle className="h-5 w-5 text-warning-text" />;
       case 'failure':
         return <XCircle className="h-5 w-5 text-danger-text" />;
       case 'pending':
@@ -91,6 +97,7 @@ export function ActivityTimeline({ defaultLimit = 50 }: ActivityTimelineProps) {
   const getStatusBadge = (status: string) => {
     const variants = {
       success: 'bg-success-fill text-success-text border-success-border',
+      warning: 'bg-warning-fill text-warning-text border-warning-border',
       failure: 'bg-danger-fill text-danger-text border-danger-border',
       pending: 'bg-warning-fill text-warning-text border-warning-border',
     };
@@ -175,7 +182,7 @@ export function ActivityTimeline({ defaultLimit = 50 }: ActivityTimelineProps) {
       </div>
 
       {/* Summary Stats Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-5 gap-6">
         {/* Total Activities */}
         <div className="glass p-6">
           <div className="flex items-center">
@@ -211,6 +218,27 @@ export function ActivityTimeline({ defaultLimit = 50 }: ActivityTimelineProps) {
                 <dd className="flex items-baseline">
                   <div className="text-2xl font-semibold text-success-text">
                     {data.summary.successCount}
+                  </div>
+                </dd>
+              </dl>
+            </div>
+          </div>
+        </div>
+
+        {/* Allowed with a warning */}
+        <div className="glass p-6">
+          <div className="flex items-center">
+            <div className="flex-shrink-0">
+              <AlertTriangle className="h-6 w-6 text-warning-text" />
+            </div>
+            <div className="ml-5 w-0 flex-1">
+              <dl>
+                <dt className="text-sm font-medium text-ink-secondary">
+                  {ALLOWED_WITH_WARNING}
+                </dt>
+                <dd className="flex items-baseline">
+                  <div className="text-2xl font-semibold text-warning-text">
+                    {data.summary.warningCount ?? 0}
                   </div>
                 </dd>
               </dl>
@@ -295,6 +323,9 @@ export function ActivityTimeline({ defaultLimit = 50 }: ActivityTimelineProps) {
                         {activity.action}
                       </span>
                       {getStatusBadge(activity.status)}
+                      {enforcementModeLabel(activity.enforcementMode) && (
+                        <Badge variant="outline">{enforcementModeLabel(activity.enforcementMode)}</Badge>
+                      )}
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="text-xs text-ink-secondary whitespace-nowrap">

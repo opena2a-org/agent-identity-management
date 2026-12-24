@@ -801,6 +801,24 @@ func (h *AgentHandler) VerifyCapability(c fiber.Ctx) error {
 	// Calculate duration
 	durationMs := int(time.Since(startTime).Milliseconds())
 
+	// Enforcement mode from organization settings. It tells the SDK whether to
+	// block or allow execution on denial, and the audit entry and the event
+	// record it; they carry none when it could not be read.
+	modeInForce := ""
+	if h.orgRepo != nil {
+		org, err := h.orgRepo.GetByID(orgID)
+		if err == nil && org != nil {
+			modeInForce = string(org.EnforcementMode)
+		}
+	}
+	enforcementMode := modeInForce
+	if enforcementMode == "" {
+		enforcementMode = "monitoring" // Safe default
+	}
+
+	// The action was let through although a check found a violation.
+	allowedWithWarning := decision && application.IsAllowedWithWarning(reason)
+
 	// 1. LOG AUDIT ENTRY (for all verification attempts)
 	auditMetadata := map[string]interface{}{
 		"capability":       req.Capability,
@@ -810,6 +828,9 @@ func (h *AgentHandler) VerifyCapability(c fiber.Ctx) error {
 		"auditId":          auditID,
 		"riskLevel":        detectedRiskLevel,
 		"riskAutoDetected": riskAutoDetected,
+
+		"allowedWithWarning": allowedWithWarning,
+		"enforcementMode":    modeInForce,
 	}
 	if req.Metadata != nil {
 		auditMetadata["requestMetadata"] = req.Metadata
@@ -883,6 +904,9 @@ func (h *AgentHandler) VerifyCapability(c fiber.Ctx) error {
 			"reason":           reason,
 			"riskLevel":        detectedRiskLevel,
 			"riskAutoDetected": riskAutoDetected,
+
+			"allowedWithWarning": allowedWithWarning,
+			"enforcementMode":    modeInForce,
 		},
 	)
 
@@ -934,16 +958,6 @@ func (h *AgentHandler) VerifyCapability(c fiber.Ctx) error {
 	// SECURITY: No logging to prevent information leakage
 	_ = h.agentService.UpdateLastActive(c.Context(), agentID)
 
-	// 5. GET ENFORCEMENT MODE from organization settings
-	// This tells the SDK whether to block or allow execution on denial
-	enforcementMode := "monitoring" // Safe default
-	if h.orgRepo != nil {
-		org, err := h.orgRepo.GetByID(orgID)
-		if err == nil && org != nil && org.EnforcementMode != "" {
-			enforcementMode = string(org.EnforcementMode)
-		}
-	}
-
 	if !decision {
 		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
 			"allowed":          false,
@@ -956,12 +970,13 @@ func (h *AgentHandler) VerifyCapability(c fiber.Ctx) error {
 	}
 
 	return c.JSON(fiber.Map{
-		"allowed":          true,
-		"reason":           reason,
-		"auditId":          auditID,
-		"enforcementMode":  enforcementMode,
-		"riskLevel":        detectedRiskLevel,
-		"riskAutoDetected": riskAutoDetected,
+		"allowed":            true,
+		"allowedWithWarning": allowedWithWarning,
+		"reason":             reason,
+		"auditId":            auditID,
+		"enforcementMode":    enforcementMode,
+		"riskLevel":          detectedRiskLevel,
+		"riskAutoDetected":   riskAutoDetected,
 	})
 }
 

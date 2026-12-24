@@ -165,3 +165,21 @@ describe("Agent page header, MCP server detection", () => {
     expect(dialog.textContent).toContain("Run this on the machine where Billing Bot runs.");
   });
 });
+
+describe("Agent page activity timeline", () => {
+  it("labels a verification allowed with a warning and names the enforcement mode", async () => {
+    const startedAt = "2026-10-01T09:30:00Z";
+    api.getRecentVerificationEvents.mockResolvedValue({
+      events: [
+        { id: "1", agentId: AGENT_ID, status: "success", verificationType: "capability", startedAt, allowedWithWarning: true, enforcementMode: "monitoring" },
+        { id: "2", agentId: AGENT_ID, status: "success", verificationType: "capability", startedAt, allowedWithWarning: false, enforcementMode: "strict" },
+      ],
+    });
+    renderPage(agent({ status: "verified" }));
+
+    expect(await screen.findAllByText("Allowed with a warning")).toHaveLength(1);
+    expect(screen.getByText("Status: success • Monitoring mode")).toBeTruthy();
+    expect(screen.getByText("Status: success • Strict mode")).toBeTruthy();
+    expect(screen.getAllByText("success")).toHaveLength(1);
+  });
+});

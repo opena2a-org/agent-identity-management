@@ -1624,6 +1624,8 @@ class APIClient {
     initiatorIp?: string;
     createdAt: string;
     allowed?: boolean;
+    allowedWithWarning?: boolean;
+    enforcementMode?: string;
     reason?: string;
     // SDK Execution Status fields
     executed?: boolean;
@@ -1649,7 +1651,9 @@ class APIClient {
         initiatorIp: event.initiatorIp,
         createdAt: event.createdAt,
         allowed: event.metadata?.allowed,
-        reason: event.metadata?.reason,
+        allowedWithWarning: event.allowedWithWarning,
+        enforcementMode: event.enforcementMode,
+        reason: event.metadata?.reason || event.metadata?.warningReason,
         // SDK Execution Status fields
         executed: event.executed,
         strictMode: event.strictMode,
@@ -1763,6 +1767,7 @@ class APIClient {
     // Verification metrics (last 24 hours)
     totalVerifications?: number;
     successfulVerifications?: number;
+    allowedWithWarning?: number;
     failedVerifications?: number;
     avgResponseTime?: number;
 
@@ -1883,13 +1888,15 @@ class APIClient {
       agentId: string;
       agentName: string;
       action: string;
-      status: "success" | "failure" | "pending";
+      status: "success" | "warning" | "failure" | "pending";
       timestamp: string;
       details?: string;
+      enforcementMode?: string;
     }>;
     summary: {
       totalActivities: number;
       successCount: number;
+      warningCount?: number;
       failureCount: number;
       successRate: number;
     };
@@ -2201,6 +2208,8 @@ class APIClient {
       riskLevel: string;
       trustScore: number;
       status: string;
+      allowedWithWarning?: boolean;
+      enforcementMode?: string;
       requestedAt: string;
       expiresAt: string;
     }>;
@@ -2707,6 +2716,8 @@ class APIClient {
       protocol: string;
       verificationType: string;
       status: string;
+      allowedWithWarning?: boolean;
+      enforcementMode?: string;
       confidence: number;
       trustScore: number;
       durationMs: number;
@@ -2726,6 +2737,7 @@ class APIClient {
   ): Promise<{
     totalVerifications: number;
     successCount: number;
+    allowedWithWarningCount?: number;
     failedCount: number;
     pendingCount: number;
     timeoutCount: number;

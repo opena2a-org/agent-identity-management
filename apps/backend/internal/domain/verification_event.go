@@ -106,6 +106,15 @@ type VerificationEvent struct {
 	Status           VerificationEventStatus `json:"status"`
 	Result           *VerificationResult     `json:"result,omitempty"`
 
+	// AllowedWithWarning is true when the action was let through although a
+	// check found a violation: a missing permission, an unverified agent, or a
+	// security policy that did not block. Dashboards label such an event
+	// "Allowed with a warning".
+	AllowedWithWarning bool `json:"allowedWithWarning"`
+	// EnforcementMode is the organization's enforcement mode when the event was
+	// recorded. Empty on an event recorded before the mode was stored.
+	EnforcementMode EnforcementMode `json:"enforcementMode,omitempty"`
+
 	// Cryptographic proof
 	Signature   *string `json:"signature,omitempty"`
 	MessageHash *string `json:"messageHash,omitempty"`
@@ -150,10 +159,10 @@ type VerificationEvent struct {
 	CreatedAt   time.Time  `json:"createdAt"`
 
 	// SDK Execution Status (reported by SDK after verification decision)
-	Executed     *bool      `json:"executed,omitempty"`     // Whether the function was actually executed
-	StrictMode   *bool      `json:"strictMode,omitempty"`   // Whether SDK was in strict mode
-	ExecutedAt   *time.Time `json:"executedAt,omitempty"`   // When execution occurred
-	ExecutionError *string  `json:"executionError,omitempty"` // Error if execution failed
+	Executed       *bool      `json:"executed,omitempty"`       // Whether the function was actually executed
+	StrictMode     *bool      `json:"strictMode,omitempty"`     // Whether SDK was in strict mode
+	ExecutedAt     *time.Time `json:"executedAt,omitempty"`     // When execution occurred
+	ExecutionError *string    `json:"executionError,omitempty"` // Error if execution failed
 
 	// Additional data
 	Details  *string                `json:"details,omitempty"`
@@ -197,20 +206,21 @@ type VerificationEventRepository interface {
 
 // VerificationStatistics represents aggregated verification metrics
 type VerificationStatistics struct {
-	TotalVerifications     int            `json:"totalVerifications"`
-	SuccessCount           int            `json:"successCount"`
-	FailedCount            int            `json:"failedCount"`
-	PendingCount           int            `json:"pendingCount"`
-	TimeoutCount           int            `json:"timeoutCount"`
-	SuccessRate            float64        `json:"successRate"`
-	AvgDurationMs          float64        `json:"avgDurationMs"`
-	AvgConfidence          float64        `json:"avgConfidence"`
-	AvgTrustScore          float64        `json:"avgTrustScore"`
-	VerificationsPerMinute float64        `json:"verificationsPerMinute"`
-	UniqueAgentsVerified   int            `json:"uniqueAgentsVerified"`
-	ProtocolDistribution   map[string]int `json:"protocolDistribution"`
-	TypeDistribution       map[string]int `json:"typeDistribution"`
-	InitiatorDistribution  map[string]int `json:"initiatorDistribution"`
+	TotalVerifications      int            `json:"totalVerifications"`
+	SuccessCount            int            `json:"successCount"`
+	AllowedWithWarningCount int            `json:"allowedWithWarningCount"` // The successes that were let through with a violation
+	FailedCount             int            `json:"failedCount"`
+	PendingCount            int            `json:"pendingCount"`
+	TimeoutCount            int            `json:"timeoutCount"`
+	SuccessRate             float64        `json:"successRate"`
+	AvgDurationMs           float64        `json:"avgDurationMs"`
+	AvgConfidence           float64        `json:"avgConfidence"`
+	AvgTrustScore           float64        `json:"avgTrustScore"`
+	VerificationsPerMinute  float64        `json:"verificationsPerMinute"`
+	UniqueAgentsVerified    int            `json:"uniqueAgentsVerified"`
+	ProtocolDistribution    map[string]int `json:"protocolDistribution"`
+	TypeDistribution        map[string]int `json:"typeDistribution"`
+	InitiatorDistribution   map[string]int `json:"initiatorDistribution"`
 }
 
 // AgentVerificationStatistics represents per-agent verification metrics for trust scoring

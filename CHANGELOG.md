@@ -11,6 +11,17 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Changed: an action let through with a violation is labelled "Allowed with a warning", and each event carries its enforcement mode
+
+- A verification event has `allowedWithWarning`, true when the action ran although the agent lacks the permission or is
+  not verified, or a security or FGA policy matched and did not block, and `enforcementMode`, the mode in force when it
+  was recorded. Both also reach the verification answer, the admin list, the activity timeline and the statistics.
+- The dashboard shows the label and the mode on the overview, the agent page, the activity timeline, the alert panel, the
+  JIT requests page and the compliance log. An action is counted once in the warning count.
+- An alert for a missing permission names the permission, the outcome and the mode, and no known incident. A policy's
+  alert says "ALLOWED with a warning" when monitoring mode let the action through. No migration and no new setting; an
+  event recorded before this has no mode and no warning.
+
 ### Added: the quick start enrols one demo agent through `POST /api/v1/workload/enroll` on a first install
 
 - A first install makes a key pair and a workload enrolment rule for itself, starts the backend again with the rule in

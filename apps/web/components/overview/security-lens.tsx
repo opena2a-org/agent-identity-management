@@ -7,6 +7,7 @@ import type { LensData, StatsData, VerificationStatistics } from "@/components/o
 import type { UserRole } from "@/lib/permissions";
 import { effectiveEdgeRoles } from "@/lib/route-permissions";
 import { cn } from "@/lib/utils";
+import { ALLOWED_WITH_WARNING, enforcementModeLabel, isAllowedWithWarning } from "@/lib/verification-outcome";
 
 /**
  * Security practitioner lens of the overview: what needs attention first, the verification
@@ -23,6 +24,7 @@ export function SecurityLens({ stats, verification, lens, role }: { stats: Stats
   const events = lens.events ?? [];
   const canOpenSecurity = effectiveEdgeRoles("/dashboard/security").includes(role);
   const approved = verification && verification.totalVerifications > 0 ? Math.round((verification.successCount / verification.totalVerifications) * 1000) / 10 : null;
+  const warned = verification?.allowedWithWarningCount ?? 0;
   const hero = violations[0] ?? null;
   const heroAgent = hero ? stats.agentsById?.[hero.agentId] : undefined;
 
@@ -36,7 +38,7 @@ export function SecurityLens({ stats, verification, lens, role }: { stats: Stats
           tone={violationCount ? "alert" : "default"}
           href={canOpenSecurity ? "/dashboard/security/violations" : undefined}
         />
-        <KpiTile label="Verifications, last 24h" value={verification ? verification.totalVerifications.toLocaleString() : "–"} delta={approved !== null ? `${approved}% approved` : verification ? "none yet" : "unavailable"} />
+        <KpiTile label="Verifications, last 24h" value={verification ? verification.totalVerifications.toLocaleString() : "–"} delta={approved !== null ? `${approved}% approved${warned > 0 ? `, ${warned.toLocaleString()} with a warning` : ""}` : verification ? "none yet" : "unavailable"} />
         <KpiTile label="Blocked today" value={m ? m.actionsBlockedToday.toLocaleString() : "–"} delta={m ? `${m.blockedThreats.toLocaleString()} of ${m.totalThreats.toLocaleString()} capability violations blocked, all time` : "unavailable"} />
         <KpiTile label="Avg trust" value={trustDisplay(m?.averageTrustScore ?? stats.avgTrustScore) ?? "–"} delta={`across ${stats.totalAgents.toLocaleString()} ${stats.totalAgents === 1 ? "agent" : "agents"}`} tone="accent" />
       </div>
@@ -158,14 +160,17 @@ export function SecurityLens({ stats, verification, lens, role }: { stats: Stats
             <ul className="mt-1 divide-y divide-divider">
               {events.slice(0, 8).map((e) => {
                 const deny = e.status === "failed" || e.status === "denied" || e.status === "timeout";
+                const warning = isAllowedWithWarning(e);
+                const note = [warning ? ALLOWED_WITH_WARNING : null, enforcementModeLabel(e.enforcementMode)].filter(Boolean).join(" · ");
                 return (
                   <li key={e.id} className={cn("flex items-center gap-3 py-2.5", deny && "-mx-2 rounded-avatar bg-danger-fill px-2")}>
                     <span className={cn("w-12 text-xs font-semibold", deny ? "text-danger-text" : "text-ink-tertiary")}>{shortTime(e.startedAt || e.createdAt)}</span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-bold text-ink">{e.agentName || e.agentId}</span>
                       {deny && <span className="block truncate text-xs font-semibold text-danger-text">{e.verificationType} failed</span>}
+                      {note && <span className={cn("block truncate text-xs font-semibold", warning ? "text-warning-text" : "text-ink-secondary")}>{note}</span>}
                     </span>
-                    <StatusChip kind={deny ? "deny" : e.status === "pending" ? "pending" : "pass"}>{deny ? "Deny" : e.status === "pending" ? "Pending" : "Pass"}</StatusChip>
+                    <StatusChip kind={deny ? "deny" : warning || e.status === "pending" ? "pending" : "pass"}>{deny ? "Deny" : warning ? "Warning" : e.status === "pending" ? "Pending" : "Pass"}</StatusChip>
                   </li>
                 );
               })}

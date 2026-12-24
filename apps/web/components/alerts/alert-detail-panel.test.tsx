@@ -179,3 +179,20 @@ describe("AlertDetailPanel on an agent alert", () => {
     expect(api.getTrustScoreBreakdown).toHaveBeenCalledWith(AGENT_ID);
   });
 });
+
+describe("the verification history", () => {
+  it("labels an action allowed with a warning, with the violation and the mode", async () => {
+    const event = { verificationType: "capability", trustScore: 0.8, durationMs: 1, createdAt: "2026-10-01T12:00:00Z", status: "success", result: "verified" };
+    (api.getAgentVerificationHistory as Mock).mockResolvedValue([
+      { ...event, id: "1", allowedWithWarning: true, enforcementMode: "monitoring", reason: "no permission flights:book" },
+      { ...event, id: "2", allowedWithWarning: false, enforcementMode: "strict" },
+    ]);
+    await renderPanel(agentAlert);
+
+    expect(screen.getByText("Allowed with a warning")).toBeTruthy();
+    expect(screen.getByText("no permission flights:book")).toBeTruthy();
+    expect(screen.getByText("capability · Monitoring mode")).toBeTruthy();
+    expect(screen.getAllByText("ALLOWED")).toHaveLength(1);
+    expect(screen.getByText("capability · Strict mode")).toBeTruthy();
+  });
+});

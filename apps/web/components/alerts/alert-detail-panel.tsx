@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, Agent } from "@/lib/api";
 import { formatDateTime } from "@/lib/date-utils";
+import { ALLOWED_WITH_WARNING, enforcementModeLabel, isAllowedWithWarning } from "@/lib/verification-outcome";
 import {
   USERS_PAGE_HREF,
   contextLabel,
@@ -79,6 +80,8 @@ interface VerificationEvent {
   initiatorIp?: string;
   createdAt: string;
   allowed?: boolean;
+  allowedWithWarning?: boolean;
+  enforcementMode?: string;
   reason?: string;
   // SDK Execution Status fields
   executed?: boolean;
@@ -543,6 +546,8 @@ export function AlertDetailPanel({
                     {verificationHistory.map((event) => {
                       const isDenied = event.allowed === false || event.result === "denied" || event.status === "failed";
                       const isSuccess = event.allowed === true || event.result === "verified" || event.status === "success";
+                      const isWarning = isAllowedWithWarning(event);
+                      const modeLabel = enforcementModeLabel(event.enforcementMode);
 
                       return (
                         <div
@@ -550,6 +555,8 @@ export function AlertDetailPanel({
                           className={`p-3 rounded-inset border ${
                             isDenied
                               ? "bg-danger-fill border-danger-border"
+                              : isWarning
+                              ? "bg-warning-fill border-warning-border"
                               : isSuccess
                               ? "bg-success-fill border-success-border"
                               : "bg-glass-inset-gray border-stroke"
@@ -558,13 +565,14 @@ export function AlertDetailPanel({
                           <div className="flex items-center justify-between mb-1">
                             <div className="flex items-center gap-2">
                               <Badge
-                                variant={isDenied ? "destructive" : isSuccess ? "default" : "secondary"}
+                                variant={isDenied ? "destructive" : isSuccess && !isWarning ? "default" : "secondary"}
                                 className="text-xs"
                               >
-                                {isDenied ? "DENIED" : isSuccess ? "ALLOWED" : event.status.toUpperCase()}
+                                {isDenied ? "DENIED" : isWarning ? ALLOWED_WITH_WARNING : isSuccess ? "ALLOWED" : event.status.toUpperCase()}
                               </Badge>
                               <span className="text-xs font-medium text-ink-secondary">
                                 {event.verificationType}
+                                {modeLabel && ` · ${modeLabel}`}
                               </span>
                             </div>
                             <span className="text-xs text-ink-tertiary">
@@ -591,6 +599,12 @@ export function AlertDetailPanel({
                                 </p>
                               )}
                             </div>
+                          )}
+
+                          {!isDenied && isWarning && event.reason && (
+                            <p className="text-sm text-warning-text mt-2">
+                              <span className="font-medium">Warning:</span> {event.reason}
+                            </p>
                           )}
 
                           {isDenied && event.reason && (

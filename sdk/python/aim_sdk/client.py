@@ -1509,6 +1509,8 @@ class AIMClient:
                     status=status,
                     approved_by=result.get("approvedBy"),
                     expires_at=result.get("expiresAt"),
+                    allowed_with_warning=result.get("allowedWithWarning") is True,
+                    warning_reason=result.get("warningReason"),
                 )
 
             # A denial is a DECISION, so it is returned, not raised. The public
@@ -1916,6 +1918,8 @@ class AIMClient:
                     approved_by=payload.get("approved_by"),
                     expires_at=payload.get("expires_at"),
                     status="approved",
+                    allowed_with_warning=payload.get("allowed_with_warning") is True,
+                    warning_reason=payload.get("warning_reason"),
                 )
 
         verdict = _evaluate_enforcement(
@@ -2186,6 +2190,8 @@ class AIMClient:
                         status=status,
                         approved_by=result.get("approvedBy"),
                         expires_at=result.get("expiresAt"),
+                        allowed_with_warning=result.get("allowedWithWarning") is True,
+                        warning_reason=result.get("warningReason"),
                     )
 
                 if status == "denied":

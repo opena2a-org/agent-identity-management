@@ -1411,6 +1411,18 @@ const enforcementModeUnreadableReason = "Action denied: the enforcement mode of 
 // reason into its response body.
 const capabilitiesUnreadableReason = "Action denied: the capabilities granted to the agent could not be read"
 
+// allowedWithWarningPrefix begins every reason VerifyCapability gives when it
+// lets an action through although a check found a violation.
+const allowedWithWarningPrefix = "Action allowed by "
+
+// IsAllowedWithWarning reports whether reason is one VerifyCapability gives
+// when it lets an action through with a violation: a missing permission, an
+// agent that is not verified, a trust score below the capability's minimum, or
+// a security policy that matched and did not block.
+func IsAllowedWithWarning(reason string) bool {
+	return strings.HasPrefix(reason, allowedWithWarningPrefix)
+}
+
 // verificationEnforcementMode is the enforcement mode VerifyCapability applies
 // to an agent of orgID. A read that fails, or finds no organization, is an
 // error: the caller denies the request rather than applying MONITORING, which
@@ -1509,7 +1521,7 @@ func (s *AgentService) VerifyCapability(
 			alertTitle := fmt.Sprintf("Unverified Agent Action (Monitoring Mode): %s", agent.DisplayName)
 			alertDescription := fmt.Sprintf(
 				"Agent '%s' (status: %s) used capability '%s' without being verified. "+
-					"Enforcement mode: MONITORING. Action was ALLOWED but logged. Audit ID: %s",
+					"Enforcement mode: MONITORING. Action was ALLOWED with a warning. Audit ID: %s",
 				agent.DisplayName, agent.Status, capability, auditID.String(),
 			)
 			alert := &domain.Alert{
@@ -1531,7 +1543,7 @@ func (s *AgentService) VerifyCapability(
 			}
 
 			return true, fmt.Sprintf(
-				"Action allowed by MONITORING mode (agent status: %s, not yet verified) - logged for review",
+				allowedWithWarningPrefix+"MONITORING mode (agent status: %s, not yet verified) - logged for review",
 				agent.Status,
 			), auditID, nil
 		}
@@ -1641,9 +1653,9 @@ func (s *AgentService) VerifyCapability(
 				alertTitle := fmt.Sprintf("Unregistered Capability Used (Monitoring Mode): %s", agent.DisplayName)
 				alertDescription := fmt.Sprintf(
 					"Agent '%s' used capability '%s' without pre-registration. "+
-						"No capabilities granted to this agent. Enforcement mode: MONITORING. "+
-						"Action was ALLOWED but logged. Policy: %s. Audit ID: %s",
-					agent.DisplayName, capability, policyName, auditID.String(),
+						"Missing permission: '%s'. No capabilities granted to this agent. Enforcement mode: MONITORING. "+
+						"Action was ALLOWED with a warning. Policy: %s. Audit ID: %s",
+					agent.DisplayName, capability, capability, policyName, auditID.String(),
 				)
 				alert := &domain.Alert{
 					ID:             uuid.New(),
@@ -1669,7 +1681,7 @@ func (s *AgentService) VerifyCapability(
 			}
 
 			return true, fmt.Sprintf(
-				"Action allowed by MONITORING mode (no capabilities registered yet) - logged for review. Policy: %s",
+				allowedWithWarningPrefix+"MONITORING mode (no capabilities registered yet) - logged for review. Policy: %s",
 				policyName,
 			), auditID, nil
 		}
@@ -1749,11 +1761,11 @@ func (s *AgentService) VerifyCapability(
 			alertTitle := fmt.Sprintf("Capability Violation Detected: %s", agent.DisplayName)
 			alertDescription := fmt.Sprintf(
 				"Agent '%s' attempted unauthorized capability '%s' which is not in its capability list (allowed: %v). "+
-					"This matches the attack pattern of CVE-2025-32711 (EchoLeak). "+
-					"Security Policy '%s' enforcement: %s. Audit ID: %s",
-				agent.DisplayName, capability, capabilityTypes, policyName,
-				map[bool]string{true: "BLOCKED", false: "ALLOWED (monitored)"}[shouldBlock],
-				auditID.String(),
+					"Missing permission: '%s'. "+
+					"Security Policy '%s' enforcement: %s. Enforcement mode: %s. Audit ID: %s",
+				agent.DisplayName, capability, capabilityTypes, capability, policyName,
+				map[bool]string{true: "BLOCKED", false: "ALLOWED with a warning"}[shouldBlock],
+				strings.ToUpper(string(orgEnforcementMode)), auditID.String(),
 			)
 
 			alert := &domain.Alert{
@@ -1868,7 +1880,7 @@ func (s *AgentService) VerifyCapability(
 			fmt.Printf("Capability violation ALLOWED by policy '%s' (alert-only mode): %s attempting %s\n",
 				policyName, agent.Name, capability)
 			return true, fmt.Sprintf(
-				"Action allowed by security policy '%s' (alert-only mode) - capability violation logged",
+				allowedWithWarningPrefix+"security policy '%s' (alert-only mode) - capability violation logged",
 				policyName,
 			), auditID, nil
 		}
@@ -1900,6 +1912,11 @@ func (s *AgentService) VerifyCapability(
 		belowCapabilityThreshold = trustBelowCapabilityThreshold(agent.TrustScore, minTrustScore, capability)
 	}
 
+	// letThroughPolicies names the policies below that matched this action and
+	// did not stop it: a policy that would block while the organization is in
+	// MONITORING mode, and a policy whose action is to alert or to log.
+	letThroughPolicies := make([]string, 0)
+
 	// 6.1 Trust Score Policy Evaluation
 	trustScoreBlocked, trustScoreAlert, trustScorePolicyName, err := policies.EvaluateTrustScoreLow(
 		ctx, agent, capability, resource, auditID,
@@ -1907,21 +1924,24 @@ func (s *AgentService) VerifyCapability(
 	if err != nil {
 		fmt.Printf("Trust score policy evaluation failed: %v\n", err)
 	}
-	if trustScoreAlert {
-		s.createPolicyAlert(agent, "Trust Score Low", trustScorePolicyName, trustScoreBlocked,
-			fmt.Sprintf("Agent has low trust score (%.2f)", agent.TrustScore), domain.AlertSeverityWarning, auditID)
-	}
-	// Apply MONITORING mode override
+	// Apply MONITORING mode override, before the alert that states the outcome
 	if trustScoreBlocked && policyEnforcementMode == domain.EnforcementModeMonitoring {
 		fmt.Printf("MONITORING MODE: Trust score policy '%s' would block but allowing (mode: %s)\n",
 			trustScorePolicyName, policyEnforcementMode)
 		trustScoreBlocked = false
+	}
+	if trustScoreAlert {
+		s.createPolicyAlert(agent, "Trust Score Low", trustScorePolicyName, trustScoreBlocked,
+			fmt.Sprintf("Agent has low trust score (%.2f)", agent.TrustScore), domain.AlertSeverityWarning, auditID)
 	}
 	if trustScoreBlocked {
 		return false, fmt.Sprintf(
 			"Action blocked by trust score policy '%s': Agent trust score too low (%.2f)",
 			trustScorePolicyName, agent.TrustScore,
 		), auditID, nil
+	}
+	if trustScorePolicyName != "" {
+		letThroughPolicies = append(letThroughPolicies, fmt.Sprintf("'%s'", trustScorePolicyName))
 	}
 
 	// 6.2 Data Exfiltration Policy Evaluation
@@ -1931,22 +1951,25 @@ func (s *AgentService) VerifyCapability(
 	if err != nil {
 		fmt.Printf("Data exfiltration policy evaluation failed: %v\n", err)
 	}
-	if exfilAlert {
-		s.createPolicyAlert(agent, "Data Exfiltration Attempt", exfilPolicyName, exfilBlocked,
-			fmt.Sprintf("Suspected data exfiltration pattern detected: %s on %s", capability, resource),
-			domain.AlertSeverityCritical, auditID)
-	}
-	// Apply MONITORING mode override
+	// Apply MONITORING mode override, before the alert that states the outcome
 	if exfilBlocked && policyEnforcementMode == domain.EnforcementModeMonitoring {
 		fmt.Printf("MONITORING MODE: Data exfiltration policy '%s' would block but allowing (mode: %s)\n",
 			exfilPolicyName, policyEnforcementMode)
 		exfilBlocked = false
+	}
+	if exfilAlert {
+		s.createPolicyAlert(agent, "Data Exfiltration Attempt", exfilPolicyName, exfilBlocked,
+			fmt.Sprintf("Suspected data exfiltration pattern detected: %s on %s", capability, resource),
+			domain.AlertSeverityCritical, auditID)
 	}
 	if exfilBlocked {
 		return false, fmt.Sprintf(
 			"Action blocked by data exfiltration policy '%s': Suspicious pattern detected",
 			exfilPolicyName,
 		), auditID, nil
+	}
+	if exfilPolicyName != "" {
+		letThroughPolicies = append(letThroughPolicies, fmt.Sprintf("'%s'", exfilPolicyName))
 	}
 
 	// 6.3 Unusual Activity Policy Evaluation (stub - needs historical data)
@@ -1956,21 +1979,24 @@ func (s *AgentService) VerifyCapability(
 	if err != nil {
 		fmt.Printf("Unusual activity policy evaluation failed: %v\n", err)
 	}
-	if unusualAlert {
-		s.createPolicyAlert(agent, "Unusual Activity", unusualPolicyName, unusualBlocked,
-			"Anomalous behavior pattern detected", domain.AlertSeverityWarning, auditID)
-	}
-	// Apply MONITORING mode override
+	// Apply MONITORING mode override, before the alert that states the outcome
 	if unusualBlocked && policyEnforcementMode == domain.EnforcementModeMonitoring {
 		fmt.Printf("MONITORING MODE: Unusual activity policy '%s' would block but allowing (mode: %s)\n",
 			unusualPolicyName, policyEnforcementMode)
 		unusualBlocked = false
+	}
+	if unusualAlert {
+		s.createPolicyAlert(agent, "Unusual Activity", unusualPolicyName, unusualBlocked,
+			"Anomalous behavior pattern detected", domain.AlertSeverityWarning, auditID)
 	}
 	if unusualBlocked {
 		return false, fmt.Sprintf(
 			"Action blocked by unusual activity policy '%s'",
 			unusualPolicyName,
 		), auditID, nil
+	}
+	if unusualPolicyName != "" {
+		letThroughPolicies = append(letThroughPolicies, fmt.Sprintf("'%s'", unusualPolicyName))
 	}
 
 	// 6.4 Config Drift Policy Evaluation (stub - needs baseline)
@@ -1980,21 +2006,24 @@ func (s *AgentService) VerifyCapability(
 	if err != nil {
 		fmt.Printf("Config drift policy evaluation failed: %v\n", err)
 	}
-	if driftAlert {
-		s.createPolicyAlert(agent, "Configuration Drift", driftPolicyName, driftBlocked,
-			"Agent configuration has drifted from baseline", domain.AlertSeverityWarning, auditID)
-	}
-	// Apply MONITORING mode override
+	// Apply MONITORING mode override, before the alert that states the outcome
 	if driftBlocked && policyEnforcementMode == domain.EnforcementModeMonitoring {
 		fmt.Printf("MONITORING MODE: Config drift policy '%s' would block but allowing (mode: %s)\n",
 			driftPolicyName, policyEnforcementMode)
 		driftBlocked = false
+	}
+	if driftAlert {
+		s.createPolicyAlert(agent, "Configuration Drift", driftPolicyName, driftBlocked,
+			"Agent configuration has drifted from baseline", domain.AlertSeverityWarning, auditID)
 	}
 	if driftBlocked {
 		return false, fmt.Sprintf(
 			"Action blocked by config drift policy '%s'",
 			driftPolicyName,
 		), auditID, nil
+	}
+	if driftPolicyName != "" {
+		letThroughPolicies = append(letThroughPolicies, fmt.Sprintf("'%s'", driftPolicyName))
 	}
 
 	// 6.5 Unauthorized Access Policy Evaluation (stub)
@@ -2004,15 +2033,15 @@ func (s *AgentService) VerifyCapability(
 	if err != nil {
 		fmt.Printf("Unauthorized access policy evaluation failed: %v\n", err)
 	}
-	if unauthAlert {
-		s.createPolicyAlert(agent, "Unauthorized Access Attempt", unauthPolicyName, unauthBlocked,
-			"Unauthorized access pattern detected", domain.AlertSeverityHigh, auditID)
-	}
-	// Apply MONITORING mode override
+	// Apply MONITORING mode override, before the alert that states the outcome
 	if unauthBlocked && policyEnforcementMode == domain.EnforcementModeMonitoring {
 		fmt.Printf("MONITORING MODE: Unauthorized access policy '%s' would block but allowing (mode: %s)\n",
 			unauthPolicyName, policyEnforcementMode)
 		unauthBlocked = false
+	}
+	if unauthAlert {
+		s.createPolicyAlert(agent, "Unauthorized Access Attempt", unauthPolicyName, unauthBlocked,
+			"Unauthorized access pattern detected", domain.AlertSeverityHigh, auditID)
 	}
 	if unauthBlocked {
 		return false, fmt.Sprintf(
@@ -2020,10 +2049,18 @@ func (s *AgentService) VerifyCapability(
 			unauthPolicyName,
 		), auditID, nil
 	}
+	if unauthPolicyName != "" {
+		letThroughPolicies = append(letThroughPolicies, fmt.Sprintf("'%s'", unauthPolicyName))
+	}
 
 	// 7. ✅ ALL POLICIES PASSED - Action is allowed
 	if belowCapabilityThreshold != "" {
-		return true, "Action allowed by MONITORING mode: " + belowCapabilityThreshold, auditID, nil
+		return true, allowedWithWarningPrefix + "MONITORING mode: " + belowCapabilityThreshold, auditID, nil
+	}
+	if len(letThroughPolicies) > 0 {
+		return true, fmt.Sprintf("%s%s mode with a violation of security policy %s - logged for review",
+			allowedWithWarningPrefix, strings.ToUpper(string(policyEnforcementMode)),
+			strings.Join(letThroughPolicies, ", ")), auditID, nil
 	}
 	return true, "Action matches registered capabilities and passes all security policies", auditID, nil
 }
@@ -3090,7 +3127,7 @@ func (s *AgentService) createPolicyAlert(
 	auditID uuid.UUID,
 ) {
 	alertTitle := fmt.Sprintf("%s: %s", alertType, agent.DisplayName)
-	enforcement := map[bool]string{true: "BLOCKED", false: "ALLOWED (monitored)"}[isBlocked]
+	enforcement := map[bool]string{true: "BLOCKED", false: "ALLOWED with a warning"}[isBlocked]
 	alertDescription := fmt.Sprintf(
 		"Agent '%s' triggered security policy '%s'. %s. Enforcement: %s.",
 		agent.DisplayName, policyName, description, enforcement,

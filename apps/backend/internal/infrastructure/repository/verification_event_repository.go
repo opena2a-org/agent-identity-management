@@ -46,8 +46,25 @@ func observedVerificationEventPredicate(sourcesParam int) string {
 		)`, sourcesParam)
 }
 
+// The metadata members that hold an event's AllowedWithWarning and
+// EnforcementMode. Create is their only writer: a value of the same name in the
+// event's metadata, which may repeat what an agent sent, is dropped.
+const (
+	metadataAllowedWithWarning = "allowedWithWarning"
+	metadataEnforcementMode    = "enforcementMode"
+)
+
+// readRecordedOutcome sets AllowedWithWarning and EnforcementMode of an event
+// read from the database from the metadata Create stored them in.
+func readRecordedOutcome(event *domain.VerificationEvent) {
+	event.AllowedWithWarning, _ = event.Metadata[metadataAllowedWithWarning].(bool)
+	mode, _ := event.Metadata[metadataEnforcementMode].(string)
+	event.EnforcementMode = domain.EnforcementMode(mode)
+}
+
 // Create inserts a new verification event. The event must carry a known
-// source; created_at is always the database clock.
+// source; created_at is always the database clock. An event that names no
+// enforcement mode is stored with the organization's current one.
 func (r *VerificationEventRepositorySimple) Create(event *domain.VerificationEvent) error {
 	if !event.Source.IsKnown() {
 		return fmt.Errorf("%w: got %q", domain.ErrVerificationEventSourceRequired, event.Source)
@@ -63,10 +80,22 @@ func (r *VerificationEventRepositorySimple) Create(event *domain.VerificationEve
 			started_at, completed_at, details, metadata, source
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-			$17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29
+			$17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27,
+			$28::jsonb || jsonb_strip_nulls(jsonb_build_object('enforcementMode',
+				COALESCE(NULLIF($30::text, ''), (SELECT enforcement_mode FROM organizations WHERE id = $1)))),
+			$29
 		) RETURNING id, created_at`
 
-	metadataJSON, err := json.Marshal(event.Metadata)
+	metadata := make(map[string]interface{}, len(event.Metadata)+1)
+	for k, v := range event.Metadata {
+		if k != metadataAllowedWithWarning && k != metadataEnforcementMode {
+			metadata[k] = v
+		}
+	}
+	if event.AllowedWithWarning {
+		metadata[metadataAllowedWithWarning] = true
+	}
+	metadataJSON, err := json.Marshal(metadata)
 	if err != nil {
 		return fmt.Errorf("failed to marshal metadata: %w", err)
 	}
@@ -79,6 +108,7 @@ func (r *VerificationEventRepositorySimple) Create(event *domain.VerificationEve
 		event.InitiatorType, event.InitiatorID, event.InitiatorName, event.InitiatorIP,
 		event.Action, event.ResourceType, event.ResourceID, event.Location,
 		event.StartedAt, event.CompletedAt, event.Details, metadataJSON, string(event.Source),
+		string(event.EnforcementMode),
 	).Scan(&event.ID, &event.CreatedAt)
 }
 
@@ -186,6 +216,7 @@ func (r *VerificationEventRepositorySimple) GetByID(id uuid.UUID) (*domain.Verif
 			return nil, fmt.Errorf("failed to unmarshal metadata: %w", err)
 		}
 	}
+	readRecordedOutcome(event)
 
 	return event, nil
 }
@@ -308,6 +339,7 @@ func (r *VerificationEventRepositorySimple) GetByOrganization(orgID uuid.UUID, l
 		if len(metadataJSON) > 0 {
 			json.Unmarshal(metadataJSON, &event.Metadata)
 		}
+		readRecordedOutcome(event)
 
 		events = append(events, event)
 	}
@@ -433,6 +465,7 @@ func (r *VerificationEventRepositorySimple) GetByAgent(agentID uuid.UUID, limit,
 		if len(metadataJSON) > 0 {
 			json.Unmarshal(metadataJSON, &event.Metadata)
 		}
+		readRecordedOutcome(event)
 
 		events = append(events, event)
 	}
@@ -561,6 +594,7 @@ func (r *VerificationEventRepositorySimple) GetByMCPServer(mcpServerID uuid.UUID
 		if len(metadataJSON) > 0 {
 			json.Unmarshal(metadataJSON, &event.Metadata)
 		}
+		readRecordedOutcome(event)
 
 		events = append(events, event)
 	}
@@ -678,6 +712,7 @@ func (r *VerificationEventRepositorySimple) GetRecentEvents(orgID uuid.UUID, min
 		if len(metadataJSON) > 0 {
 			json.Unmarshal(metadataJSON, &event.Metadata)
 		}
+		readRecordedOutcome(event)
 
 		events = append(events, event)
 	}
@@ -692,6 +727,7 @@ func (r *VerificationEventRepositorySimple) GetStatistics(orgID uuid.UUID, start
 			COUNT(*) as total,
 			COALESCE(SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END), 0) as success_count,
 			COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0) as failed_count,
+			COALESCE(SUM(CASE WHEN status = 'success' AND metadata ->> 'allowedWithWarning' = 'true' THEN 1 ELSE 0 END), 0) as allowed_with_warning_count,
 			COALESCE(SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), 0) as pending_count,
 			COALESCE(SUM(CASE WHEN status = 'timeout' THEN 1 ELSE 0 END), 0) as timeout_count,
 			AVG(duration_ms) as avg_duration,
@@ -702,11 +738,11 @@ func (r *VerificationEventRepositorySimple) GetStatistics(orgID uuid.UUID, start
 		WHERE organization_id = $1
 		AND created_at BETWEEN $2 AND $3`
 
-	var total, successCount, failedCount, pendingCount, timeoutCount, uniqueAgents int
+	var total, successCount, failedCount, allowedWithWarningCount, pendingCount, timeoutCount, uniqueAgents int
 	var avgDuration, avgConfidence, avgTrustScore sql.NullFloat64
 
 	err := r.db.QueryRow(query, orgID, startTime, endTime).Scan(
-		&total, &successCount, &failedCount, &pendingCount, &timeoutCount,
+		&total, &successCount, &failedCount, &allowedWithWarningCount, &pendingCount, &timeoutCount,
 		&avgDuration, &avgConfidence, &avgTrustScore, &uniqueAgents,
 	)
 	if err != nil {
@@ -809,26 +845,28 @@ func (r *VerificationEventRepositorySimple) GetStatistics(orgID uuid.UUID, start
 	}
 
 	return &domain.VerificationStatistics{
-		TotalVerifications:     total,
-		SuccessCount:           successCount,
-		FailedCount:            failedCount,
-		PendingCount:           pendingCount,
-		TimeoutCount:           timeoutCount,
-		SuccessRate:            successRate,
-		AvgDurationMs:          avgDurationVal,
-		AvgConfidence:          avgConfidenceVal,
-		AvgTrustScore:          avgTrustScoreVal,
-		VerificationsPerMinute: verificationsPerMinute,
-		UniqueAgentsVerified:   uniqueAgents,
-		ProtocolDistribution:   protocolDist,
-		TypeDistribution:       typeDist,
-		InitiatorDistribution:  initiatorDist,
+		TotalVerifications:      total,
+		SuccessCount:            successCount,
+		AllowedWithWarningCount: allowedWithWarningCount,
+		FailedCount:             failedCount,
+		PendingCount:            pendingCount,
+		TimeoutCount:            timeoutCount,
+		SuccessRate:             successRate,
+		AvgDurationMs:           avgDurationVal,
+		AvgConfidence:           avgConfidenceVal,
+		AvgTrustScore:           avgTrustScoreVal,
+		VerificationsPerMinute:  verificationsPerMinute,
+		UniqueAgentsVerified:    uniqueAgents,
+		ProtocolDistribution:    protocolDist,
+		TypeDistribution:        typeDist,
+		InitiatorDistribution:   initiatorDist,
 	}, nil
 }
 
-// UpdateResult updates the result of a verification event
+// UpdateResult updates the result of a verification event. metadata replaces
+// the event's metadata, except the members that record how the action was
+// decided: the enforcement mode, the warning flag and the warning's reason.
 func (r *VerificationEventRepositorySimple) UpdateResult(id uuid.UUID, result domain.VerificationResult, reason *string, metadata map[string]interface{}) error {
-	// Merge new metadata with existing metadata
 	metadataJSON, err := json.Marshal(metadata)
 	if err != nil {
 		return fmt.Errorf("failed to marshal metadata: %w", err)
@@ -848,7 +886,13 @@ func (r *VerificationEventRepositorySimple) UpdateResult(id uuid.UUID, result do
         result = $1,
         status = $2,
         error_reason = COALESCE($3, error_reason),
-        metadata = COALESCE($4::jsonb, metadata),
+        metadata = CASE
+            WHEN jsonb_typeof($4::jsonb) = 'object' THEN $4::jsonb || jsonb_strip_nulls(jsonb_build_object(
+                'enforcementMode', metadata -> 'enforcementMode',
+                'allowedWithWarning', metadata -> 'allowedWithWarning',
+                'warningReason', metadata -> 'warningReason'))
+            ELSE metadata
+        END,
         completed_at = CASE
             WHEN completed_at IS NULL THEN NOW()
             ELSE completed_at
@@ -1029,6 +1073,7 @@ func (r *VerificationEventRepositorySimple) GetPendingVerifications(orgID uuid.U
 		if len(metadataJSON) > 0 {
 			json.Unmarshal(metadataJSON, &event.Metadata)
 		}
+		readRecordedOutcome(event)
 
 		events = append(events, event)
 	}
@@ -1237,6 +1282,7 @@ func (r *VerificationEventRepositorySimple) SearchAdminVerifications(
 		if len(metadataJSON) > 0 {
 			json.Unmarshal(metadataJSON, &event.Metadata)
 		}
+		readRecordedOutcome(event)
 
 		events = append(events, event)
 	}

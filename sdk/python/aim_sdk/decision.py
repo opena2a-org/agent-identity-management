@@ -135,6 +135,11 @@ class VerificationDecision:
     approved_by: Optional[str] = None
     expires_at: Optional[str] = None
     unknown_source: UnknownSource = UnknownSource.NONE
+    # True on an ALLOW that AIM let through although a check found a violation,
+    # such as a missing permission in monitoring mode. `warning_reason` is the
+    # violation as the server states it.
+    allowed_with_warning: bool = False
+    warning_reason: Optional[str] = None
 
     def __post_init__(self):
         # Sanitised at construction rather than at each message site, so a new
@@ -146,6 +151,8 @@ class VerificationDecision:
         # returned to callers as data, and rewriting an id would corrupt it.
         if self.reason is not None:
             object.__setattr__(self, "reason", _sanitize_reason(self.reason))
+        if self.warning_reason is not None:
+            object.__setattr__(self, "warning_reason", _sanitize_reason(self.warning_reason))
 
     @property
     def allowed(self) -> bool:
@@ -163,7 +170,7 @@ class VerificationDecision:
     def to_legacy_dict(self) -> dict:
         """
         Project an ALLOW decision onto the dict `verify_capability` has always
-        returned, plus the two additive mode keys.
+        returned, plus the additive mode and warning keys.
 
         This is the ONLY place the legacy shape is constructed. 3.0.0 flips
         `verify_capability` to return the decision itself by dropping this call --
@@ -188,6 +195,9 @@ class VerificationDecision:
             # site ever emitted.
             "mode": self.mode.value,
             "mode_source": self.mode_source.value,
+            # Additive: whether the action was let through with a violation.
+            "allowed_with_warning": self.allowed_with_warning,
+            "warning_reason": self.warning_reason,
         }
 
     @property

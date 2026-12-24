@@ -167,6 +167,12 @@ type VerificationResponse struct {
 	EnforcementMode  string    `json:"enforcementMode"`  // "strict" or "monitoring" - tells SDK what to do on denial
 	RiskLevel        string    `json:"riskLevel"`        // Detected or provided risk level
 	RiskAutoDetected bool      `json:"riskAutoDetected"` // Whether risk was auto-detected from capability
+
+	// AllowedWithWarning is true when the action is allowed although a check
+	// found a violation. WarningReason states the violation; it is on the
+	// answer to the request and not on a later read.
+	AllowedWithWarning bool   `json:"allowedWithWarning"`
+	WarningReason      string `json:"warningReason,omitempty"`
 }
 
 // CreateVerification handles POST /api/v1/verifications
@@ -480,14 +486,16 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 	}
 
 	// Get organization's enforcement mode to distinguish auto-approved vs approved
-	isMonitoringMode := false
+	// The mode is empty when it could not be read.
+	var modeInForce domain.EnforcementMode
 	orgRepo := h.getOrgRepo()
 	if orgRepo != nil {
 		org, orgErr := orgRepo.GetByID(agent.OrganizationID)
 		if orgErr == nil && org != nil {
-			isMonitoringMode = org.EnforcementMode == domain.EnforcementModeMonitoring
+			modeInForce = org.EnforcementMode
 		}
 	}
+	isMonitoringMode := modeInForce == domain.EnforcementModeMonitoring
 
 	// A denial by the policy's attribute, context or chain check is enforced as
 	// the organization's mode enforces every other denial on this route: in
@@ -553,6 +561,22 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 		// Low-risk approved actions: No alert, no logging needed
 	}
 
+	// An action that is let through although a check found a violation is
+	// allowed with a warning, in either enforcement mode: the capability check
+	// allowed it with a violation or refused it, a check of the FGA policy
+	// denied it, or the agent does not hold the permission.
+	allowedWithWarning, warningReason := false, ""
+	if status == "approved" || status == "auto-approved" {
+		switch {
+		case !allowed || application.IsAllowedWithWarning(denialReason):
+			allowedWithWarning, warningReason = true, denialReason
+		case fgaResult != nil && !fgaResult.Allowed:
+			allowedWithWarning, warningReason = true, fgaResult.DeniedReason
+		case err == nil && !hasCapability:
+			allowedWithWarning, warningReason = true, fmt.Sprintf("The agent does not hold the permission '%s'", in.capability)
+		}
+	}
+
 	// Create audit log entry - Use the audit ID from VerifyCapability so alerts can link to it
 	auditEntry := &domain.AuditLog{
 		ID:             auditIDFromVerify, // Use same ID so alerts link correctly
@@ -580,6 +604,10 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 	if status == "denied" {
 		auditEntry.Metadata["denialReason"] = denialReason
 	}
+	if allowedWithWarning {
+		auditEntry.Metadata["allowedWithWarning"] = true
+		auditEntry.Metadata["warningReason"] = warningReason
+	}
 	for k, v := range in.metadata {
 		auditEntry.Metadata[k] = v
 	}
@@ -606,10 +634,11 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 			severity = domain.AlertSeverityInfo
 			alertTitle = fmt.Sprintf("High-Risk Action Monitored: %s", agent.Name)
 			alertDescription = fmt.Sprintf(
-				"Agent '%s' performed high-risk action '%s' on resource '%s'. "+
-					"This action was approved (trust score: %.2f) and logged for monitoring. "+
+				"Agent '%s' requested high-risk action '%s' on resource '%s'. "+
+					"Missing permission: '%s'. %s (trust score: %.2f). "+
 					"Consider granting explicit capability for production use.",
-				agent.Name, in.capability, in.resource, trustScore,
+				agent.Name, in.capability, in.resource, in.capability,
+				alertOutcome(status, modeInForce), trustScore,
 			)
 		} else {
 			// Real security concern - create breach alert
@@ -620,27 +649,21 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 			// Use correct message based on status and enforcement mode
 			if status == "denied" {
 				alertDescription = fmt.Sprintf(
-					"Agent '%s' attempted unauthorized action '%s' on resource '%s' without proper capability. "+
-						"This action was DENIED. Grant the required capability to allow this action.",
-					agent.Name, in.capability, in.resource,
+					"Agent '%s' attempted unauthorized action '%s' on resource '%s'. "+
+						"Missing permission: '%s'. %s. Grant the permission to allow this action.",
+					agent.Name, in.capability, in.resource, in.capability, alertOutcome(status, modeInForce),
 				)
 			} else if status == "pending" {
 				alertDescription = fmt.Sprintf(
-					"Agent '%s' requested JIT access for action '%s' on resource '%s' without pre-granted capability. "+
-						"This action is PENDING admin approval (strict mode). Approve or deny in the JIT Requests dashboard.",
-					agent.Name, in.capability, in.resource,
-				)
-			} else if isMonitoringMode {
-				alertDescription = fmt.Sprintf(
-					"Agent '%s' performed action '%s' on resource '%s' without explicit capability grant. "+
-						"This action was ALLOWED (monitoring mode) but logged for review. Consider granting the capability explicitly.",
-					agent.Name, in.capability, in.resource,
+					"Agent '%s' requested JIT access for action '%s' on resource '%s'. "+
+						"Missing permission: '%s'. %s. Approve or deny in the JIT Requests dashboard.",
+					agent.Name, in.capability, in.resource, in.capability, alertOutcome(status, modeInForce),
 				)
 			} else {
 				alertDescription = fmt.Sprintf(
 					"Agent '%s' performed action '%s' on resource '%s'. "+
-						"This action was APPROVED. Enforcement mode: strict.",
-					agent.Name, in.capability, in.resource,
+						"Missing permission: '%s'. %s. Grant the permission if the agent needs it.",
+					agent.Name, in.capability, in.resource, in.capability, alertOutcome(status, modeInForce),
 				)
 			}
 		}
@@ -666,6 +689,9 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 				"riskAutoDetected": riskAutoDetected,
 				"status":           status,
 				"ipAddress":        c.IP(),
+
+				"allowedWithWarning": allowedWithWarning,
+				"enforcementMode":    string(modeInForce),
 			},
 			IsAcknowledged: false,
 			CreatedAt:      time.Now(),
@@ -723,6 +749,9 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 	if status == "denied" {
 		eventMetadata["denialReason"] = denialReason
 	}
+	if allowedWithWarning {
+		eventMetadata["warningReason"] = warningReason
+	}
 	for k, v := range in.metadata {
 		eventMetadata[k] = v
 	}
@@ -760,6 +789,9 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 		StartedAt:        startTime.Add(-time.Duration(verificationDurationMs) * time.Millisecond),
 		CompletedAt:      &completedAt,
 		Metadata:         eventMetadata,
+
+		AllowedWithWarning: allowedWithWarning,
+		EnforcementMode:    modeInForce,
 	}
 
 	// Save verification event using service
@@ -787,13 +819,10 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 		}()
 	}
 
-	// Get organization to determine enforcement mode
-	enforcementMode := "monitoring" // Default to safe mode
-	if orgRepo != nil {
-		org, err := orgRepo.GetByID(agent.OrganizationID)
-		if err == nil && org != nil {
-			enforcementMode = string(org.EnforcementMode)
-		}
+	// The response names the mode the decision was made under
+	enforcementMode := string(modeInForce)
+	if enforcementMode == "" {
+		enforcementMode = "monitoring" // Default to safe mode
 	}
 
 	// Build response
@@ -804,6 +833,9 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 		EnforcementMode:  enforcementMode,
 		RiskLevel:        detectedRiskLevel,
 		RiskAutoDetected: riskAutoDetected,
+
+		AllowedWithWarning: allowedWithWarning,
+		WarningReason:      warningReason,
 	}
 
 	if status == "approved" || status == "auto-approved" {
@@ -823,6 +855,22 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 	}
 
 	return c.Status(statusCode).JSON(response)
+}
+
+// alertOutcome is the sentence in which a missing-permission alert states what
+// happened to the action and the enforcement mode it happened under.
+func alertOutcome(status string, mode domain.EnforcementMode) string {
+	outcome := "This action was ALLOWED with a warning"
+	switch status {
+	case "denied":
+		outcome = "This action was DENIED"
+	case "pending":
+		outcome = "This action is PENDING admin approval"
+	}
+	if mode == "" {
+		return outcome
+	}
+	return fmt.Sprintf("%s. Enforcement mode: %s", outcome, mode)
 }
 
 // customJSONFormat adds spaces after colons and commas to match Python's json.dumps format
@@ -1329,6 +1377,8 @@ func (h *VerificationHandler) writeVerificationResponse(c fiber.Ctx, event *doma
 		ID:              event.ID.String(),
 		TrustScore:      event.TrustScore,
 		EnforcementMode: enforcementMode,
+
+		AllowedWithWarning: event.AllowedWithWarning,
 	}
 
 	var expiresAt time.Time
@@ -1585,6 +1635,9 @@ type PendingVerificationResponse struct {
 	Status      string                 `json:"status"`
 	RequestedAt time.Time              `json:"requestedAt"`
 	ExpiresAt   time.Time              `json:"expiresAt"`
+
+	AllowedWithWarning bool                   `json:"allowedWithWarning"`
+	EnforcementMode    domain.EnforcementMode `json:"enforcementMode,omitempty"`
 }
 
 type PendingVerificationListResponse struct {
@@ -1775,6 +1828,9 @@ func (h *VerificationHandler) ListPendingVerifications(c fiber.Ctx) error {
 			Status:      displayStatus,
 			RequestedAt: event.CreatedAt,
 			ExpiresAt:   event.CreatedAt.Add(1 * time.Hour), // Default 1 hour expiry
+
+			AllowedWithWarning: event.AllowedWithWarning,
+			EnforcementMode:    event.EnforcementMode,
 		})
 	}
 

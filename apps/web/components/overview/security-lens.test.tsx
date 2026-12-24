@@ -67,3 +67,25 @@ describe("the security lens's policy tiles", () => {
     }
   });
 });
+
+describe("the security lens's verification stream", () => {
+  const event = { agentId: "agent-1", verificationType: "capability", trustScore: 0.8, startedAt: "2026-10-01T12:00:00Z", createdAt: "2026-10-01T12:00:00Z" };
+  const verification = { totalVerifications: 2, successCount: 2, allowedWithWarningCount: 1, failedCount: 0, pendingCount: 0, uniqueAgentsVerified: 2 };
+
+  it("tells an action allowed with a warning from a clean one, and names the mode of each", () => {
+    const events = [
+      { ...event, id: "1", agentName: "warned-agent", status: "success", allowedWithWarning: true, enforcementMode: "monitoring" },
+      { ...event, id: "2", agentName: "clean-agent", status: "success", allowedWithWarning: false, enforcementMode: "strict" },
+    ];
+    render(<SecurityLens stats={stats} verification={verification} lens={{ ...lens, events }} role="admin" />);
+
+    const row = (name: string) => screen.getByText(name).closest("li")?.textContent;
+    expect(row("warned-agent")).toContain("Allowed with a warning · Monitoring mode");
+    expect(row("warned-agent")).toContain("Warning");
+    expect(row("warned-agent")).not.toContain("Pass");
+    expect(row("clean-agent")).toContain("Strict mode");
+    expect(row("clean-agent")).toContain("Pass");
+    expect(row("clean-agent")).not.toContain("arning");
+    expect(screen.getByText("100% approved, 1 with a warning")).toBeTruthy();
+  });
+});

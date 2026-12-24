@@ -21,6 +21,8 @@ export interface StatsData {
 export interface VerificationStatistics {
   totalVerifications: number;
   successCount: number;
+  /** The successes that were let through with a violation. */
+  allowedWithWarningCount?: number;
   failedCount: number;
   pendingCount: number;
   uniqueAgentsVerified: number;
@@ -74,6 +76,8 @@ export interface VerificationEvent {
   agentName?: string;
   verificationType: string;
   status: string;
+  allowedWithWarning?: boolean;
+  enforcementMode?: string;
   trustScore: number;
   startedAt: string;
   createdAt: string;

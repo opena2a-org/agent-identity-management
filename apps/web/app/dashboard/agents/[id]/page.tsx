@@ -84,6 +84,7 @@ import {
   type ActionOutcome as ActionOutcomeState,
 } from "@/lib/action-outcome";
 import { recordPathRefusal, type RecordPathRefusal } from "@/lib/record-path-refusal";
+import { ALLOWED_WITH_WARNING, enforcementModeLabel, isAllowedWithWarning } from "@/lib/verification-outcome";
 import { AuthGuard } from "@/components/auth-guard";
 
 interface MCPServer {
@@ -1060,11 +1061,12 @@ export default function AgentDetailsPage({
                       type: 'verification',
                       timestamp: new Date(ev.startedAt),
                       title: `Verification: ${ev.verificationType?.replace(/_/g, ' ') || 'Check'}`,
-                      description: `Status: ${ev.status}`,
+                      description: [`Status: ${ev.status}`, enforcementModeLabel(ev.enforcementMode)].filter(Boolean).join(' • '),
                       icon: 'verification',
                       badge: {
-                        text: ev.status,
-                        variant: ev.status === 'passed' || ev.status === 'success' ? 'default' :
+                        text: isAllowedWithWarning(ev) ? ALLOWED_WITH_WARNING : ev.status,
+                        variant: isAllowedWithWarning(ev) ? 'secondary' :
+                                 ev.status === 'passed' || ev.status === 'success' ? 'default' :
                                  ev.status === 'failed' ? 'destructive' : 'secondary'
                       }
                     });
@@ -1087,7 +1089,7 @@ export default function AgentDetailsPage({
                       description += ` • Trust: ${trustScore}`;
                     }
                     if (wasApproved !== undefined) {
-                      description += wasApproved ? ' • Auto-approved' : ' • Denied';
+                      description += wasApproved ? ` • ${meta.allowedWithWarning ? ALLOWED_WITH_WARNING : 'Auto-approved'}` : ' • Denied';
                     }
 
                     timelineEvents.push({

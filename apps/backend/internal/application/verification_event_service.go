@@ -118,6 +118,13 @@ func (s *VerificationEventService) LogVerificationEvent(
 		Metadata:         metadata,
 		Source:           source,
 	}
+	// Read only from the server's own decision: metadata of a reported event
+	// carries what the agent or the caller sent.
+	if source == domain.VerificationEventSourceService {
+		event.AllowedWithWarning, _ = metadata["allowedWithWarning"].(bool)
+		mode, _ := metadata["enforcementMode"].(string)
+		event.EnforcementMode = domain.EnforcementMode(mode)
+	}
 
 	if err := s.eventRepo.Create(event); err != nil {
 		return nil, fmt.Errorf("failed to create verification event: %w", err)
@@ -199,6 +206,9 @@ func (s *VerificationEventService) CreateVerificationEvent(
 		Details:          req.Details,
 		Metadata:         req.Metadata,
 		Source:           source,
+
+		AllowedWithWarning: req.AllowedWithWarning,
+		EnforcementMode:    req.EnforcementMode,
 
 		// Store runtime configuration for drift tracking
 		CurrentMCPServers:   req.CurrentMCPServers,
@@ -354,6 +364,12 @@ type CreateVerificationEventRequest struct {
 	CompletedAt      *time.Time
 	Details          *string
 	Metadata         map[string]interface{}
+
+	// AllowedWithWarning: the action was let through with a violation.
+	// EnforcementMode: the mode the decision was made under; when it is empty
+	// the event is stored with the organization's current mode.
+	AllowedWithWarning bool
+	EnforcementMode    domain.EnforcementMode
 
 	// Configuration Drift Detection (WHO and WHAT)
 	CurrentMCPServers   []string // Runtime: MCP servers being communicated with
