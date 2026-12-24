@@ -428,8 +428,9 @@ function validateScanTextArgs(text: unknown, patterns: unknown): void {
  * `SCAN_WINDOW_LENGTH` characters, so no pattern runs on more than one window
  * at a time; `truncated` is true when the text is longer than that total.
  * The result's `scope` lists the ids of `patterns` under `set`.
- * Throws a TypeError naming the parameter when `text` is not a string or
- * `patterns` is not an array of entries whose `pattern` has an `exec` method.
+ * `scanText` throws a `TypeError` naming the parameter when `text` is not a
+ * string, when `patterns` is not an array, or when an entry of `patterns` has
+ * no `pattern` with an `exec` method.
  */
 export function scanText(
   text: string,
