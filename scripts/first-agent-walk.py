@@ -211,7 +211,7 @@ class Api:
     """The administrator's side of the dashboard: the calls its pages make."""
 
     def __init__(self, base):
-        self.base = base.rstrip("/") + "/api/v1"
+        self.base = base.rstrip("/")
         self.token = None
 
     def call(self, method, path, body=None, raw=False):
@@ -233,7 +233,7 @@ class Api:
         """Signs in as the dashboard's sign-in page does. A stack's first administrator
         has to choose a new password first, which is new_password; True when this
         sign-in did that."""
-        status, body = self.call("POST", "/auth/login/local", {"email": email, "password": password})
+        status, body = self.call("POST", "/api/v1/auth/login/local", {"email": email, "password": password})
         if status != 200 or not body or not body.get("accessToken"):
             raise WalkFailed(f"the stack's administrator could not sign in (HTTP {status})")
         self.token = body["accessToken"]
@@ -243,7 +243,7 @@ class Api:
             raise WalkFailed("the stack's administrator has to choose a new password at the first sign-in, and "
                              "AIM_WALK_ADMIN_NEW_PASSWORD gives none")
         self.token = None
-        status, body = self.call("POST", "/public/change-password",
+        status, body = self.call("POST", "/api/v1/public/change-password",
                                  {"email": email, "oldPassword": password, "newPassword": new_password})
         if status != 200:
             raise WalkFailed(f"the administrator's first password change answered HTTP {status}")
@@ -252,7 +252,7 @@ class Api:
         self.token = (body or {}).get("accessToken")
         if not self.token:
             time.sleep(1.1)
-            status, body = self.call("POST", "/auth/login/local", {"email": email, "password": new_password})
+            status, body = self.call("POST", "/api/v1/auth/login/local", {"email": email, "password": new_password})
             if status != 200 or not body or not body.get("accessToken"):
                 raise WalkFailed(f"the administrator could not sign in with the new password (HTTP {status})")
             self.token = body["accessToken"]
@@ -342,6 +342,9 @@ def _shell(command, env, cwd, on_line=None, timeout=600):
             if on_line:
                 on_line(line)
         code = proc.wait()
+    except BaseException:
+        proc.kill()
+        raise
     finally:
         timer.cancel()
     if code != 0:
@@ -428,6 +431,9 @@ def walk_on(url, email, password, new_password, acts, work, log):
                    BROWSER="true", NO_COLOR="1", PYTHONUNBUFFERED="1", VIRTUAL_ENV=str(venv))
 
         admin = Api(url)
+        # The agent the README registers: the name its secure("...") call gives.
+        named = [re.search(r"""\bsecure\(\s*["']([^"']+)["']""", a["text"]) for a in acts if a.get("shell") == "python"]
+        agent_name = next((m.group(1) for m in named if m), None)
         done, refused, agent_status = [], None, None
 
         def trip(act, code=None):
@@ -437,25 +443,25 @@ def walk_on(url, email, password, new_password, acts, work, log):
                              "http": 200, "note": "the dashboard has the stack's first administrator choose a new password at "
                              "the first sign-in; the Quick start does not name it, so it is not counted as a trip"})
             if act["step"] == "sdk-download":
-                status, archive = admin.call("GET", "/sdk/download?sdk=python", raw=True)
+                status, archive = admin.call("GET", "/api/v1/sdk/download?sdk=python", raw=True)
                 note = f"{len(archive or b'')} bytes; the walk signs in with the README's login command"
             elif act["step"] == "approve-device-code":
-                status, _ = admin.call("POST", "/oauth/device/approve", {"userCode": code})
+                status, _ = admin.call("POST", "/api/v1/oauth/device/approve", {"userCode": code})
                 note = "done while the login command waited"
             elif act["step"] == "verify-agent":
-                _, listed = admin.call("GET", "/agents?limit=100")
-                agent = next(iter((listed or {}).get("agents") or []), None)
+                _, listed = admin.call("GET", "/api/v1/agents?limit=100")
+                agent = next((a for a in (listed or {}).get("agents") or [] if a.get("name") == agent_name), None)
                 if agent is None:
-                    raise WalkFailed("no agent is registered when the README has it verified")
+                    raise WalkFailed(f"no agent named {agent_name} is registered when the README has it verified")
                 agent_status = agent.get("status")
                 if agent_status != "pending":
                     done.append({"line": act["line"], "step": act["step"], "http": None,
                                  "note": f"not needed on this run: the server registered the agent {agent_status}"})
                     return
-                status, _ = admin.call("POST", f"/agents/{agent['id']}/verify")
+                status, _ = admin.call("POST", f"/api/v1/agents/{agent['id']}/verify")
                 note = "the agent was pending"
             else:
-                status, _ = admin.call("PUT", "/admin/enforcement-settings", {"enforcementMode": "strict"})
+                status, _ = admin.call("PUT", "/api/v1/admin/enforcement-settings", {"enforcementMode": "strict"})
                 note = None
             if status not in (200, 204):
                 raise WalkFailed(f"{act['request']} answered HTTP {status}")
