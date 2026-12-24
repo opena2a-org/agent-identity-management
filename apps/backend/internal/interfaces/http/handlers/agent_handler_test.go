@@ -43,7 +43,7 @@ func TestAgentHandler_ListAgents_NoOrgContext(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -63,7 +63,7 @@ func TestAgentHandler_CreateAgent_NoOrgContext(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -82,7 +82,7 @@ func TestAgentHandler_CreateAgent_NoUserContext(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -101,7 +101,7 @@ func TestAgentHandler_CreateAgent_InvalidJSON(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -118,7 +118,7 @@ func TestAgentHandler_GetAgent_NoOrgContext(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/"+uuid.New().String(), nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -134,7 +134,7 @@ func TestAgentHandler_GetAgent_InvalidID(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/not-a-uuid", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -154,7 +154,7 @@ func TestAgentHandler_UpdateAgent_NoOrgContext(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -173,7 +173,7 @@ func TestAgentHandler_UpdateAgent_NoUserContext(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -193,7 +193,7 @@ func TestAgentHandler_UpdateAgent_InvalidID(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -212,7 +212,7 @@ func TestAgentHandler_UpdateAgent_InvalidJSON(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -229,7 +229,7 @@ func TestAgentHandler_DeleteAgent_NoOrgContext(t *testing.T) {
 	req := httptest.NewRequest("DELETE", "/agents/"+uuid.New().String(), nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -245,7 +245,7 @@ func TestAgentHandler_DeleteAgent_NoUserContext(t *testing.T) {
 	req := httptest.NewRequest("DELETE", "/agents/"+uuid.New().String(), nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -262,7 +262,7 @@ func TestAgentHandler_DeleteAgent_InvalidID(t *testing.T) {
 	req := httptest.NewRequest("DELETE", "/agents/not-a-uuid", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -279,7 +279,7 @@ func TestAgentHandler_GetAgentAlerts_NoOrgContext(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/"+uuid.New().String()+"/alerts", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -295,7 +295,7 @@ func TestAgentHandler_GetAgentAlerts_InvalidID(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/not-a-uuid/alerts", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -312,7 +312,7 @@ func TestAgentHandler_GetAgentMCPServers_NoOrgContext(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/"+uuid.New().String()+"/mcp-servers", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -328,7 +328,7 @@ func TestAgentHandler_GetAgentMCPServers_InvalidID(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/not-a-uuid/mcp-servers", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -345,7 +345,7 @@ func TestAgentHandler_GetAgentActivity_NoOrgContext(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/"+uuid.New().String()+"/activity", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -361,7 +361,7 @@ func TestAgentHandler_GetAgentActivity_InvalidID(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/not-a-uuid/activity", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -378,7 +378,7 @@ func TestAgentHandler_RotateCredentials_NoOrgContext(t *testing.T) {
 	req := httptest.NewRequest("POST", "/agents/"+uuid.New().String()+"/rotate-credentials", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -395,7 +395,7 @@ func TestAgentHandler_RotateCredentials_InvalidID(t *testing.T) {
 	req := httptest.NewRequest("POST", "/agents/not-a-uuid/rotate-credentials", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -415,7 +415,7 @@ func TestAgentHandler_SuspendAgent_NoOrgContext(t *testing.T) {
 	req := httptest.NewRequest("POST", "/agents/"+uuid.New().String()+"/suspend", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -432,7 +432,7 @@ func TestAgentHandler_SuspendAgent_InvalidID(t *testing.T) {
 	req := httptest.NewRequest("POST", "/agents/not-a-uuid/suspend", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -449,7 +449,7 @@ func TestAgentHandler_ReactivateAgent_NoOrgContext(t *testing.T) {
 	req := httptest.NewRequest("POST", "/agents/"+uuid.New().String()+"/reactivate", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -466,7 +466,7 @@ func TestAgentHandler_ReactivateAgent_InvalidID(t *testing.T) {
 	req := httptest.NewRequest("POST", "/agents/not-a-uuid/reactivate", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -485,7 +485,7 @@ func TestAgentHandler_VerifyAgent_NoOrgContext(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -502,7 +502,7 @@ func TestAgentHandler_VerifyAgent_InvalidID(t *testing.T) {
 	req := httptest.NewRequest("POST", "/agents/not-a-uuid/verify", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -521,7 +521,7 @@ func TestAgentHandler_VerifyCapability_InvalidAgentID(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -535,7 +535,7 @@ func TestAgentHandler_VerifyCapability_InvalidJSON(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -554,7 +554,7 @@ func TestAgentHandler_LogCapabilityResult_InvalidAgentID(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -569,7 +569,7 @@ func TestAgentHandler_LogCapabilityResult_InvalidAuditID(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -583,7 +583,7 @@ func TestAgentHandler_LogCapabilityResult_InvalidJSON(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -602,7 +602,7 @@ func TestAgentHandler_AddMCPServersToAgent_NoOrgContext(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -621,7 +621,7 @@ func TestAgentHandler_AddMCPServersToAgent_InvalidID(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -638,7 +638,7 @@ func TestAgentHandler_RemoveMCPServerFromAgent_NoOrgContext(t *testing.T) {
 	req := httptest.NewRequest("DELETE", "/agents/"+uuid.New().String()+"/mcp-servers/"+uuid.New().String(), nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -655,7 +655,7 @@ func TestAgentHandler_RemoveMCPServerFromAgent_InvalidAgentID(t *testing.T) {
 	req := httptest.NewRequest("DELETE", "/agents/not-a-uuid/mcp-servers/"+uuid.New().String(), nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -672,7 +672,7 @@ func TestAgentHandler_RemoveMCPServerFromAgent_InvalidServerID(t *testing.T) {
 	req := httptest.NewRequest("DELETE", "/agents/"+uuid.New().String()+"/mcp-servers/not-a-uuid", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -689,7 +689,7 @@ func TestAgentHandler_GetCredentials_NoOrgContext(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/"+uuid.New().String()+"/credentials", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -706,7 +706,7 @@ func TestAgentHandler_GetCredentials_InvalidID(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/not-a-uuid/credentials", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -723,7 +723,7 @@ func TestAgentHandler_GetAgentByIdentifier_NoOrgContext(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/by-identifier/my-agent", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -739,7 +739,7 @@ func TestAgentHandler_GetAgentByIdentifier_EmptyIdentifier(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/by-identifier/", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Route won't match without identifier
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
@@ -769,7 +769,7 @@ func TestAgentHandler_UpdateAgentTrustScore_NoOrgContext(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -789,7 +789,7 @@ func TestAgentHandler_UpdateAgentTrustScore_NoUserContext(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -809,7 +809,7 @@ func TestAgentHandler_UpdateAgentTrustScore_InvalidAgentID(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -828,7 +828,7 @@ func TestAgentHandler_UpdateAgentTrustScore_InvalidJSON(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -858,7 +858,7 @@ func TestAgentHandler_UpdateAgentTrustScore_InvalidScoreRange(t *testing.T) {
 
 			resp, err := app.Test(req)
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 		})
@@ -878,7 +878,7 @@ func TestAgentHandler_DetectAndMapMCPServers_NoOrgContext(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -896,7 +896,7 @@ func TestAgentHandler_DetectAndMapMCPServers_NoUserContext(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -914,7 +914,7 @@ func TestAgentHandler_DetectAndMapMCPServers_InvalidAgentID(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -934,7 +934,7 @@ func TestAgentHandler_UpdateAgentKeys_NoOrgContext(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -954,7 +954,7 @@ func TestAgentHandler_UpdateAgentKeys_NoUserContext(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -974,7 +974,7 @@ func TestAgentHandler_UpdateAgentKeys_InvalidAgentID(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -993,7 +993,7 @@ func TestAgentHandler_UpdateAgentKeys_InvalidJSON(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -1013,7 +1013,7 @@ func TestAgentHandler_UpdateAgentKeys_EmptyPublicKey(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -1035,7 +1035,7 @@ func TestGetAIMBaseURL_HTTP(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// The port the request named stays in the URL (#792).
 	assert.Equal(t, "http://localhost:8080", result)
@@ -1055,7 +1055,7 @@ func TestGetAIMBaseURL_HTTPS_Protocol(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, "https://api.example.com", result)
 }
@@ -1101,7 +1101,7 @@ func TestGetAIMBaseURL_DifferentHosts(t *testing.T) {
 
 			resp, err := app.Test(req)
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, tt.expected, result)
 		})

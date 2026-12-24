@@ -126,7 +126,7 @@ func TestAdminHandler_GetDashboardStats_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/admin/dashboard-stats", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -178,7 +178,7 @@ func TestAdminHandler_GetDashboardStats_AgentServiceError(t *testing.T) {
 	req := httptest.NewRequest("GET", "/admin/dashboard-stats", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -223,7 +223,7 @@ func TestAdminHandler_GetPendingUsers_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/admin/pending-users", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -267,7 +267,7 @@ func TestAdminHandler_GetPendingUsers_ServiceError(t *testing.T) {
 	req := httptest.NewRequest("GET", "/admin/pending-users", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -495,7 +495,7 @@ func TestAdminHandler_ListUsers_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/admin/users", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -517,7 +517,7 @@ func TestAdminHandler_ListUsers_NoOrgID(t *testing.T) {
 	req := httptest.NewRequest("GET", "/admin/users", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -553,7 +553,7 @@ func TestAdminHandler_ListUsers_AuthServiceError(t *testing.T) {
 	req := httptest.NewRequest("GET", "/admin/users", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -604,7 +604,7 @@ func TestAdminHandler_UpdateUserRole_Success(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -625,7 +625,7 @@ func TestAdminHandler_UpdateUserRole_InvalidID(t *testing.T) {
 	req := httptest.NewRequest("PUT", "/admin/users/invalid-uuid/role", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -650,7 +650,7 @@ func TestAdminHandler_UpdateUserRole_InvalidRoleValue(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -707,7 +707,7 @@ func TestAdminHandler_DeactivateUser_Success(t *testing.T) {
 	req := httptest.NewRequest("DELETE", "/admin/users/"+targetUserID.String()+"/deactivate", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -728,7 +728,7 @@ func TestAdminHandler_DeactivateUser_CannotDeactivateSelf(t *testing.T) {
 	req := httptest.NewRequest("DELETE", "/admin/users/"+adminID.String()+"/deactivate", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -783,7 +783,7 @@ func TestAdminHandler_ActivateUser_Success(t *testing.T) {
 	req := httptest.NewRequest("POST", "/admin/users/"+targetUserID.String()+"/activate", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -814,7 +814,7 @@ func TestAdminHandler_ActivateUser_NotFound(t *testing.T) {
 	req := httptest.NewRequest("POST", "/admin/users/"+targetUserID.String()+"/activate", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 }
@@ -847,7 +847,7 @@ func TestAdminHandler_ActivateUser_WrongOrg(t *testing.T) {
 	req := httptest.NewRequest("POST", "/admin/users/"+targetUserID.String()+"/activate", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 }
@@ -921,7 +921,7 @@ func TestAdminHandler_PermanentlyDeleteUser_Success(t *testing.T) {
 	req := httptest.NewRequest("DELETE", "/admin/users/"+targetUserID.String()+"/permanent", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -987,7 +987,7 @@ func TestAdminHandler_PermanentlyDeleteUser_AuditRowNamesTheUserByIDOnly(t *test
 	req := httptest.NewRequest("DELETE", "/admin/users/"+targetUserID.String()+"/permanent", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	require.Equal(t, fiber.StatusOK, resp.StatusCode)
 	require.True(t, deleted, "the handler must delete the user")
@@ -1042,7 +1042,7 @@ func TestAdminHandler_PermanentlyDeleteUser_CannotDeleteSelf(t *testing.T) {
 	req := httptest.NewRequest("DELETE", "/admin/users/"+adminID.String()+"/permanent", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -1091,7 +1091,7 @@ func TestAdminHandler_GetAuditLogs_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/admin/audit-logs", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -1127,7 +1127,7 @@ func TestAdminHandler_GetAuditLogs_ServiceError(t *testing.T) {
 	req := httptest.NewRequest("GET", "/admin/audit-logs", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -1166,7 +1166,7 @@ func TestAdminHandler_GetAuditLogs_WithFilters(t *testing.T) {
 	req := httptest.NewRequest("GET", "/admin/audit-logs?action=create&entity_type=agent&limit=50&offset=10", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -1222,7 +1222,7 @@ func TestAdminHandler_GetAlerts_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/admin/alerts", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -1258,7 +1258,7 @@ func TestAdminHandler_GetAlerts_ServiceError(t *testing.T) {
 	req := httptest.NewRequest("GET", "/admin/alerts", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -1306,7 +1306,7 @@ func TestAdminHandler_GetAlerts_WithFilters(t *testing.T) {
 	req := httptest.NewRequest("GET", "/admin/alerts?severity=critical&status=active&limit=50&offset=10", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -1340,7 +1340,7 @@ func TestAdminHandler_GetAuditLogByID_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/admin/audit-logs/"+logID.String(), nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -1368,7 +1368,7 @@ func TestAdminHandler_GetAuditLogByID_NotFound(t *testing.T) {
 	req := httptest.NewRequest("GET", "/admin/audit-logs/"+logID.String(), nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 }
@@ -1396,7 +1396,7 @@ func TestAdminHandler_GetAuditLogByID_ServiceError(t *testing.T) {
 	req := httptest.NewRequest("GET", "/admin/audit-logs/"+logID.String(), nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Behavior change (PR for defect #21): loader errors now collapse into
 	// 404 instead of 500 so the response shape cannot be used to
@@ -1432,7 +1432,7 @@ func TestAdminHandler_ExportAuditLogs_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/admin/audit-logs/export?format=json", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -1459,7 +1459,7 @@ func TestAdminHandler_ExportAuditLogs_ServiceError(t *testing.T) {
 	req := httptest.NewRequest("GET", "/admin/audit-logs/export", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -1494,7 +1494,7 @@ func TestAdminHandler_ResolveAlert_Success(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNoContent, resp.StatusCode)
 }
@@ -1524,7 +1524,7 @@ func TestAdminHandler_ResolveAlert_ServiceError(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -1560,7 +1560,7 @@ func TestAdminHandler_RejectUser_Success(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -1591,7 +1591,7 @@ func TestAdminHandler_RejectUser_ServiceError(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -1630,7 +1630,7 @@ func TestAdminHandler_RejectRegistrationRequest_Success(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -1664,7 +1664,7 @@ func TestAdminHandler_RejectRegistrationRequest_ServiceError(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -1701,7 +1701,7 @@ func TestAdminHandler_ApproveRegistrationRequest_Success(t *testing.T) {
 	req := httptest.NewRequest("POST", "/admin/registration-requests/"+requestID.String()+"/approve", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -1733,7 +1733,7 @@ func TestAdminHandler_ApproveRegistrationRequest_ServiceError(t *testing.T) {
 	req := httptest.NewRequest("POST", "/admin/registration-requests/"+requestID.String()+"/approve", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -1767,7 +1767,7 @@ func TestAdminHandler_ApproveUser_Success(t *testing.T) {
 	req := httptest.NewRequest("POST", "/admin/users/"+targetUserID.String()+"/approve", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -1796,7 +1796,7 @@ func TestAdminHandler_ApproveUser_ServiceError(t *testing.T) {
 	req := httptest.NewRequest("POST", "/admin/users/"+targetUserID.String()+"/approve", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -1821,7 +1821,7 @@ func TestAdminHandler_GetUnacknowledgedAlertCount_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/admin/alerts/unacknowledged-count", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -1852,7 +1852,7 @@ func TestAdminHandler_GetUnacknowledgedAlertCount_ServiceError(t *testing.T) {
 	req := httptest.NewRequest("GET", "/admin/alerts/unacknowledged-count", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -1879,7 +1879,7 @@ func TestAdminHandler_GetEnforcementSettings_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/admin/enforcement-settings", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -1904,7 +1904,7 @@ func TestAdminHandler_GetEnforcementSettings_ServiceError(t *testing.T) {
 	req := httptest.NewRequest("GET", "/admin/enforcement-settings", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -1943,7 +1943,7 @@ func TestAdminHandler_UpdateEnforcementSettings_Success(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -1972,7 +1972,7 @@ func TestAdminHandler_UpdateEnforcementSettings_ServiceError(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -2006,7 +2006,7 @@ func TestAdminHandler_BulkAcknowledgeAlerts_Success(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -2039,7 +2039,7 @@ func TestAdminHandler_BulkAcknowledgeAlerts_ServiceError(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -2072,7 +2072,7 @@ func TestAdminHandler_AcknowledgeAlert_Success(t *testing.T) {
 	req := httptest.NewRequest("POST", "/admin/alerts/"+alertID.String()+"/acknowledge", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNoContent, resp.StatusCode)
 }
@@ -2100,7 +2100,7 @@ func TestAdminHandler_AcknowledgeAlert_ServiceError(t *testing.T) {
 	req := httptest.NewRequest("POST", "/admin/alerts/"+alertID.String()+"/acknowledge", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -2139,7 +2139,7 @@ func TestAdminHandler_GetOrganizationSettings_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/admin/organization-settings", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -2171,7 +2171,7 @@ func TestAdminHandler_GetOrganizationSettings_ServiceError(t *testing.T) {
 	req := httptest.NewRequest("GET", "/admin/organization-settings", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }

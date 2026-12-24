@@ -55,7 +55,7 @@ func TestContextHelpersFailWith401FiberError(t *testing.T) {
 
 	resp, err := app.Test(httptest.NewRequest("GET", "/probe", nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	require.Len(t, errs, 4)
 	for i, err := range errs {

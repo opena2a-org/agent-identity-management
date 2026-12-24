@@ -65,10 +65,10 @@ func TestRefusals_CarryReasonCodeEqualToCode(t *testing.T) {
 
 	t.Run("delete refused because its audit record could not be written", func(t *testing.T) {
 		audited := 0
-		deleteApp, path := deleteAgentApp(t, recordRefusal, &audited)
+		deleteApp, path := deleteAgentApp(t, errRecordRefusal, &audited)
 		resp, err := deleteApp.Test(httptest.NewRequest("DELETE", path, nil))
 		require.NoError(t, err)
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		var body map[string]interface{}
 		require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
 		assert.Equal(t, fiber.StatusServiceUnavailable, resp.StatusCode)
@@ -79,7 +79,7 @@ func TestRefusals_CarryReasonCodeEqualToCode(t *testing.T) {
 		approveApp, path, _ := approveCapabilityRequestApp(t)
 		resp, err := approveApp.Test(httptest.NewRequest("POST", path, nil))
 		require.NoError(t, err)
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		var body map[string]interface{}
 		require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
 		assert.Equal(t, fiber.StatusServiceUnavailable, resp.StatusCode)
@@ -92,14 +92,14 @@ func TestRefusals_CarryReasonCodeEqualToCode(t *testing.T) {
 			"verify":     domain.AgentStatusPending,
 		}
 		for act, agentStatus := range acts {
-			status, _, body, _ := postRefusedLifecycleAct(t, agentStatus, act, recordRefusal)
+			status, _, body, _ := postRefusedLifecycleAct(t, agentStatus, act, errRecordRefusal)
 			assert.Equal(t, fiber.StatusServiceUnavailable, status, act)
 			assertReasonCode(t, body, "recordUnavailable")
 		}
 	})
 
 	t.Run("talks_to addition refused because its audit record could not be written", func(t *testing.T) {
-		status, _, body, _ := putRefusedTalksToAdd(t, talksToAddRecordRefusal)
+		status, _, body, _ := putRefusedTalksToAdd(t, errTalksToAddRecordRefusal)
 		assert.Equal(t, fiber.StatusServiceUnavailable, status)
 		assertReasonCode(t, body, "recordUnavailable")
 	})

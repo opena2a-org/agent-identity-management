@@ -54,7 +54,7 @@ func TestCapabilityHandler_GetAgentCapabilities_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/"+agentID.String()+"/capabilities", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -77,7 +77,7 @@ func TestCapabilityHandler_GetAgentCapabilities_InvalidID(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/invalid-uuid/capabilities", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -108,7 +108,7 @@ func TestCapabilityHandler_GetAgentCapabilities_ServiceError(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/"+agentID.String()+"/capabilities", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -149,7 +149,7 @@ func TestCapabilityHandler_RevokeCapability_Success(t *testing.T) {
 	req := httptest.NewRequest("DELETE", "/agents/"+agentID.String()+"/capabilities/"+capabilityID.String(), nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -171,7 +171,7 @@ func TestCapabilityHandler_RevokeCapability_InvalidCapabilityID_Integration(t *t
 	req := httptest.NewRequest("DELETE", "/agents/"+agentID.String()+"/capabilities/invalid-uuid", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -194,7 +194,7 @@ func TestCapabilityHandler_RevokeCapability_Unauthorized(t *testing.T) {
 	req := httptest.NewRequest("DELETE", "/agents/"+agentID.String()+"/capabilities/"+capabilityID.String(), nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -235,7 +235,7 @@ func TestCapabilityHandler_RevokeCapability_CrossOrgReturns404(t *testing.T) {
 	req := httptest.NewRequest("DELETE", "/agents/"+agentID.String()+"/capabilities/"+capabilityID.String(), nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 	body, _ := io.ReadAll(resp.Body)
@@ -274,7 +274,7 @@ func TestCapabilityHandler_RevokeCapability_ServiceError(t *testing.T) {
 	req := httptest.NewRequest("DELETE", "/agents/"+agentID.String()+"/capabilities/"+capabilityID.String(), nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -311,7 +311,7 @@ func TestCapabilityHandler_GetViolationsByAgent_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/"+agentID.String()+"/violations", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -335,7 +335,7 @@ func TestCapabilityHandler_GetViolationsByAgent_InvalidID(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/invalid-uuid/violations", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -366,7 +366,7 @@ func TestCapabilityHandler_GetViolationsByAgent_ServiceError(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/"+agentID.String()+"/violations", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -407,7 +407,7 @@ func TestCapabilityHandler_GetViolationsByAgent_CrossOrgReturns404(t *testing.T)
 	req := httptest.NewRequest("GET", "/agents/"+agentID.String()+"/violations", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 	body, _ := io.ReadAll(resp.Body)
@@ -447,7 +447,7 @@ func TestCapabilityHandler_GetAgentCapabilities_CrossOrgReturns404(t *testing.T)
 	req := httptest.NewRequest("GET", "/agents/"+agentID.String()+"/capabilities", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 	body, _ := io.ReadAll(resp.Body)
@@ -484,7 +484,7 @@ func TestCapabilityHandler_ListCapabilities_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/capabilities", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -498,7 +498,7 @@ func TestCapabilityHandler_ListCapabilities_NoOrgID(t *testing.T) {
 	req := httptest.NewRequest("GET", "/capabilities", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -515,7 +515,7 @@ func TestCapabilityHandler_ListCapabilities_InvalidOrgIDType_Integration(t *test
 	req := httptest.NewRequest("GET", "/capabilities", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -540,7 +540,7 @@ func TestCapabilityHandler_ListCapabilities_ServiceError(t *testing.T) {
 	req := httptest.NewRequest("GET", "/capabilities", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -589,7 +589,7 @@ func TestCapabilityHandler_GrantCapability_Success(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusCreated, resp.StatusCode)
 }
@@ -603,7 +603,7 @@ func TestCapabilityHandler_GrantCapability_InvalidAgentID_Integration(t *testing
 	req := httptest.NewRequest("POST", "/agents/invalid-uuid/capabilities", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -620,7 +620,7 @@ func TestCapabilityHandler_GrantCapability_InvalidBody(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -643,7 +643,7 @@ func TestCapabilityHandler_GrantCapability_NoUserID(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -666,7 +666,7 @@ func TestCapabilityHandler_GrantCapability_NoOrgID(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -702,7 +702,7 @@ func TestCapabilityHandler_GrantCapability_ValidationError(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -787,7 +787,7 @@ func TestCapabilityHandler_RegisterCapability_CrossOrg_Returns404(t *testing.T) 
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 
@@ -829,7 +829,7 @@ func TestCapabilityHandler_RegisterCapability_NoOrgID_Integration(t *testing.T) 
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -887,7 +887,7 @@ func TestCapabilityHandler_RegisterCapability_SameOrg_Monitoring_AutoGrants(t *t
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusCreated, resp.StatusCode)
 

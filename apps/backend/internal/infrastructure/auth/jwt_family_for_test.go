@@ -44,7 +44,7 @@ func TestFamily_RevokeFamilyForWritesTheKeyUnderTheSameRule(t *testing.T) {
 		_, err = svc.RevokeFamily(ctx, sc)
 		require.NoError(t, err)
 		svc.SetRevoker(NewTokenRevoker(byRow, false))
-		_, err = svc.RevokeFamilyFor(ctx, sc.FamilyID(), sc.ExpiresAt.Time.Sub(sc.IssuedAt.Time))
+		_, err = svc.RevokeFamilyFor(ctx, sc.FamilyID(), sc.ExpiresAt.Sub(sc.IssuedAt.Time))
 		require.NoError(t, err)
 		assert.Equal(t, byClaims.keys, byRow.keys)
 		svc.SetRevoker(NewTokenRevoker(store, false))

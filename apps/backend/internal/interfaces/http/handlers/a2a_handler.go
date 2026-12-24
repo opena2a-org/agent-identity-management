@@ -125,7 +125,7 @@ func (h *A2AHandler) RegisterAgentCard(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -139,7 +139,9 @@ func (h *A2AHandler) RegisterAgentCard(c fiber.Ctx) error {
 			"cardUrl": req.CardURL,
 			"skills":  resp.Skills,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.Status(fiber.StatusCreated).JSON(resp)
 }
@@ -201,7 +203,7 @@ func (h *A2AHandler) RefreshCardAttestation(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -214,7 +216,9 @@ func (h *A2AHandler) RefreshCardAttestation(c fiber.Ctx) error {
 			"agentId":            agentID,
 			"attestationExpires": card.AttestationExpiresAt,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		"cardId":             card.ID,
@@ -378,7 +382,7 @@ func (h *A2AHandler) ComputeA2ATrustScore(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -392,7 +396,9 @@ func (h *A2AHandler) ComputeA2ATrustScore(c fiber.Ctx) error {
 			"peerAverage":   score.PeerTrustAverage,
 			"uniquePeers":   score.UniquePeersCount,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(score)
 }
@@ -844,7 +850,7 @@ func (h *A2AHandler) RecordConsent(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -859,7 +865,9 @@ func (h *A2AHandler) RecordConsent(c fiber.Ctx) error {
 			"scope":            req.Scope,
 			"purpose":          req.Purpose,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.Status(fiber.StatusCreated).JSON(consent)
 }
@@ -976,7 +984,7 @@ func (h *A2AHandler) RevokeConsent(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -988,7 +996,9 @@ func (h *A2AHandler) RevokeConsent(c fiber.Ctx) error {
 		map[string]interface{}{
 			"reason": req.Reason,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		"consentId": consentID,

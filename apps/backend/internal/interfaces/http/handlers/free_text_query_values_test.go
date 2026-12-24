@@ -52,7 +52,7 @@ func getAsCaller(t *testing.T, path string, handler fiber.Handler, orgID uuid.UU
 
 	resp, err := app.Test(httptest.NewRequest("GET", target, nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	var body map[string]interface{}
@@ -82,7 +82,7 @@ func TestSearchSkills_QThatIsNotUTF8TextIsABadRequest(t *testing.T) {
 		t.Run("q is "+tc.name, func(t *testing.T) {
 			db, mock, err := sqlmock.New()
 			require.NoError(t, err)
-			defer db.Close()
+			defer func() { _ = db.Close() }()
 
 			status, body := getAsCaller(t, "/a2a/skills/search", skillSearchHandler(db), uuid.New(),
 				"/a2a/skills/search?q="+tc.value)
@@ -105,7 +105,7 @@ func TestSearchSkills_QThatIsTextReachesTheSearchStatement(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			db, mock, err := sqlmock.New()
 			require.NoError(t, err)
-			defer db.Close()
+			defer func() { _ = db.Close() }()
 			mock.ExpectQuery(regexp.QuoteMeta("WHERE name ILIKE $1 OR description ILIKE $1 OR skill_id ILIKE $1")).
 				WithArgs(tc.pattern, 20).
 				WillReturnRows(sqlmock.NewRows([]string{"id"}))
@@ -222,7 +222,7 @@ func TestListPendingVerifications_ValueThatIsNotUTF8TextIsABadRequest(t *testing
 			t.Run(param+" is "+tc.name, func(t *testing.T) {
 				db, mock, err := sqlmock.New()
 				require.NoError(t, err)
-				defer db.Close()
+				defer func() { _ = db.Close() }()
 
 				status, body := getAsCaller(t, "/admin/verifications/pending", pendingVerificationsHandler(db), uuid.New(),
 					"/admin/verifications/pending?"+param+"="+tc.value)
@@ -236,7 +236,7 @@ func TestListPendingVerifications_ValueThatIsNotUTF8TextIsABadRequest(t *testing
 	t.Run("status is named before search", func(t *testing.T) {
 		db, mock, err := sqlmock.New()
 		require.NoError(t, err)
-		defer db.Close()
+		defer func() { _ = db.Close() }()
 
 		status, body := getAsCaller(t, "/admin/verifications/pending", pendingVerificationsHandler(db), uuid.New(),
 			"/admin/verifications/pending?search=%00&status=%ff")
@@ -252,7 +252,7 @@ func TestListPendingVerifications_ValueThatIsNotUTF8TextIsABadRequest(t *testing
 func TestListPendingVerifications_TextValuesReachTheSearchStatements(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	orgID := uuid.New()
 	filter := "WHERE organization_id = $1 AND status = 'success' AND " +
 		"((LOWER(metadata ->> 'risk_level') = $2) OR (LOWER(metadata -> 'context' ->> 'risk_level') = $2)) AND " +

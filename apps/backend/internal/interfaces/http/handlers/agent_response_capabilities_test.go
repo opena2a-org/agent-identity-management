@@ -35,7 +35,7 @@ func getAgentResponse(t *testing.T, agent *domain.Agent, capabilities *MockCapab
 
 	resp, err := app.Test(httptest.NewRequest("GET", "/agents/"+agent.ID.String(), nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var body map[string]any
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
 	return resp.StatusCode, body
@@ -211,7 +211,7 @@ func TestGetAgentByIdentifierFailsWhenGrantsCannotBeRead(t *testing.T) {
 		require.NoError(t, err)
 		var body map[string]any
 		require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
-		resp.Body.Close()
+		_ = resp.Body.Close()
 
 		assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode, identifier)
 		assert.Equal(t, map[string]any{"error": ServerErrorMessage}, body, identifier)

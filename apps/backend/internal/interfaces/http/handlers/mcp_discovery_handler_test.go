@@ -32,7 +32,7 @@ func TestMCPDiscoveryHandler_GetDiscoveredMCPs_NoOrgContext(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -51,7 +51,7 @@ func TestMCPDiscoveryHandler_IgnoreDiscoveredMCP_Success(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }

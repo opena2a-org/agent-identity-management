@@ -173,7 +173,7 @@ func (h *APIKeyHandler) CreateAPIKey(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -186,7 +186,9 @@ func (h *APIKeyHandler) CreateAPIKey(c fiber.Ctx) error {
 			"keyName": req.Name,
 			"agentId": agentID.String(),
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{
 		"id":        apiKey.ID,
@@ -255,7 +257,7 @@ func (h *APIKeyHandler) DisableAPIKey(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -265,7 +267,9 @@ func (h *APIKeyHandler) DisableAPIKey(c fiber.Ctx) error {
 		c.IP(),
 		c.Get("User-Agent"),
 		nil,
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.JSON(fiber.Map{
 		"message": "API key disabled successfully",
@@ -328,7 +332,7 @@ func (h *APIKeyHandler) DeleteAPIKey(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -338,7 +342,9 @@ func (h *APIKeyHandler) DeleteAPIKey(c fiber.Ctx) error {
 		c.IP(),
 		c.Get("User-Agent"),
 		nil,
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.SendStatus(fiber.StatusNoContent)
 }

@@ -1,7 +1,6 @@
 package auth
 
 import (
-	"os"
 	"testing"
 	"time"
 
@@ -11,48 +10,20 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func setupJWTTest(t *testing.T) func() {
-	originalSecret := os.Getenv("JWT_SECRET")
-	originalAccessTTL := os.Getenv("JWT_ACCESS_TTL")
-	originalRefreshTTL := os.Getenv("JWT_REFRESH_TTL")
-
-	os.Setenv("JWT_SECRET", "test-secret-key-for-unit-tests-32")
-
-	return func() {
-		if originalSecret != "" {
-			os.Setenv("JWT_SECRET", originalSecret)
-		} else {
-			os.Unsetenv("JWT_SECRET")
-		}
-		if originalAccessTTL != "" {
-			os.Setenv("JWT_ACCESS_TTL", originalAccessTTL)
-		} else {
-			os.Unsetenv("JWT_ACCESS_TTL")
-		}
-		if originalRefreshTTL != "" {
-			os.Setenv("JWT_REFRESH_TTL", originalRefreshTTL)
-		} else {
-			os.Unsetenv("JWT_REFRESH_TTL")
-		}
-	}
+func setupJWTTest(t *testing.T) {
+	t.Helper()
+	t.Setenv("JWT_SECRET", "test-secret-key-for-unit-tests-32")
 }
 
 func TestNewJWTService(t *testing.T) {
-	cleanup := setupJWTTest(t)
-	defer cleanup()
+	setupJWTTest(t)
 
 	service := NewJWTService()
 	assert.NotNil(t, service)
 }
 
 func TestNewJWTService_MissingSecret(t *testing.T) {
-	originalSecret := os.Getenv("JWT_SECRET")
-	os.Unsetenv("JWT_SECRET")
-	defer func() {
-		if originalSecret != "" {
-			os.Setenv("JWT_SECRET", originalSecret)
-		}
-	}()
+	t.Setenv("JWT_SECRET", "") // read the same as unset
 
 	assert.Panics(t, func() {
 		NewJWTService()
@@ -60,15 +31,7 @@ func TestNewJWTService_MissingSecret(t *testing.T) {
 }
 
 func TestNewJWTService_ShortSecret(t *testing.T) {
-	originalSecret := os.Getenv("JWT_SECRET")
-	os.Setenv("JWT_SECRET", "short")
-	defer func() {
-		if originalSecret != "" {
-			os.Setenv("JWT_SECRET", originalSecret)
-		} else {
-			os.Unsetenv("JWT_SECRET")
-		}
-	}()
+	t.Setenv("JWT_SECRET", "short")
 
 	assert.Panics(t, func() {
 		NewJWTService()
@@ -76,8 +39,7 @@ func TestNewJWTService_ShortSecret(t *testing.T) {
 }
 
 func TestJWTService_GenerateAccessToken(t *testing.T) {
-	cleanup := setupJWTTest(t)
-	defer cleanup()
+	setupJWTTest(t)
 
 	service := NewJWTService()
 	userID := uuid.New().String()
@@ -98,8 +60,7 @@ func TestJWTService_GenerateAccessToken(t *testing.T) {
 }
 
 func TestJWTService_GenerateRefreshToken(t *testing.T) {
-	cleanup := setupJWTTest(t)
-	defer cleanup()
+	setupJWTTest(t)
 
 	service := NewJWTService()
 	userID := uuid.New().String()
@@ -117,8 +78,7 @@ func TestJWTService_GenerateRefreshToken(t *testing.T) {
 }
 
 func TestJWTService_GenerateTokenPair(t *testing.T) {
-	cleanup := setupJWTTest(t)
-	defer cleanup()
+	setupJWTTest(t)
 
 	service := NewJWTService()
 	userID := uuid.New().String()
@@ -141,8 +101,7 @@ func TestJWTService_GenerateTokenPair(t *testing.T) {
 }
 
 func TestJWTService_GenerateSDKRefreshToken(t *testing.T) {
-	cleanup := setupJWTTest(t)
-	defer cleanup()
+	setupJWTTest(t)
 
 	service := NewJWTService()
 	userID := uuid.New().String()
@@ -163,8 +122,7 @@ func TestJWTService_GenerateSDKRefreshToken(t *testing.T) {
 }
 
 func TestJWTService_ValidateToken_Invalid(t *testing.T) {
-	cleanup := setupJWTTest(t)
-	defer cleanup()
+	setupJWTTest(t)
 
 	service := NewJWTService()
 
@@ -182,8 +140,7 @@ func TestJWTService_ValidateToken_Invalid(t *testing.T) {
 }
 
 func TestJWTService_ValidateToken_WrongSecret(t *testing.T) {
-	cleanup := setupJWTTest(t)
-	defer cleanup()
+	setupJWTTest(t)
 
 	// Create a token with different secret
 	claims := JWTClaims{
@@ -205,8 +162,7 @@ func TestJWTService_ValidateToken_WrongSecret(t *testing.T) {
 }
 
 func TestJWTService_ValidateToken_Expired(t *testing.T) {
-	cleanup := setupJWTTest(t)
-	defer cleanup()
+	setupJWTTest(t)
 
 	// Create an expired token
 	claims := JWTClaims{
@@ -228,8 +184,7 @@ func TestJWTService_ValidateToken_Expired(t *testing.T) {
 }
 
 func TestJWTService_RefreshTokenPair(t *testing.T) {
-	cleanup := setupJWTTest(t)
-	defer cleanup()
+	setupJWTTest(t)
 
 	service := NewJWTService()
 	userID := uuid.New().String()
@@ -257,8 +212,7 @@ func TestJWTService_RefreshTokenPair(t *testing.T) {
 }
 
 func TestJWTService_RefreshTokenPair_RejectsAccessToken(t *testing.T) {
-	cleanup := setupJWTTest(t)
-	defer cleanup()
+	setupJWTTest(t)
 
 	service := NewJWTService()
 	userID := uuid.New().String()
@@ -274,8 +228,7 @@ func TestJWTService_RefreshTokenPair_RejectsAccessToken(t *testing.T) {
 }
 
 func TestJWTService_TokenTypesAreSet(t *testing.T) {
-	cleanup := setupJWTTest(t)
-	defer cleanup()
+	setupJWTTest(t)
 
 	service := NewJWTService()
 	userID := uuid.New().String()
@@ -300,8 +253,7 @@ func TestJWTService_TokenTypesAreSet(t *testing.T) {
 }
 
 func TestJWTService_RefreshTokenPair_SDKToken(t *testing.T) {
-	cleanup := setupJWTTest(t)
-	defer cleanup()
+	setupJWTTest(t)
 
 	service := NewJWTService()
 	userID := uuid.New().String()
@@ -328,8 +280,7 @@ func TestJWTService_RefreshTokenPair_SDKToken(t *testing.T) {
 // After 2026-09-15 the 90-day SDK tokens issued before 2026-06-19 have aged out,
 // so an empty-typ token must now be rejected just like any unknown type.
 func TestJWTService_RefreshTokenPair_RejectsLegacyEmptyTypToken(t *testing.T) {
-	cleanup := setupJWTTest(t)
-	defer cleanup()
+	setupJWTTest(t)
 
 	service := NewJWTService()
 	userID := uuid.New().String()
@@ -359,8 +310,7 @@ func TestJWTService_RefreshTokenPair_RejectsLegacyEmptyTypToken(t *testing.T) {
 }
 
 func TestJWTService_GetTokenID(t *testing.T) {
-	cleanup := setupJWTTest(t)
-	defer cleanup()
+	setupJWTTest(t)
 
 	service := NewJWTService()
 	userID := uuid.New().String()
@@ -379,8 +329,7 @@ func TestJWTService_GetTokenID(t *testing.T) {
 }
 
 func TestJWTService_GetTokenID_InvalidToken(t *testing.T) {
-	cleanup := setupJWTTest(t)
-	defer cleanup()
+	setupJWTTest(t)
 
 	service := NewJWTService()
 
@@ -390,8 +339,7 @@ func TestJWTService_GetTokenID_InvalidToken(t *testing.T) {
 
 func TestGetEnv(t *testing.T) {
 	// Test with existing env var
-	os.Setenv("TEST_VAR", "test_value")
-	defer os.Unsetenv("TEST_VAR")
+	t.Setenv("TEST_VAR", "test_value")
 
 	value := getEnv("TEST_VAR", "fallback")
 	assert.Equal(t, "test_value", value)
@@ -402,31 +350,9 @@ func TestGetEnv(t *testing.T) {
 }
 
 func TestJWTService_CustomExpiry(t *testing.T) {
-	originalSecret := os.Getenv("JWT_SECRET")
-	originalAccessTTL := os.Getenv("JWT_ACCESS_TTL")
-	originalRefreshTTL := os.Getenv("JWT_REFRESH_TTL")
-
-	os.Setenv("JWT_SECRET", "test-secret-key-for-unit-tests-32")
-	os.Setenv("JWT_ACCESS_TTL", "30m")
-	os.Setenv("JWT_REFRESH_TTL", "24h")
-
-	defer func() {
-		if originalSecret != "" {
-			os.Setenv("JWT_SECRET", originalSecret)
-		} else {
-			os.Unsetenv("JWT_SECRET")
-		}
-		if originalAccessTTL != "" {
-			os.Setenv("JWT_ACCESS_TTL", originalAccessTTL)
-		} else {
-			os.Unsetenv("JWT_ACCESS_TTL")
-		}
-		if originalRefreshTTL != "" {
-			os.Setenv("JWT_REFRESH_TTL", originalRefreshTTL)
-		} else {
-			os.Unsetenv("JWT_REFRESH_TTL")
-		}
-	}()
+	t.Setenv("JWT_SECRET", "test-secret-key-for-unit-tests-32")
+	t.Setenv("JWT_ACCESS_TTL", "30m")
+	t.Setenv("JWT_REFRESH_TTL", "24h")
 
 	service := NewJWTService()
 	userID := uuid.New().String()

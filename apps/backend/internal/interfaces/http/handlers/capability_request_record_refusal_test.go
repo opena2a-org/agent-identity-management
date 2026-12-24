@@ -28,7 +28,7 @@ func approveCapabilityRequestApp(t *testing.T) (*fiber.App, string, sqlmock.Sqlm
 
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { _ = db.Close() })
 	mock.ExpectQuery(`FROM audit_records`).
 		WillReturnError(errors.New(`pq: canceling statement due to lock timeout on "record_chains"`))
 	recorder, err := transition.NewRecorder(transition.Config{
@@ -72,7 +72,7 @@ func TestApproveCapabilityRequestRefusedByTheRecordPathAnswers503WithReasonAndRe
 
 	resp, err := app.Test(httptest.NewRequest("POST", path, nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var body map[string]interface{}
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
 

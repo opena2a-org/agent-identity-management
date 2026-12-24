@@ -91,7 +91,7 @@ func TestMCPHandler_ListMCPServers_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/mcp-servers", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -132,7 +132,7 @@ func TestMCPHandler_ListMCPServers_ServiceError(t *testing.T) {
 	req := httptest.NewRequest("GET", "/mcp-servers", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -197,7 +197,7 @@ func TestMCPHandler_ListMCPServers_BulkPrefetch(t *testing.T) {
 	req := httptest.NewRequest("GET", "/mcp-servers", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -260,7 +260,7 @@ func TestMCPHandler_ListMCPServers_BulkDegradesOnError(t *testing.T) {
 	req := httptest.NewRequest("GET", "/mcp-servers", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -319,7 +319,7 @@ func TestMCPHandler_GetMCPServer_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/mcp-servers/"+serverID.String(), nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -345,7 +345,7 @@ func TestMCPHandler_GetMCPServer_InvalidID_Integration(t *testing.T) {
 	req := httptest.NewRequest("GET", "/mcp-servers/invalid-uuid", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -371,7 +371,7 @@ func TestMCPHandler_GetMCPServer_NotFound(t *testing.T) {
 	req := httptest.NewRequest("GET", "/mcp-servers/"+serverID.String(), nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 }
@@ -404,7 +404,7 @@ func TestMCPHandler_GetMCPServer_OtherOrganizationNotFound(t *testing.T) {
 	req := httptest.NewRequest("GET", "/mcp-servers/"+serverID.String(), nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 }
@@ -439,7 +439,7 @@ func TestMCPHandler_GetMCPServerByName_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/mcp-servers/by-name?name=TestServer", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -466,7 +466,7 @@ func TestMCPHandler_GetMCPServerByName_MissingName_Integration(t *testing.T) {
 	req := httptest.NewRequest("GET", "/mcp-servers/by-name", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -491,7 +491,7 @@ func TestMCPHandler_GetMCPServerByName_NotFound(t *testing.T) {
 	req := httptest.NewRequest("GET", "/mcp-servers/by-name?name=NonExistent", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 }
@@ -535,7 +535,7 @@ func TestMCPHandler_GetMCPServerCapabilities_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/mcp-servers/"+serverID.String()+"/capabilities", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -560,7 +560,7 @@ func TestMCPHandler_GetMCPServerCapabilities_InvalidID_Integration(t *testing.T)
 	req := httptest.NewRequest("GET", "/mcp-servers/invalid-uuid/capabilities", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -606,7 +606,7 @@ func TestMCPHandler_GetMCPServerAgents_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/mcp-servers/"+serverID.String()+"/agents", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -631,7 +631,7 @@ func TestMCPHandler_GetMCPServerAgents_InvalidID_Integration(t *testing.T) {
 	req := httptest.NewRequest("GET", "/mcp-servers/invalid-uuid/agents", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -668,7 +668,7 @@ func TestMCPHandler_GetConnectedAgents_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/mcp-servers/"+serverID.String()+"/connected-agents", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -690,7 +690,7 @@ func TestMCPHandler_GetConnectedAgents_InvalidID_Integration(t *testing.T) {
 	req := httptest.NewRequest("GET", "/mcp-servers/invalid-uuid/connected-agents", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }

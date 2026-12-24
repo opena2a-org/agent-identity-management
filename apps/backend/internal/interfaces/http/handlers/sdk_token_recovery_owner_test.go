@@ -58,7 +58,7 @@ func (f *recoveryOwnerFixture) recover(t *testing.T) (int, string) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := f.app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	buf := make([]byte, 4096)
 	n, _ := resp.Body.Read(buf)
 	return resp.StatusCode, string(buf[:n])

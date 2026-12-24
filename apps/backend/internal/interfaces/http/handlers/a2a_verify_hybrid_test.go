@@ -43,10 +43,10 @@ func postSignedA2AVerify(t *testing.T, pub ed25519.PublicKey, priv ed25519.Priva
 	agentID := uuid.New()
 	nonceDB, nonceMock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer nonceDB.Close()
+	defer func() { _ = nonceDB.Close() }()
 	agentDB, agentMock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer agentDB.Close()
+	defer func() { _ = agentDB.Close() }()
 
 	now := time.Now().UTC()
 	agentMock.ExpectQuery(`FROM agents\s+WHERE id = \$1`).WithArgs(agentID).WillReturnRows(
@@ -90,7 +90,7 @@ func postSignedA2AVerify(t *testing.T, pub ed25519.PublicKey, priv ed25519.Priva
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	got, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	assert.NoError(t, agentMock.ExpectationsWereMet())

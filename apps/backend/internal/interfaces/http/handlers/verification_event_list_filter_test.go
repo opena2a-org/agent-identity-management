@@ -58,7 +58,7 @@ func listEventsResponse(t *testing.T, orgID, agentID uuid.UUID, events *listEven
 
 	resp, err := app.Test(httptest.NewRequest("GET", target, nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	var body map[string]any

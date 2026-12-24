@@ -141,7 +141,7 @@ func postRefreshRaw(t *testing.T, app *fiber.App, refreshToken string) (string, 
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(resp.Body)
 	return string(body), resp.StatusCode
 }

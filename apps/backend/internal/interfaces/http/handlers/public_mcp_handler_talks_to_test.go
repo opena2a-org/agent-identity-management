@@ -67,7 +67,7 @@ func verifyMCPActionAs(t *testing.T, talksTo []string, serverName string) (int, 
 
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { _ = db.Close() })
 
 	now := time.Now()
 	mock.ExpectQuery("FROM mcp_servers").
@@ -105,7 +105,7 @@ func verifyMCPActionAs(t *testing.T, talksTo []string, serverName string) (int, 
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var out map[string]interface{}
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&out))

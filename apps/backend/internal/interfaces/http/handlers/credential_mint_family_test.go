@@ -70,7 +70,9 @@ func (f *mintFixture) acting(family string, next fiber.Handler) fiber.Handler {
 }
 
 func (f *mintFixture) revokeFamily() {
-	f.store.Set(context.Background(), "revoked:fam:"+f.family, "1", time.Hour)
+	if err := f.store.Set(context.Background(), "revoked:fam:"+f.family, "1", time.Hour); err != nil {
+		panic(err)
+	}
 }
 
 func (f *mintFixture) familyWrites() int { return familyKeyWrites(f.store) }
@@ -88,7 +90,7 @@ func doRequest(t *testing.T, app *fiber.App, method, path, body string) (int, st
 	req.Header.Set("User-Agent", "mint-cell/1")
 	resp, err := app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, string(raw)
 }

@@ -105,7 +105,7 @@ func (h *TrustScoreHandler) CalculateTrustScore(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	h.getAuditService().LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -119,7 +119,9 @@ func (h *TrustScoreHandler) CalculateTrustScore(c fiber.Ctx) error {
 			"trustScore": score.Score,
 			"factors":    score.Factors,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	resp := fiber.Map{
 		"agentId":      agentID,
@@ -362,7 +364,7 @@ func (h *TrustScoreHandler) SubmitUserFeedback(c fiber.Ctx) error {
 		})
 	}
 
-	h.getAuditService().LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -375,7 +377,9 @@ func (h *TrustScoreHandler) SubmitUserFeedback(c fiber.Ctx) error {
 			"agentName": agent.Name,
 			"rating":    body.Rating,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{
 		"id":        feedback.ID,
@@ -540,9 +544,13 @@ func (h *TrustScoreHandler) SubmitIsolationAttestation(c fiber.Ctx) error {
 		"selfReported": true,
 	}
 	if userID, ok := c.Locals("user_id").(uuid.UUID); ok {
-		h.getAuditService().LogAction(c.Context(), orgID, userID, domain.AuditActionAttest, "isolation_attestation", agentID, c.IP(), c.Get("User-Agent"), metadata)
+		if err := h.getAuditService().LogAction(c.Context(), orgID, userID, domain.AuditActionAttest, "isolation_attestation", agentID, c.IP(), c.Get("User-Agent"), metadata); err != nil {
+			logAuditFailure(c, err)
+		}
 	} else {
-		h.getAuditService().LogAgentAction(c.Context(), orgID, agentID, domain.AuditActionAttest, "isolation_attestation", agentID, c.IP(), c.Get("User-Agent"), metadata)
+		if err := h.getAuditService().LogAgentAction(c.Context(), orgID, agentID, domain.AuditActionAttest, "isolation_attestation", agentID, c.IP(), c.Get("User-Agent"), metadata); err != nil {
+			logAuditFailure(c, err)
+		}
 	}
 
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{

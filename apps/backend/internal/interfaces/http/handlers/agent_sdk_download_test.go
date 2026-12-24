@@ -66,7 +66,7 @@ func agentSDKDownloadAt(t *testing.T, host, query string) (int, http.Header, []b
 	}
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	return resp.StatusCode, resp.Header, body

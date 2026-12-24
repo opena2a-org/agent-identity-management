@@ -15,8 +15,7 @@ import (
 // new access token AND the rotated refresh token carry — even when the old SDK
 // refresh token embeds something else.
 func TestRefreshTokenPair_MintsFromSuppliedPrincipal(t *testing.T) {
-	cleanup := setupJWTTest(t)
-	defer cleanup()
+	setupJWTTest(t)
 	svc := NewJWTService()
 
 	sdkRefresh, err := svc.GenerateSDKRefreshToken("user-1", "org-1", "sdk@example.com", "admin")
@@ -42,8 +41,7 @@ func TestRefreshTokenPair_MintsFromSuppliedPrincipal(t *testing.T) {
 // The login-issuer variant: the role survives a refresh because the caller
 // re-supplies it, not because the refresh token carried it.
 func TestRefreshTokenPairPreservesUserRoleAndEmail(t *testing.T) {
-	cleanup := setupJWTTest(t)
-	defer cleanup()
+	setupJWTTest(t)
 	svc := NewJWTService()
 
 	_, refresh, err := svc.GenerateTokenPair("user-1", "org-1", "person@example.com", "admin")
@@ -70,8 +68,7 @@ func TestRefreshTokenPairPreservesUserRoleAndEmail(t *testing.T) {
 // Embedding a role here would move authorization into a 7-day credential that
 // nothing revokes on demotion.
 func TestGenerateTokenPair_RefreshTokenCarriesNoAuthorization(t *testing.T) {
-	cleanup := setupJWTTest(t)
-	defer cleanup()
+	setupJWTTest(t)
 	svc := NewJWTService()
 
 	_, refresh, err := svc.GenerateTokenPair("user-1", "org-1", "person@example.com", "admin")

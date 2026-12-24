@@ -82,7 +82,7 @@ func TestLastLoginAt_SignInAnswersInUTCLikeAuthMe(t *testing.T) {
 			req.Header.Set("Content-Type", "application/json")
 			resp, err := app.Test(req, fiber.TestConfig{Timeout: 30 * time.Second, FailOnTimeout: true})
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			raw, _ := io.ReadAll(resp.Body)
 			require.Equal(t, fiber.StatusOK, resp.StatusCode, "the sign-in succeeds: %s", string(raw))
 
@@ -95,7 +95,7 @@ func TestLastLoginAt_SignInAnswersInUTCLikeAuthMe(t *testing.T) {
 			meReq := httptest.NewRequest("GET", "/api/v1/auth/me", nil)
 			meResp, err := app.Test(meReq, fiber.TestConfig{Timeout: 30 * time.Second, FailOnTimeout: true})
 			require.NoError(t, err)
-			defer meResp.Body.Close()
+			defer func() { _ = meResp.Body.Close() }()
 			meRaw, _ := io.ReadAll(meResp.Body)
 			require.Equal(t, fiber.StatusOK, meResp.StatusCode, "/api/v1/auth/me answers: %s", string(meRaw))
 
@@ -140,7 +140,7 @@ func TestLastLoginAt_AdminUserListAnswersInUTC(t *testing.T) {
 
 	resp, err := app.Test(httptest.NewRequest("GET", "/api/v1/admin/users", nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(resp.Body)
 	require.Equal(t, fiber.StatusOK, resp.StatusCode, "the list answers: %s", string(raw))
 
@@ -194,7 +194,7 @@ func TestLastLoginAt_PendingUserListAnswersInUTC(t *testing.T) {
 
 	resp, err := app.Test(httptest.NewRequest("GET", "/api/v1/admin/users/pending", nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(resp.Body)
 	require.Equal(t, fiber.StatusOK, resp.StatusCode, "the pending list answers: %s", string(raw))
 
@@ -247,7 +247,7 @@ func TestLastLoginAt_ApprovedRegistrationAnswersInUTC(t *testing.T) {
 
 	resp, err := app.Test(httptest.NewRequest("POST", "/api/v1/admin/registration-requests/"+requestID.String()+"/approve", nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(resp.Body)
 	require.Equal(t, fiber.StatusOK, resp.StatusCode, "the approval answers: %s", string(raw))
 

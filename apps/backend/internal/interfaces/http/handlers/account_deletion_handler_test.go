@@ -101,7 +101,7 @@ func (f *accountDeletionFixture) call(t *testing.T, method, path, bearer string,
 	req.Header.Set("Authorization", "Bearer "+bearer)
 	resp, err := f.app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	out := map[string]any{}
 	_ = json.NewDecoder(resp.Body).Decode(&out)
 	return resp.StatusCode, out

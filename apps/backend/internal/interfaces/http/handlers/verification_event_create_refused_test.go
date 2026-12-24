@@ -132,7 +132,7 @@ func postCreateEvent(t *testing.T, app *fiber.App, body string) createEventResul
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	out := map[string]interface{}{}

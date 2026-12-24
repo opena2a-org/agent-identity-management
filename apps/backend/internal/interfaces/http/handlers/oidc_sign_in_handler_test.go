@@ -264,7 +264,7 @@ func (f *oidcHandlerFixture) do(t *testing.T, method, path string, body interfac
 	// default second on a loaded machine.
 	resp, err := f.app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second, FailOnTimeout: true})
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	var answer map[string]interface{}

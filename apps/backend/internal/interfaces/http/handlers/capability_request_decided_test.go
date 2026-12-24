@@ -68,7 +68,7 @@ func postDecision(t *testing.T, app *fiber.App, path string) (int, map[string]in
 	t.Helper()
 	resp, err := app.Test(httptest.NewRequest("POST", path, nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var body map[string]interface{}
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
 	return resp.StatusCode, body

@@ -88,7 +88,7 @@ func TestAuthorizeHandler_CrossOrgReturns404(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode,
 		"cross-tenant authorize must return 404, got %d", resp.StatusCode)
@@ -131,7 +131,7 @@ func TestAuthorizeHandler_SameOrgPassesThroughToFGA(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	require.NotNil(t, fake.gotRequest,

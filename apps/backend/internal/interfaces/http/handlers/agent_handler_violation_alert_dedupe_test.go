@@ -94,7 +94,7 @@ func verifyCapabilityAlerts(t *testing.T, reason string) []*domain.Alert {
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := app.Test(req)
 		require.NoError(t, err)
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		require.Equal(t, fiber.StatusForbidden, resp.StatusCode)
 	}
 

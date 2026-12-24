@@ -79,7 +79,7 @@ func TestA2AHandler_RevokeConsent_CrossTenantReturns404(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 	body, _ := io.ReadAll(resp.Body)
@@ -120,7 +120,7 @@ func TestA2AHandler_RevokeConsent_UnassignedConsentReturns404(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 }
@@ -172,7 +172,7 @@ func TestA2AHandler_UpdateTaskState_CrossTenantReturns404(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 	body, _ := io.ReadAll(resp.Body)
@@ -213,7 +213,7 @@ func TestA2AHandler_RevokeConsent_NilCallerOrgIsRejected(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 }
@@ -246,7 +246,7 @@ func TestA2AHandler_UpdateTaskState_TaskNotFoundReturns404(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 	body, _ := io.ReadAll(resp.Body)
@@ -448,7 +448,7 @@ func TestA2AHandler_AgentScoped_CrossOrgReturns404(t *testing.T) {
 
 			resp, err := app.Test(r)
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, fiber.StatusNotFound, resp.StatusCode,
 				"cross-org request must return 404 (existence-secrecy); 500 would mean loadOwnedAgent was bypassed and the nil a2aService was reached")
@@ -495,7 +495,7 @@ func TestA2AHandler_LogTask_CrossOrgClientAgentReturns404(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 	bodyBytes, _ := io.ReadAll(resp.Body)
@@ -558,7 +558,7 @@ func TestA2AHandler_RegisterAgentCardAlt_BindsTheBodyAgentID(t *testing.T) {
 			req.Header.Set("Content-Type", "application/json")
 			resp, err := app.Test(req)
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, tc.status, resp.StatusCode)
 			body, _ := io.ReadAll(resp.Body)

@@ -127,7 +127,7 @@ func getSession(t *testing.T, app *fiber.App, bearer string) int {
 	req.Header.Set("Authorization", "Bearer "+bearer)
 	resp, err := app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	return resp.StatusCode
 }
 
@@ -148,7 +148,7 @@ func postReauthBody(t *testing.T, app *fiber.App, bearer string, raw []byte) (in
 	// default one-second test timeout.
 	resp, err := app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	var out map[string]any
@@ -214,7 +214,7 @@ func TestReauth_RotatesThePairWithANewAuthTime(t *testing.T) {
 	assert.Equal(t, f.sid, a.SessionID)
 	require.NotNil(t, r.AuthTime)
 	require.NotNil(t, a.AuthTime)
-	assert.False(t, r.AuthTime.Time.Before(start), "auth_time is the re-authentication's")
+	assert.False(t, r.AuthTime.Before(start), "auth_time is the re-authentication's")
 	assert.Equal(t, r.AuthTime.Unix(), a.AuthTime.Unix())
 	assert.Greater(t, r.AuthTime.Unix(), f.signedIn.Unix(), "auth_time moved past the sign-in")
 	assert.Equal(t, f.user.Email, a.Email, "the email is read from the user record")
@@ -496,7 +496,7 @@ func TestReauth_WithoutARevocationStoreTheRefreshTokenIsReturned(t *testing.T) {
 	a := f.claimsOf(t, access)
 	assert.Equal(t, f.sid, a.SessionID)
 	require.NotNil(t, a.AuthTime)
-	assert.False(t, a.AuthTime.Time.Before(start), "the access token carries the re-authentication's auth_time")
+	assert.False(t, a.AuthTime.Before(start), "the access token carries the re-authentication's auth_time")
 	require.Len(t, auditRowsOf(f.audit.rows, domain.AuditActionLogin), 1)
 }
 

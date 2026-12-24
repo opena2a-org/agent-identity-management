@@ -221,7 +221,7 @@ func (e *pwChangeEnv) call(t *testing.T, method, path, bearer, body string) (int
 	// cost, which can outrun the default one-second test timeout under -race.
 	resp, err := e.app.Test(req, fiber.TestConfig{Timeout: 30 * time.Second, FailOnTimeout: true})
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	out := map[string]interface{}{}
 	_ = json.NewDecoder(resp.Body).Decode(&out)
 	return resp.StatusCode, out

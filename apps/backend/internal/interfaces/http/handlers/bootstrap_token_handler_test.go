@@ -101,7 +101,7 @@ func (r *btRig) do(t *testing.T, req *http.Request) (int, map[string]interface{}
 	t.Helper()
 	resp, err := r.app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	out := map[string]interface{}{}
@@ -118,7 +118,7 @@ func (r *btRig) mint(t *testing.T, orgID, userID uuid.UUID) MintBootstrapTokenRe
 	req.Header.Set("X-Test-User", userID.String())
 	resp, err := r.app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, fiber.StatusCreated, resp.StatusCode)
 	var out MintBootstrapTokenResponse
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&out))
@@ -197,7 +197,7 @@ func TestBootstrapTokenHandler_ExchangeOmitsAnUnconfiguredDashboardURL(t *testin
 
 	resp, err := app.Test(exchangeRequest(t, minted.Plaintext, nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, fiber.StatusCreated, resp.StatusCode)
 	body := map[string]interface{}{}
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))

@@ -46,7 +46,7 @@ func postRecover(t *testing.T, app *fiber.App, oldRefreshToken string) (*Recover
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var out RecoverTokenResponse
 	_ = json.NewDecoder(resp.Body).Decode(&out)
 	return &out, resp.StatusCode

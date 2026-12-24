@@ -68,7 +68,7 @@ func TestSecurityHandler_GetThreats_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/security/threats", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -104,7 +104,7 @@ func TestSecurityHandler_GetThreats_WithPagination(t *testing.T) {
 	req := httptest.NewRequest("GET", "/security/threats?limit=25&offset=10", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.Equal(t, 25, capturedLimit)
@@ -131,7 +131,7 @@ func TestSecurityHandler_GetThreats_ServiceError(t *testing.T) {
 	req := httptest.NewRequest("GET", "/security/threats", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -162,7 +162,7 @@ func TestSecurityHandler_GetAnomalies_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/security/anomalies", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -193,7 +193,7 @@ func TestSecurityHandler_GetAnomalies_ServiceError(t *testing.T) {
 	req := httptest.NewRequest("GET", "/security/anomalies", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -226,7 +226,7 @@ func TestSecurityHandler_GetSecurityMetrics_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/security/metrics", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 }
@@ -251,7 +251,7 @@ func TestSecurityHandler_GetSecurityMetrics_ServiceError(t *testing.T) {
 	req := httptest.NewRequest("GET", "/security/metrics", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -311,7 +311,7 @@ func TestSecurityHandler_GetSecurityDashboard_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/security/dashboard", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -354,7 +354,7 @@ func TestSecurityHandler_GetSecurityDashboard_MetricsError(t *testing.T) {
 	req := httptest.NewRequest("GET", "/security/dashboard", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -406,7 +406,7 @@ func TestSecurityHandler_GetSecurityDashboard_AgentsError(t *testing.T) {
 	req := httptest.NewRequest("GET", "/security/dashboard", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -441,7 +441,7 @@ func TestSecurityHandler_ListSecurityAlerts_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/security/alerts", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -475,7 +475,7 @@ func TestSecurityHandler_ListSecurityAlerts_ServiceError(t *testing.T) {
 	req := httptest.NewRequest("GET", "/security/alerts", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -503,7 +503,7 @@ func TestSecurityHandler_ListSecurityAlerts_CountError(t *testing.T) {
 	req := httptest.NewRequest("GET", "/security/alerts", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Should still succeed with defaults
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
@@ -545,7 +545,7 @@ func TestSecurityHandler_GetViolations_Success(t *testing.T) {
 	req := httptest.NewRequest("GET", "/security/violations", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -578,7 +578,7 @@ func TestSecurityHandler_GetViolations_ServiceError(t *testing.T) {
 	req := httptest.NewRequest("GET", "/security/violations", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }

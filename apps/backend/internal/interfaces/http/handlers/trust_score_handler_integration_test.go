@@ -87,7 +87,7 @@ func TestTrustScoreHandler_CalculateTrustScore_Success(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -119,7 +119,7 @@ func TestTrustScoreHandler_CalculateTrustScore_AgentNotFound(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 }
@@ -148,7 +148,7 @@ func TestTrustScoreHandler_CalculateTrustScore_AccessDenied(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusForbidden, resp.StatusCode)
 }
@@ -182,7 +182,7 @@ func TestTrustScoreHandler_CalculateTrustScore_CalculationError(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -231,7 +231,7 @@ func TestTrustScoreHandler_GetTrustScore_Success(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -284,7 +284,7 @@ func TestTrustScoreHandler_GetTrustScore_NoStoredScoreCalculatesOnTheFly(t *test
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -314,7 +314,7 @@ func TestTrustScoreHandler_GetTrustScore_AgentNotFound(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 }
@@ -343,7 +343,7 @@ func TestTrustScoreHandler_GetTrustScore_AccessDenied(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusForbidden, resp.StatusCode)
 }
@@ -380,7 +380,7 @@ func TestTrustScoreHandler_GetTrustScore_NilScoreAfterCalculation(t *testing.T) 
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -433,7 +433,7 @@ func TestTrustScoreHandler_GetTrustScoreBreakdown_Success(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -469,7 +469,7 @@ func TestTrustScoreHandler_GetTrustScoreBreakdown_AgentNotFound(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 }
@@ -498,7 +498,7 @@ func TestTrustScoreHandler_GetTrustScoreBreakdown_AccessDenied(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusForbidden, resp.StatusCode)
 }
@@ -535,7 +535,7 @@ func TestTrustScoreHandler_GetTrustScoreBreakdown_NilScoreAfterCalculation(t *te
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -592,7 +592,7 @@ func TestTrustScoreHandler_GetTrustScoreHistory_Success(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 
@@ -637,7 +637,7 @@ func TestTrustScoreHandler_GetTrustScoreHistory_WithLimit(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.Equal(t, 10, requestedLimit)
@@ -674,7 +674,7 @@ func TestTrustScoreHandler_GetTrustScoreHistory_DefaultLimit(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
 	assert.Equal(t, 30, requestedLimit) // Default is 30
@@ -699,7 +699,7 @@ func TestTrustScoreHandler_GetTrustScoreHistory_AgentNotFound(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode)
 }
@@ -728,7 +728,7 @@ func TestTrustScoreHandler_GetTrustScoreHistory_AccessDenied(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusForbidden, resp.StatusCode)
 }
@@ -762,7 +762,7 @@ func TestTrustScoreHandler_GetTrustScoreHistory_ServiceError(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
@@ -852,7 +852,7 @@ func TestTrustScoreHandler_SubmitUserFeedback_Success(t *testing.T) {
 
 	resp, err := app.Test(submitFeedbackRequest(agentID, `{"rating":5,"comment":"great agent"}`))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusCreated, resp.StatusCode)
 	// The handler must scope persistence to the caller's org + agent, not trust the body.
@@ -890,7 +890,7 @@ func TestTrustScoreHandler_SubmitUserFeedback_InvalidRating(t *testing.T) {
 		resp, err := app.Test(submitFeedbackRequest(agentID, body))
 		require.NoError(t, err)
 		assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode, "body %s should be rejected", body)
-		resp.Body.Close()
+		_ = resp.Body.Close()
 	}
 }
 
@@ -919,7 +919,7 @@ func TestTrustScoreHandler_SubmitUserFeedback_CrossOrgDenied(t *testing.T) {
 
 	resp, err := app.Test(submitFeedbackRequest(agentID, `{"rating":5}`))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, fiber.StatusForbidden, resp.StatusCode)
 }
 
@@ -1012,7 +1012,7 @@ func TestTrustScoreHandler_SubmitIsolationAttestation_AgentSelfReport(t *testing
 
 	resp, err := app.Test(submitIsolationRequest(agentID, `{"sandbox":"firecracker","network":"airgap","filesystem":"readonly","process":"full"}`))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusCreated, resp.StatusCode)
 	assert.Equal(t, agentID, captured.agentID, "must scope to the path agent, not the body")
@@ -1054,7 +1054,7 @@ func TestTrustScoreHandler_SubmitIsolationAttestation_InvalidPosture(t *testing.
 		resp, err := app.Test(submitIsolationRequest(agentID, body))
 		require.NoError(t, err)
 		assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode, "body %s should be a 400, not a silent zero-score attestation", body)
-		resp.Body.Close()
+		_ = resp.Body.Close()
 	}
 }
 
@@ -1080,7 +1080,7 @@ func TestTrustScoreHandler_SubmitIsolationAttestation_CrossOrgDenied(t *testing.
 
 	resp, err := app.Test(submitIsolationRequest(agentID, `{"sandbox":"docker","network":"firewall","filesystem":"tmpfs","process":"seccomp"}`))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, fiber.StatusForbidden, resp.StatusCode)
 }
 
@@ -1120,7 +1120,7 @@ func TestTrustScoreHandler_SubmitIsolationAttestation_UserJWTPathAuditsAsUser(t 
 
 	resp, err := app.Test(submitIsolationRequest(agentID, `{"sandbox":"docker","network":"firewall","filesystem":"tmpfs","process":"seccomp"}`))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, fiber.StatusCreated, resp.StatusCode)
 	assert.True(t, loggedUserAction, "operator (JWT) submission must be audited via LogAction")
 }
@@ -1135,6 +1135,6 @@ func TestTrustScoreHandler_SubmitIsolationAttestation_MissingOrgContext(t *testi
 
 	resp, err := app.Test(submitIsolationRequest(agentID, `{"sandbox":"docker","network":"none","filesystem":"none","process":"none"}`))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }

@@ -123,7 +123,7 @@ func newIssuerTestServerWithRing(t *testing.T, ring *crypto.SigningKeyRing) *iss
 			http.Error(w, "the app did not answer", http.StatusBadGateway)
 			return
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		for name, values := range resp.Header {
 			w.Header()[name] = values
 		}
@@ -278,7 +278,7 @@ func TestIssuerDiscoveryDocument(t *testing.T) {
 	s := newIssuerTestServer(t)
 	resp, err := s.Client().Get(s.URL + IssuerDiscoveryPath)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	assert.Contains(t, resp.Header.Get("Content-Type"), "application/json")
 	body, err := io.ReadAll(resp.Body)
@@ -336,7 +336,7 @@ func TestIssuerListRouteAnswersFromTheListHeld(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		resp := get("")
 		body, err := io.ReadAll(resp.Body)
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		require.NoError(t, err)
 		require.Equal(t, http.StatusOK, resp.StatusCode)
 		assert.Equal(t, string(held.Body), string(body))
@@ -346,7 +346,7 @@ func TestIssuerListRouteAnswersFromTheListHeld(t *testing.T) {
 	assert.Same(t, held, s.list.Held(), "no request built a list")
 
 	resp := get(held.ETag)
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	assert.Equal(t, http.StatusNotModified, resp.StatusCode)
 
 	empty, err := application.NewIssuerRevocationList(s.agents, s.ring.Key(crypto.PurposeATCIssuer), nil)
@@ -541,7 +541,7 @@ func getIssuerBody(t *testing.T, s *issuerTestServer, path string) []byte {
 	t.Helper()
 	resp, err := s.Client().Get(s.URL + path)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)

@@ -145,7 +145,7 @@ func TestCapabilityRequestHandlers_SDKRoutes_CrossOrgReturns404(t *testing.T) {
 
 			resp, err := app.Test(req)
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, fiber.StatusNotFound, resp.StatusCode,
 				"%s: cross-tenant request must return 404, got %d", tt.name, resp.StatusCode)
@@ -213,7 +213,7 @@ func TestCapabilityRequestHandlers_RejectCapabilityRequest_CrossOrgReturns404(t 
 	req := httptest.NewRequest("POST", "/admin/capability-requests/"+requestID.String()+"/reject", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusNotFound, resp.StatusCode,
 		"cross-tenant reject must return 404, got %d", resp.StatusCode)

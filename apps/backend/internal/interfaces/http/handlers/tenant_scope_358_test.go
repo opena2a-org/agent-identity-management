@@ -30,7 +30,7 @@ func do358(t *testing.T, app *fiber.App, method, path, body string) (int, string
 	}
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	b, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	return resp.StatusCode, string(b)

@@ -111,7 +111,7 @@ func (sa *statementRefusalApp) post(t *testing.T, path string, body []byte) (int
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := sa.app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	out, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	return resp.StatusCode, string(out)

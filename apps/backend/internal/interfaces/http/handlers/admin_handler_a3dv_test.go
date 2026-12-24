@@ -157,7 +157,7 @@ func TestAdminHandler_Approvals_CrossOrgReturns404(t *testing.T) {
 
 			resp, err := app.Test(req)
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, fiber.StatusNotFound, resp.StatusCode,
 				"%s: cross-tenant request must return 404, got %d", tt.name, resp.StatusCode)
@@ -199,7 +199,7 @@ func TestAdminHandler_ApproveRegistrationRequest_UnassignedRequestAllowed(t *tes
 	req := httptest.NewRequest("POST", "/admin/registration-requests/"+requestID.String()+"/approve", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode,
 		"unassigned (OrganizationID=nil) registration request must remain claimable by any admin")

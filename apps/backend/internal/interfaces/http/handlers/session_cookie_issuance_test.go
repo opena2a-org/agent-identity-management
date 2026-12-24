@@ -131,7 +131,7 @@ func TestSignIn_IssuesNoSessionCookie(t *testing.T) {
 			req.Header.Set("Content-Type", row.contentType)
 			resp, err := app.Test(req, fiber.TestConfig{Timeout: 30 * time.Second, FailOnTimeout: true})
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			raw, _ := io.ReadAll(resp.Body)
 
 			require.Equal(t, fiber.StatusOK, resp.StatusCode, "the sign-in succeeds: %s", string(raw))

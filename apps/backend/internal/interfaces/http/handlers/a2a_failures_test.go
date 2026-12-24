@@ -869,7 +869,7 @@ func a2aFailureAnswer(t *testing.T, route a2aFailureRoute, cell a2aFailureCell) 
 	}
 	resp, err := app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	return resp.StatusCode, string(raw), panicked
@@ -918,7 +918,7 @@ func TestA2ARevokeConsentWithoutABodyUsesTheDefaultReason(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			db, mock, err := sqlmock.New()
 			require.NoError(t, err)
-			defer db.Close()
+			defer func() { _ = db.Close() }()
 			mock.MatchExpectationsInOrder(false)
 			mock.ExpectExec(`UPDATE a2a_consent_records SET`).
 				WithArgs(sqlmock.AnyArg(), "User revoked consent", sqlmock.AnyArg(), a2aConsent).
@@ -935,7 +935,7 @@ func TestA2ARevokeConsentWithoutABodyUsesTheDefaultReason(t *testing.T) {
 			req.Header.Set("Content-Type", "application/json")
 			resp, err := app.Test(req)
 			require.NoError(t, err)
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			raw, err := io.ReadAll(resp.Body)
 			require.NoError(t, err)
 

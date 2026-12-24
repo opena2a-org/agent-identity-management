@@ -64,7 +64,7 @@ func TestTrustScoreHistory_EmptyReturnsArrayNotNull(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/"+agentID.String()+"/trust-score/history", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, 200, resp.StatusCode)
 
@@ -115,7 +115,7 @@ func TestAgentMCPServers_EmptyReturnsArrayNotNull(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/"+agentID.String()+"/mcp-servers", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, 200, resp.StatusCode)
 
@@ -170,7 +170,7 @@ func TestAgentAlerts_EmptyReturnsArrayNotNull(t *testing.T) {
 	req := httptest.NewRequest("GET", "/agents/"+agentID.String()+"/alerts", nil)
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, 200, resp.StatusCode)
 

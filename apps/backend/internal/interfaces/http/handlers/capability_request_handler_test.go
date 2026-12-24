@@ -44,7 +44,7 @@ func TestCapabilityRequestHandlers_CreateCapabilityRequest_InvalidAgentID(t *tes
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -65,7 +65,7 @@ func TestCapabilityRequestHandlers_ListCapabilityRequests_NoOrgContext(t *testin
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -83,7 +83,7 @@ func TestCapabilityRequestHandlers_GetCapabilityRequest_InvalidID(t *testing.T) 
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -101,7 +101,7 @@ func TestCapabilityRequestHandlers_ApproveCapabilityRequest_NoUserContext(t *tes
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -115,7 +115,7 @@ func TestCapabilityRequestHandlers_ApproveCapabilityRequest_InvalidID(t *testing
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -133,7 +133,7 @@ func TestCapabilityRequestHandlers_RejectCapabilityRequest_NoUserContext(t *test
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
@@ -147,7 +147,7 @@ func TestCapabilityRequestHandlers_RejectCapabilityRequest_InvalidID(t *testing.
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -165,7 +165,7 @@ func TestCapabilityRequestHandlers_ListAgentCapabilityRequests_InvalidAgentID(t 
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }

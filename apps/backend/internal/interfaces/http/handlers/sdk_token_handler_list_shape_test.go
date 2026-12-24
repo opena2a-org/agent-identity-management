@@ -37,7 +37,7 @@ func listSDKTokens(t *testing.T, tokens []*domain.SDKToken) map[string][]map[str
 
 	resp, err := app.Test(httptest.NewRequest("GET", "/users/me/sdk-tokens", nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, fiber.StatusOK, resp.StatusCode)
 
 	body, err := io.ReadAll(resp.Body)

@@ -102,7 +102,7 @@ func newFGAVerificationApp(t *testing.T, agent *domain.Agent, tc fgaVerification
 
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	t.Cleanup(func() { db.Close() })
+	t.Cleanup(func() { _ = db.Close() })
 	switch {
 	case tc.policyErr != nil:
 		mock.ExpectQuery("FROM fga_policies").WillReturnError(tc.policyErr)

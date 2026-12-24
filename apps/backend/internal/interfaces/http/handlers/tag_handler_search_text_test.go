@@ -34,7 +34,7 @@ func searchTagsOverSQL(t *testing.T, orgID uuid.UUID, target string, expect func
 	t.Helper()
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	expect(mock)
 
 	tagService := application.NewTagService(repository.NewTagRepository(db), nil, nil)
@@ -49,7 +49,7 @@ func searchTagsOverSQL(t *testing.T, orgID uuid.UUID, target string, expect func
 
 	resp, err := app.Test(httptest.NewRequest("GET", target, nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 

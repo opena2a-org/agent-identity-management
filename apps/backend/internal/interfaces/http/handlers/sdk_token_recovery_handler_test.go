@@ -33,7 +33,7 @@ func TestSDKTokenRecoveryHandler_RecoverRevokedToken_InvalidJSON(t *testing.T) {
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode)
 }
@@ -49,7 +49,7 @@ func TestSDKTokenRecoveryHandler_RecoverRevokedToken_EmptyOldRefreshToken(t *tes
 
 	resp, err := app.Test(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// Parsed successfully, but nil jwtService.GetTokenID will cause issue
 	// Coverage shows that we hit the JSON binding path

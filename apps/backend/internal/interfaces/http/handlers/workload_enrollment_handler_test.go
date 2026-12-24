@@ -161,8 +161,8 @@ func newWorkloadRoute(t *testing.T, audience string) *workloadRoute {
 	}
 	keySet, err := json.Marshal(map[string]interface{}{"keys": []map[string]string{{
 		"kty": "RSA", "kid": workloadRouteKeyID, "use": "sig", "alg": "RS256",
-		"n": base64.RawURLEncoding.EncodeToString(key.PublicKey.N.Bytes()),
-		"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.PublicKey.E)).Bytes()),
+		"n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()),
+		"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes()),
 	}}})
 	require.NoError(t, err)
 	owner := uuid.New()
@@ -232,7 +232,7 @@ func (r *workloadRoute) post(raw []byte) (int, map[string]interface{}, string) {
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := r.app.Test(req, fiber.TestConfig{Timeout: 30 * time.Second, FailOnTimeout: true})
 	require.NoError(r.t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	text, err := io.ReadAll(resp.Body)
 	require.NoError(r.t, err)
 	answer := map[string]interface{}{}

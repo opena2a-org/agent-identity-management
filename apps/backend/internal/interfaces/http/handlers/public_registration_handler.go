@@ -321,14 +321,15 @@ func (h *PublicRegistrationHandler) Login(c fiber.Ctx) error {
 			passwordHasher := auth.NewPasswordHasher()
 			if err := passwordHasher.VerifyPassword(req.Password, *regRequest.PasswordHash); err == nil {
 				// Password correct - check status
-				if regRequest.Status == domain.RegistrationStatusApproved {
+				switch regRequest.Status {
+				case domain.RegistrationStatusApproved:
 					// Status = approved - this should not happen if approval process worked correctly
 					// Return error indicating system issue
 					return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 						"success": false,
 						"error":   "Account approved but user not created. Please contact administrator.",
 					})
-				} else if regRequest.Status == domain.RegistrationStatusPending {
+				case domain.RegistrationStatusPending:
 					// Status = pending, return not approved with user info
 					var orgID uuid.UUID
 					if regRequest.OrganizationID != nil {
@@ -352,7 +353,7 @@ func (h *PublicRegistrationHandler) Login(c fiber.Ctx) error {
 						IsApproved: false,
 						Message:    "Account not yet approved by administrator",
 					})
-				} else {
+				default:
 					// Status = rejected
 					reportSignInFailure(c, h.signInFailed, SignInFailedRegistrationRejected, userID, orgID)
 					return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{

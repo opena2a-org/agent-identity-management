@@ -59,7 +59,7 @@ func (h *AgentHandler) GetAgentKeyVault(c fiber.Ctx) error {
 	}
 
 	// Log audit - viewing key vault is a sensitive action
-	h.auditService.LogAction(
+	if err := h.auditService.LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -71,7 +71,9 @@ func (h *AgentHandler) GetAgentKeyVault(c fiber.Ctx) error {
 		map[string]interface{}{
 			"agentName": agent.Name,
 		},
-	)
+	); err != nil {
+		logAuditFailure(c, err)
+	}
 
 	// Return key vault information
 	return c.JSON(fiber.Map{
@@ -159,9 +161,8 @@ func (h *AgentHandler) GetAgentAuditLogs(c fiber.Ctx) error {
 
 	offset := 0 // default
 	if offsetStr := c.Query("offset"); offsetStr != "" {
-		fmt.Sscanf(offsetStr, "%d", &offset)
-		if offset < 0 {
-			offset = 0 // read a negative offset as the first page
+		if _, err := fmt.Sscanf(offsetStr, "%d", &offset); err != nil || offset < 0 {
+			offset = 0 // read an offset that is negative or not a number as the first page
 		}
 	}
 
@@ -206,9 +207,13 @@ func (h *AgentHandler) GetAgentAuditLogs(c fiber.Ctx) error {
 		"offset":           offset,
 	}
 	if byUser {
-		h.auditService.LogAction(c.Context(), orgID, userID, domain.AuditActionView, "agent_audit_logs", agentID, c.IP(), c.Get("User-Agent"), metadata)
+		if err := h.auditService.LogAction(c.Context(), orgID, userID, domain.AuditActionView, "agent_audit_logs", agentID, c.IP(), c.Get("User-Agent"), metadata); err != nil {
+			logAuditFailure(c, err)
+		}
 	} else {
-		h.auditService.LogAgentAction(c.Context(), orgID, callerAgentID, domain.AuditActionView, "agent_audit_logs", agentID, c.IP(), c.Get("User-Agent"), metadata)
+		if err := h.auditService.LogAgentAction(c.Context(), orgID, callerAgentID, domain.AuditActionView, "agent_audit_logs", agentID, c.IP(), c.Get("User-Agent"), metadata); err != nil {
+			logAuditFailure(c, err)
+		}
 	}
 
 	return c.JSON(fiber.Map{

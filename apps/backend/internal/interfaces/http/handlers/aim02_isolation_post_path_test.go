@@ -89,7 +89,7 @@ func TestAIM02_PostPathCannotProduceVerifiedRow(t *testing.T) {
 
 		resp, err := app.Test(submitIsolationRequest(agentID, body))
 		require.NoError(t, err)
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 
 		require.Equal(t, fiber.StatusCreated, resp.StatusCode,
 			"the posture is valid, so the request succeeds — it is the verification that must be dropped")
@@ -112,7 +112,7 @@ func TestAIM02_PostPathCannotProduceVerifiedRow(t *testing.T) {
 		resp, err := app.Test(submitIsolationRequest(agentID,
 			`{"sandbox":"docker","network":"namespace","filesystem":"readonly","process":"seccomp","verified":true}`))
 		require.NoError(t, err)
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 
 		require.Equal(t, fiber.StatusCreated, resp.StatusCode)
 
@@ -141,7 +141,7 @@ func TestAIM02_PostPathCannotProduceVerifiedRow(t *testing.T) {
 		resp, err := app.Test(submitIsolationRequest(agentID,
 			`{"sandbox":"firecracker","network":"airgap","filesystem":"readonly","process":"full"}`))
 		require.NoError(t, err)
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		require.Equal(t, fiber.StatusCreated, resp.StatusCode)
 
 		latest, err := repo.GetLatest(agentID)

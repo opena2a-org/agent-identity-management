@@ -42,7 +42,7 @@ func TestTheChallengeRouteAnswersAChallengeBoundToItsAsker(t *testing.T) {
 	before := time.Now()
 	resp, err := app.Test(httptest.NewRequest("POST", "/api/v1/agents/registration-challenges", nil))
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 
