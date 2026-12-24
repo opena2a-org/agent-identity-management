@@ -54,11 +54,11 @@ func (h *AIPHandler) WellKnownAIP(c fiber.Ctx) error {
 		"endpoints": fiber.Map{
 			"agents":       "/api/v1/agents",
 			"challenge":    "/api/v1/agents/{agentId}/challenge",
-			"verify":       "/api/v1/agents/{agentId}/verify",
+			"verify":       "/api/v1/agents/{agentId}/challenge/verify",
 			"capabilities": "/api/v1/capabilities",
-			"trustScore":   "/api/v1/agents/{agentId}/trust",
+			"trustScore":   "/api/v1/agents/{agentId}/trust-score",
 			"atc":          "/api/v1/agents/{agentId}/atc",
-			"audit":        "/api/v1/agents/{agentId}/audit",
+			"audit":        "/api/v1/agents/{agentId}/audit-logs",
 			"didResolve":   "/api/v1/did/{did}",
 		},
 		"supportedAgentTypes": []string{

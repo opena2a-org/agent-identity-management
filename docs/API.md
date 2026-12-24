@@ -462,6 +462,81 @@ On a server with a transition recorder configured, which writes an audit record 
 
 ---
 
+#### POST /api/v1/agents/{id}/challenge
+
+Issue a challenge that the agent signs to show it holds its private key: the challenge body of the Agent Identity Protocol (AIP), section 5.1.1. A user's session or an organization's API key can ask for any agent of the organization, and an agent's own credential only for that agent. The request takes no body.
+
+**Response** (`201`):
+```json
+{
+  "challenge": "ClvWi9D7pyXv3ttNMoKSQIct2T6MCf6Eme9f06GC6wY",
+  "agentDid": "did:aip:aim_550e8400-e29b-41d4-a716-446655440000",
+  "nonce": "nJKmKdgYM3lMNkzxAGiNdA",
+  "issuedAt": "2026-12-24T10:00:00Z",
+  "expiresAt": "2026-12-24T10:05:00Z",
+  "issuerDid": "did:web:aim.example.com"
+}
+```
+
+The agent signs the UTF-8 text `<challenge>|<agentDid>|<nonce>|<issuedAt>|<expiresAt>` with its Ed25519 key. The challenge can be answered once, until `expiresAt`. An agent that is suspended or revoked, or that has no Ed25519 public key, is answered `409`. A server whose `FRONTEND_URL` names no host has no provider DID to issue under and answers `503`.
+
+---
+
+#### POST /api/v1/agents/{id}/challenge/verify
+
+Check an agent's response to a challenge from `POST /api/v1/agents/{id}/challenge`. The body holds the challenge body as it was issued and the agent's response body (AIP section 5.1.2). `signature` and `publicKey` are unpadded base64.
+
+**Request:**
+```json
+{
+  "challenge": {
+    "challenge": "ClvWi9D7pyXv3ttNMoKSQIct2T6MCf6Eme9f06GC6wY",
+    "agentDid": "did:aip:aim_550e8400-e29b-41d4-a716-446655440000",
+    "nonce": "nJKmKdgYM3lMNkzxAGiNdA",
+    "issuedAt": "2026-12-24T10:00:00Z",
+    "expiresAt": "2026-12-24T10:05:00Z",
+    "issuerDid": "did:web:aim.example.com"
+  },
+  "response": {
+    "agentDid": "did:aip:aim_550e8400-e29b-41d4-a716-446655440000",
+    "challenge": "ClvWi9D7pyXv3ttNMoKSQIct2T6MCf6Eme9f06GC6wY",
+    "nonce": "nJKmKdgYM3lMNkzxAGiNdA",
+    "issuedAt": "2026-12-24T10:00:00Z",
+    "expiresAt": "2026-12-24T10:05:00Z",
+    "signature": "<86 characters>",
+    "publicKey": "<43 characters>",
+    "keyId": "did:aip:aim_550e8400-e29b-41d4-a716-446655440000#key-1",
+    "signedAt": "2026-12-24T10:00:30Z",
+    "algorithm": "Ed25519"
+  }
+}
+```
+
+**Response** (`200`):
+```json
+{
+  "verifyResult": "ACCEPT",
+  "agentId": "550e8400-e29b-41d4-a716-446655440000",
+  "agentDid": "did:aip:aim_550e8400-e29b-41d4-a716-446655440000",
+  "agentStatus": "verified"
+}
+```
+
+`ACCEPT` shows that the agent holds the key it is registered with. `agentStatus` can be `pending`: that agent holds its key, and nobody has verified it yet.
+
+A response that is refused is answered with `"verifyResult": "REJECT"`, a `reason`, and in `rejectCategory` the first check that failed:
+
+| `rejectCategory` | Status | Meaning |
+|------------------|--------|---------|
+| `PARSE_ERROR` | `400` | A body is not a JSON object, or a member is missing, repeated, unknown, not a string or, for the challenge's two times, not an RFC 3339 date-time. |
+| `SIGNATURE_INVALID` | `422` | The response does not repeat the challenge's values exactly, or the signature does not verify under `publicKey`. |
+| `UNTRUSTED_KEY` | `422` | `publicKey` is not the key the agent is registered with, the challenge names another agent, or the agent is suspended or revoked. |
+| `CHALLENGE_EXPIRED` | `422` | `expiresAt` has passed. |
+| `NONCE_REPLAY` | `422` | A response to this challenge was already accepted. |
+| `UNTRUSTED_ISSUER` | `422` | This server did not issue the challenge. |
+
+---
+
 #### PUT /api/v1/agents/{id}
 
 Update agent details.

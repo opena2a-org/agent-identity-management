@@ -764,6 +764,7 @@ type Repositories struct {
 	OnboardingEvent      *repository.OnboardingEventRepository      // Onboarding telemetry (organization, event, time; no user data)
 	OIDCSignInConfig     *repository.OIDCSignInConfigRepository     // Each organization's OIDC sign-in provider (client secret sealed)
 	RegChallenge         *repository.RegistrationChallengeRepository
+	IdentityChallenge    *repository.AgentIdentityChallengeRepository
 	WorkloadEnrollment   *repository.WorkloadEnrollmentRuleRepository // Workload enrolment rules (issuer, tenant claim, key set)
 }
 
@@ -831,6 +832,7 @@ func initRepositories(db *sql.DB) (*Repositories, *repository.OAuthRepositoryPos
 		OnboardingEvent:      repository.NewOnboardingEventRepository(db),
 		OIDCSignInConfig:     repository.NewOIDCSignInConfigRepository(db),
 		RegChallenge:         repository.NewRegistrationChallengeRepository(db),
+		IdentityChallenge:    repository.NewAgentIdentityChallengeRepository(db),
 		WorkloadEnrollment:   repository.NewWorkloadEnrollmentRuleRepository(db),
 	}, oauthRepo
 }
@@ -1526,7 +1528,8 @@ type Handlers struct {
 	ATCIssuance        *handlers.ATCIssuanceHandler        // POST /agents/:id/atc -- Registry-delegated ATC issuance
 	PAM                *handlers.PAMHandler                // /pam -- privileged access management of the organization
 	RegChallenge       *handlers.RegistrationChallengeHandler
-	WorkloadEnrollment *handlers.WorkloadEnrollmentHandler // POST /workload/enroll -- a workload verified by its platform's signed token
+	IdentityChallenge  *handlers.AgentIdentityChallengeHandler // POST /agents/:id/challenge and /challenge/verify -- the AIP section 5.1 exchange
+	WorkloadEnrollment *handlers.WorkloadEnrollmentHandler     // POST /workload/enroll -- a workload verified by its platform's signed token
 }
 
 func initHandlers(services *Services, repos *Repositories, jwtService *auth.JWTService, keyVault *crypto.KeyVault, cfg *config.Config, db *sql.DB) *Handlers {
@@ -1684,7 +1687,8 @@ func initHandlers(services *Services, repos *Repositories, jwtService *auth.JWTS
 			services.Audit,
 			services.Auth, // verifies the password with the sign-in's lockout and failure records
 		),
-		RegChallenge: handlers.NewRegistrationChallengeHandler(services.RegChallenges),
+		RegChallenge:      handlers.NewRegistrationChallengeHandler(services.RegChallenges),
+		IdentityChallenge: handlers.NewAgentIdentityChallengeHandler(services.Agent, repos.IdentityChallenge),
 
 		WorkloadEnrollment: handlers.NewWorkloadEnrollmentHandler(services.WorkloadEnrollment),
 		AccountDeletion: handlers.NewAccountDeletionHandler(
@@ -2100,6 +2104,10 @@ func setupRoutes(v1 fiber.Router, h *Handlers, services *Services, jwtService *a
 	agentsHeld.Put("/:id", middleware.MemberOrSelfServiceMiddleware(), h.Agent.UpdateAgent)
 	agentsHeld.Delete("/:id", middleware.ManagerMiddleware(), h.Agent.DeleteAgent)
 	agentsHeld.Post("/:id/verify", middleware.ManagerMiddleware(), h.Agent.VerifyAgent)
+	// The AIP section 5.1 exchange: a relying party asks for a challenge, the agent
+	// signs it, and the relying party sends both back to be checked.
+	agentsBound.Post("/:id/challenge", h.IdentityChallenge.Issue)
+	agentsBound.Post("/:id/challenge/verify", h.IdentityChallenge.Verify)
 	// Agent lifecycle management endpoints
 	agentsHeld.Post("/:id/suspend", middleware.ManagerMiddleware(), h.Agent.SuspendAgent)
 	agentsHeld.Post("/:id/reactivate", middleware.ManagerMiddleware(), h.Agent.ReactivateAgent)
@@ -2926,6 +2934,13 @@ func runExpirationCleanup(db *sql.DB) {
 		log.Printf("Registration challenge cleanup error: %v", err)
 	} else if deleted > 0 {
 		log.Printf("Deleted %d expired registration challenge(s)", deleted)
+	}
+
+	expired, err := repository.NewAgentIdentityChallengeRepository(db).DeleteExpired(context.Background(), time.Now())
+	if err != nil {
+		log.Printf("Agent identity challenge cleanup error: %v", err)
+	} else if expired > 0 {
+		log.Printf("Deleted %d expired agent identity challenge(s)", expired)
 	}
 
 	swept, err := application.SweepWorkloadEnrollmentTokens(context.Background(), repository.NewWorkloadEnrollmentTokenRepository(db), time.Now())
