@@ -7,6 +7,8 @@ If your AI agent calls tools, AIM gives each agent an identity, checks each acti
 
 [Website](https://opena2a.org/agent-identity-management) · [AIM Cloud](https://aim.opena2a.org/get-started) · [Discord](https://discord.gg/uRZa3KXgEn)
 
+Point your AI coding assistant at [llm-instructions.md](llm-instructions.md).
+
 > **[OpenA2A](https://github.com/opena2a-org)**: [CLI](https://github.com/opena2a-org/opena2a) · [HackMyAgent](https://github.com/opena2a-org/hackmyagent) · [Secretless](https://github.com/opena2a-org/secretless-ai) · **AIM** · [Browser Guard](https://github.com/opena2a-org/ai-browserguard) · [DVAA](https://github.com/opena2a-org/damn-vulnerable-ai-agent)
 
 ## Quick start
@@ -89,7 +91,6 @@ The same one-line shape works in [Java](#java); TypeScript has no `secure()` cal
 - Add identity to your agent framework: [Embed in an app](docs/use-cases/embed-in-my-app.md).
 - Govern many agents: [Fleet governance](docs/use-cases/fleet-governance.md).
 - Gate privileged actions, attest MCP servers and forward audit logs to Splunk: [Server features](docs/server-features.md).
-- Get started through an AI coding assistant: [llm-instructions.md](llm-instructions.md).
 
 All 11 jobs: [docs/USE-CASES.md](docs/USE-CASES.md#what-you-can-do).
 
