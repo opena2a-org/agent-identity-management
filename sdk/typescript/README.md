@@ -556,6 +556,10 @@ or not, in `scope.patternIds`; a pattern whose id is absent was not evaluated.
 | `A2AProtocolInterceptor.scanMessage(from, to, content)` | `a2a` | `A2A-TRUST` when a trusted-agent list is set, then `A2A-*` (`PATTERN_SETS.a2aPatterns`) and `PI-*` (`PATTERN_SETS.promptInjection`) | the sender is on the trusted-agent list, if one is set, and no spoofing, delegation-abuse or prompt-injection pattern matched |
 | `scanText(text, patterns)` | `custom` | the ids of `patterns` | none of those patterns matched |
 
+`scanText` throws a `TypeError` naming the parameter when `text` is not a
+string, when `patterns` is not an array, or when an entry of `patterns` has no
+`pattern` with an `exec` method.
+
 For example, `scanInput` does not run the MCP command-injection pattern
 (`MCP-002`), so a clean `scanInput` result on a file with shell one-liners is
 not a clean verdict on the file. After an allowlist refusal, `scanToolCall`
