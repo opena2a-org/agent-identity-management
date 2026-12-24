@@ -229,13 +229,12 @@ We follow industry best practices for coordinated vulnerability disclosure:
 4. **Coordinated Release**: We coordinate public disclosure with reporter
 5. **Public Advisory**: We publish security advisory after fix deployment
 
-## Bug Bounty Program
+## Recognition
 
-We do not currently have a formal bug bounty program, but we:
+OpenA2A does not run a bug bounty program and does not pay rewards for security reports. We:
 - **Acknowledge** all valid security reports
-- **Credit** researchers in security advisories
+- **Credit** researchers in security advisories, unless they ask not to be named
 - **Fast-track** security fixes
-- May consider **rewards** for critical vulnerabilities on a case-by-case basis
 
 ## Contact
 
