@@ -7,6 +7,15 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-24
+
+1.4.0 changes defaults and refuses configs that 1.3.1 accepted: L2 is off unless the config turns it on and names an
+adapter, and `adapter: 'agent-proxy'` throws (see "Security — ARP's L2 no longer sends anything to a vendor by
+default" below for the upgrade note). `A2AClient.verifyRequest` takes other arguments than in 1.3.1:
+`verifyRequest(agentId, timestamp, nonce, signature, requestHash)`, so a call written for 1.3.1 has to be changed (see
+"Fixed: `A2AClient.verifyRequest` sends the request the server reads" below). Read the entries marked Changed and
+Security, and every entry that names a breaking change, before you upgrade from 1.3.1.
+
 ### Fixed: `fork` with an options object and no argument list works while the process interceptor is on
 
 - `ProcessInterceptor` read the second argument of `fork` as a list. `fork(modulePath, options)` passes an options object
@@ -30,11 +39,17 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 - The request is pinned in `tests/fixtures/sdk_requests/a2a_verify_request.json`, which the backend's handler test POSTs
   to the route. Tests: `src/a2a/verifyRequest.wire.test.ts`.
 
-## [1.4.0] - 2026-12-08
+### Added: a reader of the stored sign-in, which the package does not export
 
-1.4.0 changes defaults and refuses configs that 1.3.1 accepted: L2 is off unless the config turns it on and names an
-adapter, and `adapter: 'agent-proxy'` throws (see "Security — ARP's L2 no longer sends anything to a vendor by
-default" below for the upgrade note). Read the entries marked Changed and Security before you upgrade from 1.3.1.
+- `src/auth/sdk-credentials.ts` reads `~/.aim/sdk_credentials.json`, the file the Python SDK's `aim-sdk login` writes,
+  and returns the server address, the refresh token, the access token and the SDK token ID it stores, under their
+  camelCase or snake_case keys. It writes nothing and sends nothing to a server.
+- A missing file, and a file with no refresh token key, give a not-signed-in result that names the file and the command
+  to sign in. A file that cannot be read or does not hold a JSON object, an empty refresh token, and an address or a
+  token that is not a string throw an `SdkCredentialsError` that names the file and none of the values it stores.
+  An access token or an SDK token ID of `null` counts as not stored.
+- The package entry points do not export the reader and no SDK code calls it, so the SDK finds its server address and
+  credentials as before. Tests: `src/auth/sdk-credentials.test.ts`.
 
 ### Fixed: an L2 prompt holds no more than 100 characters of a command line, and no credential argument
 
@@ -121,6 +136,11 @@ default" below for the upgrade note). Read the entries marked Changed and Securi
   not a string (`text must be a string (received null)`), when `patterns` is not an array, or when an entry of
   `patterns` is not an object whose `pattern` has an `exec` method (`patterns[1].pattern must be a RegExp ...`).
   Tests: `tests/arp/patterns/ai-threats.test.ts`.
+- The error for a bad entry names the `patterns` parameter first, as the other two name theirs, and then the entry:
+  `patterns must be an array of ThreatPattern (patterns[1] has no RegExp in pattern): patterns[1].pattern must be a
+  RegExp ...`. `PromptInterceptor.scanInput` and `scanOutput` pass their text to `scanText`, so they throw the same
+  error for text that is not a string. The README states the three checks. Tests:
+  `src/arp/patterns/ai-threats.arguments.test.ts`.
 
 ### Fixed: ARP's filesystem monitor ignores ARP's own appends to its logs (#1044)
 
