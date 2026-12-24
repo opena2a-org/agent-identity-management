@@ -4,6 +4,8 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
+    // Every run gets a temporary home folder, made before any test file loads.
+    globalSetup: ['./tests/setup-home.ts'],
     include: ['src/**/*.test.ts', 'tests/**/*.test.ts'],
     // Without a minimum, vitest starts one worker per CPU but one, and a
     // `--maxWorkers=N` below that count stops the run before any test with

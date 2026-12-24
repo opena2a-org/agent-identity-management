@@ -17,6 +17,8 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
+    // Every run gets a temporary home folder, made before any test file loads.
+    globalSetup: ['./tests/setup-home.ts'],
     include: ['tests/arp/harness/**/*.ts'],
     // Harnesses drive a real proxy / live target — keep them serial and give
     // the live-DVAA round-trips room over the default 5s timeout.
