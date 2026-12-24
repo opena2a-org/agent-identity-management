@@ -11,6 +11,27 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Added: `POST /api/v1/agents/:id/challenge` and `/challenge/verify`, the challenge-response exchange of AIP section 5.1
+
+- `POST /api/v1/agents/:id/challenge` answers a challenge body for the agent to sign: 32 random bytes, a 16-byte nonce,
+  the agent's DID, the provider's DID and a window of five minutes. An agent that is suspended or revoked, or has no
+  Ed25519 key, is answered `409`.
+- `POST /api/v1/agents/:id/challenge/verify` takes `{"challenge": ..., "response": ...}` and applies the checks of AIP
+  section 5.1.4 in their order. It answers `200` with `"verifyResult": "ACCEPT"`, or `"REJECT"` with the reject category
+  and a reason: `400` for `PARSE_ERROR`, `422` for the others. A challenge is accepted once, only while the server holds
+  its record of issuing it, and a refused response does not use it up.
+- An agent's own credential reaches both routes for that agent only; a user's session and an organization's API key
+  reach them for any agent of the organization.
+- Migration `147_agent_identity_challenges.sql` adds the table `agent_identity_challenges`, which holds each issued
+  challenge by its nonce. It changes no existing row. The expiration cleanup deletes a row after its challenge expires.
+
+### Fixed: `/.well-known/aip` names the trust score, audit log and verification routes the server serves
+
+- `trustScore` is `/api/v1/agents/{agentId}/trust-score` and `audit` is `/api/v1/agents/{agentId}/audit-logs`. Before,
+  they named `/trust` and `/audit`, which no route serves.
+- `verify` is `/api/v1/agents/{agentId}/challenge/verify`, the check of a response to a challenge. Before, it named
+  `/api/v1/agents/{agentId}/verify`, with which a manager marks an agent as verified. That route is unchanged.
+
 ### Fixed: `GET /api/v1/sdk/download` answers for the language in `?language=` (#792)
 
 - The route reads the SDK from `?sdk=`, the parameter the dashboard sends, and from `?language=` when `?sdk=` is not
