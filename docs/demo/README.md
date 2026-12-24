@@ -115,3 +115,19 @@ email `admin@example.com`, a password generated per run and only ever typed
 masked, the agent `my-first-agent` with `db:read` granted and `db:write`
 refused, hosts `localhost:3000` and `localhost:8080`. No token, code, log line
 or credential file content appears on screen; the census enforces it.
+
+## Measured walk
+
+```bash
+python3 scripts/first-agent-walk.py       # --check compares the record with the README and writes nothing
+```
+
+Counts the acts of the README's Quick start from its text (commands typed,
+trips out of the terminal) and, where a Docker daemon answers and ports 8080
+and 3000 are free, starts `docker-compose.quickstart.yml`, does each act in the
+README's order and times it from the first command to the refused call. A
+dashboard step is done through the API the page calls and is listed as a step a
+person does by hand today. The record is `docs/captures/first-agent-walk.json`,
+with the commit it was measured at; without Docker it holds the counts and says
+the walk was not run. `sdk/python/tests/test_first_agent_walk_record.py` fails
+when the Quick start changes and the record was not measured again.

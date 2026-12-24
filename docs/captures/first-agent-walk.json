@@ -1,0 +1,120 @@
+{
+  "schema": "first-agent-walk/1",
+  "readme": "README.md",
+  "section": "Quick start",
+  "command": "python3 scripts/first-agent-walk.py",
+  "commit": "9bd3eb8d98a21f32f728db1bf767016fee0a05fb",
+  "quickStartSha256": "0b03a790a481f67359f5947d11c5a598b28910e0dccc20018f76931d08aa6ad0",
+  "typedCommands": 9,
+  "tripsOutOfTerminal": 4,
+  "seconds": null,
+  "commandsForTheHostedServiceOnly": 1,
+  "walk": {
+    "ran": false,
+    "reason": "walk not run: no Docker daemon answers on this machine"
+  },
+  "acts": [
+    {
+      "kind": "command",
+      "shell": "shell",
+      "line": 16,
+      "text": "pip install \"aim-sdk[rich]\"",
+      "on": "local stack"
+    },
+    {
+      "kind": "command",
+      "shell": "shell",
+      "line": 17,
+      "text": "aim-sdk login",
+      "on": "hosted service"
+    },
+    {
+      "kind": "trip",
+      "line": 19,
+      "text": "Self-hosted: [install the SDK download in your dashboard] instead.",
+      "step": "sdk-download",
+      "request": "GET /api/v1/sdk/download?sdk=python",
+      "byHandToday": true
+    },
+    {
+      "kind": "command",
+      "shell": "shell",
+      "line": 21,
+      "text": "aim-sdk login --url http://localhost:8080",
+      "on": "local stack"
+    },
+    {
+      "kind": "command",
+      "shell": "python",
+      "line": 26,
+      "text": "from aim_sdk import secure",
+      "on": "local stack"
+    },
+    {
+      "kind": "command",
+      "shell": "python",
+      "line": 27,
+      "text": "agent = secure(\"my-first-agent\", capabilities=[\"db:read\"])",
+      "on": "local stack"
+    },
+    {
+      "kind": "trip",
+      "line": 38,
+      "text": "`aim-sdk login` prints a code you approve on your dashboard's `/device` page; the PyPI release does not yet ([self-hosted sign-in], [#789]).",
+      "step": "approve-device-code",
+      "request": "POST /api/v1/oauth/device/approve",
+      "byHandToday": true
+    },
+    {
+      "kind": "trip",
+      "line": 40,
+      "text": "The agent starts `pending` until an administrator verifies it under Agents in the dashboard, unless the server verified it at registration (next paragraph).",
+      "step": "verify-agent",
+      "request": "POST /api/v1/agents/:id/verify",
+      "byHandToday": true
+    },
+    {
+      "kind": "command",
+      "shell": "python",
+      "line": 47,
+      "text": "customers = {42: {\"name\": \"Ada Lovelace\", \"plan\": \"team\"}}",
+      "on": "local stack"
+    },
+    {
+      "kind": "command",
+      "shell": "python",
+      "line": 49,
+      "text": "@agent.perform_action(capability=\"db:read\")\ndef get_customer(customer_id):\n    return customers[customer_id]",
+      "on": "local stack"
+    },
+    {
+      "kind": "command",
+      "shell": "python",
+      "line": 53,
+      "text": "get_customer(42)",
+      "on": "local stack"
+    },
+    {
+      "kind": "trip",
+      "line": 58,
+      "text": "The refusal below needs strict mode (dashboard: Security, then Policies, Global Enforcement Mode: Strict); in the default monitoring mode, `db:write` runs and deletes the record.",
+      "step": "strict-mode",
+      "request": "PUT /api/v1/admin/enforcement-settings",
+      "byHandToday": true
+    },
+    {
+      "kind": "command",
+      "shell": "python",
+      "line": 63,
+      "text": "@agent.perform_action(capability=\"db:write\")\ndef delete_customer(customer_id):\n    del customers[customer_id]",
+      "on": "local stack"
+    },
+    {
+      "kind": "command",
+      "shell": "python",
+      "line": 67,
+      "text": "delete_customer(42)",
+      "on": "local stack"
+    }
+  ]
+}
