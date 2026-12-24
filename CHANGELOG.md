@@ -11,6 +11,12 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Fixed: `GET /api/v1/sdk/download` answers for the language in `?language=` (#792)
+
+- The route reads the SDK from `?sdk=`, the parameter the dashboard sends, and from `?language=` when `?sdk=` is not
+  given. Before, it ignored `?language=`, so `?language=java` and `?language=rust` each answered 200 with the Python
+  SDK. Now `?language=java` answers the Java SDK, and a language other than `python` and `java` answers 400.
+
 ### Added: the quick start enrols one demo agent through `POST /api/v1/workload/enroll` on a first install
 
 - A first install makes a key pair and a workload enrolment rule for itself, starts the backend again with the rule in

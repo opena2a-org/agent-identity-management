@@ -48,18 +48,65 @@ func fetchSDKArchive(t *testing.T, sdk string) (int, []byte) {
 // fetchSDKDownload is fetchSDKArchive with the answer's headers, which name the archive.
 func fetchSDKDownload(t *testing.T, sdk string) (int, http.Header, []byte) {
 	t.Helper()
+	return fetchSDKDownloadQuery(t, "?sdk="+sdk)
+}
+
+// fetchSDKDownloadQuery is fetchSDKDownload for a request with the query string query.
+func fetchSDKDownloadQuery(t *testing.T, query string) (int, http.Header, []byte) {
+	t.Helper()
 	t.Setenv("SDK_BASE_DIR", sdkSourceTree(t))
 	t.Setenv("AIM_PUBLIC_URL", "https://api.aim.example.org")
 	f := newMintFixture(t, &rotationStore{}, false)
 	h := NewSDKHandler(f.svc, &rotationSDKRepo{}, application.NewAuditService(f.audit))
 	app := fiber.New()
 	app.Get("/sdk/download", f.acting(f.family, h.DownloadSDK))
-	resp, err := app.Test(httptest.NewRequest("GET", "/sdk/download?sdk="+sdk, nil), fiber.TestConfig{Timeout: 30 * time.Second})
+	resp, err := app.Test(httptest.NewRequest("GET", "/sdk/download"+query, nil), fiber.TestConfig{Timeout: 30 * time.Second})
 	require.NoError(t, err)
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	return resp.StatusCode, resp.Header, body
+}
+
+// The download answers for the SDK named in ?sdk=, or in ?language= when ?sdk= is not given, and
+// refuses a name it does not serve under either parameter (#792).
+func TestSDKDownload_AnswersForTheLanguageInTheQuery(t *testing.T) {
+	cases := []struct {
+		query   string
+		served  string // the SDK the archive holds; empty when the request is refused
+		refused string // the name the refusal repeats
+	}{
+		{query: "?language=java", served: "java"},
+		{query: "?language=python", served: "python"},
+		{query: "?language=rust", refused: "rust"},
+		{query: "?language=go", refused: "go"},
+		{query: "?language=javascript", refused: "javascript"},
+		// ?sdk= decides when both are given.
+		{query: "?sdk=java&language=python", served: "java"},
+		{query: "?sdk=python&language=java", served: "python"},
+		{query: "?sdk=rust&language=python", refused: "rust"},
+		// An empty ?sdk= names no SDK.
+		{query: "?sdk=&language=java", served: "java"},
+		// Neither: the Python SDK.
+		{query: "?language=", served: "python"},
+		{query: "", served: "python"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.query, func(t *testing.T) {
+			status, header, body := fetchSDKDownloadQuery(t, tc.query)
+			if tc.served == "" {
+				require.Equal(t, fiber.StatusBadRequest, status)
+				assert.JSONEq(t, `{"error":"Invalid SDK type '`+tc.refused+`'. Available SDKs: 'python', 'java'."}`, string(body))
+				assert.Empty(t, header.Get("Content-Disposition"), "no archive is sent for an SDK the route does not serve")
+				return
+			}
+			require.Equal(t, fiber.StatusOK, status)
+			assert.Contains(t, header.Get("Content-Disposition"), "filename=aim-sdk-"+tc.served+"-v")
+			for name := range zipTexts(t, body) {
+				require.True(t, strings.HasPrefix(name, "aim-sdk-"+tc.served+"/"), "%s is in the %s SDK's archive", name, tc.served)
+			}
+		})
+	}
 }
 
 // The download is for using an SDK, so it leaves out the SDK's own tests and the tooling used
