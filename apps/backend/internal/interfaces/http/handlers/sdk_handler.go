@@ -63,6 +63,7 @@ type SDKCredentials struct {
 // @Tags sdk
 // @Produce application/zip
 // @Param sdk query string false "SDK type ('python' or 'java')" default(python)
+// @Param language query string false "SDK type, read when sdk is not given"
 // @Success 200 {file} binary "SDK zip file"
 // @Failure 400 {object} ErrorResponse "Invalid SDK type - only 'python' and 'java' are served"
 // @Failure 401 {object} ErrorResponse "Unauthorized"
@@ -70,8 +71,12 @@ type SDKCredentials struct {
 // @Router /api/v1/sdk/download [get]
 // @Security BearerAuth
 func (h *SDKHandler) DownloadSDK(c fiber.Ctx) error {
-	// Get SDK type from query parameter (default to python for backward compatibility)
-	sdkType := c.Query("sdk", "python")
+	// SDK type: ?sdk=, which the dashboard sends, or ?language= when ?sdk= is not given.
+	// Neither names the Python SDK, for backward compatibility.
+	sdkType := c.Query("sdk")
+	if sdkType == "" {
+		sdkType = c.Query("language", "python")
+	}
 
 	// Validate SDK type: the download serves the Python and Java SDKs only
 	validSDKs := map[string]bool{
