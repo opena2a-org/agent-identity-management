@@ -11,6 +11,13 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Changed: the server and dashboard images build and run on Alpine 3.25
+
+- `infrastructure/docker/Dockerfile.backend` builds on `golang:1.26.12-alpine3.25` and runs on `alpine:3.25`. Before, it
+  built on `golang:1.26.8-alpine` and ran on `alpine:3.21`.
+- Both frontend Dockerfiles build on `node:22-alpine3.25` and run on `alpine:3.25`. Before, they used
+  `node:22-alpine3.21` and `alpine:3.21`. Each image is named by its tag and the digest of that tag's index.
+
 ### Added: `POST /api/v1/agents/:id/challenge` and `/challenge/verify`, the challenge-response exchange of AIP section 5.1
 
 - `POST /api/v1/agents/:id/challenge` answers a challenge body for the agent to sign: 32 random bytes, a 16-byte nonce,
@@ -400,9 +407,9 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
   verification. It read `audit_id`, which the verification does not return, and called `log_capability_result`, whose
   route the server refuses.
 
-### Changed — the backend builds with Go 1.26.8, the toolchain `apps/backend/go.mod` declares
+### Changed — the backend builds with Go 1.26.12, the toolchain `apps/backend/go.mod` declares
 
-- `apps/backend/go.mod` keeps `go 1.25.0` and declares `toolchain go1.26.8`; platform 1.0.0 declared no toolchain.
+- `apps/backend/go.mod` keeps `go 1.25.0` and declares `toolchain go1.26.12`; platform 1.0.0 declared no toolchain.
   `scripts/check-go-toolchain.sh` holds the CI workflows and the backend Dockerfile's builder image to that release.
 
 ### Changed — the backend image names its base images by digest
