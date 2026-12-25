@@ -14,7 +14,6 @@ type gap struct {
 var tableGaps = []gap{
 	{"internal/application/detection_service.go", "sdk_installations"},
 	{"internal/application/detection_service.go", "security_alerts"},
-	{"internal/application/fga_engine.go", "agent_security_contexts"},
 	{"internal/infrastructure/repository/security_repository.go", "security_incidents"},
 	{"internal/infrastructure/repository/security_repository.go", "security_scans"},
 	{"internal/infrastructure/repository/security_repository.go", "security_threats"},

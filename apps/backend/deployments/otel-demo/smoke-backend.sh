@@ -325,24 +325,13 @@ fi
 echo "    agent created id=${AGENT_ID}"
 
 # Seed agent_security_contexts so agent.scan_verdict lands on the trace.
-# In production this table is populated by the Registry ASC pipeline; in
-# the smoke test the table doesn't exist yet, so create + populate it.
-# The fga_engine reads it via fetchASCRiskSummary; missing rows fail open
-# silently, which would let agent.scan_verdict drop off the parent span
-# unnoticed and weaken the Slide 14 SemConv proposal credibility.
+# Migration 148 creates the table and nothing the server ships writes a row,
+# so the smoke test writes one for its agent. The fga_engine reads it via
+# fetchASCRiskSummary; with no row the parent span carries no
+# agent.scan_verdict, and the attribute check below fails.
 PGPASSWORD="$SMOKE_PG_PASSWORD" psql -h 127.0.0.1 -p "$SMOKE_POSTGRES_PORT" -U postgres -d "$SMOKE_PG_DB" -v ON_ERROR_STOP=1 -c \
-    "CREATE TABLE IF NOT EXISTS agent_security_contexts (
-        agent_id        UUID PRIMARY KEY,
-        overall_risk    TEXT NOT NULL DEFAULT 'LOW',
-        drift_score     DOUBLE PRECISION NOT NULL DEFAULT 0,
-        active_alerts   INTEGER NOT NULL DEFAULT 0,
-        atc_trust_level INTEGER NOT NULL DEFAULT 0,
-        atx_trust_level INTEGER,
-        scan_verdict    TEXT NOT NULL DEFAULT 'UNKNOWN'
-     );" >/dev/null
-PGPASSWORD="$SMOKE_PG_PASSWORD" psql -h 127.0.0.1 -p "$SMOKE_POSTGRES_PORT" -U postgres -d "$SMOKE_PG_DB" -v ON_ERROR_STOP=1 -c \
-    "INSERT INTO agent_security_contexts (agent_id, overall_risk, drift_score, active_alerts, atc_trust_level, scan_verdict)
-     VALUES ('${AGENT_ID}', 'LOW', 0.05, 0, 3, 'CLEAN')
+    "INSERT INTO agent_security_contexts (agent_id, overall_risk, drift_score, active_alerts, atc_trust_level, scan_verdict, source)
+     VALUES ('${AGENT_ID}', 'LOW', 0.05, 0, 3, 'CLEAN', 'otel-demo-smoke')
      ON CONFLICT (agent_id) DO UPDATE SET scan_verdict='CLEAN';" >/dev/null
 echo "    seeded agent_security_contexts row (scan_verdict=CLEAN)"
 
