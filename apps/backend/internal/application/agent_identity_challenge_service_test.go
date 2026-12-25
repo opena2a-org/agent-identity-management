@@ -156,7 +156,7 @@ func aipFixtureVerifier(t *testing.T, f aipFixture) (*AgentIdentityChallengeServ
 // Each published transcript gets the verdict and the reject category the
 // conformance suite pins for it, and the accepted one is refused the second time.
 func TestAIPConformanceTranscriptsGetTheirPinnedVerdict(t *testing.T) {
-	files, err := filepath.Glob(filepath.Join("testdata", "aip-conformance", "*.json"))
+	files, err := filepath.Glob(filepath.Join("testdata", "aip-conformance", "challenge-response-*.json"))
 	require.NoError(t, err)
 	seen := 0
 	for _, file := range files {

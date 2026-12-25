@@ -1485,7 +1485,7 @@ class APIClient {
   async getTrustScoreBreakdown(agentId: string): Promise<{
     agentId: string;
     agentName: string;
-    overall: number;
+    overall: number | null; // null for an unscored agent
     factors: {
       verificationStatus: number;
       uptime: number;

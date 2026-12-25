@@ -1650,17 +1650,24 @@ func (s *stubSnapshotRepo) GetLatest(uuid.UUID, domain.ComplianceFramework) (*do
 func (s *stubSnapshotRepo) DeleteOlderThan(uuid.UUID, time.Time) (int, error) { return 0, nil }
 
 // compositionTestAgent returns a verified agent plus base mocks producing
-// deterministic factor values: verification 1.0, uptime 0.98, success 0.95,
-// security alerts 1.0, age 1.0 (200 days), drift 1.0 (wired repo, no alerts).
+// deterministic factor values: verification, uptime and success 0.95 (twenty
+// verification events, the last three days ago, so the three factors have
+// data and the agent is measured), security alerts 1.0, age 1.0 (200 days),
+// drift 1.0 (wired repo, no alerts).
 func compositionTestAgent(t *testing.T) (*TrustCalculator, *domain.Agent) {
 	t.Helper()
 	mockCapabilityRepo := new(MockCapabilityRepository)
 	mockAlertRepo := new(TrustCalcMockAlertRepository)
+	mockVerificationRepo := new(SharedMockVerificationEventRepository)
+	mockVerificationRepo.On("GetAgentStatistics", mock.Anything, mock.Anything, mock.Anything).Return(&domain.AgentVerificationStatistics{
+		TotalVerifications: 20, SuccessCount: 19, FailedCount: 1, SuccessRate: 0.95,
+		LastVerification: time.Now().Add(-3 * 24 * time.Hour),
+	}, nil).Maybe()
 
-	calculator := NewTrustCalculator(
+	calculator := NewTrustCalculatorWithVerification(
 		new(AgentServiceMockTrustScoreRepository), new(MockAPIKeyRepository),
 		new(AgentServiceMockAuditLogRepository), mockCapabilityRepo,
-		new(TrustCalcMockAgentRepository), mockAlertRepo)
+		new(TrustCalcMockAgentRepository), mockAlertRepo, mockVerificationRepo)
 
 	agent := &domain.Agent{
 		ID:             uuid.New(),
@@ -1715,13 +1722,21 @@ func TestTrustCalculator_Calculate_BadAgentExclusions_NotProppedToNeutral(t *tes
 	mockCapabilityRepo := new(MockCapabilityRepository)
 	mockAlertRepo := new(TrustCalcMockAlertRepository)
 
-	calculator := NewTrustCalculator(
+	// The agent has verification events, so verification, uptime and success
+	// rate are measured: without them the three would have no data and the
+	// agent would be unscored.
+	verRepo := new(SharedMockVerificationEventRepository)
+	verRepo.On("GetAgentStatistics", mock.Anything, mock.Anything, mock.Anything).Return(&domain.AgentVerificationStatistics{
+		TotalVerifications: 10, SuccessCount: 2, SuccessRate: 0.2, LastVerification: time.Now().Add(-72 * time.Hour),
+	}, nil).Maybe()
+	calculator := NewTrustCalculatorWithVerification(
 		new(AgentServiceMockTrustScoreRepository), new(MockAPIKeyRepository),
 		new(AgentServiceMockAuditLogRepository), mockCapabilityRepo,
-		new(TrustCalcMockAgentRepository), mockAlertRepo)
+		new(TrustCalcMockAgentRepository), mockAlertRepo, verRepo)
 
-	// Revoked, brand-new agent: verification 0.0, uptime 0.5, success 0.7,
-	// age 0.3; drift measured 1.0; alerts factor dragged by violations. Its
+	// Revoked, brand-new agent: verification 0.0 (revoked), uptime and
+	// success from a 20% verification success rate, age 0.3; drift measured
+	// 1.0; alerts factor dragged by violations. Its
 	// included average sits BELOW the neutral mix, so the renormalized
 	// composite is the smaller of the two and must be the one published.
 	agent := &domain.Agent{
@@ -1741,6 +1756,8 @@ func TestTrustCalculator_Calculate_BadAgentExclusions_NotProppedToNeutral(t *tes
 
 	score, err := calculator.Calculate(agent)
 	assert.NoError(t, err)
+	assert.False(t, score.IsUnscored())
+	assert.Equal(t, []string{"compliance", "execution_isolation", "user_feedback"}, score.ExcludedFactors)
 
 	f := score.Factors
 	includedWeight := 0.25 + 0.15 + 0.15 + 0.15 + 0.05 + 0.03

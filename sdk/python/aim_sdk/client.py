@@ -3662,7 +3662,12 @@ class AIMClient:
             Dict containing:
             - agentId: str
             - agentName: str
-            - score: float - 0.0 to 1.0
+            - score: float - 0.0 to 1.0, or None for an unscored agent (one
+              whose factors with data carry under half of the weight, such
+              as an agent with no verification events in the last 30 days)
+            - scoreStatus: str - "unscored" beside a None score, with
+              unscoredReason, algorithmVersion and includedWeight; "measured"
+              on a score the server calculated for this response
             - factors: Dict[str, float] - each 0.0 to 1.0: verificationStatus,
               uptime, successRate, securityAlerts, compliance, age,
               driftDetection, userFeedback, executionIsolation
@@ -3673,7 +3678,10 @@ class AIMClient:
 
         Example:
             result = client.get_trust_score()
-            print(f"Trust score: {result['score']:.2f}")
+            if result["score"] is None:
+                print("Unscored")
+            else:
+                print(f"Trust score: {result['score']:.2f}")
 
         Raises:
             AuthenticationError: If the server answers 401 or 403

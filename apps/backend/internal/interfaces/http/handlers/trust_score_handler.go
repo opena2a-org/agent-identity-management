@@ -115,29 +115,65 @@ func (h *TrustScoreHandler) CalculateTrustScore(c fiber.Ctx) error {
 		c.IP(),
 		c.Get("User-Agent"),
 		map[string]interface{}{
-			"agentName":  agent.Name,
-			"trustScore": score.Score,
-			"factors":    score.Factors,
+			"agentName":   agent.Name,
+			"trustScore":  score.PublishedScore(),
+			"scoreStatus": score.ScoreStatus,
+			"factors":     score.Factors,
 		},
 	); err != nil {
 		logAuditFailure(c, err)
 	}
 
+	return c.JSON(calculatedTrustScoreResponse(agentID, score))
+}
+
+// calculatedTrustScoreResponse is the body CalculateTrustScore answers with
+// for the score it has just calculated.
+func calculatedTrustScoreResponse(agentID uuid.UUID, score *domain.TrustScore) fiber.Map {
 	resp := fiber.Map{
 		"agentId":      agentID,
-		"score":        score.Score,
+		"score":        score.PublishedScore(),
 		"factors":      score.Factors,
 		"calculatedAt": score.LastCalculated,
 	}
-	// Fresh calculations know which factors had no data. AIP §6.1 leaves
-	// them out of the weighted mean (weights redistributed), and the cap on
-	// the composite counts them at their placeholder values. Surface them
-	// so consumers never read the placeholder factor values as
-	// measurements. Omitted entirely when every factor was measured.
-	if len(score.ExcludedFactors) > 0 {
-		resp["excludedFactors"] = score.ExcludedFactors
+	writeTrustScoreState(resp, score)
+	return resp
+}
+
+// writeTrustScoreState writes into resp what every trust score response says
+// beside the composite: the AIP-SPEC §6.1 version-2 fields and the excluded
+// factors. The three handlers that answer with an agent's trust score all
+// call it, whether the score was just calculated or read from its stored row,
+// and all write the composite itself as score.PublishedScore(), never as
+// score.Score.
+//
+// An unscored agent has no composite, so PublishedScore is null there, not a
+// number, and scoreStatus, unscoredReason and includedWeight say why. A stored
+// row holds none of the version-2 fields; the score type restores the unscored
+// state from the row's excluded factors. A score with no algorithm version
+// after that (a stored row that is not unscored) is answered with its number
+// and none of the four fields.
+func writeTrustScoreState(resp fiber.Map, score *domain.TrustScore) {
+	published := *score
+	published.RestoreState()
+
+	if published.AlgorithmVersion != 0 {
+		resp["algorithmVersion"] = published.AlgorithmVersion
+		resp["scoreStatus"] = published.ScoreStatus
+		resp["includedWeight"] = published.IncludedWeight
+		if published.UnscoredReason != "" {
+			resp["unscoredReason"] = published.UnscoredReason
+		}
 	}
-	return c.JSON(resp)
+	// The factors that had no data. AIP §6.1 leaves them out of the weighted
+	// mean (weights redistributed), and the cap on the composite counts them
+	// at their placeholder values. Surface them so consumers never read the
+	// placeholder factor values as measurements. Omitted entirely when every
+	// factor was measured; a score stored before migration 103 reads back
+	// with no exclusions and omits it too.
+	if len(published.ExcludedFactors) > 0 {
+		resp["excludedFactors"] = published.ExcludedFactors
+	}
 }
 
 // GetTrustScore returns current trust score for an agent
@@ -189,16 +225,11 @@ func (h *TrustScoreHandler) GetTrustScore(c fiber.Ctx) error {
 	resp := fiber.Map{
 		"agentId":      agentID,
 		"agentName":    agent.Name,
-		"score":        score.Score,
+		"score":        score.PublishedScore(),
 		"factors":      score.Factors,
 		"calculatedAt": score.LastCalculated,
 	}
-	// Present when one or more factors had no data, on a stored score as on one
-	// calculated here; a score stored before migration 103 reads back with no
-	// exclusions and omits it.
-	if len(score.ExcludedFactors) > 0 {
-		resp["excludedFactors"] = score.ExcludedFactors
-	}
+	writeTrustScoreState(resp, score)
 	return c.JSON(resp)
 }
 
@@ -284,7 +315,8 @@ func (h *TrustScoreHandler) GetTrustScoreBreakdown(c fiber.Ctx) error {
 	resp := fiber.Map{
 		"agentId":   agentID,
 		"agentName": agent.Name,
-		"overall":   score.Score,
+		// The composite, null for an unscored agent.
+		"overall": score.PublishedScore(),
 		"factors": map[string]float64{
 			"verificationStatus": score.Factors.VerificationStatus,
 			"uptime":             score.Factors.Uptime,
@@ -301,15 +333,11 @@ func (h *TrustScoreHandler) GetTrustScoreBreakdown(c fiber.Ctx) error {
 		"confidence":    score.Confidence,
 		"calculatedAt":  score.LastCalculated,
 	}
-	// Factors with no data, which AIP §6.1 leaves out of the weighted mean:
-	// their entries in factors/contributions above are neutral placeholders,
-	// not measurements, and the published overall is min(renormalized,
-	// Σ contributions) — so
-	// Σ contributions can exceed overall when exclusions are present. Only
-	// available on the calculated-on-the-fly path; stored scores omit it.
-	if len(score.ExcludedFactors) > 0 {
-		resp["excludedFactors"] = score.ExcludedFactors
-	}
+	// The entries of the excluded factors in factors/contributions above are
+	// neutral placeholders, not measurements, and the published overall is
+	// min(renormalized, Σ contributions), so Σ contributions can exceed
+	// overall when exclusions are present.
+	writeTrustScoreState(resp, score)
 	return c.JSON(resp)
 }
 

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"math"
-	"sort"
 	"time"
 
 	"github.com/google/uuid"
@@ -152,8 +151,15 @@ var trustFactorWeights = map[string]float64{
 	"execution_isolation": 0.10, // Factor 9 (new)
 }
 
+// verificationEventFactors are the factors scored from the agent's
+// verification events. With no event in the scoring window they have no data.
+var verificationEventFactors = []string{"verification", "uptime", "success_rate"}
+
 // Calculate calculates trust score for an agent
-// Implements the 9-factor algorithm with weighted average
+// Implements the 9-factor algorithm with weighted average (AIP-SPEC §6.1,
+// algorithm version 2). An agent whose factors with data carry less than half
+// of the weight is unscored: the result's ScoreStatus says so and it publishes
+// no composite.
 func (c *TrustCalculator) Calculate(agent *domain.Agent) (*domain.TrustScore, error) {
 	factors, excluded, err := c.calculateFactorsDetailed(agent)
 	if err != nil {
@@ -181,7 +187,7 @@ func (c *TrustCalculator) Calculate(agent *domain.Agent) (*domain.TrustScore, er
 	// the factors that do have data. A factor whose repository is un-wired or
 	// whose query failed is left out the same way. An excluded factor's
 	// placeholder value enters only the neutral-imputed sum that caps the
-	// composite below.
+	// composite (composeTrustScore).
 	contributions := []struct {
 		key   string
 		value float64
@@ -197,7 +203,7 @@ func (c *TrustCalculator) Calculate(agent *domain.Agent) (*domain.TrustScore, er
 		{"execution_isolation", factors.ExecutionIsolation},
 	}
 
-	var weightedSum, includedWeight, imputedSum float64
+	inputs := make([]trustFactorInput, 0, len(contributions))
 	for _, f := range contributions {
 		w, ok := weights[f.key]
 		if !ok {
@@ -205,57 +211,51 @@ func (c *TrustCalculator) Calculate(agent *domain.Agent) (*domain.TrustScore, er
 			// zero a factor; fail loudly instead.
 			return nil, fmt.Errorf("trust: factor %q has no weight entry", f.key)
 		}
-		// The neutral-imputed sum uses every factor at its struct value —
-		// for excluded factors that is the neutral display placeholder.
-		imputedSum += f.value * w
-		if reason, isExcluded := excluded[f.key]; isExcluded {
-			if reason != exclReasonNoData {
-				// Un-wired repository or query failure: a deployment defect in
-				// the reference implementation, not a data-lifecycle state.
-				log.Printf("WARN trust: factor %q excluded from composite for agent %s: %s", f.key, agent.ID, reason)
-			}
-			continue
+		percent, ok := domain.TrustFactorWeightPercent(f.key)
+		if !ok || percent != int(math.Round(w*100)) {
+			// The score type derives the unscored state of a stored row from
+			// its own copy of the weights: the two must not drift apart.
+			return nil, fmt.Errorf("trust: factor %q weighs %v here and %d%% in the score type", f.key, w, percent)
 		}
-		weightedSum += f.value * w
-		includedWeight += w
+		reason, isExcluded := excluded[f.key]
+		if isExcluded && reason != exclReasonNoData {
+			// Un-wired repository or query failure: a deployment defect in
+			// the reference implementation, not a data-lifecycle state.
+			log.Printf("WARN trust: factor %q excluded from composite for agent %s: %s", f.key, agent.ID, reason)
+		}
+		inputs = append(inputs, trustFactorInput{key: f.key, weightPercent: percent, value: f.value, hasData: !isExcluded})
 	}
 
-	// Factors 1-4 and 6 always produce data (status-based fallbacks are part
-	// of their scoring functions), so includedWeight is at least 0.75.
-	score := weightedSum / includedWeight
-
-	// Anti-gaming ceiling: renormalization alone would hand an excluded
-	// factor the agent's own included average, so an org could RAISE a good
-	// agent's score by withholding compliance snapshots or never collecting
-	// feedback (no-data would outscore a measured 0.9). Cap the published
-	// composite at the neutral-imputed sum — a factor with no data can never
-	// help more than a neutral measurement would. Bad agents keep the honest
-	// renormalized value (exclusion no longer props them up toward neutral).
-	// With no exclusions both sums are identical and the cap is a no-op.
-	score = math.Min(score, imputedSum)
-
-	// Ensure score is within bounds [0, 1]
-	score = math.Max(0.0, math.Min(1.0, score))
-
-	excludedNames := make([]string, 0, len(excluded))
-	for name := range excluded {
-		excludedNames = append(excludedNames, name)
-	}
-	sort.Strings(excludedNames)
+	// Security alerts and age always have data, and the six other factors
+	// short of verification, uptime and success rate carry 45% between them,
+	// so the included weight reaches 0.50 exactly when the agent has
+	// verification events: an agent with none is unscored.
+	//
+	// One composition gives the state, the number and the excluded factors,
+	// so the number never counts as a measurement a factor the list names.
+	// Of an unscored result it is not a published composite (see
+	// domain.TrustScore.Score): the callers that store agents.trust_score
+	// read it until that column can hold the absence of a score.
+	composition := composeTrustScore(inputs)
+	score := composition.composite
 
 	// Calculate confidence based on available data; excluded factors count
 	// against it (an exclusion must not be confidence-free).
 	confidence := c.calculateConfidence(agent, factors, excluded)
 
 	return &domain.TrustScore{
-		ID:              uuid.New(),
-		AgentID:         agent.ID,
-		Score:           score,
-		Factors:         *factors,
-		ExcludedFactors: excludedNames,
-		Confidence:      confidence,
-		LastCalculated:  time.Now(),
-		CreatedAt:       time.Now(),
+		ID:               uuid.New(),
+		AgentID:          agent.ID,
+		AlgorithmVersion: domain.TrustAlgorithmVersion,
+		ScoreStatus:      composition.status,
+		IncludedWeight:   composition.includedWeight,
+		UnscoredReason:   composition.unscoredReason,
+		Score:            score,
+		Factors:          *factors,
+		ExcludedFactors:  composition.excluded,
+		Confidence:       confidence,
+		LastCalculated:   time.Now(),
+		CreatedAt:        time.Now(),
 	}, nil
 }
 
@@ -274,6 +274,16 @@ func (c *TrustCalculator) CalculateFactors(agent *domain.Agent) (*domain.TrustSc
 func (c *TrustCalculator) calculateFactorsDetailed(agent *domain.Agent) (*domain.TrustScoreFactors, map[string]string, error) {
 	factors := &domain.TrustScoreFactors{}
 	excluded := make(map[string]string)
+
+	// Factors 1-3 are scored from the agent's verification events. With no
+	// event in the window (or no way to read them) the three have no data:
+	// they are excluded, and the status-based values their scoring functions
+	// fall back to are display placeholders, not measurements.
+	if reason := c.verificationEventsExclusion(agent); reason != "" {
+		for _, key := range verificationEventFactors {
+			excluded[key] = reason
+		}
+	}
 
 	// Factor 1: Verification Status (25% weight)
 	// verification-event success rate over 30 days times an agent-status modifier
@@ -338,6 +348,25 @@ func (c *TrustCalculator) calculateFactorsDetailed(agent *domain.Agent) (*domain
 	}
 
 	return factors, excluded, nil
+}
+
+// verificationEventsExclusion returns why verification, uptime and success
+// rate have no data for agent, or "" when the agent has verification events in
+// the 30 days the three factors score.
+func (c *TrustCalculator) verificationEventsExclusion(agent *domain.Agent) string {
+	if c.verificationEventRepo == nil {
+		return exclReasonNotWired
+	}
+	endTime := time.Now()
+	startTime := endTime.AddDate(0, 0, -30) // the window of factors 1-3
+	stats, err := c.verificationEventRepo.GetAgentStatistics(agent.ID, startTime, endTime)
+	if err != nil {
+		return "verification statistics query failed: " + err.Error()
+	}
+	if stats == nil || stats.TotalVerifications == 0 {
+		return exclReasonNoData
+	}
+	return ""
 }
 
 // Factor 1: Verification Status (25% weight)

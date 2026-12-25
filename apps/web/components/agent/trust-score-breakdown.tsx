@@ -30,7 +30,9 @@ interface TrustScoreBreakdownProps {
 interface TrustScoreBreakdown {
   agentId: string;
   agentName: string;
-  overall: number;
+  // null for an unscored agent: the factors with data carry under half of the
+  // weight, so the server publishes no composite (scoreStatus "unscored").
+  overall: number | null;
   factors: {
     verificationStatus: number;
     uptime: number;
@@ -175,7 +177,8 @@ export function TrustScoreBreakdown({ agentId, userRole = "viewer", onTrustScore
         const data = await api.getTrustScoreBreakdown(agentId);
         setBreakdown(data);
         // Notify parent of the fresh trust score for consistency
-        if (onTrustScoreUpdate && data?.overall !== undefined) {
+        // An unscored agent has no score to pass on (overall is null).
+        if (onTrustScoreUpdate && typeof data?.overall === 'number') {
           onTrustScoreUpdate(data.overall);
         }
       } catch (err: any) {
@@ -271,9 +274,18 @@ export function TrustScoreBreakdown({ agentId, userRole = "viewer", onTrustScore
           <CardContent>
             <div className="flex items-center justify-between mb-4">
               <div>
-                <div className={`text-3xl font-bold ${getScoreColor(breakdown.overall)}`}>
-                  {Math.round(breakdown.overall * 100)}%
-                </div>
+                {breakdown.overall === null ? (
+                  <>
+                    <div className="text-3xl font-bold text-ink-secondary">Unscored</div>
+                    <p className="text-sm text-ink-secondary mt-1">
+                      Not enough data yet: the factors with data carry under half of the weight.
+                    </p>
+                  </>
+                ) : (
+                  <div className={`text-3xl font-bold ${getScoreColor(breakdown.overall)}`}>
+                    {Math.round(breakdown.overall * 100)}%
+                  </div>
+                )}
                 <p className="text-sm text-ink-secondary mt-1">
                   Confidence: {Math.round(breakdown.confidence * 100)}%
                 </p>
@@ -284,7 +296,7 @@ export function TrustScoreBreakdown({ agentId, userRole = "viewer", onTrustScore
               </div>
             </div>
             <Progress
-              value={breakdown.overall * 100}
+              value={(breakdown.overall ?? 0) * 100}
               className="h-3"
             />
           </CardContent>

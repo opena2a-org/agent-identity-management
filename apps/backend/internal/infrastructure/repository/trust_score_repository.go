@@ -113,7 +113,13 @@ func (r *TrustScoreRepository) GetLatest(agentID uuid.UUID) (*domain.TrustScore,
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
-	return score, err
+	if err != nil {
+		return nil, err
+	}
+	// The row stores no version-2 field: its excluded factors say whether
+	// the score is unscored.
+	score.RestoreState()
+	return score, nil
 }
 
 func (r *TrustScoreRepository) GetHistory(agentID uuid.UUID, limit int) ([]*domain.TrustScore, error) {
@@ -161,6 +167,7 @@ func (r *TrustScoreRepository) GetHistory(agentID uuid.UUID, limit int) ([]*doma
 		if err != nil {
 			return nil, err
 		}
+		score.RestoreState()
 		scores = append(scores, score)
 	}
 	return scores, nil

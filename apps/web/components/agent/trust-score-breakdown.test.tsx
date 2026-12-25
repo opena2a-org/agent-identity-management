@@ -45,3 +45,33 @@ describe('TrustScoreBreakdown missing factors', () => {
     });
   });
 });
+
+describe('TrustScoreBreakdown unscored agent', () => {
+  const factors = {
+    verificationStatus: 0.3, uptime: 0.75, successRate: 0.8, securityAlerts: 1, compliance: 0.5,
+    age: 0.3, driftDetection: 1, userFeedback: 0.5, executionIsolation: 0.3,
+  };
+  const body = { agentId: 'agent-1', agentName: 'new-agent', factors, weights: factors, contributions: factors, confidence: 0.4, calculatedAt: '2026-01-01T00:00:00Z' };
+
+  it('shows Unscored, not 0%, and passes no score on when overall is null', async () => {
+    vi.mocked(api.getTrustScoreBreakdown).mockResolvedValue({ ...body, overall: null, scoreStatus: 'unscored' } as never);
+    const onTrustScoreUpdate = vi.fn();
+    render(<TrustScoreBreakdown agentId="agent-1" onTrustScoreUpdate={onTrustScoreUpdate} />);
+    await waitFor(() => {
+      expect(screen.getByText('Unscored')).toBeTruthy();
+    });
+    expect(screen.queryByText('0%')).toBeNull();
+    expect(onTrustScoreUpdate).not.toHaveBeenCalled();
+  });
+
+  it('shows the percentage and passes the score on when overall is a number', async () => {
+    vi.mocked(api.getTrustScoreBreakdown).mockResolvedValue({ ...body, overall: 0.81, scoreStatus: 'measured' } as never);
+    const onTrustScoreUpdate = vi.fn();
+    render(<TrustScoreBreakdown agentId="agent-1" onTrustScoreUpdate={onTrustScoreUpdate} />);
+    await waitFor(() => {
+      expect(screen.getByText('81%')).toBeTruthy();
+    });
+    expect(screen.queryByText('Unscored')).toBeNull();
+    expect(onTrustScoreUpdate).toHaveBeenCalledWith(0.81);
+  });
+});

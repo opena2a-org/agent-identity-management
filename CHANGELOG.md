@@ -45,6 +45,31 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
   given. Before, it ignored `?language=`, so `?language=java` and `?language=rust` each answered 200 with the Python
   SDK. Now `?language=java` answers the Java SDK, and a language other than `python` and `java` answers 400.
 
+### Changed: the trust calculator reports an agent with no verification events as unscored (AIP-SPEC §6.1, algorithm version 2)
+
+- A calculated trust score carries `algorithmVersion` 2, `scoreStatus` and `includedWeight`. An agent with no
+  verification events in the last 30 days has no data for verification, uptime and success rate, so less than half of
+  the weight has data: `scoreStatus` is `unscored`, `unscoredReason` is `insufficient_data` and `score` is `null` in
+  the answers of `POST /api/v1/trust-score/calculate/:id` and `POST /api/v1/agents/:id/trust-score/recalculate`.
+  `excludedFactors` lists the three factors. A measured agent's score is unchanged.
+- `GET /api/v1/trust-score/agents/:id` and `GET /api/v1/agents/:id/trust-score` answer an unscored agent with
+  `"score": null`, and `GET /api/v1/trust-score/agents/:id/breakdown` with `"overall": null`, each with `scoreStatus`,
+  `unscoredReason`, `algorithmVersion` and `includedWeight`. This holds when the server calculates the score for the
+  response and when it reads the stored one: the `trust_scores` row stores none of the four fields, and a row whose
+  `excluded_factors` leave less than half of the weight is read as unscored. A stored row of a measured agent is
+  answered as before, with its number and without the four fields. The audit entry of a calculation records a `null`
+  `trustScore` and the `scoreStatus` for an unscored agent. The dashboard's trust score breakdown shows "Unscored"
+  where it would have shown a percentage.
+- The number stored for an unscored agent changes. The agent record's `trustScore` and the `trust_scores` row still
+  hold a number, because neither column can hold the absence of a score yet. That number no longer counts
+  verification, uptime and success rate at their status-based values, which `excludedFactors` lists as having no data:
+  it is the composition of the factors that have data, capped as every composite is at the sum with the excluded
+  factors at their placeholders, so it can be recomputed from the row. For a new verified agent with no verification
+  events, no compliance snapshot, no feedback and no isolation attestation it is 0.68 where it was 0.82; for a new
+  pending agent it stays 0.59.
+- Not changed yet: the agent record's `trustScore`, the agent, list and dashboard responses that show it, trust score
+  history, the trust score webhook and credential issuance carry that number for an unscored agent, not the state.
+
 ### Added: the quick start enrols one demo agent through `POST /api/v1/workload/enroll` on a first install
 
 - A first install makes a key pair and a workload enrolment rule for itself, starts the backend again with the rule in

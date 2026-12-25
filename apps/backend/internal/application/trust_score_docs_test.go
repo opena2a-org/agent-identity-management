@@ -129,7 +129,13 @@ func TestTrustScoreDocs_PagesQuoteTheNineFactorScore(t *testing.T) {
 		agent.Status = domain.AgentStatusPending
 		pending, err := calculator.Calculate(agent)
 		require.NoError(t, err)
-		require.Equal(t, []string{"compliance", "user_feedback"}, pending.ExcludedFactors)
+		// With no verification events the calculator reports the agent
+		// unscored. The number the page quotes is the one the agent record
+		// still stores: the composition of the factors that have data, which
+		// for a pending agent the cap sets, at the sum with every excluded
+		// factor at its placeholder.
+		require.True(t, pending.IsUnscored())
+		require.Equal(t, []string{"compliance", "success_rate", "uptime", "user_feedback", "verification"}, pending.ExcludedFactors)
 		pct := fmt.Sprintf("%.0f%%", pending.Score*100)
 
 		values := docsFactorValues(pending)
@@ -167,7 +173,11 @@ func TestTrustScoreDocs_PagesQuoteTheNineFactorScore(t *testing.T) {
 		calculator, agent = neverAllowedCalculator(t, &domain.AgentVerificationStatistics{})
 		verified, err := calculator.Calculate(agent)
 		require.NoError(t, err)
-		assert.Contains(t, page, fmt.Sprintf("- **New verified agent (no verifications recorded yet):** ~%.0f%%", verified.Score*100))
+		// The verified agent is unscored too. Its number is written as a
+		// decimal: as a percentage it would read as the 8-factor starting
+		// score the page must no longer quote.
+		require.True(t, verified.IsUnscored())
+		assert.Contains(t, page, fmt.Sprintf("- **New verified agent (no verifications recorded yet):** unscored; the agent record holds %.2f until verifications are recorded", verified.Score))
 	})
 
 	t.Run("the quick-start and weather example quote a verified agent's first-day score", func(t *testing.T) {

@@ -194,7 +194,9 @@ export default function AgentDetailsPage({
         ]);
 
         // Process trust score breakdown
-        if (trustBreakdownResult.status === "fulfilled" && trustBreakdownResult.value?.overall !== undefined) {
+        // An unscored agent's breakdown has no overall score (null): keep the
+        // agent record's value then.
+        if (trustBreakdownResult.status === "fulfilled" && typeof trustBreakdownResult.value?.overall === "number") {
           agentData.trustScore = trustBreakdownResult.value.overall;
         }
 
