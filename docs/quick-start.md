@@ -5,7 +5,7 @@ Welcome! This guide will get you from zero to a fully secure AI agent in **just 
 ## What You'll Build
 
 By the end of this guide, you'll have:
-- ✅ AIM platform running (local or Azure)
+- ✅ AIM running on your machine
 - ✅ Your first agent registered and secured
 - ✅ Real-time trust scoring active
 - ✅ Complete audit trail capturing actions
@@ -13,90 +13,35 @@ By the end of this guide, you'll have:
 
 **Time required**: 5 minutes
 **Difficulty**: Beginner
-**Prerequisites**: Docker (for local) or Azure account (for cloud)
+**Prerequisites**: Docker running, `openssl` and `curl`
 
 ---
 
-## Step 1: Deploy AIM (2 minutes)
-
-### Option A: Local Development (Fastest) ⚡
+## Step 1: Run AIM (2 minutes)
 
 ```bash
-# Clone the repository
-git clone https://github.com/opena2a-org/agent-identity-management.git
-cd agent-identity-management
-
-# Generate local secrets into .env (compose does not start without them)
-./scripts/gen-dev-secrets.sh > .env
-
-# Start with Docker Compose
-docker compose up -d
-
-# Wait ~60 seconds for services to start, then create the admin account
-docker compose run --rm bootstrap
+curl -sSLO https://raw.githubusercontent.com/opena2a-org/agent-identity-management/main/scripts/quickstart.sh
+bash quickstart.sh
 ```
+
+The script needs Docker running, `openssl` and `curl`. It writes the compose file and a `.env` of generated secrets to the `aim` folder it creates where it runs, and brings up `aim-server`, `aim-dashboard`, PostgreSQL and Redis.
+
+The script runs from `main` and starts the `aim-server` and `aim-dashboard` images at their `latest` tags; nothing on this path is pinned or verified, so read [the script](../scripts/quickstart.sh) and [the compose file](../docker-compose.quickstart.yml) first.
 
 **Access Points**:
 - 🌐 Dashboard: http://localhost:3000
 - 🔌 Backend API: http://localhost:8080
-- 📊 Grafana: http://localhost:3003
 
-**Default Admin Login**:
-- Email: `admin@opena2a.org`
-- Password: the `DEFAULT_ADMIN_PASSWORD` value in `.env`. The bootstrap step does not print it. If `.env` sets no `DEFAULT_ADMIN_PASSWORD`, the bootstrap step generates a password and prints it once. (⚠️ Pre-B2 stacks used `AIM2025!Secure`. Rotate it immediately if you inherited it; first login forces a change either way.)
-
-### Option B: Azure Production (One Command) ☁️
-
-```bash
-# Clone the repository
-git clone https://github.com/opena2a-org/agent-identity-management.git
-cd agent-identity-management
-
-# Deploy to Azure (creates all infrastructure)
-./infrastructure/scripts/deploy-azure-production.sh
-
-# Wait ~10 minutes for deployment
-```
-
-**What Gets Created**:
-- PostgreSQL database (with auto-initialization)
-- Redis cache
-- Backend API (Container App)
-- Frontend dashboard (Container App)
-- SSL/TLS certificates
-- Health monitoring
-
-**Access Points** (from deployment output):
-- 🌐 Dashboard: `https://aim-prod-frontend.*.azurecontainerapps.io`
-- 🔌 Backend API: `https://aim-prod-backend.*.azurecontainerapps.io`
+Image tags, building from source, observability and the first administrator on other setups: [Deployment](./DEPLOYMENT.md#install-from-this-repository). Production on Azure, GCP or AWS: [infrastructure/DEPLOYMENT.md](../infrastructure/DEPLOYMENT.md).
 
 ---
 
-## Step 2: Create Your First Agent (30 seconds)
+## Step 2: Sign In (30 seconds)
 
-### 2.1 Register Agent in Dashboard
+The login prints at the end of the script's first run: the email `admin@opena2a.org` and a generated password, with a note to change the password on first login. A later run over the same install prints `credentials from initial setup (see .env)` in its place; that `.env` is the one in the `aim` folder.
 
-1. **Login** to the AIM dashboard (http://localhost:3000)
-2. **Navigate** to "Agents" → "Register New Agent"
-3. **Fill in**:
-   - **Agent Name**: `weather-agent`
-   - **Agent Type**: `AI Agent`
-   - **Description**: `Fetches weather data from API`
-4. **Click** "Register Agent"
-
-**✅ Success!** You'll see a private key displayed. **Copy this immediately** (it's only shown once).
-
-### 2.2 Save Your Private Key
-
-```bash
-# Save to environment variable (recommended)
-export AIM_PRIVATE_KEY="your-private-key-from-dashboard"
-
-# Or save to .env file
-echo "AIM_PRIVATE_KEY=your-private-key-from-dashboard" >> .env
-```
-
-**⚠️ Important**: Never commit private keys to version control!
+1. **Open** the dashboard at http://localhost:3000
+2. **Sign in** with the login the script printed
 
 ---
 
@@ -151,20 +96,35 @@ python -c "from aim_sdk import secure; print('✅ AIM SDK installed!')"
 
 ## Step 4: Secure Your Agent (3 lines of code!)
 
-### Create a Simple Weather Agent
+### 4.1 Register the Agent with a Capability
 
-Create a file called `weather_agent.py`:
+Start a Python session (`python`) and register the agent with the capability it holds:
 
 ```python
 from aim_sdk import secure
-import requests
-import os
 
-# LINE 1: Register your agent (zero config!)
-agent = secure("weather-agent")
+# LINE 1: Register your agent with the capability it holds
+agent = secure("weather-agent", capabilities=["weather:read"])
+```
+
+`secure()` signs in with the file you copied in Step 3, generates an Ed25519 keypair, registers the agent and stores credentials at `~/.aim/`.
+
+### 4.2 Verify the Agent
+
+The agent starts `pending` until an administrator verifies it under Agents in the dashboard, unless the server verified it at registration ([See it work](#see-it-work) says what a pending agent's call does in each mode).
+
+1. **Open** Agents in the dashboard, then `weather-agent`
+2. If its status is pending, **Click** "Verify agent"
+
+### 4.3 Make the Call
+
+Once the agent is verified, protect a function with that capability and call it, in the same session:
+
+```python
+import requests
 
 # LINE 2: Add @agent.perform_action to verify every call
-@agent.perform_action(risk_level="low")
+@agent.perform_action(capability="weather:read", risk_level="low")
 def get_weather(city: str):
     """Fetch weather data for a city"""
     # LINE 3: Your normal code - AIM verifies BEFORE this runs
@@ -178,22 +138,14 @@ def get_weather(city: str):
     )
     return response.json()
 
-# Use your agent
-if __name__ == "__main__":
-    # This action is verified BEFORE execution
-    # Logged to audit trail AUTOMATICALLY
-    # Trust score updated AUTOMATICALLY
-    weather = get_weather("San Francisco")
+# This action is verified BEFORE execution
+# Logged to audit trail AUTOMATICALLY
+weather = get_weather("San Francisco")
 
-    print(f"🌤️  Weather in San Francisco:")
-    print(f"   Temperature: {weather['main']['temp']}°F")
-    print(f"   Conditions: {weather['weather'][0]['description']}")
-    print(f"   Humidity: {weather['main']['humidity']}%")
-```
-
-**Run it**:
-```bash
-python weather_agent.py
+print(f"🌤️  Weather in San Francisco:")
+print(f"   Temperature: {weather['main']['temp']}°F")
+print(f"   Conditions: {weather['weather'][0]['description']}")
+print(f"   Humidity: {weather['main']['humidity']}%")
 ```
 
 **Expected Output**:
@@ -283,13 +235,12 @@ You've just secured your first AI agent in **5 minutes**!
 
 Behind those **3 lines of code**, AIM prevents your agent from going rogue:
 
-1. ✅ **Line 1** (`secure("weather-agent")`) - Cryptographic identity created
+1. ✅ **Line 1** (`secure("weather-agent", capabilities=["weather:read"])`) - Cryptographic identity created
 2. ✅ **Line 2** (`@agent.perform_action`) - **Verification BEFORE execution**: AIM checks the call against the capabilities the agent was granted
 3. ✅ **Line 3** (your code) - Runs when AIM allows the call
 
-What AIM allows depends on your organization's enforcement mode. A new organization starts in monitoring mode: the
-decorator registers `get_weather` as a capability the first time it runs, AIM grants it, and a call for a capability
-the agent was not granted runs and is recorded. AIM refuses that call only in strict mode, which an administrator
+What AIM allows depends on your organization's enforcement mode. A new organization starts in monitoring mode: a call
+for a capability the agent was not granted runs and is recorded. AIM refuses that call only in strict mode, which an administrator
 turns on per organization: Global Enforcement Mode on `/dashboard/admin/security-policies`, or
 `PUT /api/v1/admin/enforcement-settings` with `{"enforcementMode": "strict"}`. Strict mode also refuses every action
 of an agent that is not verified, and does not verify an agent when it registers.
@@ -560,19 +511,6 @@ docker compose restart backend
 docker compose logs backend
 ```
 
-### Issue: "Invalid private key"
-
-**Solution**:
-```bash
-# Verify your private key is correct
-echo $AIM_PRIVATE_KEY
-
-# Re-generate key from dashboard:
-# 1. Go to Agents → your-agent → Settings
-# 2. Click "Regenerate Private Key"
-# 3. Copy new key and update environment variable
-```
-
 ### Issue: "Agent not found"
 
 **Solution**:
@@ -604,12 +542,11 @@ agent = secure("Weather Agent")  # ❌ Wrong (spaces, capitals)
 
 ## ✅ Quick Start Checklist
 
-- [ ] AIM platform running (local or Azure)
+- [ ] AIM running (`bash quickstart.sh`)
 - [ ] Admin login works
-- [ ] Agent registered in dashboard
-- [ ] Private key saved securely
 - [ ] SDK downloaded from dashboard
-- [ ] Sample agent running (`weather_agent.py`)
+- [ ] Agent verified in dashboard
+- [ ] Sample call made (`get_weather`)
 - [ ] Dashboard shows agent status
 - [ ] Trust score visible
 - [ ] Audit trail capturing actions
