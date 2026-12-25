@@ -41,7 +41,7 @@ const KNOWN_GAPS: ReadonlyArray<{ file: string; line: number; path: string; why:
   { file: 'sdk/python/examples/README.md', line: 59, path: 'examples/example_stripe_moment.py', why: 'a real miss: no such script anywhere in sdk/python' },
   { file: 'sdk/python/tests/README.md', line: 28, path: 'tests/test_phase2_flow.py', why: 'a real miss: no such test file under sdk/python/tests/' },
   { file: 'sdk/typescript/README.md', line: 107, path: 'agent-credentials.json', why: 'a file the reader is told to create or download' },
-  { file: 'sdk/typescript/README.md', line: 839, path: 'packages/aim-core', why: 'a path in the opena2a repository, not this one' },
+  { file: 'sdk/typescript/README.md', line: 844, path: 'packages/aim-core', why: 'a path in the opena2a repository, not this one' },
 ];
 
 const REPO_ROOT = join(__dirname, '..', '..', '..');
