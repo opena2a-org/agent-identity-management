@@ -1385,12 +1385,15 @@ func (e *FGAEngine) loadPolicy(ctx context.Context, agentID uuid.UUID, capabilit
 	return &p, nil
 }
 
-// fetchASCRiskSummary reads the ASC risk summary.
+// fetchASCRiskSummary reads the agent's row in agent_security_contexts
+// (migration 148) from the server's own database.
 // IMPORTANT: This must NOT make network calls in the hot path.
-// In production, this reads from a local Redis cache populated by the Registry.
-// If no local cache is available, returns nil (fail open -- context rules skip).
+// It returns nil when the engine has no database, the agent has no row or the
+// read fails. checkContext then cannot evaluate the policy's context rules: it
+// denies the call with status "unavailable", unless the rules say
+// onUnavailable: "allow".
 func (e *FGAEngine) fetchASCRiskSummary(ctx context.Context, agentID uuid.UUID) *ASCRiskSummary {
-	// Read from local DB if available (the ASC table is replicated locally).
+	// One read by primary key from the local table.
 	// COALESCE(atx_trust_level, atc_trust_level) handles the Phase 1
 	// transition window: opena2a-registry migration 231 added the
 	// atx_trust_level column with NULL defaults, and Phase 2 writers
@@ -1412,7 +1415,9 @@ func (e *FGAEngine) fetchASCRiskSummary(ctx context.Context, agentID uuid.UUID) 
 		}
 	}
 
-	// No local ASC data -- fail open, context rules will not trigger
+	// No row for the agent (or no database, or a failed read): nil. A policy
+	// with context rules denies the call as unavailable unless its rules say
+	// onUnavailable: "allow"; the decision span carries no scan verdict.
 	return nil
 }
 

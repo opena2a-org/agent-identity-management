@@ -11,6 +11,26 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Added: migration 148 creates `agent_security_contexts`, the table the context check reads
+
+- Step 3 of the authorization engine reads one row per agent from `agent_security_contexts` when a policy of the agent
+  has context rules, and again for the scan verdict, drift score and alert count on the decision span. Migration
+  `148_agent_security_contexts.sql` creates the table: `agent_id` (primary key, removed with the agent), `overall_risk`,
+  `drift_score`, `active_alerts`, `atc_trust_level` and `scan_verdict` (not null, each with a default), `atx_trust_level`
+  (may be null), `source` and `updated_at`. It changes no existing row.
+- No route and no job writes a row, and no default policy has context rules. An agent without a row is decided as
+  before: a policy with context rules denies the call with `contextCheck.status` `"unavailable"`, unless its rules say
+  `onUnavailable: "allow"`. With a row, the rules are evaluated against it and the decision span carries the row's scan
+  verdict.
+- The comments beside the read in `fga_engine.go` say this. The OTel demo's `smoke-backend.sh` writes its row into the
+  migrated table and no longer creates one of its own.
+- `docs/releases/platform-v1.1.0.md` names the 50 migrations the upgrade from 1.0.0 applies and gives the time measured
+  with them.
+- Tests: `apps/backend/internal/application/fga_context_scan_verdict_integration_test.go` sets a policy with
+  `requireScanClean: true` on a migrated Postgres. With no row the call is denied as unavailable; with a row whose
+  verdict is `clean` it is allowed as evaluated; with `critical` it is denied. The SQL name check and
+  `sdk/typescript/tests/backend-sql-read-columns.test.ts` no longer list the table as missing.
+
 ### Changed: the server and dashboard images build and run on Alpine 3.25
 
 - `infrastructure/docker/Dockerfile.backend` builds on `golang:1.26.12-alpine3.25` and runs on `alpine:3.25`. Before, it
