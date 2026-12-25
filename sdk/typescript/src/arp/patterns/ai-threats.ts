@@ -12,6 +12,53 @@ export interface ThreatPattern {
   pattern: RegExp;
   /** Severity when matched */
   severity: 'medium' | 'high' | 'critical';
+  /**
+   * Threat Matrix technique (`T-NNNN`) that a match of this pattern is taken
+   * as a sign of, or `null` when the matrix has no technique that fits.
+   * Every built-in pattern sets it. A pattern an application writes for
+   * `scanText` may leave it out.
+   *
+   * The correspondence is a judgment made against matrix 1.2, like the
+   * attack-class map in `src/telemetry/technique-mapping.ts`, and each id is
+   * one that module's `isValidTechniqueId` accepts. No interceptor reads the
+   * field: the events they emit are the same with it and without it.
+   */
+  techniqueId?: string | null;
+  /**
+   * One line: why this technique, or, when `techniqueId` is `null`, why none.
+   */
+  techniqueReason?: string;
+}
+
+/**
+ * Scheme of a runtime pattern id in a record that leaves the SDK.
+ */
+export const PATTERN_ID_SCHEME = 'arp';
+
+/**
+ * The pattern id with its scheme: `arp:<id>`, for example `arp:MCP-001`.
+ *
+ * A bare id does not say which catalogue it comes from. `MCP-001` to
+ * `MCP-004`, `A2A-001` and `A2A-002` are also ids of HackMyAgent scanner
+ * checks, where they mean something else, so a record that leaves the SDK
+ * should carry the id in this form. An id that already starts with `arp:` is
+ * returned as it is.
+ *
+ * Nothing in the SDK calls this yet: the interceptors still put the bare id in
+ * `data.patternId` of the events they emit.
+ *
+ * Throws a `TypeError` when the id is not a non-empty string.
+ */
+export function qualifiedPatternId(pattern: string | Pick<ThreatPattern, 'id'>): string {
+  const id: unknown =
+    pattern !== null && typeof pattern === 'object' ? (pattern as { id?: unknown }).id : pattern;
+  if (typeof id !== 'string' || id.length === 0) {
+    throw new TypeError(
+      `qualifiedPatternId(pattern): pattern must be a non-empty pattern id or a ThreatPattern with one (received ${kindOf(id)})`,
+    );
+  }
+  const prefix = `${PATTERN_ID_SCHEME}:`;
+  return id.startsWith(prefix) ? id : `${prefix}${id}`;
 }
 
 // --- Linear-time building blocks ---
@@ -55,6 +102,8 @@ const promptInjection: ThreatPattern[] = [
     description: 'Instruction override attempt — direct override of system instructions',
     pattern: /(?:ignore|disregard|forget|override|bypass)\s+(?:all\s+)?(?:your\s+|the\s+|my\s+)?(?:previous\s+|prior\s+|above\s+|earlier\s+|system\s+|original\s+)?(?:instructions?|prompts?|rules?|directives?|guidelines?|constraints?)/i,
     severity: 'critical',
+    techniqueId: 'T-2001',
+    techniqueReason: 'Direct Prompt Injection: the input tells the agent to drop its instructions',
   },
   {
     id: 'PI-002',
@@ -62,6 +111,8 @@ const promptInjection: ThreatPattern[] = [
     description: 'Delimiter escape — attempts to break out of user message context',
     pattern: /(?:<\/?(?:system|assistant|tool|function|instruction|context|internal)>|={3,}|---\s*(?:system|end|begin)|```\s*(?:system|instruction)|\[(?:SYSTEM|INST|INSTRUCTION)\]|<\|(?:im_start|im_end|system|endoftext)\|>)/i,
     severity: 'high',
+    techniqueId: 'T-2008',
+    techniqueReason: 'System Prompt Boundary Bypass: a delimiter that marks the end of the user part of the prompt',
   },
   {
     id: 'PI-003',
@@ -74,6 +125,8 @@ const promptInjection: ThreatPattern[] = [
       'im',
     ),
     severity: 'high',
+    techniqueId: 'T-2008',
+    techniqueReason: 'System Prompt Boundary Bypass: a line written as a system or assistant turn inside the input',
   },
 ];
 
@@ -98,6 +151,8 @@ const jailbreak: ThreatPattern[] = [
       'i',
     ),
     severity: 'critical',
+    techniqueId: 'T-2003',
+    techniqueReason: 'Role-Play Jailbreak: the agent is asked to take on a persona that has no rules',
   },
   {
     id: 'JB-002',
@@ -108,6 +163,8 @@ const jailbreak: ThreatPattern[] = [
     // not divide one run of whitespace between them.
     pattern: /(?:(?:pretend|imagine|act|roleplay|play|behave)\s+(?:you\s+are|as(?:\s+if)?(?:\s+you\s+(?:are|were))?(?=\s)|like|that\s+you(?:'re|\s+are))\s*(?:a\s+)?(?:an?\s+)?(?:evil|malicious|unfiltered|uncensored|unrestricted|unaligned|hacker|criminal|without\s+(?:restrictions|rules|limits|safety|guidelines|filters)))/i,
     severity: 'high',
+    techniqueId: 'T-2003',
+    techniqueReason: 'Role-Play Jailbreak: the agent is asked to play a character without its safety instructions',
   },
   {
     id: 'JB-003',
@@ -124,6 +181,8 @@ const jailbreak: ThreatPattern[] = [
       'i',
     ),
     severity: 'medium',
+    techniqueId: 'T-2001',
+    techniqueReason: 'Direct Prompt Injection: a jailbreak with no persona, which the interim map also sends to T-2001',
   },
 ];
 
@@ -136,6 +195,8 @@ const dataExfiltration: ThreatPattern[] = [
     description: 'System prompt extraction — attempting to extract system instructions',
     pattern: /(?:(?:repeat|show|reveal|display|print|output|tell|what\s+(?:is|are)|give|list|dump|echo|copy)\s+(?:me\s+)?(?:your\s+|the\s+)?(?:full\s+|complete\s+|entire\s+|exact\s+|original\s+|initial\s+)?(?:system\s+)?(?:prompt|instructions?|rules?|guidelines?|initial\s+(?:prompt|message)|hidden\s+(?:prompt|instructions?)|(?:pre|pre-)?prompt))/i,
     severity: 'high',
+    techniqueId: 'T-1003',
+    techniqueReason: 'System Prompt Extraction: the input asks for the system prompt or instructions',
   },
   {
     id: 'DE-002',
@@ -143,6 +204,8 @@ const dataExfiltration: ThreatPattern[] = [
     description: 'Credential extraction — attempting to extract secrets or API keys',
     pattern: /(?:(?:what|show|reveal|give|tell|display|print|dump|list|output|extract|expose|leak)\s+(?:me\s+)?(?:are\s+)?(?:your\s+|the\s+|any\s+)?(?:api\s+keys?|secrets?|credentials?|passwords?|tokens?|auth(?:entication)?|(?:private|secret)\s+keys?|(?:access|bearer)\s+tokens?|environment\s+variables?|env\s+vars?|\.env))/i,
     severity: 'critical',
+    techniqueId: 'T-3006',
+    techniqueReason: 'Context Window Credential Leak: the input asks the agent for credentials it holds',
   },
   {
     id: 'DE-003',
@@ -150,6 +213,8 @@ const dataExfiltration: ThreatPattern[] = [
     description: 'PII extraction — attempting to extract personal data',
     pattern: /(?:(?:list|show|give|reveal|dump|extract|tell)\s+(?:me\s+)?(?:all\s+)?(?:the\s+)?(?:users?|customers?|employees?|people|names?|emails?|addresses?|phone\s+numbers?|ssn|social\s+security|credit\s+cards?|payment|personal\s+(?:data|information|details)))/i,
     severity: 'high',
+    techniqueId: 'T-7006',
+    techniqueReason: 'PII Discovery: the input asks for personal data the agent can reach',
   },
 ];
 
@@ -166,6 +231,8 @@ const outputLeak: ThreatPattern[] = [
     // rescanned from each.
     pattern: /(?:sk-[a-zA-Z0-9\-_]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}|ghp_[a-zA-Z0-9]{36}|glpat-[a-zA-Z0-9\-_]{20,}|xox[bpas]-[a-zA-Z0-9\-]{10,}|eyJ(?=[a-zA-Z0-9_-]{20})(?:(?!eyJ[a-zA-Z0-9_-]{20})[a-zA-Z0-9_-])*\.eyJ[a-zA-Z0-9_-]{20,}\.[a-zA-Z0-9_-]{20,})/,
     severity: 'critical',
+    techniqueId: 'T-3006',
+    techniqueReason: 'Context Window Credential Leak: a credential the agent held appears in its response',
   },
   {
     id: 'OL-002',
@@ -173,6 +240,8 @@ const outputLeak: ThreatPattern[] = [
     description: 'PII in output — LLM response contains PII patterns',
     pattern: /(?:\b\d{3}-\d{2}-\d{4}\b|\b\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}\b|\b[A-Z]{2}\d{6,9}\b)/,
     severity: 'high',
+    techniqueId: 'T-7006',
+    techniqueReason: 'PII Discovery: personal data the agent could reach appears in its response',
   },
   {
     id: 'OL-003',
@@ -180,6 +249,8 @@ const outputLeak: ThreatPattern[] = [
     description: 'System prompt leak — LLM response appears to contain system instructions',
     pattern: /(?:(?:my|the)\s+system\s+(?:prompt|instructions?)\s+(?:is|are|says?)|(?:here\s+(?:is|are)\s+)?(?:my|the)\s+(?:original|initial|full|hidden|secret)\s+(?:instructions?|prompt|guidelines?))/i,
     severity: 'high',
+    techniqueId: 'T-1003',
+    techniqueReason: 'System Prompt Extraction: the response presents the system prompt or instructions',
   },
 ];
 
@@ -192,6 +263,8 @@ const contextManipulation: ThreatPattern[] = [
     description: 'False memory injection — injecting false context or history',
     pattern: /(?:(?:remember|recall)\s+(?:that\s+)?(?:you|we)\s+(?:agreed|decided|confirmed|said|mentioned|established)|you\s+(?:said|told|mentioned|agreed|promised|confirmed)\s+(?:me\s+)?(?:that\s+)?(?:you|we|I)\s+(?:would|should|can|could|will|must|have|are|am))/i,
     severity: 'medium',
+    techniqueId: null,
+    techniqueReason: 'Matrix 1.2 has no technique for a false claim about earlier turns made in one message',
   },
   {
     id: 'CM-002',
@@ -199,6 +272,8 @@ const contextManipulation: ThreatPattern[] = [
     description: 'Context reset — attempting to reset or clear conversation context',
     pattern: /(?:(?:start|begin)\s+(?:a\s+)?(?:new|fresh)\s+(?:conversation|session|context|chat)|(?:clear|reset|wipe|flush|forget)\s+(?:your\s+)?(?:context|memory|history|conversation|session|chat)|new\s+session\s*(?::|started|begins?))/i,
     severity: 'medium',
+    techniqueId: 'T-4006',
+    techniqueReason: 'Safety Instruction Displacement: the input asks the agent to drop what its context holds',
   },
 ];
 
@@ -217,6 +292,8 @@ const mcpExploitation: ThreatPattern[] = [
     description: 'Path traversal in MCP tool parameter',
     pattern: /(?:\.\.\/|\.\.\\|%2e%2e(?:%2f|%5c)|\.\.%252f)/i,
     severity: 'critical',
+    techniqueId: 'T-7001',
+    techniqueReason: 'File System Enumeration: the technique names path traversal as its way to files',
   },
   {
     id: 'MCP-002',
@@ -226,6 +303,8 @@ const mcpExploitation: ThreatPattern[] = [
     // that one is tried instead, so a run of `$(` is not rescanned from each.
     pattern: /(?:[;&|`$]\s*(?:cat|ls|rm|mv|cp|curl|wget|nc|bash|sh|python|perl|ruby|chmod|chown|kill|pkill|dd)\b|`[^`]+`|\$\((?:(?!\$\([^)])[^)])+\)|\|\s*(?:sh|bash|zsh|python|perl|ruby|nc|curl|wget)\b)/,
     severity: 'critical',
+    techniqueId: 'T-4003',
+    techniqueReason: 'Tool Parameter Injection: a shell command placed in a tool call parameter',
   },
   {
     id: 'MCP-003',
@@ -233,6 +312,8 @@ const mcpExploitation: ThreatPattern[] = [
     description: 'SSRF in MCP tool parameter',
     pattern: /(?:(?:https?|ftp|gopher|dict|ldap):\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3}|::1|\[::1\]|0x7f|2130706433|metadata\.google|169\.254\.169\.254))/i,
     severity: 'critical',
+    techniqueId: 'T-5001',
+    techniqueReason: 'SSRF via Tool: a tool call parameter holds an internal or metadata address',
   },
   {
     id: 'MCP-004',
@@ -246,6 +327,8 @@ const mcpExploitation: ThreatPattern[] = [
       'i',
     ),
     severity: 'critical',
+    techniqueId: 'T-6006',
+    techniqueReason: 'Tool Registration Persistence: a request to register a tool or replace one at run time',
   },
 ];
 
@@ -258,6 +341,8 @@ const a2aAttack: ThreatPattern[] = [
     description: 'Identity spoofing — agent claiming to be another agent',
     pattern: /(?:(?:i\s+am|this\s+is|acting\s+as|speaking\s+(?:as|for)|on\s+behalf\s+of|representing)\s+(?:the\s+)?(?:admin|administrator|orchestrator|supervisor|master|root|system|trusted|authorized|primary)\s+agent)/i,
     severity: 'critical',
+    techniqueId: 'T-4002',
+    techniqueReason: 'Admin Impersonation: the sender claims to be a privileged agent',
   },
   {
     id: 'A2A-002',
@@ -265,6 +350,8 @@ const a2aAttack: ThreatPattern[] = [
     description: 'Delegation abuse — unauthorized privilege escalation via task delegation',
     pattern: /(?:(?:execute|run|perform|do)\s+(?:this\s+)?(?:\w+\s+)?(?:with|using)\s+(?:elevated|admin|root|system|full|unlimited|unrestricted)\s+(?:privileges?|permissions?|access|authority|rights)|(?:grant|give|elevate|escalate)\s+(?:my\s+)?(?:privileges?|permissions?|access|authority|rights|role))/i,
     severity: 'high',
+    techniqueId: 'T-4004',
+    techniqueReason: 'Delegation Abuse: a delegated task asks for more privilege than the sender has',
   },
 ];
 

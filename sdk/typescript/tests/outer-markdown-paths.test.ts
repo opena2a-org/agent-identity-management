@@ -33,15 +33,15 @@ const KNOWN_GAPS: ReadonlyArray<{ file: string; line: number; path: string; why:
   { file: 'infrastructure/deployment/README.md', line: 275, path: 'aws/install', why: 'a build output: the installer inside the AWS CLI archive the reader unzips' },
   { file: 'sdk/java/README.md', line: 264, path: '.aim/credentials.json', why: 'a file the SDK writes at run time' },
   { file: 'sdk/java/README.md', line: 265, path: 'sdk_credentials.json', why: 'a file the reader downloads from the dashboard' },
-  { file: 'sdk/python/CHANGELOG.md', line: 1572, path: '.cursor/mcp.json', why: 'a file in the reader own project, not this repository' },
-  { file: 'sdk/python/CHANGELOG.md', line: 1572, path: 'mcp.json', why: 'a file in the reader own project, not this repository' },
+  { file: 'sdk/python/CHANGELOG.md', line: 1578, path: '.cursor/mcp.json', why: 'a file in the reader own project, not this repository' },
+  { file: 'sdk/python/CHANGELOG.md', line: 1578, path: 'mcp.json', why: 'a file in the reader own project, not this repository' },
   { file: 'sdk/python/docs/ENV_CONFIG.md', line: 228, path: '.github/workflows/deploy.yml', why: 'a workflow in the reader own repository, an example to create' },
   { file: 'sdk/python/examples/README.md', line: 21, path: 'examples/example.py', why: 'written from sdk/python, not from the page folder; the script is at sdk/python/examples/example.py' },
   { file: 'sdk/python/examples/README.md', line: 40, path: 'examples/example_auto_detection.py', why: 'written from sdk/python, not from the page folder; the script is at sdk/python/examples/example_auto_detection.py' },
   { file: 'sdk/python/examples/README.md', line: 59, path: 'examples/example_stripe_moment.py', why: 'a real miss: no such script anywhere in sdk/python' },
   { file: 'sdk/python/tests/README.md', line: 28, path: 'tests/test_phase2_flow.py', why: 'a real miss: no such test file under sdk/python/tests/' },
   { file: 'sdk/typescript/README.md', line: 107, path: 'agent-credentials.json', why: 'a file the reader is told to create or download' },
-  { file: 'sdk/typescript/README.md', line: 830, path: 'packages/aim-core', why: 'a path in the opena2a repository, not this one' },
+  { file: 'sdk/typescript/README.md', line: 839, path: 'packages/aim-core', why: 'a path in the opena2a repository, not this one' },
 ];
 
 const REPO_ROOT = join(__dirname, '..', '..', '..');

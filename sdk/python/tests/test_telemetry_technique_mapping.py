@@ -2,6 +2,7 @@
 from aim_sdk.telemetry import (
     INTERIM_ATTACK_CLASS_MAP,
     KNOWN_TECHNIQUE_IDS,
+    MATRIX_SNAPSHOT_VERSION,
     interim_technique_fields,
     is_technique_id_format,
     is_valid_technique_id,
@@ -17,6 +18,10 @@ def test_every_mapped_technique_is_a_known_id():
 
 def test_known_id_count_snapshot():
     assert len(KNOWN_TECHNIQUE_IDS) == 61
+
+
+def test_snapshot_label_is_the_matrix_version_the_id_list_was_compared_with():
+    assert MATRIX_SNAPSHOT_VERSION == "1.2"
 
 
 def test_map_attack_class_normalizes_and_aliases():

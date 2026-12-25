@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tests/test_observe_tools_writes_a_proposed_policy.py`. Guide: `docs/sdk/auto-detection.md`, "Tool Observation
   and the Proposed Policy".
 
+### Changed: `MATRIX_SNAPSHOT_VERSION` is `"1.2"`
+
+- The list of 61 technique ids that `is_valid_technique_id` reads was compared with Threat Matrix 1.2 and is the same
+  set, so `aim_sdk.telemetry.MATRIX_SNAPSHOT_VERSION` now says `"1.2"` (was `"1.1"`). The list itself does not change,
+  and nothing the SDK sends changes.
+
 ### Added: a registration proves that the agent holds its key, when the server offers the challenge route
 
 - Before it registers an agent, the SDK asks `POST /api/v1/agents/registration-challenges` for a challenge, signs
