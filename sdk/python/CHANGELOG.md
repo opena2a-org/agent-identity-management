@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added: `observe_tools()` observes a LangChain application's registered tools and writes a proposed policy
+
+- One line, `from aim_sdk import observe_tools; observe_tools()`, and one run of the agent. The hook is taken at
+  LangChain's tool boundary, `langchain_core.tools.BaseTool` (`__init__`, `run`, `arun`), so the application's tool
+  code is not edited. It consults no policy and asks no server, no agent has to be registered, and no call is
+  blocked or changed: arguments, results and exceptions pass through.
+- When the process ends the SDK writes `aim-proposed-policy.json` in the working directory (or the path given):
+  one entry for each registered tool with `name`, `called`, `call_count` and `capability_class`. It prints one line
+  that names the file and says that nothing is enforced yet.
+- `capability_class` comes from the new `aim_sdk.capability_detection.classify_tool`: a capability name this module
+  already uses, matched on the exact tool name only. A tool it cannot place is listed as `unclassified`.
+- The file is a proposal. No code in the SDK reads it and nothing is enforced from it. A file at the path that is
+  not a proposal is never replaced. Without the line nothing is patched and nothing is written.
+- CrewAI and MCP tools are not observed yet. Tested against `langchain-core` 1.6.12.
+- The code is `aim_sdk/tool_observation.py` and `_hook_langchain_tools` in `aim_sdk/auto_hooks.py`; the tests are
+  `tests/test_observe_tools_writes_a_proposed_policy.py`. Guide: `docs/sdk/auto-detection.md`, "Tool Observation
+  and the Proposed Policy".
+
 ### Added: a registration proves that the agent holds its key, when the server offers the challenge route
 
 - Before it registers an agent, the SDK asks `POST /api/v1/agents/registration-challenges` for a challenge, signs
