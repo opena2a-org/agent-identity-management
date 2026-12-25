@@ -112,7 +112,15 @@ export type { TruncationReason, TruncationDetails } from './interceptors/truncat
 export { EnforcementEngine, type AlertCallback } from './enforcement/kill-switch';
 export { LocalLogger } from './reporting/local-log';
 export { loadConfig, defaultConfig } from './config/loader';
-export { scanText, PATTERN_SETS, ALL_PATTERNS, type ThreatPattern, type ScanResult } from './patterns/ai-threats';
+export {
+  scanText,
+  PATTERN_SETS,
+  ALL_PATTERNS,
+  PATTERN_ID_SCHEME,
+  qualifiedPatternId,
+  type ThreatPattern,
+  type ScanResult,
+} from './patterns/ai-threats';
 export { ARPProxy, type ARPProxyDeps } from './proxy/server';
 export {
   checkLicense,

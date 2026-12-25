@@ -4,7 +4,7 @@
  * Until the injection analyzer (APIA) emits a precise technique ID, detection
  * inferences carry an interim mapping from a coarse injection attack class to a
  * representative Threat Matrix technique. Each entry is derived from the real
- * matrix taxonomy (agent-threat-matrix matrix.json v1.1): the attack class maps
+ * matrix taxonomy (agent-threat-matrix matrix.json v1.2): the attack class maps
  * to a matrix attackClass node that genuinely exists, and the technique ID is a
  * member of that node's technique set.
  *
@@ -17,14 +17,18 @@
  */
 import type { DetectionInput, TechniqueSource } from './correlated-record';
 
-/** Threat Matrix snapshot this mapping was derived against. */
-export const MATRIX_SNAPSHOT_VERSION = '1.1';
+/**
+ * Threat Matrix version the snapshot below matches. The id list was compared
+ * with matrix.json 1.2: the same 61 ids, none added and none removed, and each
+ * interim entry's technique is a member of its cited attack class there.
+ */
+export const MATRIX_SNAPSHOT_VERSION = '1.2';
 
 /** Valid technique-ID format. */
 export const TECHNIQUE_ID_RE = /^T-\d{4}$/;
 
 /**
- * Snapshot of the 61 canonical technique IDs (matrix.json v1.1). The Registry
+ * Snapshot of the 61 canonical technique IDs (matrix.json v1.2). The Registry
  * remains the source of truth; this is for offline best-effort validation.
  */
 export const KNOWN_TECHNIQUE_IDS: ReadonlySet<string> = new Set([
@@ -51,7 +55,7 @@ export interface InterimMappingEntry {
 /**
  * Interim map: injection attack class -> representative technique.
  * Keys are normalized (lowercase, hyphenated). Every techniqueId is a member of
- * the cited matrixAttackClass in matrix.json v1.1 (verified).
+ * the cited matrixAttackClass in matrix.json v1.2 (verified).
  */
 export const INTERIM_ATTACK_CLASS_MAP: Readonly<Record<string, InterimMappingEntry>> = {
   // External content achieving override of agent behavior.

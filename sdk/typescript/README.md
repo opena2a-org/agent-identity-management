@@ -560,6 +560,15 @@ or not, in `scope.patternIds`; a pattern whose id is absent was not evaluated.
 string, when `patterns` is not an array, or when an entry of `patterns` has no
 `pattern` with an `exec` method.
 
+Each built-in pattern has a `techniqueId`: the Threat Matrix technique
+(`T-NNNN`, matrix 1.2) that a match is taken as a sign of, or `null` with a
+`techniqueReason` when the matrix has no technique that fits. No interceptor
+reads the field, and the events they emit carry the bare pattern id as before.
+`qualifiedPatternId(pattern)` returns the id with its scheme, for example
+`arp:MCP-001`. Use that form in a record you send elsewhere: `MCP-001` to
+`MCP-004`, `A2A-001` and `A2A-002` are also ids of HackMyAgent scanner checks,
+where they mean something else. The field and the function came after 1.4.0.
+
 For example, `scanInput` does not run the MCP command-injection pattern
 (`MCP-002`), so a clean `scanInput` result on a file with shell one-liners is
 not a clean verdict on the file. After an allowlist refusal, `scanToolCall`

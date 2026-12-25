@@ -12,11 +12,16 @@ import {
   isTechniqueIdFormat,
   mapAttackClass,
   interimTechniqueFields,
+  MATRIX_SNAPSHOT_VERSION,
 } from './technique-mapping';
 
 describe('snapshot integrity', () => {
   it('contains the 61 canonical techniques', () => {
     expect(KNOWN_TECHNIQUE_IDS.size).toBe(61);
+  });
+
+  it('is labelled with the matrix version its id list was compared with', () => {
+    expect(MATRIX_SNAPSHOT_VERSION).toBe('1.2');
   });
 
   it('every mapped technique ID is a real, valid technique', () => {

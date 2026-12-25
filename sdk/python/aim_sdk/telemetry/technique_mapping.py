@@ -4,7 +4,7 @@ Causal-denial telemetry -- interim attack-class to Threat Matrix mapping.
 Until the injection analyzer (APIA) emits a precise technique ID, detection
 inferences carry an interim mapping from a coarse injection attack class to a
 representative Threat Matrix technique. Each entry is derived from the real
-matrix taxonomy (agent-threat-matrix matrix.json v1.1): the attack class maps to
+matrix taxonomy (agent-threat-matrix matrix.json v1.2): the attack class maps to
 a matrix attackClass node that genuinely exists, and the technique ID is a member
 of that node's technique set.
 
@@ -20,13 +20,15 @@ from __future__ import annotations
 import re
 from typing import Dict, NamedTuple, Optional
 
-#: Threat Matrix snapshot this mapping was derived against.
-MATRIX_SNAPSHOT_VERSION = "1.1"
+#: Threat Matrix version the snapshot below matches. The id list was compared
+#: with matrix.json 1.2: the same 61 ids, none added and none removed, and each
+#: interim entry's technique is a member of its cited attack class there.
+MATRIX_SNAPSHOT_VERSION = "1.2"
 
 #: Valid technique-ID format (snapshot).
 TECHNIQUE_ID_RE = re.compile(r"^T-\d{4}$")
 
-#: Snapshot of the 61 canonical technique IDs (matrix.json v1.1). The Registry
+#: Snapshot of the 61 canonical technique IDs (matrix.json v1.2). The Registry
 #: remains the source of truth; this is for offline best-effort validation.
 KNOWN_TECHNIQUE_IDS = frozenset([
     "T-1001", "T-1002", "T-1003", "T-1004", "T-1005", "T-1006", "T-1007",
@@ -52,7 +54,7 @@ class InterimMappingEntry(NamedTuple):
 
 #: Interim map: injection attack class -> representative technique. Keys are
 #: normalized (lowercase, hyphenated). Every technique_id is a member of the
-#: cited matrix_attack_class in matrix.json v1.1 (verified).
+#: cited matrix_attack_class in matrix.json v1.2 (verified).
 INTERIM_ATTACK_CLASS_MAP: Dict[str, InterimMappingEntry] = {
     # External content achieving override of agent behavior.
     "indirect": InterimMappingEntry("T-4002", "SOUL-HIJACK", "external content override"),

@@ -7,6 +7,22 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added: a technique id on each built-in ARP pattern, and `qualifiedPatternId`
+
+- `ThreatPattern` has two optional fields. `techniqueId` is the Threat Matrix technique (`T-NNNN`) that a match of the
+  pattern is taken as a sign of, or `null` when the matrix has no technique that fits. `techniqueReason` is one line
+  that says why. Of the 20 built-in patterns, 19 name a technique of matrix 1.2 and `CM-001` is `null` with its
+  reason. The correspondence is a judgment, like the attack-class map in `src/telemetry/technique-mapping.ts`.
+- `qualifiedPatternId(pattern)`, exported from `@opena2a/aim-sdk/arp` with `PATTERN_ID_SCHEME`, returns the pattern id
+  with its scheme: `arp:MCP-001`. `MCP-001` to `MCP-004`, `A2A-001` and `A2A-002` are also ids of HackMyAgent scanner
+  checks, where they mean something else, so a record that leaves the SDK should carry the id in this form.
+- Nothing the SDK emits or sends changes. No pattern id, expression, category or severity changes, no interceptor reads
+  the new fields, and the events they emit carry the bare id in `data.patternId` as before.
+- `MATRIX_SNAPSHOT_VERSION` is `'1.2'` (was `'1.1'`). The list of 61 technique ids that `isValidTechniqueId` reads was
+  compared with matrix 1.2 and is the same set, so the list itself does not change.
+- Tests: `src/arp/patterns/ai-threats.techniques.test.ts` fails when a built-in pattern has neither a technique id that
+  `isValidTechniqueId` accepts nor `null` with a one-line reason.
+
 ## [1.4.0] - 2026-12-24
 
 1.4.0 changes defaults and refuses configs that 1.3.1 accepted: L2 is off unless the config turns it on and names an
