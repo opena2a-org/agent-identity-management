@@ -24,6 +24,7 @@ __all__ = [
     "CapabilityDetector",
     "auto_detect_agent_type",
     "auto_detect_capabilities",
+    "classify_tool",
     "save_capabilities_config",
 ]
 
@@ -469,6 +470,72 @@ def auto_detect_capabilities() -> List[str]:
     """
     detector = CapabilityDetector()
     return detector.detect_all()
+
+
+# The class of a tool the SDK cannot place. A tool is never guessed into a class.
+UNCLASSIFIED = "unclassified"
+
+# Names the tools shipped with LangChain's own tool packages register under, and
+# the capability class of what each one does. A tool an application wrote under
+# another name is not in this table and is not matched by resemblance.
+KNOWN_TOOL_CAPABILITIES = {
+    # File management
+    "read_file": "read_files",
+    "list_directory": "read_files",
+    "file_search": "read_files",
+    "write_file": "write_files",
+    "copy_file": "write_files",
+    "move_file": "write_files",
+    "file_delete": "write_files",
+    # Shell and Python REPL
+    "terminal": "execute_code",
+    "python_repl": "execute_code",
+    # HTTP requests
+    "requests_get": "make_api_calls",
+    "requests_post": "make_api_calls",
+    "requests_patch": "make_api_calls",
+    "requests_put": "make_api_calls",
+    "requests_delete": "make_api_calls",
+    # SQL database
+    "sql_db_query": "access_database",
+    "sql_db_schema": "access_database",
+    "sql_db_list_tables": "access_database",
+}
+
+
+def classify_tool(name: str) -> str:
+    """
+    Return the capability class of a tool, read from its registered name.
+
+    The class is one of the capability names this module already uses
+    (``read_files``, ``send_email``, ``access_database``, ...). A name is placed
+    only by an exact match, after lower-casing and reading ``-`` and spaces as
+    ``_``, against: a capability class itself, an action name the decorator
+    scan maps (``read_file``, ``query_database``, ...), or a tool name in
+    ``KNOWN_TOOL_CAPABILITIES``. Every other name, and a name that is not a
+    string, is ``"unclassified"``: there is no matching by resemblance, by
+    description or by a model.
+
+    Example:
+        >>> classify_tool("read_file")
+        'read_files'
+        >>> classify_tool("lookup_order")
+        'unclassified'
+    """
+    if not isinstance(name, str):
+        return UNCLASSIFIED
+    key = name.strip().lower().replace("-", "_").replace(" ", "_")
+    if not key:
+        return UNCLASSIFIED
+
+    detector = CapabilityDetector()
+    classes = set(detector.import_to_capability.values())
+    classes.update(detector.action_to_capability.values())
+    if key in classes:
+        return key
+    if key in detector.action_to_capability:
+        return detector.action_to_capability[key]
+    return KNOWN_TOOL_CAPABILITIES.get(key, UNCLASSIFIED)
 
 
 def save_capabilities_config(capabilities: List[str]) -> None:

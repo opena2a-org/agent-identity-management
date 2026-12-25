@@ -9,11 +9,13 @@ never raise: a hook that cannot be installed is logged as a warning and the
 framework's calls proceed unchanged.
 """
 
+import functools
+import gc
 import logging
 import sys
 import time
 import threading
-from typing import Any, Dict, List, Optional, TYPE_CHECKING
+from typing import Any, Callable, Dict, List, Optional, Tuple, TYPE_CHECKING
 
 from .exceptions import VerificationUnavailableError
 
@@ -261,6 +263,154 @@ def _hook_anthropic(client: 'AIMClient') -> bool:
         return False
     except Exception:
         return False
+
+
+def _patch_method(cls: Any, name: str, replacement: Any) -> Callable[[], None]:
+    """Set ``cls.name`` and return the call that puts back what was there."""
+    own = name in cls.__dict__
+    previous = cls.__dict__.get(name)
+    setattr(cls, name, replacement)
+
+    def restore() -> None:
+        # Leave a later patch by someone else in place.
+        if cls.__dict__.get(name) is not replacement:
+            return
+        if own:
+            setattr(cls, name, previous)
+        else:
+            delattr(cls, name)
+
+    return restore
+
+
+def _hook_langchain_tools(observation: Any) -> Optional[Callable[[], None]]:
+    """
+    Observe LangChain's tool boundary, ``langchain_core.tools.BaseTool``.
+
+    A tool is registered when it is constructed (``BaseTool.__init__``), and
+    the tools that already exist are found once among the live objects. A call
+    is every crossing of ``BaseTool.run`` or ``BaseTool.arun``, which
+    ``invoke``/``ainvoke`` and the agent executors go through.
+
+    The wrappers pass the arguments, the result and any exception through
+    unchanged, and an error in the record itself never reaches the caller.
+    Returns the call that removes the hook, or None when LangChain is not
+    installed or the hook could not be installed.
+    """
+    try:
+        from langchain_core.tools import BaseTool
+    except Exception:
+        return None
+
+    try:
+        original_init = BaseTool.__init__
+        original_run = BaseTool.run
+        original_arun = BaseTool.arun
+    except AttributeError:
+        return None
+
+    def _register(tool: Any) -> None:
+        try:
+            observation.register_tool(tool)
+        except Exception:
+            pass
+
+    def _begin(tool: Any) -> Any:
+        try:
+            return observation.begin_call(tool)
+        except Exception:
+            return None
+
+    def _end(previous: Any) -> None:
+        if previous is None:
+            return
+        try:
+            observation.end_call(previous)
+        except Exception:
+            pass
+
+    @functools.wraps(original_init)
+    def _observed_init(self: Any, *args: Any, **kwargs: Any) -> None:
+        original_init(self, *args, **kwargs)
+        _register(self)
+
+    @functools.wraps(original_run)
+    def _observed_run(self: Any, *args: Any, **kwargs: Any) -> Any:
+        previous = _begin(self)
+        try:
+            return original_run(self, *args, **kwargs)
+        finally:
+            _end(previous)
+
+    @functools.wraps(original_arun)
+    async def _observed_arun(self: Any, *args: Any, **kwargs: Any) -> Any:
+        previous = _begin(self)
+        try:
+            return await original_arun(self, *args, **kwargs)
+        finally:
+            _end(previous)
+
+    restores: List[Callable[[], None]] = []
+
+    def unhook() -> None:
+        for restore in reversed(restores):
+            restore()
+
+    try:
+        restores.append(_patch_method(BaseTool, "__init__", _observed_init))
+        restores.append(_patch_method(BaseTool, "run", _observed_run))
+        restores.append(_patch_method(BaseTool, "arun", _observed_arun))
+    except Exception:
+        unhook()
+        return None
+
+    # Tools created before the hook: a module-level @tool above the one line.
+    try:
+        is_tool: Dict[type, bool] = {}
+        for candidate in gc.get_objects():
+            kind = type(candidate)
+            known = is_tool.get(kind)
+            if known is None:
+                try:
+                    known = issubclass(kind, BaseTool)
+                except Exception:
+                    known = False
+                is_tool[kind] = known
+            if known:
+                _register(candidate)
+    except Exception:
+        pass
+
+    return unhook
+
+
+# The tool boundary of each framework observe_tools() supports.
+_TOOL_OBSERVATION_HOOKS = {
+    "langchain": _hook_langchain_tools,
+}
+
+
+def activate_tool_observation(observation: Any) -> Tuple[List[str], List[Callable[[], None]]]:
+    """
+    Install the tool-boundary hook of every supported framework that is
+    installed, feeding ``observation`` (an
+    :class:`aim_sdk.tool_observation.ToolObservation`).
+
+    Returns the names of the frameworks hooked and the calls that remove the
+    hooks. Used by :func:`aim_sdk.observe_tools`; like every hook in this
+    module it consults no policy and never raises.
+    """
+    frameworks: List[str] = []
+    unhooks: List[Callable[[], None]] = []
+    for framework, hook_fn in _TOOL_OBSERVATION_HOOKS.items():
+        try:
+            unhook = hook_fn(observation)
+        except Exception:
+            unhook = None
+        if unhook is not None:
+            frameworks.append(framework)
+            unhooks.append(unhook)
+    return frameworks, unhooks
 
 
 _HOOK_MAP = {

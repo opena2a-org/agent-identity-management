@@ -135,6 +135,106 @@ print(auto_detect_capabilities())
 
 ---
 
+## Tool Observation and the Proposed Policy
+
+The tools a LangChain application registers are its author's own statement of
+where it acts. One line reads that list at the framework's tool boundary and
+writes a first capability policy as a proposal:
+
+```python
+from aim_sdk import observe_tools; observe_tools()
+```
+
+Add the line, run the agent once, and remove nothing else: your tool code is not
+edited, no agent has to be registered and no server is asked. No call is
+blocked, delayed or changed. When the process ends the SDK writes
+`aim-proposed-policy.json` in the working directory and prints one line:
+
+```
+AIM: wrote a proposed capability policy to /srv/agent/aim-proposed-policy.json (3 registered tool(s), 2 called). Nothing is enforced yet.
+```
+
+### The File
+
+```json
+{
+  "kind": "aim.proposed-policy",
+  "version": 1,
+  "status": "proposed",
+  "enforced": false,
+  "note": "Written by aim_sdk.observe_tools() from one observed run. A proposal: nothing reads this file and nothing is enforced from it.",
+  "frameworks": ["langchain"],
+  "generated_at": "2026-12-25T06:20:00+00:00",
+  "tools": [
+    {"name": "lookup_order", "called": true, "call_count": 1, "capability_class": "unclassified"},
+    {"name": "read_file", "called": true, "call_count": 2, "capability_class": "read_files"},
+    {"name": "send_email", "called": false, "call_count": 0, "capability_class": "send_email"}
+  ]
+}
+```
+
+There is one entry for each tool the application registered, called or not,
+ordered by name. Two tool objects with the same name are one entry.
+
+**The file is a proposal.** No code in the SDK reads it, and this release has no
+way to enforce from it. With the line removed the application runs exactly as
+before.
+
+### What Is Observed
+
+| Event | Where the hook is |
+|-------|-------------------|
+| A tool is registered | `langchain_core.tools.BaseTool` is constructed: `@tool`, `StructuredTool.from_function`, a `BaseTool` subclass, a toolkit's tools. Tools that already exist when the line runs are listed too. |
+| A tool is called | `BaseTool.run` and `BaseTool.arun`, which `invoke`, `ainvoke` and the agent executors go through. A call that raises is counted, and its exception reaches the caller unchanged. |
+
+The integration is tested against `langchain-core` 1.6.12, the version the
+`langchain` extra installs. A tool LangChain creates for itself is a registered
+tool as well and gets an entry. Without LangChain installed the line prints that
+nothing is observed and writes no file.
+
+### Capability Classes
+
+`capability_class` is one of the capability names the SDK already uses
+(`read_files`, `write_files`, `send_email`, `read_email`, `access_database`,
+`make_api_calls`, `execute_code`, ...), or `unclassified`. A tool is placed only
+when its name matches exactly, ignoring case and reading `-` and spaces as `_`:
+
+- a capability name itself (`send_email`),
+- an action name the SDK maps (`read_file`, `write_file`, `query_database`,
+  `call_api`, `run_code`, ...),
+- the name of a tool LangChain's own tool packages ship (`list_directory`,
+  `file_delete`, `terminal`, `requests_get`, `sql_db_query`, ...).
+
+Every other tool is listed as `unclassified`. Nothing is matched by resemblance
+or by description, and no model is asked: `read_customer_file` is `unclassified`
+until you class it yourself in the file.
+
+```python
+from aim_sdk.capability_detection import classify_tool
+
+classify_tool("read_file")      # "read_files"
+classify_tool("lookup_order")   # "unclassified"
+```
+
+### Choosing the Path and Ending Early
+
+```python
+from aim_sdk import observe_tools
+
+observation = observe_tools("policies/proposed.json")
+
+# ... run the agent ...
+
+observation.finish()   # write now instead of at exit, and remove the hook
+```
+
+A proposal from an earlier run at the path is replaced. A file there that is not
+a proposal is kept, and the proposal is written beside it as
+`proposed.1.json`. `observation.stop()` removes the hook without writing, and
+`set_quiet()` silences the printed line.
+
+---
+
 ## MCP Server Auto-Detection
 
 ### Quick Start (10 Seconds)

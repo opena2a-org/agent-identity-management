@@ -138,6 +138,10 @@ if _TYPE_CHECKING:
     # from aim_sdk.auto_hooks for the day a server registers the route.
     from .auto_hooks import activate_hooks
 
+    # One line observes the tools registered with the framework and writes a
+    # proposed capability policy when the run ends. Nothing is enforced from it.
+    from .tool_observation import observe_tools
+
     # Console quieting: silences the SDK's informational stdout output
     # (registration banners, auto-detection results, info/warning lines).
     from .console import set_quiet
@@ -269,6 +273,9 @@ _EXPORTS = {
     ),
     "auto_hooks": (
         "activate_hooks",
+    ),
+    "tool_observation": (
+        "observe_tools",
     ),
     "console": (
         "set_quiet",
@@ -411,6 +418,8 @@ __all__ = [
     "AttestationCache",
     # Auto-hook activation
     "activate_hooks",
+    # Tool observation and the proposed capability policy
+    "observe_tools",
     # Console quieting
     "set_quiet",
     # Credential management

@@ -122,7 +122,7 @@ const KNOWN_GAPS: Gap[] = [
   { file: 'docs/integrations/crewai.md', line: 624, path: '~/.aim/agents/research-crew.json', reason: 'the page names an agent file by a concrete agent name; no SDK source names that file name' },
   { file: 'docs/sdk/authentication.md', line: 424, path: '~/.aim/agents/production-agent.json', reason: 'the page names an agent file by a concrete agent name; no SDK source names that file name' },
   { file: 'docs/sdk/authentication.md', line: 431, path: '~/.aim/agents/production-agent.json', reason: 'the page names an agent file by a concrete agent name; no SDK source names that file name' },
-  { file: 'sdk/python/CHANGELOG.md', line: 712, path: '~/.aim/agents/______evil-py.json', reason: 'the page names an agent file by a concrete agent name; no SDK source names that file name' },
+  { file: 'sdk/python/CHANGELOG.md', line: 730, path: '~/.aim/agents/______evil-py.json', reason: 'the page names an agent file by a concrete agent name; no SDK source names that file name' },
   { file: 'sdk/typescript/CHANGELOG.md', line: 782, path: '~/.aim/agents/______evil.json', reason: 'the page names an agent file by a concrete agent name; no SDK source names that file name' },
 ];
 
