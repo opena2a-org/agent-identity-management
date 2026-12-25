@@ -461,22 +461,75 @@ func (s *ComplianceService) GetAccessReview(ctx context.Context, orgID uuid.UUID
 	return review, nil
 }
 
-// GetDataRetentionStatus returns data retention policy status
+const (
+	// auditLogRetentionDays is the day count both retention reports state for
+	// audit rows. No code deletes an audit row by its age.
+	auditLogRetentionDays = 365
+
+	// retentionAuditReadCap is the most audit rows a retention report reads.
+	retentionAuditReadCap = 10000
+)
+
+// auditRetentionFacts is what a retention report can say from the audit rows
+// it read. A nil member is one the read does not tell, and is null in JSON.
+type auditRetentionFacts struct {
+	count        int
+	countCapped  bool    // the read returned as many rows as it may, so the table can hold more
+	oldest       *string // the date of the oldest row, in UTC
+	withinPolicy *bool   // whether the oldest row is no older than auditLogRetentionDays
+}
+
+// readAuditRetentionFacts reads the organization's audit rows for a retention
+// report. The read returns the newest rows first, so one that reaches the cap
+// does not tell which row is the oldest.
+func (s *ComplianceService) readAuditRetentionFacts(orgID uuid.UUID) (auditRetentionFacts, error) {
+	logs, err := s.auditRepo.GetByOrganization(orgID, retentionAuditReadCap, 0)
+	if err != nil {
+		return auditRetentionFacts{}, fmt.Errorf("failed to read audit logs: %w", err)
+	}
+
+	facts := auditRetentionFacts{
+		count:       len(logs),
+		countCapped: len(logs) >= retentionAuditReadCap,
+	}
+	if len(logs) == 0 || facts.countCapped {
+		return facts, nil
+	}
+
+	oldest := logs[0].Timestamp
+	for _, log := range logs[1:] {
+		if log.Timestamp.Before(oldest) {
+			oldest = log.Timestamp
+		}
+	}
+	date := oldest.UTC().Format("2006-01-02")
+	within := !oldest.Before(time.Now().AddDate(0, 0, -auditLogRetentionDays))
+	facts.oldest, facts.withinPolicy = &date, &within
+	return facts, nil
+}
+
+// GetDataRetentionStatus returns the retention day counts, which nothing
+// enforces, and what the organization's audit rows say against them. The
+// cleanup date is nil because no cleanup is scheduled.
 func (s *ComplianceService) GetDataRetentionStatus(ctx context.Context, orgID uuid.UUID) (interface{}, error) {
-	// Get audit logs count
-	logs, _ := s.auditRepo.GetByOrganization(orgID, 10000, 0)
+	audit, err := s.readAuditRetentionFacts(orgID)
+	if err != nil {
+		return nil, err
+	}
 
 	retention := map[string]interface{}{
 		"policy": map[string]interface{}{
-			"auditLogsRetentionDays": 365,
+			"auditLogsRetentionDays": auditLogRetentionDays,
 			"agentDataRetentionDays": 730,
 			"userDataRetentionDays":  365,
+			"enforced":               false,
 		},
 		"currentStatus": map[string]interface{}{
-			"totalAuditLogs":      len(logs),
-			"oldestAuditLog":      time.Now().AddDate(0, 0, -90).Format("2006-01-02"),
-			"dataWithinPolicy":    true,
-			"cleanupScheduledDate": time.Now().AddDate(0, 1, 0).Format("2006-01-02"),
+			"totalAuditLogs":       audit.count,
+			"auditLogsCountCapped": audit.countCapped,
+			"oldestAuditLog":       audit.oldest,
+			"dataWithinPolicy":     audit.withinPolicy,
+			"cleanupScheduledDate": nil,
 		},
 	}
 
@@ -1735,7 +1788,9 @@ func (s *ComplianceService) ListAccessReviews(
 	return reviews, nil
 }
 
-// DataRetentionPolicy represents data retention settings
+// DataRetentionPolicy represents the retention day counts. They are written in
+// the code and carry no date, so LastUpdated is empty, and nothing deletes a
+// row by its age, so Enforced is false.
 type DataRetentionPolicy struct {
 	AuditLogRetentionDays          int    `json:"auditLogRetentionDays"`
 	VerificationEventRetentionDays int    `json:"verificationEventRetentionDays"`
@@ -1743,44 +1798,45 @@ type DataRetentionPolicy struct {
 	InactiveAgentRetentionDays     int    `json:"inactiveAgentRetentionDays"`
 	LastUpdated                    string `json:"lastUpdated"`
 	EnforcementStatus              string `json:"enforcementStatus"`
+	Enforced                       bool   `json:"enforced"`
 }
 
-// GetDataRetentionPolicies returns data retention policies
+// GetDataRetentionPolicies returns the retention day counts, which nothing
+// enforces, and what the organization's audit rows say against the audit one.
+// The cleanup date is nil because no cleanup is scheduled.
 func (s *ComplianceService) GetDataRetentionPolicies(
 	ctx context.Context,
 	orgID uuid.UUID,
 ) (map[string]interface{}, error) {
 	policy := DataRetentionPolicy{
-		AuditLogRetentionDays:          365, // 1 year
-		VerificationEventRetentionDays: 90,  // 3 months
-		AlertRetentionDays:             180, // 6 months
-		InactiveAgentRetentionDays:     730, // 2 years
-		LastUpdated:                    time.Now().AddDate(0, -1, 0).Format("2006-01-02"),
-		EnforcementStatus:              "active",
+		AuditLogRetentionDays:          auditLogRetentionDays, // 1 year
+		VerificationEventRetentionDays: 90,                    // 3 months
+		AlertRetentionDays:             180,                   // 6 months
+		InactiveAgentRetentionDays:     730,                   // 2 years
+		LastUpdated:                    "",
+		EnforcementStatus:              "not enforced",
+		Enforced:                       false,
 	}
 
 	// Get current data stats
-	logs, _ := s.auditRepo.GetByOrganization(orgID, 10000, 0)
-	agents, _ := s.agentRepo.GetByOrganization(orgID)
-
-	// Calculate oldest records
-	oldestAuditLog := time.Now()
-	if len(logs) > 0 {
-		for _, log := range logs {
-			if log.Timestamp.Before(oldestAuditLog) {
-				oldestAuditLog = log.Timestamp
-			}
-		}
+	audit, err := s.readAuditRetentionFacts(orgID)
+	if err != nil {
+		return nil, err
+	}
+	agents, err := s.agentRepo.GetByOrganization(orgID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read agents: %w", err)
 	}
 
 	return map[string]interface{}{
 		"policy": policy,
 		"current_status": map[string]interface{}{
-			"total_audit_logs":       len(logs),
+			"total_audit_logs":       audit.count,
+			"auditLogsCountCapped":   audit.countCapped,
 			"total_agents":           len(agents),
-			"oldest_audit_log":       oldestAuditLog.Format("2006-01-02"),
-			"data_within_policy":     true,
-			"cleanup_scheduled_date": time.Now().AddDate(0, 1, 0).Format("2006-01-02"),
+			"oldest_audit_log":       audit.oldest,
+			"data_within_policy":     audit.withinPolicy,
+			"cleanup_scheduled_date": nil,
 		},
 	}, nil
 }
