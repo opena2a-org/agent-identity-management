@@ -18,9 +18,13 @@
 import type { DetectionInput, TechniqueSource } from './correlated-record';
 
 /**
- * Threat Matrix version the snapshot below matches. The id list was compared
- * with matrix.json 1.2: the same 61 ids, none added and none removed, and each
- * interim entry's technique is a member of its cited attack class there.
+ * Threat Matrix version the snapshot below matches: the version of the
+ * matrix's published `technique-ids.json` that KNOWN_TECHNIQUE_IDS equals. The
+ * id list was compared with matrix.json 1.2: the same 61 ids, none added and
+ * none removed, and each interim entry's technique is a member of its cited
+ * attack class there. A copy of `technique-ids.json`, with its version and the
+ * matrix commit, is in `tests/fixtures/threat_matrix/technique-ids.json`, and
+ * `technique-mapping.test.ts` compares this constant and the list with it.
  */
 export const MATRIX_SNAPSHOT_VERSION = '1.2';
 
@@ -28,7 +32,8 @@ export const MATRIX_SNAPSHOT_VERSION = '1.2';
 export const TECHNIQUE_ID_RE = /^T-\d{4}$/;
 
 /**
- * Snapshot of the 61 canonical technique IDs (matrix.json v1.2). The Registry
+ * Snapshot of the 61 canonical technique IDs (matrix.json v1.2), in the order
+ * of the matrix's `technique-ids.json` at MATRIX_SNAPSHOT_VERSION. The Registry
  * remains the source of truth; this is for offline best-effort validation.
  */
 export const KNOWN_TECHNIQUE_IDS: ReadonlySet<string> = new Set([
@@ -55,7 +60,9 @@ export interface InterimMappingEntry {
 /**
  * Interim map: injection attack class -> representative technique.
  * Keys are normalized (lowercase, hyphenated). Every techniqueId is a member of
- * the cited matrixAttackClass in matrix.json v1.2 (verified).
+ * the cited matrixAttackClass in matrix.json v1.2 (verified). No test checks
+ * that membership; the tests check only that each techniqueId is in
+ * KNOWN_TECHNIQUE_IDS.
  */
 export const INTERIM_ATTACK_CLASS_MAP: Readonly<Record<string, InterimMappingEntry>> = {
   // External content achieving override of agent behavior.
@@ -87,6 +94,34 @@ const ALIASES: Readonly<Record<string, string>> = {
 function normalize(attackClass: string): string {
   const key = attackClass.trim().toLowerCase().replace(/[\s_]+/g, '-');
   return ALIASES[key] ?? key;
+}
+
+/** Wire spelling of a technique ID on the signature channel, e.g. "ATM-T1001". */
+const WIRE_TECHNIQUE_ID_RE = /^ATM-T(\d{4})$/;
+
+/**
+ * The two telemetry channels spell one technique differently. The correlated
+ * relay sends the matrix spelling, "T-1001". The signature channel
+ * (`arp/telemetry/signature`) sends "ATM-T1001", because its wire schema does
+ * not accept a first segment of one character. These two functions are the
+ * only conversion between the spellings.
+ *
+ * Matrix spelling to wire spelling: "T-1001" -> "ATM-T1001". Returns undefined
+ * for a value that is not in the T-NNNN format. The format is all it checks;
+ * use `isValidTechniqueId` to ask whether the snapshot lists the ID.
+ */
+export function toWireTechniqueId(canonical: string): string | undefined {
+  if (!TECHNIQUE_ID_RE.test(canonical)) return undefined;
+  return `ATM-${canonical.replace('-', '')}`;
+}
+
+/**
+ * Wire spelling to matrix spelling: "ATM-T1001" -> "T-1001". Returns undefined
+ * for a value that is not in the ATM-TNNNN format.
+ */
+export function fromWireTechniqueId(wire: string): string | undefined {
+  const match = WIRE_TECHNIQUE_ID_RE.exec(wire);
+  return match ? `T-${match[1]}` : undefined;
 }
 
 /** True if the ID is well-formed AND present in the snapshot. */

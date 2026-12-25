@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed: the technique ID list is checked against the matrix's published list
+
+- `MATRIX_SNAPSHOT_VERSION` is `"1.2"` (it was `"1.1"`). `KNOWN_TECHNIQUE_IDS` holds the same 61 IDs as before: the
+  matrix's `technique-ids.json` lists the same IDs at 1.2.
+- A copy of that file, with its version and the matrix commit, is in `tests/fixtures/threat_matrix/technique-ids.json`.
+  The tests compare `KNOWN_TECHNIQUE_IDS` and `MATRIX_SNAPSHOT_VERSION` with it. The TypeScript SDK holds the same
+  file, and its tests check that the two copies are equal.
+- The six entries of `INTERIM_ATTACK_CLASS_MAP` were checked against the matrix at 1.1. No test checks their attack
+  class against the matrix at 1.2.
+- Tests: `tests/test_telemetry_technique_mapping.py`.
+
 ### Added: `observe_tools()` observes a LangChain application's registered tools and writes a proposed policy
 
 - One line, `from aim_sdk import observe_tools; observe_tools()`, and one run of the agent. The hook is taken at

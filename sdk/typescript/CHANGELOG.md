@@ -23,6 +23,21 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 - Tests: `src/arp/patterns/ai-threats.techniques.test.ts` fails when a built-in pattern has neither a technique id that
   `isValidTechniqueId` accepts nor `null` with a one-line reason.
 
+### Changed: the technique ID list is checked against the matrix's published list, and one pair of functions converts between the two spellings
+
+- `MATRIX_SNAPSHOT_VERSION` is `'1.2'` (it was `'1.1'`). `KNOWN_TECHNIQUE_IDS` holds the same 61 IDs as before: the
+  matrix's `technique-ids.json` lists the same IDs at 1.2.
+- A copy of that file, with its version and the matrix commit, is in `tests/fixtures/threat_matrix/technique-ids.json`.
+  The tests compare `KNOWN_TECHNIQUE_IDS` and `MATRIX_SNAPSHOT_VERSION` with it, and check that every technique ID
+  named in `src/arp/telemetry/signature/redaction.ts` is in it.
+- `src/telemetry/technique-mapping.ts` has two new functions: `toWireTechniqueId('T-1001')` returns `'ATM-T1001'` and
+  `fromWireTechniqueId('ATM-T1001')` returns `'T-1001'`. Each returns `undefined` for a value in another format.
+  `redaction.ts` uses the first in place of its own private function. Neither is exported from the package root.
+- Nothing sent changes: the correlated relay still sends `T-1001` and the signature channel still sends `ATM-T1001`.
+- The six entries of `INTERIM_ATTACK_CLASS_MAP` were checked against the matrix at 1.1. No test checks their attack
+  class against the matrix at 1.2.
+- Tests: `src/telemetry/technique-mapping.test.ts`.
+
 ## [1.4.0] - 2026-12-24
 
 1.4.0 changes defaults and refuses configs that 1.3.1 accepted: L2 is off unless the config turns it on and names an

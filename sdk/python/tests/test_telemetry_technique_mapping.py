@@ -1,4 +1,8 @@
 """Tests for the interim attack-class -> Threat Matrix technique mapping."""
+import json
+import re
+from pathlib import Path
+
 from aim_sdk.telemetry import (
     INTERIM_ATTACK_CLASS_MAP,
     KNOWN_TECHNIQUE_IDS,
@@ -9,6 +13,26 @@ from aim_sdk.telemetry import (
     map_attack_class,
 )
 from aim_sdk.telemetry.technique_mapping import _normalize
+
+#: The matrix's published ``technique-ids.json``, copied whole with its version
+#: and commit. The TypeScript SDK holds the same file, and its test
+#: (``src/telemetry/technique-mapping.test.ts``) checks the two are equal.
+MATRIX_IDS_PATH = Path(__file__).resolve().parent / "fixtures" / "threat_matrix" / "technique-ids.json"
+MATRIX_IDS = json.loads(MATRIX_IDS_PATH.read_text(encoding="utf-8"))
+
+
+def test_matrix_file_names_its_version_and_commit():
+    assert list(MATRIX_IDS) == ["version", "matrixCommit", "ids"]
+    assert re.fullmatch(r"[0-9a-f]{40}", MATRIX_IDS["matrixCommit"])
+    assert len(set(MATRIX_IDS["ids"])) == len(MATRIX_IDS["ids"])
+
+
+def test_known_ids_equal_the_ids_of_the_matrix_file():
+    assert sorted(KNOWN_TECHNIQUE_IDS) == sorted(MATRIX_IDS["ids"])
+
+
+def test_snapshot_version_equals_the_version_of_the_matrix_file():
+    assert MATRIX_SNAPSHOT_VERSION == MATRIX_IDS["version"]
 
 
 def test_every_mapped_technique_is_a_known_id():
