@@ -2,12 +2,15 @@ package application
 
 import (
 	"context"
+	"encoding/json"
+	"reflect"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // ========================================
@@ -814,4 +817,194 @@ func TestEvaluateCheckWithDetails_OrphanedResources_FlagsOnlyInactiveAndLowTrust
 			assert.Equal(t, tt.wantCount, result["count"])
 		})
 	}
+}
+
+// ========================================
+// Data retention reports
+// ========================================
+
+// retentionAuditRepo is an audit repository whose organization read can be made
+// to fail.
+type retentionAuditRepo struct {
+	*MockAuditLogRepository
+	readErr error
+}
+
+func (r *retentionAuditRepo) GetByOrganization(orgID uuid.UUID, limit, offset int) ([]*domain.AuditLog, error) {
+	if r.readErr != nil {
+		return nil, r.readErr
+	}
+	return r.MockAuditLogRepository.GetByOrganization(orgID, limit, offset)
+}
+
+// auditRowsAged returns one audit row per age in days, in the order given.
+func auditRowsAged(orgID uuid.UUID, daysAgo ...int) []*domain.AuditLog {
+	now := time.Now()
+	rows := make([]*domain.AuditLog, 0, len(daysAgo))
+	for _, days := range daysAgo {
+		rows = append(rows, &domain.AuditLog{
+			ID:             uuid.New(),
+			OrganizationID: orgID,
+			Action:         domain.AuditActionVerify,
+			IPAddress:      "192.0.2.1",
+			UserAgent:      "test",
+			Timestamp:      now.AddDate(0, 0, -days),
+		})
+	}
+	return rows
+}
+
+// retentionReports are the two retention functions and the keys each reports
+// its status under.
+var retentionReports = []struct {
+	name         string
+	call         func(*ComplianceService, uuid.UUID) (interface{}, error)
+	statusKey    string
+	totalKey     string
+	oldestKey    string
+	withinKey    string
+	cleanupKey   string
+	auditDaysKey string
+}{
+	{
+		name: "GetDataRetentionStatus",
+		call: func(s *ComplianceService, orgID uuid.UUID) (interface{}, error) {
+			return s.GetDataRetentionStatus(context.Background(), orgID)
+		},
+		statusKey:    "currentStatus",
+		totalKey:     "totalAuditLogs",
+		oldestKey:    "oldestAuditLog",
+		withinKey:    "dataWithinPolicy",
+		cleanupKey:   "cleanupScheduledDate",
+		auditDaysKey: "auditLogsRetentionDays",
+	},
+	{
+		name: "GetDataRetentionPolicies",
+		call: func(s *ComplianceService, orgID uuid.UUID) (interface{}, error) {
+			return s.GetDataRetentionPolicies(context.Background(), orgID)
+		},
+		statusKey:    "current_status",
+		totalKey:     "total_audit_logs",
+		oldestKey:    "oldest_audit_log",
+		withinKey:    "data_within_policy",
+		cleanupKey:   "cleanup_scheduled_date",
+		auditDaysKey: "auditLogRetentionDays",
+	},
+}
+
+func TestDataRetentionReports(t *testing.T) {
+	orgID := uuid.New()
+	dateOf := func(row *domain.AuditLog) string { return row.Timestamp.UTC().Format("2006-01-02") }
+
+	oldAndNew := auditRowsAged(orgID, 10, 400)
+	recent := auditRowsAged(orgID, 10, 20)
+	belowCap := auditRowsAged(orgID, make([]int, 9999)...)
+	atCap := auditRowsAged(orgID, make([]int, 10000)...)
+	// The read returns the newest rows first, so the 400-day row is past the cap.
+	overCap := append(auditRowsAged(orgID, make([]int, 10000)...), auditRowsAged(orgID, 400)...)
+
+	cases := []struct {
+		name       string
+		rows       []*domain.AuditLog
+		wantTotal  int
+		wantOldest interface{}
+		wantWithin interface{}
+		wantCapped bool
+	}{
+		{"rows 400 and 10 days old", oldAndNew, 2, dateOf(oldAndNew[1]), false, false},
+		{"rows 20 and 10 days old", recent, 2, dateOf(recent[1]), true, false},
+		{"no rows", nil, 0, nil, nil, false},
+		{"one row fewer than the cap", belowCap, 9999, dateOf(belowCap[0]), true, false},
+		{"as many rows as the cap", atCap, 10000, nil, nil, true},
+		{"more rows than the cap", overCap, 10000, nil, nil, true},
+	}
+
+	for _, report := range retentionReports {
+		for _, tt := range cases {
+			t.Run(report.name+"/"+tt.name, func(t *testing.T) {
+				before := make([]domain.AuditLog, 0, len(tt.rows))
+				for _, row := range tt.rows {
+					before = append(before, *row)
+				}
+				auditRepo := &retentionAuditRepo{MockAuditLogRepository: NewMockAuditLogRepository()}
+				auditRepo.logs = append(auditRepo.logs, tt.rows...)
+				agentRepo := new(SharedMockAgentRepository)
+				agentRepo.On("GetByOrganization", orgID).Return([]*domain.Agent{}, nil).Maybe()
+
+				result, err := report.call(NewComplianceService(auditRepo, agentRepo, nil, nil), orgID)
+				require.NoError(t, err)
+
+				// Read the report as a client would: by its JSON.
+				encoded, err := json.Marshal(result)
+				require.NoError(t, err)
+				t.Logf("%s", encoded)
+				var body map[string]map[string]interface{}
+				require.NoError(t, json.Unmarshal(encoded, &body))
+				policy, status := body["policy"], body[report.statusKey]
+
+				assert.Equal(t, false, policy["enforced"], "enforced")
+				assert.EqualValues(t, 365, policy[report.auditDaysKey], report.auditDaysKey)
+				assert.EqualValues(t, tt.wantTotal, status[report.totalKey], report.totalKey)
+				assert.Equal(t, tt.wantCapped, status["auditLogsCountCapped"], "auditLogsCountCapped")
+				for key, want := range map[string]interface{}{
+					report.oldestKey:  tt.wantOldest,
+					report.withinKey:  tt.wantWithin,
+					report.cleanupKey: nil,
+				} {
+					got, present := status[key]
+					assert.True(t, present, "%s is in the report", key)
+					assert.Equal(t, want, got, key)
+				}
+
+				after := make([]domain.AuditLog, 0, len(auditRepo.logs))
+				for _, row := range auditRepo.logs {
+					after = append(after, *row)
+				}
+				assert.True(t, reflect.DeepEqual(before, after), "the audit rows are the same after the call")
+			})
+		}
+
+		t.Run(report.name+"/a failed audit read", func(t *testing.T) {
+			rows := auditRowsAged(orgID, 10, 400)
+			auditRepo := &retentionAuditRepo{MockAuditLogRepository: NewMockAuditLogRepository(), readErr: assert.AnError}
+			auditRepo.logs = append(auditRepo.logs, rows...)
+			agentRepo := new(SharedMockAgentRepository)
+			agentRepo.On("GetByOrganization", orgID).Return([]*domain.Agent{}, nil).Maybe()
+
+			result, err := report.call(NewComplianceService(auditRepo, agentRepo, nil, nil), orgID)
+			assert.ErrorIs(t, err, assert.AnError)
+			assert.Empty(t, result)
+			assert.Equal(t, rows, auditRepo.logs)
+		})
+	}
+}
+
+func TestGetDataRetentionPolicies_StatesThatThePolicyIsNotEnforced(t *testing.T) {
+	orgID := uuid.New()
+	agentRepo := new(SharedMockAgentRepository)
+	agentRepo.On("GetByOrganization", orgID).Return([]*domain.Agent{{ID: uuid.New()}}, nil)
+
+	result, err := NewComplianceService(NewMockAuditLogRepository(), agentRepo, nil, nil).
+		GetDataRetentionPolicies(context.Background(), orgID)
+	require.NoError(t, err)
+
+	policy := result["policy"].(DataRetentionPolicy)
+	assert.Equal(t, "not enforced", policy.EnforcementStatus)
+	assert.Empty(t, policy.LastUpdated)
+	assert.Equal(t, 365, policy.AuditLogRetentionDays)
+	assert.Equal(t, 90, policy.VerificationEventRetentionDays)
+	assert.Equal(t, 180, policy.AlertRetentionDays)
+	assert.Equal(t, 730, policy.InactiveAgentRetentionDays)
+	assert.Equal(t, 1, result["current_status"].(map[string]interface{})["total_agents"])
+}
+
+func TestGetDataRetentionPolicies_ReturnsTheErrorOfAFailedAgentRead(t *testing.T) {
+	orgID := uuid.New()
+	agentRepo := new(SharedMockAgentRepository)
+	agentRepo.On("GetByOrganization", orgID).Return(nil, assert.AnError)
+
+	result, err := NewComplianceService(NewMockAuditLogRepository(), agentRepo, nil, nil).
+		GetDataRetentionPolicies(context.Background(), orgID)
+	assert.ErrorIs(t, err, assert.AnError)
+	assert.Nil(t, result)
 }

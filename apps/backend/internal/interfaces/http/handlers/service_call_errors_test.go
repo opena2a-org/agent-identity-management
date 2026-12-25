@@ -953,8 +953,6 @@ var knownDroppedErrors = map[droppedErrorSite]int{
 	{"application/compliance_service.go", "ComplianceService.ExportToCSV", "GetByOrganization"}:                                                      1,
 	{"application/compliance_service.go", "ComplianceService.GenerateComplianceReport", "GetByOrganization"}:                                         1,
 	{"application/compliance_service.go", "ComplianceService.GetComplianceStatus", "GetByOrganization"}:                                              1,
-	{"application/compliance_service.go", "ComplianceService.GetDataRetentionPolicies", "GetByOrganization"}:                                         2,
-	{"application/compliance_service.go", "ComplianceService.GetDataRetentionStatus", "GetByOrganization"}:                                           1,
 	{"application/compliance_service.go", "ComplianceService.buildSecurityAlertsReport", "GetByOrganization"}:                                        1,
 	{"application/compliance_service.go", "ComplianceService.evaluateCheckWithDetails", "CountByOrganization"}:                                       1,
 	{"application/compliance_service.go", "ComplianceService.evaluateCheckWithDetails", "GetByOrganization"}:                                         9,
