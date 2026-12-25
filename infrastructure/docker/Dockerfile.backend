@@ -1,5 +1,5 @@
 # Build stage
-FROM golang:1.26.8-alpine@sha256:8ac98ca534ac3f51e1f420a1dd2c15e74c75cfa0f23f3ad27eb5d7236c349a0c AS builder
+FROM golang:1.26.12-alpine3.25@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS builder
 
 # Install build dependencies
 RUN apk add --no-cache git ca-certificates
@@ -69,7 +69,7 @@ ARG GO_LICENSES_SUM=h1:ti+9bi5o7DKbeeg5eBb/uZTgsaPNoJaLCh93cRcXsW8=
 RUN CGO_ENABLED=0 sh scripts/third-party-notices.sh /third_party
 
 # Runtime stage
-FROM alpine:3.21@sha256:ce64758a109eb420d874a118f87920e625e12d3634e03b4a5573fd9f6e5d3507
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 RUN apk --no-cache add ca-certificates
 
