@@ -148,7 +148,10 @@ print(f"   Conditions: {weather['weather'][0]['description']}")
 print(f"   Humidity: {weather['main']['humidity']}%")
 ```
 
-**Expected Output**:
+### 4.4 Expected Output
+
+The example's own `print` calls print the weather:
+
 ```
 🌤️  Weather in San Francisco:
    Temperature: 62.5°F
