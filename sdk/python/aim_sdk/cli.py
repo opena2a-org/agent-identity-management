@@ -36,7 +36,6 @@ Login design (RFC 8628, OAuth 2.0 Device Authorization Grant):
 import argparse
 import errno
 import re
-import stat
 import sys
 import os
 import time
@@ -956,17 +955,14 @@ def signed_in_lines(credentials, aim_url):
     file with the home directory written as `~`, followed by
     `(owner read/write only)` when the file's mode is 0600.
     """
-    from . import credentials as stored
+    from .keystore import get_key_store
 
-    path = stored.SDK_CREDENTIALS_FILE
-    try:
-        private = stat.S_IMODE(os.stat(path).st_mode) == 0o600
-    except OSError:
-        private = False
+    store = get_key_store()
+    private = store.sdk_token_is_owner_only()
     who = credentials.get('userEmail') or credentials.get('userId') or 'Unknown'
     return [
         f"Signed in as {_terminal_line(who)} on {aim_url}.",
-        f"Credentials: {_home_relative(path)}" + (" (owner read/write only)" if private else ""),
+        f"Credentials: {_home_relative(store.sdk_token_location())}" + (" (owner read/write only)" if private else ""),
     ]
 
 
@@ -1072,11 +1068,12 @@ def _clear_legacy_sdk_credentials() -> None:
     in. The file is deleted when the tokens are all it holds; agent credentials
     sharing it are kept and only the token fields are dropped.
     """
-    from .credentials import LEGACY_CREDENTIALS_FILE, CredentialType, detect_credential_type
+    from .credentials import CredentialType, detect_credential_type
+    from .keystore import get_key_store
 
-    legacy = Path(LEGACY_CREDENTIALS_FILE)
+    store = get_key_store()
     try:
-        data = json.loads(legacy.read_text(encoding="utf-8"))
+        data = store.read_legacy()
     except (OSError, ValueError):
         return
     if not isinstance(data, dict) or detect_credential_type(data) != CredentialType.SDK_OAUTH:
@@ -1084,23 +1081,23 @@ def _clear_legacy_sdk_credentials() -> None:
     remaining = {k: v for k, v in data.items() if k not in _SDK_TOKEN_KEYS}
     try:
         if detect_credential_type(remaining) == CredentialType.AGENT:
-            legacy.write_text(json.dumps(remaining, indent=2), encoding="utf-8")
-            os.chmod(legacy, 0o600)
+            store.write_legacy(remaining)
         else:
-            legacy.unlink()
+            store.delete_legacy()
     except OSError:
         pass
 
 
 def logout(args):
     """Revoke the stored pair on the server and clear the local credentials."""
-    from .credentials import load_sdk_credentials, remove_sdk_credentials_lock, AIM_DIR
+    from .credentials import load_sdk_credentials, remove_sdk_credentials_lock
+    from .keystore import get_key_store
     from .oauth import OAuthTokenManager
 
     print("Logging out...")
 
-    creds_file = Path(AIM_DIR) / "sdk_credentials.json"
-    had_file = creds_file.exists()
+    store = get_key_store()
+    had_file = store.has_sdk_token()
     if not had_file and not load_sdk_credentials():
         remove_sdk_credentials_lock()
         print("No credentials to clear")
@@ -1117,8 +1114,7 @@ def logout(args):
         confirmed = False
 
     # Belt and braces: the file must be gone whatever the token manager did.
-    if creds_file.exists():
-        creds_file.unlink()
+    store.delete_sdk_token()
     _clear_legacy_sdk_credentials()
     # The lock file guards the credentials file removed above.
     remove_sdk_credentials_lock()
@@ -1179,12 +1175,19 @@ def _status_verdict(creds, token_state):
                   "refreshes it if the server rejects it.")
 
 
+def _stored_sign_in_files():
+    """(path, whether it exists, how to read it) for each file a sign-in is stored in."""
+    from .keystore import get_key_store
+
+    store = get_key_store()
+    return ((store.sdk_token_location(), store.has_sdk_token, store.read_sdk_token),
+            (store.legacy_location(), store.has_legacy, store.read_legacy))
+
+
 def _credentials_source():
     """The credentials file status should cite: one that exists, or None."""
-    from . import credentials as creds_module
-
-    for path in (creds_module.SDK_CREDENTIALS_FILE, creds_module.LEGACY_CREDENTIALS_FILE):
-        if Path(path).exists():
+    for path, exists, _read in _stored_sign_in_files():
+        if exists():
             return Path(path)
     return None
 
@@ -1198,15 +1201,12 @@ def _unreadable_credentials():
     a file it cannot read as it does for no file, and status reported a file
     holding text that is not JSON as `tokenState` "absent".
     """
-    from . import credentials as creds_module
-
-    for path in (creds_module.SDK_CREDENTIALS_FILE, creds_module.LEGACY_CREDENTIALS_FILE):
+    for path, exists, read in _stored_sign_in_files():
         path = Path(path)
-        if not path.exists():
+        if not exists():
             continue
         try:
-            with open(path, 'r') as f:
-                data = json.load(f)
+            data = read()
         except OSError as e:
             return path, e.strerror or type(e).__name__
         except ValueError:
@@ -1463,6 +1463,7 @@ def init(args):
         get_agent_credentials_path,
         save_agent_credentials,
     )
+    from .keystore import get_key_store
 
     if getattr(args, 'token', None) is not None:
         # Refused whatever it holds, even when the environment has a token
@@ -1517,7 +1518,7 @@ def init(args):
     # An existing file holds the private key of an agent registered earlier.
     # Refusing here, before the token is sent, keeps that key and the token.
     creds_path = get_agent_credentials_path(name)
-    if creds_path.exists():
+    if get_key_store().has_agent_key(name):
         print(f"Error: credentials for an agent named {name!r} already exist at {creds_path}.")
         print("Pick another name, which leaves that agent's key in place:")
         print()

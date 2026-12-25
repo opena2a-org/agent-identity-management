@@ -22,12 +22,8 @@ This design ensures:
 
 import os
 import sys
-import json
+import json  # noqa: F401 - part of this module's namespace since before the key store
 import errno
-import stat
-import tempfile
-import threading
-import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional, Dict, Any, Tuple
@@ -36,6 +32,13 @@ if sys.platform == "win32":
     import msvcrt
 else:
     import fcntl
+
+# Every file this module names is read and written by the key store.
+from .keystore import (
+    SDKCredentialsLockTimeout,  # noqa: F401 - raised by sdk_credentials_lock
+    ensure_private_dir as _ensure_private_dir,  # noqa: F401 - other modules import it from here
+    get_key_store,
+)
 
 # Security logging for SOC monitoring
 from .security_logging import security_logger, CredEventType
@@ -199,13 +202,6 @@ def get_sdk_credentials_path() -> Path:
     return SDK_CREDENTIALS_FILE
 
 
-class SDKCredentialsLockTimeout(TimeoutError):
-    """Another process held the SDK credentials lock for longer than the timeout."""
-
-
-_lock_depth = threading.local()
-
-
 def get_sdk_credentials_lock_path() -> Path:
     """The lock file that serializes refreshes of the SDK credentials file.
 
@@ -217,6 +213,7 @@ def get_sdk_credentials_lock_path() -> Path:
     return SDK_CREDENTIALS_FILE.with_name(SDK_CREDENTIALS_FILE.name + ".lock")
 
 
+# The key store opens the lock file and calls these two on its descriptor.
 def _try_lock(fd: int) -> bool:
     try:
         if sys.platform == "win32":
@@ -265,73 +262,8 @@ def sdk_credentials_lock(timeout: Optional[float] = None):
         SDKCredentialsLockTimeout: another holder kept the lock past ``timeout``
             seconds (default ``SDK_CREDENTIALS_LOCK_TIMEOUT``).
     """
-    path = get_sdk_credentials_lock_path()
-    key = str(path)
-    held = getattr(_lock_depth, "held", None)
-    if held is None:
-        held = _lock_depth.held = {}
-
-    if held.get(key):
-        held[key] += 1
-        try:
-            yield
-        finally:
-            held[key] -= 1
-        return
-
-    wait = SDK_CREDENTIALS_LOCK_TIMEOUT if timeout is None else timeout
-    fd = _lock_named_file(path, time.monotonic() + wait, wait)
-    try:
-        held[key] = 1
-        try:
-            yield
-        finally:
-            held[key] = 0
-            _unlock(fd)
-    finally:
-        os.close(fd)
-
-
-def _names_open_file(path: Path, fd: int) -> bool:
-    """Whether ``path`` names the file open on ``fd``."""
-    try:
-        named = os.stat(path)
-    except FileNotFoundError:
-        return False
-    opened = os.fstat(fd)
-    return (named.st_dev, named.st_ino) == (opened.st_dev, opened.st_ino)
-
-
-def _lock_named_file(path: Path, deadline: float, wait: float) -> int:
-    """Open and lock the file at ``path``; return its descriptor, locked.
-
-    A process that opened the lock file before ``remove_sdk_credentials_lock``
-    removed it locks a file no process opening the path afterwards sees, so
-    holding that lock would keep nobody out. Such a lock is let go and the path
-    opened again, until ``deadline``.
-    """
-    while True:
-        _ensure_private_dir(path.parent)
-        fd = os.open(str(path), os.O_RDWR | os.O_CREAT, 0o600)
-        try:
-            while not _try_lock(fd):
-                if time.monotonic() >= deadline:
-                    raise SDKCredentialsLockTimeout(
-                        f"Another process held {path} for more than {wait:g} seconds"
-                    )
-                time.sleep(0.05)
-            if _names_open_file(path, fd):
-                return fd
-            _unlock(fd)
-        except BaseException:
-            os.close(fd)
-            raise
-        os.close(fd)
-        if time.monotonic() >= deadline:
-            raise SDKCredentialsLockTimeout(
-                f"Could not lock {path} within {wait:g} seconds: it was removed "
-                f"while this process waited for it"
-            )
+    with get_key_store().sdk_token_lock(timeout):
+        yield
 
 
 def remove_sdk_credentials_lock() -> None:
@@ -341,58 +273,14 @@ def remove_sdk_credentials_lock() -> None:
     taken without waiting, and the file is removed while it is held and only
     when no credentials file exists by then. A process of this SDK that opened
     the lock file before the removal finds, once it holds the lock, that the
-    path no longer names that file, and opens the path again
-    (``_lock_named_file``). A process of the Java SDK makes no such check: one
-    that opened the file before the removal holds, for that one locked action,
-    a lock on the removed file.
+    path no longer names that file, and opens the path again. A process of the
+    Java SDK makes no such check: one that opened the file before the removal
+    holds, for that one locked action, a lock on the removed file.
 
     The file is left in place when another holder has the lock, when the
     credentials file exists again, or when the removal fails.
     """
-    path = get_sdk_credentials_lock_path()
-    if not path.exists():
-        return
-    try:
-        with sdk_credentials_lock(timeout=0):
-            if SDK_CREDENTIALS_FILE.exists():
-                return
-            path.unlink()
-    except OSError:
-        pass
-
-
-def _write_private_json(path: Path, data: Dict[str, Any]) -> None:
-    """Replace ``path`` with ``data`` in one step, readable by the owner only.
-
-    A reader in another process sees the old file or the new one, never a
-    truncated one, except on Windows when another process has the file open:
-    the replace is refused there and the file is rewritten in place.
-    """
-    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w") as f:
-            json.dump(data, f, indent=2)
-            f.flush()
-            os.fsync(f.fileno())
-        try:
-            os.replace(tmp, str(path))
-        except PermissionError:
-            if sys.platform != "win32":
-                raise
-            # Windows refuses to replace a file another process has open.
-            with open(path, "w") as f:
-                json.dump(data, f, indent=2)
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
-    os.chmod(path, 0o600)
+    get_key_store().remove_sdk_token_lock()
 
 
 def read_sdk_credentials_file() -> Optional[Dict[str, Any]]:
@@ -401,8 +289,7 @@ def read_sdk_credentials_file() -> Optional[Dict[str, Any]]:
     Returns None when the file is missing, unreadable or not SDK credentials.
     """
     try:
-        with open(SDK_CREDENTIALS_FILE, "r") as f:
-            data = json.load(f)
+        data = get_key_store().read_sdk_token()
     except (OSError, ValueError):
         return None
     if isinstance(data, dict) and detect_credential_type(data) == CredentialType.SDK_OAUTH:
@@ -422,11 +309,12 @@ def load_sdk_credentials() -> Optional[Dict[str, Any]]:
     Returns:
         SDK credentials dict or None if not found
     """
+    store = get_key_store()
+
     # 1. Check new location first
-    if SDK_CREDENTIALS_FILE.exists():
+    if store.has_sdk_token():
         try:
-            with open(SDK_CREDENTIALS_FILE, 'r') as f:
-                data = json.load(f)
+            data = store.read_sdk_token()
             if detect_credential_type(data) == CredentialType.SDK_OAUTH:
                 security_logger.log_credential_event(
                     CredEventType.CREDENTIAL_LOADED,
@@ -445,10 +333,9 @@ def load_sdk_credentials() -> Optional[Dict[str, Any]]:
             )
 
     # 2. Check legacy location and migrate if SDK type
-    if LEGACY_CREDENTIALS_FILE.exists():
+    if store.has_legacy():
         try:
-            with open(LEGACY_CREDENTIALS_FILE, 'r') as f:
-                data = json.load(f)
+            data = store.read_legacy()
 
             cred_type = detect_credential_type(data)
 
@@ -517,15 +404,11 @@ def save_sdk_credentials(credentials: Dict[str, Any]) -> bool:
         True if saved successfully
     """
     try:
-        _ensure_private_dir(AIM_DIR)
-
         # Add schema info
         credentials["schemaVersion"] = SCHEMA_VERSION
         credentials["type"] = CredentialType.SDK_OAUTH
 
-        with sdk_credentials_lock():
-            _ensure_private_dir(SDK_CREDENTIALS_FILE.parent)
-            _write_private_json(SDK_CREDENTIALS_FILE, credentials)
+        get_key_store().write_sdk_token(credentials)
 
         security_logger.log_credential_event(
             CredEventType.CREDENTIAL_SAVED,
@@ -554,42 +437,24 @@ def _find_sdk_package_credentials() -> Optional[Tuple[Dict[str, Any], Path]]:
     2. SDK package root .aim/sdk_credentials.json
     3. Legacy locations with credentials.json
     """
-    search_paths = []
-
-    # 1. Current working directory (when user runs from extracted SDK folder)
-    cwd = Path.cwd()
-    search_paths.append(cwd / ".aim" / "sdk_credentials.json")
-    search_paths.append(cwd / ".aim" / "credentials.json")
-
-    # 2. SDK package installation directory
-    try:
-        import aim_sdk
-        sdk_root = Path(aim_sdk.__file__).parent.parent
-        search_paths.append(sdk_root / ".aim" / "sdk_credentials.json")
-        search_paths.append(sdk_root / ".aim" / "credentials.json")
-    except Exception:
-        pass
-
-    # 3. Parent directories (if running from subdirectory of SDK)
-    for parent in cwd.parents:
-        aim_dir = parent / ".aim"
-        if aim_dir.exists():
-            search_paths.append(aim_dir / "sdk_credentials.json")
-            search_paths.append(aim_dir / "credentials.json")
-            break  # Only check first parent with .aim
-
-    # Search all paths
-    for path in search_paths:
-        if path.exists():
-            try:
-                with open(path, 'r') as f:
-                    data = json.load(f)
-                if detect_credential_type(data) == CredentialType.SDK_OAUTH:
-                    return data, path
-            except Exception:
-                continue
+    # The key store reads each place in that order; _sdk_package_root names the second.
+    for data, path in get_key_store().sdk_token_candidates():
+        try:
+            if detect_credential_type(data) == CredentialType.SDK_OAUTH:
+                return data, path
+        except Exception:
+            continue
 
     return None
+
+
+def _sdk_package_root() -> Optional[Path]:
+    """The folder that holds the installed package, where a downloaded SDK carries its ``.aim`` folder."""
+    try:
+        import aim_sdk
+        return Path(aim_sdk.__file__).parent.parent
+    except Exception:
+        return None
 
 
 def _install_sdk_credentials(credentials: Dict[str, Any], source_path: Optional[Path] = None) -> None:
@@ -663,12 +528,12 @@ def load_agent_credentials(agent_name: str) -> Optional[Dict[str, Any]]:
     Returns:
         Agent credentials dict or None if not found
     """
+    store = get_key_store()
+
     # 1. Check new location
-    agent_file = get_agent_credentials_path(agent_name)
-    if agent_file.exists():
+    if store.has_agent_key(agent_name):
         try:
-            with open(agent_file, 'r') as f:
-                data = json.load(f)
+            data = store.read_agent_key(agent_name)
             agent_id = data.get("agent_id", "")
             security_logger.log_credential_event(
                 CredEventType.CREDENTIAL_LOADED,
@@ -688,10 +553,9 @@ def load_agent_credentials(agent_name: str) -> Optional[Dict[str, Any]]:
             )
 
     # 2. Check legacy location (nested format)
-    if LEGACY_CREDENTIALS_FILE.exists():
+    if store.has_legacy():
         try:
-            with open(LEGACY_CREDENTIALS_FILE, 'r') as f:
-                data = json.load(f)
+            data = store.read_legacy()
 
             # Check for nested agent data: {"agent-name": {...}}
             if agent_name in data and isinstance(data[agent_name], dict):
@@ -725,35 +589,9 @@ def load_agent_credentials(agent_name: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _ensure_private_dir(path: Path) -> None:
-    """Create ``path`` with mode 0700; a missing folder above it gets the default mode.
-
-    A ``path`` that exists keeps its mode when it has no group or other
-    permission bits. Otherwise those bits are removed and its owner bits kept,
-    and when that changes its mode, one line on stderr names it with its old
-    and new modes. A folder an earlier SDK version created has the default mode.
-    """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        path.mkdir(mode=0o700)
-        return
-    except FileExistsError:
-        if not path.is_dir():
-            raise
-    before = stat.S_IMODE(path.stat().st_mode)
-    if not before & 0o077:
-        return
-    os.chmod(path, before & ~0o077)
-    after = stat.S_IMODE(path.stat().st_mode)
-    if after != before:
-        print(f"Changed the mode of {path} from {before:04o} to {after:04o}, "
-              f"removing its group and other permissions.", file=sys.stderr)
-
-
 def _ensure_agents_dir() -> None:
     """Make the agents folder and the ``.aim`` folder that holds it private (``_ensure_private_dir``)."""
-    _ensure_private_dir(AGENTS_DIR.parent)
-    _ensure_private_dir(AGENTS_DIR)
+    get_key_store().prepare_agent_keys()
 
 
 def check_agent_credentials_dir() -> None:
@@ -765,10 +603,7 @@ def check_agent_credentials_dir() -> None:
     a folder with no group or other permission bits is left as it is, write
     permission included. Raises the ``OSError`` the file system raised.
     """
-    _ensure_agents_dir()
-    fd, probe = tempfile.mkstemp(dir=str(AGENTS_DIR), prefix=".", suffix=".probe")
-    os.close(fd)
-    os.unlink(probe)
+    get_key_store().check_agent_keys_writable()
 
 
 def save_agent_credentials(agent_name: str, credentials: Dict[str, Any]) -> bool:
@@ -788,15 +623,15 @@ def save_agent_credentials(agent_name: str, credentials: Dict[str, Any]) -> bool
         True if saved successfully
     """
     try:
-        _ensure_agents_dir()
+        store = get_key_store()
 
         # Add schema info
         credentials["schemaVersion"] = SCHEMA_VERSION
         credentials["type"] = CredentialType.AGENT
         credentials["name"] = agent_name
 
-        agent_file = get_agent_credentials_path(agent_name)
-        _write_private_json(agent_file, credentials)
+        agent_file = store.agent_key_location(agent_name)
+        store.write_agent_key(agent_name, credentials)
 
         agent_id = credentials.get("agent_id", "")
         security_logger.log_credential_event(
@@ -826,9 +661,9 @@ def save_agent_credentials(agent_name: str, credentials: Dict[str, Any]) -> bool
 def delete_agent_credentials(agent_name: str) -> bool:
     """Delete credentials for a specific agent."""
     try:
-        agent_file = get_agent_credentials_path(agent_name)
-        if agent_file.exists():
-            agent_file.unlink()
+        store = get_key_store()
+        agent_file = store.agent_key_location(agent_name)
+        if store.delete_agent_key(agent_name):
             security_logger.log_credential_event(
                 CredEventType.CREDENTIAL_DELETED,
                 credential_type="agent",
@@ -851,18 +686,15 @@ def delete_agent_credentials(agent_name: str) -> bool:
 def list_agent_credentials() -> list:
     """List all agents with saved credentials."""
     agents = []
-    if AGENTS_DIR.exists():
-        for f in AGENTS_DIR.glob("*.json"):
-            try:
-                with open(f, 'r') as file:
-                    data = json.load(file)
-                agents.append({
-                    "name": data.get("name", f.stem),
-                    "agent_id": data.get("agent_id") or data.get("agentId"),
-                    "file": str(f)
-                })
-            except Exception:
-                pass
+    for f, data in get_key_store().agent_keys():
+        try:
+            agents.append({
+                "name": data.get("name", f.stem),
+                "agent_id": data.get("agent_id") or data.get("agentId"),
+                "file": str(f)
+            })
+        except Exception:
+            pass
     return agents
 
 

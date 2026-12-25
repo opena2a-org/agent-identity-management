@@ -36,6 +36,7 @@ from .credentials import (
     STORED_ADDRESS_HAS_USER_INFO,
     has_user_info,
 )
+from .keystore import get_key_store
 from .security_logging import security_logger, AuthnEventType, CredEventType
 
 
@@ -198,8 +199,9 @@ class OAuthTokenManager:
           - Always delete the encrypted file at the end so subsequent runs
             skip this branch entirely.
         """
-        encrypted_path = self.credentials_path.with_suffix(".encrypted")
-        if not encrypted_path.exists():
+        store = get_key_store()
+        encrypted_path = store.sdk_token_shadow_location(self.credentials_path)
+        if not store.has_sdk_token_shadow(self.credentials_path):
             return
 
         migrated = False
@@ -234,7 +236,7 @@ class OAuthTokenManager:
         should_remove = migrated or (not SECURE_STORAGE_AVAILABLE and not decrypt_failed)
         if should_remove:
             try:
-                encrypted_path.unlink()
+                store.delete_sdk_token_shadow(self.credentials_path)
                 if not migrated:
                     print(
                         f"Removed deprecated encrypted credentials file at "
@@ -245,7 +247,7 @@ class OAuthTokenManager:
 
     def _credentials_exist(self) -> bool:
         """Check if credentials exist on disk (JSON single source of truth)."""
-        return self.credentials_path.exists()
+        return get_key_store().has_sdk_token(self.credentials_path)
 
     def load_credentials(self) -> bool:
         """
@@ -636,8 +638,7 @@ class OAuthTokenManager:
 
         # Delete local credentials regardless of the server's answer.
         try:
-            if self.credentials_path.exists():
-                self.credentials_path.unlink()
+            get_key_store().delete_sdk_token(self.credentials_path)
         except OSError:
             pass
         self.credentials = None
