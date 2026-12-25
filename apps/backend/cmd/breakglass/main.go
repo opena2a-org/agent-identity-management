@@ -3,19 +3,28 @@
 // should not go through the API.
 //
 //	aim-breakglass chain status --organization <id> [--json]
+//	aim-breakglass chain export --organization <id> --out <file>
+//	aim-breakglass chain verify --in <file> --public-key <hex>
 //
 // chain status reports one organization's audit record chain through the
 // record store's one chain-state read, the same read the admin route
 // GET /api/v1/admin/audit-logs/chain/head answers with. --json prints the
 // record store's ChainReport of that read, which is the route's body.
 //
-// The database is the server's: POSTGRES_HOST, POSTGRES_PORT, POSTGRES_USER,
-// POSTGRES_PASSWORD, POSTGRES_DB and POSTGRES_SSL_MODE when POSTGRES_HOST is
-// set, and DATABASE_URL otherwise.
+// chain export writes one organization's chain to a local file, one JSON
+// line per record in sequence order. chain verify checks such a file with
+// the record package's verifier and the chain's first public key. It opens
+// no database and reads no database setting.
+//
+// The database of chain status and chain export is the server's:
+// POSTGRES_HOST, POSTGRES_PORT, POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB
+// and POSTGRES_SSL_MODE when POSTGRES_HOST is set, and DATABASE_URL
+// otherwise.
 //
 // Exit codes: 0 when the command did what it was asked, whatever the chain's
 // state; 1 when it could not (database unreachable, unknown organization,
-// failed read); 2 for a usage or configuration error.
+// failed read, a file that cannot be read or written) and when chain verify
+// finds that the file does not verify; 2 for a usage or configuration error.
 package main
 
 import (
@@ -57,12 +66,21 @@ Commands:
       Report an organization's audit record chain: chainState (notStarted,
       extendable or notExtendable), chainId, head, latestCheckpoint, and the
       reason when the chain cannot be extended.
+  chain export --organization <id> --out <file>
+      Write an organization's chain to a new local file, one JSON line per
+      record in sequence order: seq, keyId, recordHash and the stored signed
+      envelope. The tenant part and the personal part are left out.
+  chain verify --in <file> --public-key <hex>
+      Check a file chain export wrote: every signature and every link, from
+      the chain's first public key. Prints "verified, N records", or the
+      first position that fails. Opens no database.
 
-The database is the server's: POSTGRES_HOST, POSTGRES_PORT, POSTGRES_USER,
-POSTGRES_PASSWORD, POSTGRES_DB and POSTGRES_SSL_MODE when POSTGRES_HOST is
-set, and DATABASE_URL otherwise.
+The database of chain status and chain export is the server's: POSTGRES_HOST,
+POSTGRES_PORT, POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB and
+POSTGRES_SSL_MODE when POSTGRES_HOST is set, and DATABASE_URL otherwise.
 
-Exit codes: 0 done, 1 failed, 2 usage or configuration error.
+Exit codes: 0 done, 1 failed or the file does not verify, 2 usage or
+configuration error.
 `
 
 const chainStatusUsage = `Usage: aim-breakglass chain status --organization <id> [--json]
@@ -102,6 +120,10 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		return exitOK
 	case "status":
 		return chainStatus(ctx, args[2:], getenv, stdout, stderr)
+	case "export":
+		return chainExport(ctx, args[2:], getenv, stdout, stderr)
+	case "verify":
+		return chainVerify(args[2:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "aim-breakglass chain: unknown subcommand %q\n\n%s", args[1], usage)
 		return exitUsage
@@ -137,45 +159,16 @@ func chainStatus(ctx context.Context, args []string, getenv func(string) string,
 		fmt.Fprintf(stderr, "aim-breakglass chain status: --organization %q is not a UUID\n", *organization)
 		return exitUsage
 	}
-	dsn, err := databaseDSN(getenv)
-	if err != nil {
-		fmt.Fprintf(stderr, "aim-breakglass: %v\n", err)
-		return exitUsage
-	}
-
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
-	// The driver parses a connection string at its first use otherwise, and
-	// its parse error quotes the string, password included. Parsing it here
-	// keeps that error out of every later one, and it is not passed on. A
-	// string the driver refuses for a variable of the environment is answered
-	// with that variable's name, as aim-bootstrap answers it.
-	connector, err := pq.NewConnector(dsn)
-	if err != nil {
-		if envErr := serverconfig.DriverEnvironmentRefusal(dsn); envErr != nil {
-			fmt.Fprintf(stderr, "aim-breakglass: %v\n", envErr)
-			return exitUsage
-		}
-		fmt.Fprintln(stderr, "aim-breakglass: the database connection string is not one the driver accepts")
-		return exitUsage
+	db, code := openDatabase(getenv, stderr)
+	if db == nil {
+		return code
 	}
-	db := sql.OpenDB(connector)
 	defer db.Close()
-	db.SetMaxOpenConns(1)
 
-	var exists bool
-	if err := db.QueryRowContext(ctx,
-		`SELECT EXISTS (SELECT 1 FROM organizations WHERE id = $1)`, orgID.String()).Scan(&exists); err != nil {
-		fmt.Fprintf(stderr, "aim-breakglass: read the organization: %v\n", err)
-		return exitFailure
-	}
-	if !exists {
-		fmt.Fprintf(stderr, "aim-breakglass chain status: no organization has id %s\n", orgID)
-		return exitFailure
-	}
-	status, err := recordstore.ReadChainState(ctx, db, orgID.String())
-	if err != nil {
-		fmt.Fprintf(stderr, "aim-breakglass: %v\n", err)
+	status, ok := readChainState(ctx, db, "chain status", orgID, stderr)
+	if !ok {
 		return exitFailure
 	}
 
@@ -190,6 +183,55 @@ func chainStatus(ctx context.Context, args []string, getenv func(string) string,
 	}
 	writeChainStatus(stdout, orgID.String(), status)
 	return exitOK
+}
+
+// openDatabase opens the server's database for one invocation. When it
+// cannot, it says why on stderr and returns no database and the exit code.
+func openDatabase(getenv func(string) string, stderr io.Writer) (*sql.DB, int) {
+	dsn, err := databaseDSN(getenv)
+	if err != nil {
+		fmt.Fprintf(stderr, "aim-breakglass: %v\n", err)
+		return nil, exitUsage
+	}
+	// The driver parses a connection string at its first use otherwise, and
+	// its parse error quotes the string, password included. Parsing it here
+	// keeps that error out of every later one, and it is not passed on. A
+	// string the driver refuses for a variable of the environment is answered
+	// with that variable's name, as aim-bootstrap answers it.
+	connector, err := pq.NewConnector(dsn)
+	if err != nil {
+		if envErr := serverconfig.DriverEnvironmentRefusal(dsn); envErr != nil {
+			fmt.Fprintf(stderr, "aim-breakglass: %v\n", envErr)
+			return nil, exitUsage
+		}
+		fmt.Fprintln(stderr, "aim-breakglass: the database connection string is not one the driver accepts")
+		return nil, exitUsage
+	}
+	db := sql.OpenDB(connector)
+	db.SetMaxOpenConns(1)
+	return db, exitOK
+}
+
+// readChainState reads the chain state of an organization that exists. When
+// it cannot, it says why on stderr, in the name of the subcommand, and
+// returns false.
+func readChainState(ctx context.Context, db *sql.DB, subcommand string, orgID uuid.UUID, stderr io.Writer) (recordstore.ChainStatus, bool) {
+	var exists bool
+	if err := db.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM organizations WHERE id = $1)`, orgID.String()).Scan(&exists); err != nil {
+		fmt.Fprintf(stderr, "aim-breakglass: read the organization: %v\n", err)
+		return recordstore.ChainStatus{}, false
+	}
+	if !exists {
+		fmt.Fprintf(stderr, "aim-breakglass %s: no organization has id %s\n", subcommand, orgID)
+		return recordstore.ChainStatus{}, false
+	}
+	status, err := recordstore.ReadChainState(ctx, db, orgID.String())
+	if err != nil {
+		fmt.Fprintf(stderr, "aim-breakglass: %v\n", err)
+		return recordstore.ChainStatus{}, false
+	}
+	return status, true
 }
 
 // stateMeaning says what each chain state means, in the words of its
