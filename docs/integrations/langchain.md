@@ -560,7 +560,10 @@ except VerificationUnavailableError:
 # Check trust score periodically
 trust_score = aim_agent.get_trust_score()["score"]
 
-if trust_score < 0.7:
+if trust_score is None:
+    # Unscored: no verifications recorded in the last 30 days
+    print("Trust score: unscored")
+elif trust_score < 0.7:
     print(f"⚠️  Low trust score: {trust_score:.2f}")
     # Take action: notify admin, pause agent, etc.
 ```

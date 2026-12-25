@@ -73,11 +73,11 @@ func TestTrustCalculator_Calculate_NeverAllowed_TwoRefusalRows(t *testing.T) {
 }
 
 // C4b: the same agent with zero rows has no data for verification, uptime
-// and success rate, so its number is the mean of security alerts, age, drift
-// detection and execution isolation, 0.225 / 0.33 = 0.6818. It is above the
-// pending-zero-rows 0.5925, which the cap sets (the sum with the excluded
-// factors at the pending placeholders): verification itself never lowers a
-// no-data agent. Both are unscored, so neither number is published.
+// and success rate and is unscored, so neither number below is published.
+// The number each score holds is the one the agent record stores, and it is
+// what it was before the unscored state existed: the verified fallbacks give
+// 0.8245, which is above the pending-zero-rows 0.5925, so verification itself
+// never lowers a no-data agent.
 func TestTrustCalculator_Calculate_ZeroRows_VerifiedAbovePending(t *testing.T) {
 	calcV, verified := neverAllowedCalculator(t, nil)
 	verifiedScore, err := calcV.Calculate(verified)
@@ -86,7 +86,7 @@ func TestTrustCalculator_Calculate_ZeroRows_VerifiedAbovePending(t *testing.T) {
 	pending.Status = domain.AgentStatusPending
 	pendingScore, err := calcP.Calculate(pending)
 	assert.NoError(t, err)
-	assert.InDelta(t, 0.6818, verifiedScore.Score, 5e-4)
+	assert.InDelta(t, 0.8245, verifiedScore.Score, 5e-4)
 	assert.InDelta(t, 0.5925, pendingScore.Score, 5e-4)
 	assert.True(t, verifiedScore.IsUnscored())
 	assert.True(t, pendingScore.IsUnscored())

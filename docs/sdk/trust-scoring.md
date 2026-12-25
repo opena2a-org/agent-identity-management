@@ -70,7 +70,7 @@ Implications:
   and the 9-factor sum with compliance and user feedback at 0.5 is 0.835.
   The published score is 0.835: the two listed factors count in it at 0.5.
 - Fresh calculations report the excluded factor names in the `excludedFactors` field of the trust-score, calculate, and breakdown responses; the per-factor values for excluded factors are display placeholders, not measurements. With exclusions present, the breakdown's Σ contributions can exceed `overall` (contributions use the placeholder values).
-- An agent with no verification events in the last 30 days has no data for Verification Status, Uptime or Success Rate. Its factors with data then carry under half of the weight, and AIP-SPEC §6.1 (algorithm version 2) calls it **unscored**. `POST /api/v1/trust-score/calculate/:id` and `POST /api/v1/agents/:id/trust-score/recalculate` answer such an agent with `"score": null`, `"scoreStatus": "unscored"` and `"unscoredReason": "insufficient_data"`, and a measured agent with its score and `"scoreStatus": "measured"`; both carry `"algorithmVersion": 2` and `includedWeight`, the weight of the factors with data (0-1). The three factors are listed in `excludedFactors` as `verification`, `uptime` and `success_rate`. `GET /api/v1/trust-score/agents/:id` and `GET /api/v1/agents/:id/trust-score` answer an unscored agent with `"score": null` and the breakdown with `"overall": null`, beside the same fields, whether the server calculates the score for the response or reads the stored one: the stored row holds none of the version-2 fields, and a row whose excluded factors leave under half of the weight is read as unscored. A stored row of a measured agent is answered with its number and without `algorithmVersion`, `scoreStatus` and `includedWeight`. The agent record's `trustScore`, trust score history, the trust score webhook and credential issuance do not carry the state yet: for an unscored agent they hold a number, the composition of the factors that have data (security alerts, age and whichever of drift detection and execution isolation have data), capped at the sum with the excluded factors at their placeholders. Verification, uptime and success rate are not counted in it as measurements.
+- An agent with no verification events in the last 30 days has no data for Verification Status, Uptime or Success Rate. Its factors with data then carry under half of the weight, and AIP-SPEC §6.1 (algorithm version 2) calls it **unscored**. `POST /api/v1/trust-score/calculate/:id` and `POST /api/v1/agents/:id/trust-score/recalculate` answer such an agent with `"score": null`, `"scoreStatus": "unscored"` and `"unscoredReason": "insufficient_data"`, and a measured agent with its score and `"scoreStatus": "measured"`; both carry `"algorithmVersion": 2` and `includedWeight`, the weight of the factors with data (0-1). The three factors are listed in `excludedFactors` as `verification`, `uptime` and `success_rate`. `GET /api/v1/trust-score/agents/:id` and `GET /api/v1/agents/:id/trust-score` answer an unscored agent with `"score": null` and the breakdown with `"overall": null`, beside the same fields, whether the server calculates the score for the response or reads the stored one: the stored row holds none of the version-2 fields, and a row whose excluded factors leave under half of the weight is read as unscored. A stored row of a measured agent is answered with its number and without `algorithmVersion`, `scoreStatus` and `includedWeight`. The agent record's `trustScore`, trust score history, the trust score webhook and credential issuance do not carry the state yet: for an unscored agent they hold a number, and it is the number the agent held before the unscored state existed: Verification Status, Uptime and Success Rate count in it at their status-based baselines (1.0, 0.98 and 0.95 for a verified agent), composed with the other factors and capped as every score is. A new verified agent with no verifications, compliance snapshot, feedback or isolation attestation holds 0.82 and a new pending one 0.59. Capability minimum trust scores, trust score policies and credential issuance read that number, so reporting an agent as unscored changes no authorization outcome: a new verified agent stays above the 0.7 a critical-risk capability requires.
 - Exclusions caused by an un-wired repository or a failed query are logged as warnings (they indicate a deployment defect: production `main.go` wires all repositories); exclusions from genuinely absent data (no snapshot yet, no feedback yet) are silent, normal lifecycle states. Excluded compliance/feedback also withhold their confidence contribution.
 - Reaching the higher trust bands (>0.85) requires either real signal in the conditional factors OR strong showings across the live ones.
 - If a trust score looks generous against intuition, check `excludedFactors` first: the score may be riding on fewer measured factors than the breakdown suggests.
@@ -532,8 +532,18 @@ agent = secure("my-agent")
 
 # Get overall trust score
 result = agent.get_trust_score()
-print(f"Trust Score: {result['score']:.2f}")  # 0.95
+if result["score"] is None:
+    # Unscored: the factors with data carry under half of the weight
+    print(f"Trust Score: unscored ({result['unscoredReason']})")
+else:
+    print(f"Trust Score: {result['score']:.2f}")  # 0.95
 ```
+
+`score` is `None` for an unscored agent, such as one with no verification events
+in the last 30 days: check for it before you format the score or compare it with
+a threshold, as the examples on this page do. The answer then carries
+`scoreStatus` (`"unscored"`), `unscoredReason`, `algorithmVersion` and
+`includedWeight`.
 
 `get_trust_score()` reads `GET /api/v1/agents/{id}/trust-score`. It returns
 `agentId`, `agentName`, `score`, `factors`, `calculatedAt` and, when one or more
@@ -549,7 +559,10 @@ agent = secure("my-agent")
 
 result = agent.get_trust_score()
 
-print(f"Overall Trust Score: {result['score']:.2f}")
+if result["score"] is None:
+    print("Overall Trust Score: unscored")
+else:
+    print(f"Overall Trust Score: {result['score']:.2f}")
 print("\nFactor Breakdown:")
 for factor, score in result['factors'].items():
     print(f"  {factor}: {score:.2f}")
@@ -709,6 +722,10 @@ def check_production_readiness():
     """Verify agent is ready for production"""
     score = agent.get_trust_score()["score"]
 
+    if score is None:
+        print("❌ NOT READY - Unscored: no verifications recorded in the last 30 days")
+        return False
+
     if score >= 0.95:
         print("✅ PRODUCTION READY - Excellent trust score")
         return True
@@ -740,6 +757,10 @@ agent = secure("my-agent")
 def sensitive_action(data):
     """Sensitive capability with trust score check"""
     score = agent.get_trust_score()["score"]
+
+    if score is None:
+        # Unscored - no verifications on record yet: require approval
+        return await_approval(data)
 
     if score >= 0.90:
         # High trust - execute immediately
@@ -795,7 +816,10 @@ def monitor_trust_score():
     """Alert when trust score drops"""
     score = agent.get_trust_score()["score"]
 
-    if score < 0.70:
+    if score is None:
+        # Unscored: no verifications recorded in the last 30 days
+        send_warning_alert("⚠️  Agent is unscored: no recent verifications")
+    elif score < 0.70:
         send_critical_alert(f"🚨 Trust score critically low: {score}")
     elif score < 0.80:
         send_warning_alert(f"⚠️  Trust score below threshold: {score}")
@@ -828,9 +852,14 @@ def comprehensive_trust_check():
 
     # Overall score
     overall = result['score']
-    print(f"\n📊 Overall Trust Score: {overall:.3f}")
+    if overall is None:
+        print("\n📊 Overall Trust Score: unscored")
+    else:
+        print(f"\n📊 Overall Trust Score: {overall:.3f}")
 
-    if overall >= 0.95:
+    if overall is None:
+        status = "⚪ UNSCORED"
+    elif overall >= 0.95:
         status = "✅ EXCELLENT"
     elif overall >= 0.80:
         status = "✅ GOOD"
@@ -906,7 +935,9 @@ comprehensive_trust_check()
 # ✅ GOOD - Check trust score every day
 def daily_trust_check():
     score = agent.get_trust_score()["score"]
-    if score < 0.80:
+    if score is None:
+        send_alert("Trust score: unscored (no recent verifications)")
+    elif score < 0.80:
         send_alert(f"Trust score: {score:.2f}")
 
 schedule.every().day.at("09:00").do(daily_trust_check)

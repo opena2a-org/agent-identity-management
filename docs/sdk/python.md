@@ -228,7 +228,10 @@ Get the agent's current trust score and its factors. Scores run from 0.0 to 1.0.
 
 ```python
 result = agent.get_trust_score()
-print(f"Trust Score: {result['score']:.2f}")  # 0.93
+if result["score"] is None:
+    print("Trust Score: unscored")  # no verifications in the last 30 days
+else:
+    print(f"Trust Score: {result['score']:.2f}")  # 0.93
 print(result["factors"])
 # {
 #   "verificationStatus": 0.98,
@@ -733,6 +736,10 @@ def check_agent_health():
     """Run daily health check"""
     result = agent.get_trust_score()
 
+    if result["score"] is None:
+        # Unscored: no verifications recorded in the last 30 days
+        return
+
     if result["score"] < 0.70:
         send_alert(f"Low trust score: {result['score']:.2f}")
 
@@ -789,7 +796,8 @@ print(forecast)
 
 # Check trust score
 score = agent.get_trust_score()["score"]
-print(f"Trust Score: {score:.2f}")
+# None for an unscored agent (no verifications recorded in the last 30 days)
+print("Trust Score: unscored" if score is None else f"Trust Score: {score:.2f}")
 ```
 
 ---

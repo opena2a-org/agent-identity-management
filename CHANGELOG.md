@@ -60,13 +60,19 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
   answered as before, with its number and without the four fields. The audit entry of a calculation records a `null`
   `trustScore` and the `scoreStatus` for an unscored agent. The dashboard's trust score breakdown shows "Unscored"
   where it would have shown a percentage.
-- The number stored for an unscored agent changes. The agent record's `trustScore` and the `trust_scores` row still
-  hold a number, because neither column can hold the absence of a score yet. That number no longer counts
-  verification, uptime and success rate at their status-based values, which `excludedFactors` lists as having no data:
-  it is the composition of the factors that have data, capped as every composite is at the sum with the excluded
-  factors at their placeholders, so it can be recomputed from the row. For a new verified agent with no verification
-  events, no compliance snapshot, no feedback and no isolation attestation it is 0.68 where it was 0.82; for a new
-  pending agent it stays 0.59.
+- The number stored for an unscored agent does not change, and neither does any authorization outcome. The agent
+  record's `trustScore` and the `trust_scores` row still hold a number, because neither column can hold the absence of
+  a score yet, and capability minimum trust scores, trust score policies and credential issuance read it. It is the
+  number the calculator gave the agent before the unscored state existed: verification, uptime and success rate count
+  in it at their status-based values, although `excludedFactors` lists them as having no data. A new verified agent
+  with no verification events, no compliance snapshot, no feedback and no isolation attestation holds 0.82, above the
+  0.7 a critical-risk capability requires in strict mode, and a new pending agent 0.59, as before. The hourly
+  re-evaluation therefore moves no idle agent's score. The row's number can be recomputed from its factors and
+  `excluded_factors`: for an unscored row, apply the composition with the three factors taken off the list.
+- The Python examples in the SDK guides (`docs/sdk/trust-scoring.md`, `docs/sdk/python.md`,
+  `docs/sdk/authentication.md`, `docs/integrations/langchain.md`, `docs/DOCUMENTATION_INDEX.md`) check
+  `get_trust_score()["score"]` for `None` before they format it or compare it with a threshold: for an unscored agent
+  either raised `TypeError`.
 - Not changed yet: the agent record's `trustScore`, the agent, list and dashboard responses that show it, trust score
   history, the trust score webhook and credential issuance carry that number for an unscored agent, not the state.
 

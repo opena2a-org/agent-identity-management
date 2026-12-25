@@ -445,7 +445,9 @@ agent = AIMClient(
 print(f"✅ Agent secured!")
 print(f"Agent ID: {agent.agent_id}")
 print(f"Public Key: {agent.public_key}")
-print(f"Trust Score: {agent.get_trust_score()['score']:.2f}")
+score = agent.get_trust_score()["score"]
+# None until the agent has verifications on record: a new agent is unscored
+print("Trust Score: unscored" if score is None else f"Trust Score: {score:.2f}")
 
 # 4. Every call below is sent as a signed request
 @agent.perform_action(risk_level="low")

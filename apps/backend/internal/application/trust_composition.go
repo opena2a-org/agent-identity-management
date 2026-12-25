@@ -26,9 +26,10 @@ type trustComposition struct {
 	status string
 	// score is the published composite: nil in the unscored state.
 	score *float64
-	// composite is the composition rule over the factors with data, in the
-	// unscored state too, where it is the mean of under half of the weight
-	// and is not published. 0 when no factor has data.
+	// composite is the composition rule over the factors with data. In the
+	// unscored state it is the mean of under half of the weight: it is not
+	// published and it is not the number the score holds either (see
+	// trustVersionOneComposite). 0 when no factor has data.
 	composite      float64
 	includedWeight float64
 	unscoredReason string
@@ -103,4 +104,33 @@ func trustComposite(inputs []trustFactorInput) (composite float64, includedPerce
 	composite = math.Min(composite, imputedSum)
 
 	return math.Max(0.0, math.Min(1.0, composite)), includedPercent
+}
+
+// trustVersionOneComposite is the number a trust score holds (TrustScore.Score),
+// which the agent record stores and capability thresholds, trust policies and
+// credential issuance read: the composition as the calculator applied it
+// before the unscored state existed. There verification, uptime and success
+// rate always count: with no verification events they count at the
+// status-based values their scoring functions fall back to. Every other factor
+// counts as in composeTrustScore.
+//
+// Version 2 adds a state to what is published and takes nothing from this
+// number. For a measured agent the three factors have data, so it is the
+// published composite. For an unscored agent it is the number the agent held
+// before the state existed, so reporting an agent as unscored moves no
+// enforcement decision: the mean of the under-half of the weight that has
+// data would have put a new verified agent at 0.68, under the 0.7 a
+// critical-risk capability asks for, where it held 0.82.
+func trustVersionOneComposite(inputs []trustFactorInput) float64 {
+	versionOne := make([]trustFactorInput, len(inputs))
+	copy(versionOne, inputs)
+	for i := range versionOne {
+		for _, key := range verificationEventFactors {
+			if versionOne[i].key == key {
+				versionOne[i].hasData = true
+			}
+		}
+	}
+	number, _ := trustComposite(versionOne)
+	return number
 }

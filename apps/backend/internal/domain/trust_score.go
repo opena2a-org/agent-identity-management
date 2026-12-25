@@ -120,30 +120,37 @@ type TrustScore struct {
 	IncludedWeight   float64 `json:"includedWeight"`
 	UnscoredReason   string  `json:"unscoredReason,omitempty"`
 
-	// Score is the composite, 0-1: the composition rule applied to Factors
-	// and ExcludedFactors (see there), in the unscored state as in the
-	// measured one. Of an unscored score it is NOT a published composite: it
-	// is the mean of under half of the weight, which the callers that write
-	// agents.trust_score and trust_scores.score still store, because neither
-	// column can hold the absence of a score yet. Read PublishedScore wherever
-	// a score is shown.
+	// Score is the number the agent record stores and enforcement reads, 0-1.
+	// Of a measured score it is the composite: the composition rule applied
+	// to Factors and ExcludedFactors (see there). Of an unscored score it is
+	// NOT a published composite: it is the number the calculator gave the
+	// agent before the unscored state existed (algorithm version 1), in
+	// which verification, uptime and success rate count at the status-based
+	// values Factors carries for them although ExcludedFactors lists them.
+	// The callers that write agents.trust_score and trust_scores.score store
+	// it, because neither column can hold the absence of a score yet, and
+	// capability thresholds and trust policies compare it; reporting an
+	// agent as unscored therefore changes no enforcement decision. Read
+	// PublishedScore wherever a score is shown.
 	Score   float64           `json:"score"` // 0-1; null in JSON when unscored
 	Factors TrustScoreFactors `json:"factors"`
 
 	// ExcludedFactors lists the factors with no data (no data recorded, an
 	// un-wired source or a failed read). The AIP-SPEC §6.1 composition rule
 	// leaves them out of the weighted mean and redistributes their weights
-	// proportionally across the measured factors; Score is that mean capped
-	// at the sum over all nine factors in which each listed factor counts at
-	// its placeholder, so when the cap applies the listed factors count in
-	// Score at their placeholders. The corresponding Factors fields carry
-	// those neutral display placeholders, not measurements. Sorted. Persisted
-	// in trust_scores.excluded_factors (migration 103) so a stored capped or
-	// renormalized composite is reproducible from its row; rows predating the
-	// migration read back as empty (all factors treated as measured). The
-	// list also carries the unscored state through storage: the factors it
-	// names leave less than TrustUnscoredThresholdPercent of the weight
-	// exactly when the score is unscored.
+	// proportionally across the measured factors; the composite is that mean
+	// capped at the sum over all nine factors in which each listed factor
+	// counts at its placeholder, so when the cap applies the listed factors
+	// count in it at their placeholders. The corresponding Factors fields
+	// carry those neutral display placeholders, not measurements. Sorted.
+	// Persisted in trust_scores.excluded_factors (migration 103) so a stored
+	// capped or renormalized composite is reproducible from its row; rows
+	// predating the migration read back as empty (all factors treated as
+	// measured). The list also carries the unscored state through storage:
+	// the factors it names leave less than TrustUnscoredThresholdPercent of
+	// the weight exactly when the score is unscored. The Score of an
+	// unscored row is reproducible from the row too: it is the same rule
+	// with verification, uptime and success rate taken off the list.
 	ExcludedFactors []string `json:"excludedFactors,omitempty"`
 
 	Confidence     float64   `json:"confidence"` // 0-1

@@ -341,7 +341,8 @@ callbacks=[AIMCallbackHandler(agent=aim_agent)]
 **Check Trust Score**:
 ```python
 score = agent.get_trust_score()["score"]
-print(f"Trust Score: {score:.2f}")
+# None for an unscored agent (no verifications recorded in the last 30 days)
+print("Trust Score: unscored" if score is None else f"Trust Score: {score:.2f}")
 ```
 
 **Get Audit Trail**:

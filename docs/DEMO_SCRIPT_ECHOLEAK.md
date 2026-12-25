@@ -413,7 +413,7 @@ Result: Attack prevented, fully audited
 
 **Initial Trust Scores:**
 - **New pending agent:** ~59%
-- **New verified agent (no verifications recorded yet):** unscored; the agent record holds 0.68 until verifications are recorded
+- **New verified agent (no verifications recorded yet):** unscored; the agent record holds 0.82 until verifications are recorded
 - **Agent with critical violations:** Can drop to <40%
 
 ---

@@ -11,13 +11,22 @@ import (
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
 )
 
-// compositeFromRow recomputes a score from what its trust_scores row holds:
-// the nine factor values and the excluded factors. It is the AIP-SPEC §6.1
-// composition rule written out again, not a call to the calculator's.
+// compositeFromRow recomputes the number a score holds from what its
+// trust_scores row holds: the nine factor values and the excluded factors. It
+// is the AIP-SPEC §6.1 composition rule written out again, not a call to the
+// calculator's. The number of an unscored row is the version-1 one, which the
+// agent record stores and enforcement reads: verification, uptime and success
+// rate count in it at the status-based values the row carries for them, as
+// they did before the unscored state existed.
 func compositeFromRow(score *domain.TrustScore) float64 {
 	excluded := map[string]bool{}
 	for _, key := range score.ExcludedFactors {
 		excluded[key] = true
+	}
+	if score.IsUnscored() {
+		for _, key := range []string{"verification", "uptime", "success_rate"} {
+			delete(excluded, key)
+		}
 	}
 	f := score.Factors
 	var sum, weight, imputed float64
@@ -49,9 +58,9 @@ func compositeFromRow(score *domain.TrustScore) float64 {
 	return math.Max(0, math.Min(1, math.Min(sum/weight, imputed)))
 }
 
-// The number a score holds is the composition of its own factors and excluded
-// factors, in the unscored state as in the measured one: a factor listed as
-// having no data is never counted in the number as a measurement.
+// The number a score holds can be recomputed from its own factors and excluded
+// factors, in the unscored state as in the measured one. A measured score
+// never counts as a measurement a factor the list names.
 func TestTrustCalculator_Calculate_ScoreIsReproducibleFromItsRow(t *testing.T) {
 	recent := &domain.AgentVerificationStatistics{
 		TotalVerifications: 4, SuccessCount: 4, SuccessRate: 1.0, LastVerification: time.Now().Add(-time.Hour),
@@ -82,7 +91,7 @@ func TestTrustCalculator_Calculate_ScoreIsReproducibleFromItsRow(t *testing.T) {
 				}
 			}
 			assert.InDelta(t, compositeFromRow(score), score.Score, 1e-9,
-				"Score counts a factor its ExcludedFactors lists as having no data")
+				"Score is not the composition of the row's factors and excluded factors")
 		})
 	}
 }

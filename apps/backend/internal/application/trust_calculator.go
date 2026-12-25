@@ -230,14 +230,14 @@ func (c *TrustCalculator) Calculate(agent *domain.Agent) (*domain.TrustScore, er
 	// short of verification, uptime and success rate carry 45% between them,
 	// so the included weight reaches 0.50 exactly when the agent has
 	// verification events: an agent with none is unscored.
-	//
-	// One composition gives the state, the number and the excluded factors,
-	// so the number never counts as a measurement a factor the list names.
-	// Of an unscored result it is not a published composite (see
-	// domain.TrustScore.Score): the callers that store agents.trust_score
-	// read it until that column can hold the absence of a score.
 	composition := composeTrustScore(inputs)
-	score := composition.composite
+
+	// The number the score holds is the version-1 composition, whatever the
+	// state: every caller stores it on the agent record, where capability
+	// thresholds and trust policies read it, so the unscored state must not
+	// move it. Of a measured result it is the published composite; of an
+	// unscored one it is not published (see domain.TrustScore.Score).
+	score := trustVersionOneComposite(inputs)
 
 	// Calculate confidence based on available data; excluded factors count
 	// against it (an exclusion must not be confidence-free).
