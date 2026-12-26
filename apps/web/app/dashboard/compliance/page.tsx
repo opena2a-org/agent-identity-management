@@ -47,6 +47,7 @@ import { DonutChart, TrendChart, chartSeries } from "@/components/charts";
 import { api } from "@/lib/api";
 import { formatDateTime } from "@/lib/date-utils";
 import { AuthGuard } from "@/components/auth-guard";
+import { AccessReviewDates } from "@/components/compliance/access-review-dates";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
 // Types
@@ -657,6 +658,11 @@ export default function CompliancePage() {
   const [status, setStatus] = useState<ComplianceStatus | null>(null);
   const [metrics, setMetrics] = useState<ComplianceMetrics | null>(null);
   const [accessReview, setAccessReview] = useState<AccessReviewUser[]>([]);
+  // The report's two dates as the server sent them; null is no recorded review.
+  const [accessReviewDates, setAccessReviewDates] = useState<{
+    lastReviewDate: string | null;
+    nextReviewDate: string | null;
+  }>({ lastReviewDate: null, nextReviewDate: null });
   const [checkResults, setCheckResults] = useState<CheckResult[] | null>(null);
   const [agents, setAgents] = useState<AgentEntry[]>([]);
   const [mcpServers, setMcpServers] = useState<MCPServerEntry[]>([]);
@@ -708,6 +714,10 @@ export default function CompliancePage() {
       setStatus(statusData);
       setMetrics(metricsData);
       setAccessReview(accessData.users || []);
+      setAccessReviewDates({
+        lastReviewDate: accessData.lastReviewDate ?? null,
+        nextReviewDate: accessData.nextReviewDate ?? null,
+      });
       setAgents(agentsData.agents || []);
       setMcpServers(mcpData.mcpServers || []);
       setAlerts(alertsData.alerts || []);
@@ -1268,6 +1278,10 @@ export default function CompliancePage() {
               <div>
                 <h3 className="text-xl font-semibold text-ink">Access Review</h3>
                 <p className="text-sm text-ink-secondary">Review user access patterns and permissions</p>
+                <AccessReviewDates
+                  lastReviewDate={accessReviewDates.lastReviewDate}
+                  nextReviewDate={accessReviewDates.nextReviewDate}
+                />
               </div>
               <Users className="h-5 w-5 text-ink-tertiary" />
             </div>

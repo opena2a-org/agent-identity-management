@@ -11,6 +11,16 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Fixed: the access review report gives a review date only when a record holds it
+
+- `GET /api/v1/compliance/access-review` and `GET /api/v1/compliance/audit-log/access-review` answered `lastReviewDate`
+  with the day of the call less 30 days and `nextReviewDate` with that day plus 30, whatever the organization had
+  done. `lastReviewDate` is now the UTC date on which the organization's newest access review was collected as
+  compliance evidence (`POST /api/v1/compliance/evidence/collect` with `checkName` `admin_access_review`), and `null`
+  when it has collected none. `nextReviewDate` is always `null`: no setting holds a review interval. Both keys are still
+  in the answer, and its other fields are unchanged.
+- The compliance page shows the two dates in its Access Review section, and "No review recorded" where one is `null`.
+
 ### Added: migration 148 creates `agent_security_contexts`, the table the context check reads
 
 - Step 3 of the authorization engine reads one row per agent from `agent_security_contexts` when a policy of the agent

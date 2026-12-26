@@ -139,7 +139,7 @@ POST /api/v1/agents/agent_123/verify-capability
 |--------|----------|-------------|----------------|---------------|
 | GET | `/api/v1/compliance/status` | Get compliance status | JWT Required | Admin |
 | GET | `/api/v1/compliance/metrics` | Get compliance metrics | JWT Required | Admin |
-| GET | `/api/v1/compliance/access-review` | Get access review | JWT Required | Admin |
+| GET | `/api/v1/compliance/access-review` | Get access review: the users, and the date of the newest collected access review (`null` when none is recorded) | JWT Required | Admin |
 | POST | `/api/v1/compliance/check` | Run compliance check | JWT Required | Admin |
 | GET | `/api/v1/compliance/export` | Download a compliance report (`format=csv` or `json`) | JWT Required | Admin |
 | GET | `/api/v1/compliance/trending` | Get compliance score history | JWT Required | Admin |
