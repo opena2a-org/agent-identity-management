@@ -50,6 +50,24 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
   `TestChainExportWritesAFileThatChainVerifyChecksWithNoDatabase` in
   `apps/backend/cmd/breakglass/main_integration_test.go`.
 
+### Added: an MCP server carries the package it is published as, `packageEcosystem` and `packageName`
+
+- `POST /api/v1/mcp-servers` and `PUT /api/v1/mcp-servers/:id` take two optional members: `packageEcosystem`, which is
+  `npm`, `pypi` or empty, and `packageName`, at most 214 characters. An ecosystem outside the list, or a name that is
+  too long or holds a control character, is answered `400` and nothing is stored.
+- The routes that read an MCP server return both, each empty when the server has none: `GET /api/v1/mcp-servers`,
+  `GET /api/v1/mcp-servers/:id`, `GET /api/v1/mcp-servers/by-name` and the same answer at
+  `GET /api/v1/sdk-api/agents/:id/mcp-servers/by-name`, and each entry of `GET /api/v1/agents/:id/mcp-servers`. These
+  answers start from one function that writes both members, and `mcp_server_answers_test.go` fails when a handler
+  gives a server's URL without starting from it.
+- The server stores what the request gives. It looks the package up nowhere and works neither value out from the
+  server's name or URL. On `PUT`, a member that is not sent keeps its value and one sent as `""` clears it.
+- Migration `149_mcp_server_package_identity.sql` adds the columns `package_ecosystem` and `package_name` to
+  `mcp_servers`. It writes no row: every existing server reads both empty.
+- `docs/releases/platform-v1.1.0.md` names the 51 migrations the upgrade from 1.0.0 now applies and gives the time
+  measured with them.
+- What the registry bridge sends is unchanged.
+
 ### Changed: the server and dashboard images build and run on Alpine 3.25
 
 - `infrastructure/docker/Dockerfile.backend` builds on `golang:1.26.12-alpine3.25` and runs on `alpine:3.25`. Before, it

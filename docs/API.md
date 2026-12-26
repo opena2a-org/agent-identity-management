@@ -832,7 +832,7 @@ Time to first agent across every organization, and onboarding events in the last
 
 #### POST /api/v1/mcp-servers
 
-Register a Model Context Protocol (MCP) server.
+Register a Model Context Protocol (MCP) server. `name` and `url` are required.
 
 **Headers:**
 ```
@@ -844,30 +844,100 @@ Content-Type: application/json
 ```json
 {
   "name": "my-mcp-server",
-  "displayName": "My MCP Server",
   "description": "Production MCP server for AI context",
-  "endpoint": "https://mcp.example.com",
+  "url": "https://mcp.example.com",
+  "version": "1.0.0",
+  "packageEcosystem": "npm",
+  "packageName": "@example/mcp-server",
   "publicKey": "base64-encoded-ed25519-public-key",
-  "capabilities": ["context_search", "data_retrieval"],
-  "metadata": {
-    "version": "1.0.0",
-    "protocol": "MCP/1.0"
-  }
+  "capabilities": ["context_search", "data_retrieval"]
 }
 ```
+
+`packageEcosystem` and `packageName` say which package the server is published as. Both are optional.
+
+- `packageEcosystem` is `npm`, `pypi` or empty, spelled exactly so. Any other value is answered `400`
+  `packageEcosystem must be "npm", "pypi" or empty` and no server is stored.
+- `packageName` is the package's name in that index, at most 214 characters with no control character. It is stored
+  without the white space around it. A longer name is answered `400`.
+- The server stores what the request gives. It does not look the package up anywhere and does not work either value out
+  from `name` or `url`. A request without them stores both empty, as does every server registered before these members
+  existed.
+
+**Response** (201):
+```json
+{
+  "id": "880e8400-e29b-41d4-a716-446655440000",
+  "name": "my-mcp-server",
+  "url": "https://mcp.example.com",
+  "version": "1.0.0",
+  "packageEcosystem": "npm",
+  "packageName": "@example/mcp-server",
+  "status": "pending",
+  "trustScore": 0.50,
+  "createdAt": "2025-10-08T00:00:00Z"
+}
+```
+
+A second registration at a `url` the organization already holds is answered `409` with the stored server's
+`existingId`; the stored `packageEcosystem` and `packageName` stay as they were.
+
+---
+
+#### GET /api/v1/mcp-servers/{id}
+
+Read one MCP server of the organization. The answer carries `packageEcosystem` and `packageName`, each empty when the
+server has none.
+
+---
+
+#### GET /api/v1/mcp-servers/by-name
+
+Read one MCP server of the organization by its name, given as the query parameter `name`. An agent's SDK reads the
+same answer at `GET /api/v1/sdk-api/agents/{id}/mcp-servers/by-name`.
 
 **Response:**
 ```json
 {
   "id": "880e8400-e29b-41d4-a716-446655440000",
   "name": "my-mcp-server",
-  "displayName": "My MCP Server",
-  "endpoint": "https://mcp.example.com",
-  "status": "pending_verification",
-  "trustScore": 0.50,
-  "createdAt": "2025-10-08T00:00:00Z"
+  "url": "https://mcp.example.com",
+  "packageEcosystem": "npm",
+  "packageName": "@example/mcp-server",
+  "capabilities": ["context_search", "data_retrieval"],
+  "hasCachedCapabilities": true,
+  "toolCount": 2
 }
 ```
+
+`packageEcosystem` and `packageName` are each empty when the server has none. A name the organization holds no server
+under is answered `404`.
+
+---
+
+#### GET /api/v1/agents/{id}/mcp-servers
+
+List the MCP servers one agent is linked to. Each entry of `mcpServers` carries the server's `id`, `name`, `status`,
+`packageEcosystem` and `packageName`, and `source`, which is `attestation` or `talks_to`. `description`, `url` and
+`capabilities` are left out of an entry when the server has none; `packageEcosystem` and `packageName` are always
+there, each empty when the server has none.
+
+---
+
+#### PUT /api/v1/mcp-servers/{id}
+
+Update an MCP server. A member that is not sent keeps its stored value.
+
+**Request:**
+```json
+{
+  "packageEcosystem": "pypi",
+  "packageName": "example-mcp-server"
+}
+```
+
+`packageEcosystem` and `packageName` follow the rules of `POST /api/v1/mcp-servers`, and a value outside them is
+answered `400` with nothing written. Sending either as `""` clears it.
 
 ---
 
@@ -887,9 +957,10 @@ Authorization: Bearer YOUR_JWT_TOKEN
     {
       "id": "880e8400-e29b-41d4-a716-446655440000",
       "name": "my-mcp-server",
-      "displayName": "My MCP Server",
-      "endpoint": "https://mcp.example.com",
-      "status": "active",
+      "url": "https://mcp.example.com",
+      "packageEcosystem": "npm",
+      "packageName": "@example/mcp-server",
+      "status": "verified",
       "trustScore": 0.85,
       "lastVerifiedAt": "2025-10-08T00:00:00Z"
     }

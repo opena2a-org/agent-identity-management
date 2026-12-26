@@ -1,7 +1,11 @@
 package domain
 
 import (
+	"errors"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -16,6 +20,54 @@ const (
 	MCPServerStatusRevoked   MCPServerStatus = "revoked"
 )
 
+// The package indexes a tool server's package can be named in. The list is
+// closed: a server carries one of these or no ecosystem at all.
+const (
+	MCPServerPackageEcosystemNPM  = "npm"
+	MCPServerPackageEcosystemPyPI = "pypi"
+)
+
+// MCPServerPackageNameMaxLength is the longest package name a tool server
+// carries, in characters. It is the width of mcp_servers.package_name.
+const MCPServerPackageNameMaxLength = 214
+
+var (
+	// ErrMCPServerPackageEcosystem is returned for a package ecosystem
+	// outside the closed list.
+	ErrMCPServerPackageEcosystem = errors.New(`packageEcosystem must be "npm", "pypi" or empty`)
+	// ErrMCPServerPackageName is returned for a package name that is too
+	// long or holds a control character.
+	ErrMCPServerPackageName = errors.New("packageName must be at most 214 characters and hold no control character")
+)
+
+// NormalizeMCPServerPackageName returns a package name as it is stored: the
+// name given, without the white space around it.
+func NormalizeMCPServerPackageName(name string) string {
+	return strings.TrimSpace(name)
+}
+
+// ValidateMCPServerPackage checks the package identity of a tool server: the
+// ecosystem is "npm", "pypi" or empty, spelled exactly so, and the name is
+// valid UTF-8 of at most MCPServerPackageNameMaxLength characters with no
+// control character. Either may be empty. The name is checked as stored, so
+// pass it through NormalizeMCPServerPackageName first.
+func ValidateMCPServerPackage(ecosystem, name string) error {
+	switch ecosystem {
+	case "", MCPServerPackageEcosystemNPM, MCPServerPackageEcosystemPyPI:
+	default:
+		return ErrMCPServerPackageEcosystem
+	}
+	if !utf8.ValidString(name) || utf8.RuneCountInString(name) > MCPServerPackageNameMaxLength {
+		return ErrMCPServerPackageName
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			return ErrMCPServerPackageName
+		}
+	}
+	return nil
+}
+
 // MCPServer represents a Model Context Protocol server
 type MCPServer struct {
 	ID                   uuid.UUID       `json:"id"`
@@ -24,6 +76,11 @@ type MCPServer struct {
 	Description          string          `json:"description"`
 	URL                  string          `json:"url"`
 	Version              string          `json:"version"`
+	// PackageEcosystem and PackageName name the package the server is
+	// published as: the index ("npm", "pypi", or empty) and the name in it.
+	// Both are what the caller gave; neither is derived from Name or URL.
+	PackageEcosystem     string          `json:"packageEcosystem"`
+	PackageName          string          `json:"packageName"`
 	PublicKey            string          `json:"publicKey"`
 	Status               MCPServerStatus `json:"status"`
 	IsVerified           bool            `json:"isVerified"`
