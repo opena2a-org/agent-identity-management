@@ -29,6 +29,7 @@ import (
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
 	domainsecrets "github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain/secrets"
 	infraatc "github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/atc"
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/atx"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/auth"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/cache"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/database"
@@ -305,6 +306,17 @@ func main() {
 		log.Fatal("Revocation list: ", err)
 	}
 	defer revocationList.Stop()
+
+	// POST /api/v1/credentials/verify checks a credential another party
+	// issued, under the issuers CREDENTIAL_TRUST_ANCHORS names. It reads
+	// revocation from the list held above and from nowhere else: with no
+	// list held, a credential is answered REVOCATION_UNKNOWN.
+	credentialAnchors, credentialAnchorsLine, err := credentialTrustAnchors(cfg.Registry)
+	if err != nil {
+		log.Fatal("Credential check: ", err)
+	}
+	log.Print(credentialAnchorsLine)
+	h.CredentialVerify = handlers.NewCredentialVerifyHandler(credentialAnchors, heldRevocationList(revocationList), services.Audit)
 
 	// Readiness probe (no auth required). Body contract:
 	// apps/backend/contracts/health-ready.schema.json. Its revision is the
@@ -1530,6 +1542,7 @@ type Handlers struct {
 	RegChallenge       *handlers.RegistrationChallengeHandler
 	IdentityChallenge  *handlers.AgentIdentityChallengeHandler // POST /agents/:id/challenge and /challenge/verify -- the AIP section 5.1 exchange
 	WorkloadEnrollment *handlers.WorkloadEnrollmentHandler     // POST /workload/enroll -- a workload verified by its platform's signed token
+	CredentialVerify   *handlers.CredentialVerifyHandler       // POST /credentials/verify -- a check of a credential another party issued
 }
 
 func initHandlers(services *Services, repos *Repositories, jwtService *auth.JWTService, keyVault *crypto.KeyVault, cfg *config.Config, db *sql.DB) *Handlers {
@@ -2504,6 +2517,9 @@ func setupRoutes(v1 fiber.Router, h *Handlers, services *Services, jwtService *a
 	// A2A signature verification (no auth - validates incoming A2A requests)
 	mountA2AVerifyRoute(v1, h.A2A.VerifyRequest)
 
+	// A check of one credential another party issued (member or API key)
+	mountCredentialVerifyRoute(v1, db, jwtService, h.CredentialVerify.Verify)
+
 	// A2A routes (multi-auth: API key, agent signature, or JWT)
 	a2a := v1.Group("/a2a")
 	a2a.Use(middleware.OptionalAPIKeyMiddleware(db))
@@ -2622,6 +2638,51 @@ func mountA2AVerifyRoute(v1 fiber.Router, verify fiber.Handler) {
 		c.Set(fiber.HeaderAllow, fiber.MethodPost)
 		return fiber.ErrMethodNotAllowed
 	})
+}
+
+// mountCredentialVerifyRoute mounts POST /credentials/verify on v1 for a
+// member of the organization or an API key: a viewer is answered 403, an
+// agent's signature is not read, and an agent's service token is refused.
+// The shared rate limiter is the group's first handler, so a request without
+// credentials is counted too.
+// It is a function of its own so the mounted router can be exercised in a
+// test.
+func mountCredentialVerifyRoute(v1 fiber.Router, db *sql.DB, jwtService *auth.JWTService, verify fiber.Handler) {
+	credentials := v1.Group("/credentials")
+	credentials.Use(middleware.RateLimitMiddleware())
+	credentials.Use(middleware.OptionalAPIKeyMiddleware(db))
+	credentials.Use(middleware.AuthMiddleware(jwtService))
+	credentials.Post("/verify", middleware.MemberOrAPIKeyMiddleware(), verify)
+}
+
+// credentialTrustAnchors reads CREDENTIAL_TRUST_ANCHORS: the issuers POST
+// /api/v1/credentials/verify trusts, and the line the server logs at startup
+// for them. The line counts the issuers and their keys and names neither. A
+// value that is not a list of issuers with their keys is an error, which
+// stops the server.
+func credentialTrustAnchors(registry config.RegistryConfig) (atx.Anchors, string, error) {
+	anchors, err := handlers.ParseCredentialTrustAnchors(registry.CredentialTrustAnchors)
+	if err != nil {
+		return atx.Anchors{}, "", err
+	}
+	if len(anchors.Issuers) == 0 {
+		return anchors, "Credential check: no issuer is trusted (CREDENTIAL_TRUST_ANCHORS names none)", nil
+	}
+	keys := 0
+	for _, issuer := range anchors.Issuers {
+		keys += len(issuer.Keys)
+	}
+	return anchors, fmt.Sprintf("Credential check: issuers trusted: %d, with keys: %d (CREDENTIAL_TRUST_ANCHORS)", len(anchors.Issuers), keys), nil
+}
+
+// heldRevocationList is the list refresher holds, as the credential check
+// asks it about one agent, and nil when refresher is nil: REGISTRY_URL is not
+// set and the server holds no list of another authority.
+func heldRevocationList(refresher *infraatc.CRLRefresher) handlers.HeldRevocationList {
+	if refresher == nil {
+		return nil
+	}
+	return refresher.Client()
 }
 
 // mountVerificationEventRoutes mounts /verification-events on v1. It is a

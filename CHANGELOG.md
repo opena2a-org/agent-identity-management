@@ -11,6 +11,37 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Added: `POST /api/v1/credentials/verify` checks a credential another party issued
+
+- A member, manager or administrator (JWT) or an API key sends one credential as the request body, and the route
+  answers `200` with `accepted`, `reason`, `issuerDid` and `agentId`. It calls the verifier in
+  `apps/backend/internal/infrastructure/atx`, which nothing called before and which is unchanged: Ed25519 and
+  ML-DSA-65 signatures, the life of the credential, revocation and the issuer. The route registers no agent, issues no
+  key, and no other route accepts these credentials. It carries the general rate limit by address.
+- `CREDENTIAL_TRUST_ANCHORS`, unset by default, names the issuers the route trusts with their public keys:
+  `[{"issuerDid": "...", "publicKeys": [{"keyId": "...", "algorithm": "Ed25519", "publicKeyHex": "..."}]}]`. With it
+  unset no credential is accepted, and one that passes the earlier checks is answered `UNTRUSTED_ISSUER`. A value the
+  server cannot read stops it at startup. The server logs `Credential check: no issuer is trusted
+  (CREDENTIAL_TRUST_ANCHORS names none)` or `Credential check: issuers trusted: N, with keys: M
+  (CREDENTIAL_TRUST_ANCHORS)`.
+- Revocation is answered from the list the server already holds with `REGISTRY_URL` set, by the credential's
+  `agentDid`. With `REGISTRY_URL` unset, or with no list fit to answer from, the answer is `REVOCATION_UNKNOWN`. A
+  check makes no network call.
+- A credential that lives longer than one hour is answered `LIFETIME_TOO_LONG`, the verifier's bound.
+- Each check writes one audit log entry, `credential_accepted` or `credential_refused`, in the caller's organization,
+  whose metadata is the four members of the answer. When the entry cannot be written the route answers `500` with no
+  verdict. Where SIEM forwarding is configured the entry is forwarded as every audit log entry is, with severity
+  `info`.
+- `docs/API.md` describes the route. The environment table of `internal/config` gains five
+  `CREDENTIAL_TRUST_ANCHORS` rows.
+- Tests: `apps/backend/internal/interfaces/http/handlers/credential_verify_handler_test.go` checks a fixture
+  credential of the verifier's own tests under its key (accepted), with no anchor (`UNTRUSTED_ISSUER`), with one byte
+  changed (`SIGNATURE_INVALID`), with no list held (`REVOCATION_UNKNOWN`) and with a list that names the agent
+  (`REVOKED`), each leaving one audit entry. The fixtures live until 2099, so those cases state the longest life the
+  verifier's own replay states; a credential of thirty minutes signed in the test is accepted by the route as shipped.
+  `apps/backend/cmd/server/credential_verify_route_test.go` checks that the route is mounted once, admits a member and
+  an API key, refuses a viewer and a request without credentials, and is rate limited.
+
 ### Added: migration 148 creates `agent_security_contexts`, the table the context check reads
 
 - Step 3 of the authorization engine reads one row per agent from `agent_security_contexts` when a policy of the agent
