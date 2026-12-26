@@ -777,11 +777,11 @@ describe('the citations of the "Today" section of docs/design/trust.md', () => {
     '| value written | lines |',
     '| --- | --- |',
     "| The agent's score | `docs/a.sql:3`, `:5` |",
-    "| The agent's score | `docs/a.sql:4`, which is where it goes wrong |",
-    '| What an outsider could do here | `docs/a.sql:2` |',
+    "| The agent's score | `docs/a.sql:4`, with a sentence beside it |",
+    '| A label that is not in the list | `docs/a.sql:2` |',
     "| The agent's score | `docs/a.sql:1` | a note |",
     '',
-    'It goes wrong at `docs/a.sql:5`.',
+    'A sentence with a line: `docs/a.sql:5`.',
     '',
     '| area | lines |',
     '| --- | --- |',
@@ -791,9 +791,9 @@ describe('the citations of the "Today" section of docs/design/trust.md', () => {
     '| --- | --- |',
     '| One number is stored for each agent. | confirmed |',
     '| A second number is kept. | not found |',
-    '| It is lowered by 10. | confirmed |',
-    '| It is lowered at `docs/a.sql:3`. | confirmed |',
-    '| It is lowered. | probably |',
+    '| A sample that holds the figure 42. | confirmed |',
+    '| A sample that names `docs/a.sql:3`. | confirmed |',
+    '| A sample with another mark. | probably |',
     '',
     '## 3. After',
     '',
@@ -803,10 +803,10 @@ describe('the citations of the "Today" section of docs/design/trust.md', () => {
   it('planted fault: a citation beside a sentence, an unknown label or a note fails; a label and lines pass', () => {
     expect(placementFaults(todaySection(placed)!)).toEqual([
       `${PAGE}:8: a row that cites lines holds text beside them`,
-      `${PAGE}:9: a row that cites lines starts with "What an outsider could do here", which is not a label of the census`,
+      `${PAGE}:9: a row that cites lines starts with "A label that is not in the list", which is not a label of the census`,
       `${PAGE}:10: a row that cites lines has 3 cells, not a label and lines`,
       `${PAGE}:12: a citation stands outside a table of places, beside a sentence`,
-      `${PAGE}:23: a row that cites lines starts with "It is lowered at \`docs/a.sql:3\`.", which is not a label of the census`,
+      `${PAGE}:23: a row that cites lines starts with "A sample that names \`docs/a.sql:3\`.", which is not a label of the census`,
     ]);
   });
 
