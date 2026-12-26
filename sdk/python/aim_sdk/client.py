@@ -5062,7 +5062,7 @@ def register_agent(
         api_key is an agent API key issued for an agent that already exists in
         your organization: the apiKey.key value the server returns once when an
         agent is created from the dashboard or with POST /api/v1/agents and a
-        member's access token, or a key minted with POST /api/v1/api-keys
+        signed-in member's access token, or a key minted with POST /api/v1/api-keys
         (dashboard: API keys). The key registers a new agent in that
         organization through POST /api/v1/agents (header X-API-Key); the
         agent's keypair is generated locally and saved in the local credential

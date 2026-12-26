@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -149,7 +150,7 @@ func (h *PublicRegistrationHandler) RegisterUser(c fiber.Ctx) error {
 
 	return c.Status(fiber.StatusCreated).JSON(&RegisterUserResponse{
 		Success:             true,
-		Message:             registrationSuccessMessage(registrationRequest.Status),
+		Message:             RegistrationSubmittedMessage,
 		RegistrationRequest: registrationRequest,
 		RequestID:           registrationRequest.ID,
 	})
@@ -272,6 +273,8 @@ func (h *PublicRegistrationHandler) Login(c fiber.Ctx) error {
 	user, err := h.authService.GetUserByEmail(c.Context(), email)
 	// The user the email matched, named in a refused sign-in's report.
 	var userID, orgID uuid.UUID
+	// compared is set once the given password was compared with a stored hash.
+	compared := false
 	if err == nil && user != nil {
 		userID, orgID = user.ID, user.OrganizationID
 
@@ -289,6 +292,7 @@ func (h *PublicRegistrationHandler) Login(c fiber.Ctx) error {
 		if user.PasswordHash != nil && *user.PasswordHash != "" {
 			// Verify password from users table
 			passwordHasher := auth.NewPasswordHasher()
+			compared = true
 			if err := passwordHasher.VerifyPassword(req.Password, *user.PasswordHash); err == nil {
 				// An organization that requires sign-in through its identity
 				// provider refuses the password of a user who is not an
@@ -319,6 +323,7 @@ func (h *PublicRegistrationHandler) Login(c fiber.Ctx) error {
 		if regRequest.PasswordHash != nil && *regRequest.PasswordHash != "" {
 			// Found in registration requests - verify password
 			passwordHasher := auth.NewPasswordHasher()
+			compared = true
 			if err := passwordHasher.VerifyPassword(req.Password, *regRequest.PasswordHash); err == nil {
 				// Password correct - check status
 				switch regRequest.Status {
@@ -365,12 +370,37 @@ func (h *PublicRegistrationHandler) Login(c fiber.Ctx) error {
 		}
 	}
 
-	// User not found in either table or password incorrect
+	// User not found in either table or password incorrect. A refusal that
+	// compared the password with no stored hash compares it with one that
+	// matches no password, so an address with no account and no request (one
+	// on AIM_PLATFORM_ADMINS that registration refused among them) is not
+	// answered sooner than an address whose account refused the password.
+	if !compared {
+		compareWithNoAccountHash(req.Password)
+	}
 	reportSignInFailure(c, h.signInFailed, SignInFailedEmailOrPasswordMismatch, userID, orgID)
 	return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
 		"success": false,
 		"error":   "Invalid email or password",
 	})
+}
+
+// noAccountHash is a hash of a random value nobody is given, made on first
+// use at the cost the sign-in hasher hashes at.
+var noAccountHash = sync.OnceValue(func() string {
+	hash, err := auth.NewPasswordHasher().HashPassword("Aa1!" + uuid.NewString())
+	if err != nil {
+		return ""
+	}
+	return hash
+})
+
+// compareWithNoAccountHash spends the work of one password comparison and
+// accepts nothing.
+func compareWithNoAccountHash(password string) {
+	if hash := noAccountHash(); hash != "" {
+		_ = auth.NewPasswordHasher().VerifyPassword(password, hash)
+	}
 }
 
 // refusePasswordSignIn answers a sign-in with the user's own password that
@@ -560,7 +590,7 @@ func (h *PublicRegistrationHandler) RequestAccess(c fiber.Ctx) error {
 	if err == nil && existingUser != nil {
 		return c.Status(fiber.StatusConflict).JSON(fiber.Map{
 			"success": false,
-			"error":   "A user with this email already exists",
+			"error":   UserAlreadyExistsMessage,
 		})
 	}
 
@@ -586,10 +616,11 @@ func (h *PublicRegistrationHandler) RequestAccess(c fiber.Ctx) error {
 	if err != nil {
 		// Handle specific error cases
 		switch err {
-		case application.ErrUserAlreadyExists:
+		case application.ErrUserAlreadyExists, application.ErrPlatformAdminAddress:
+			// One answer for both; see UserAlreadyExistsMessage.
 			return c.Status(fiber.StatusConflict).JSON(fiber.Map{
 				"success": false,
-				"error":   "A user with this email already exists",
+				"error":   UserAlreadyExistsMessage,
 			})
 		case application.ErrRegistrationRequestExists:
 			return c.Status(fiber.StatusConflict).JSON(fiber.Map{
@@ -872,18 +903,30 @@ func (h *PublicRegistrationHandler) RegisterRoutes(app *fiber.App) {
 }
 
 // NoAdministratorsMessage is shown verbatim on the sign-up page when nobody in the deployment
-// could approve the request (no AIM_PLATFORM_ADMINS allowlist and no active administrator).
-const NoAdministratorsMessage = "This deployment has no active administrator, so new accounts cannot be approved yet. If you operate it: set AIM_PLATFORM_ADMINS to a comma-separated list of email addresses, restart, and register with one of those addresses; that account is approved automatically and can approve everyone else."
+// could approve the request (no active administrator). It names the server-side step that
+// creates the first administrator; no registration does.
+const NoAdministratorsMessage = "This deployment has no active administrator, so new accounts cannot be approved yet. If you operate it: set ADMIN_EMAIL and ADMIN_PASSWORD in the server's environment and restart; the server creates the first administrator at start. If an administrator account exists but is not active, run aim-bootstrap on the server to create one. No registration creates an administrator."
 
 // NoAdministratorsCode is the machine-readable form of that refusal.
 const NoAdministratorsCode = "noAdministrators"
 
 // registrationErrorResponse maps a registration failure to the status and message the client
 // receives. Unexpected errors map to 500 with a generic message; the caller logs them.
+// UserAlreadyExistsMessage is the 409 a public registration or access request
+// answers for an address that cannot be registered because it is taken: an
+// account has it, or it is on AIM_PLATFORM_ADMINS, whose accounts the start
+// seed and aim-bootstrap make. Both answer this one status and body, nothing
+// is stored for either and neither answer carries a request id, so the answer
+// does not say which addresses are on the list. The operator's log names the
+// second case (application.ErrPlatformAdminAddress).
+const UserAlreadyExistsMessage = "A user with this email already exists"
+
 func registrationErrorResponse(err error) (int, string) {
 	switch err {
-	case application.ErrUserAlreadyExists:
-		return fiber.StatusConflict, "A user with this email already exists"
+	case application.ErrUserAlreadyExists, application.ErrPlatformAdminAddress:
+		// An address on AIM_PLATFORM_ADMINS is answered as an address that has
+		// an account (see UserAlreadyExistsMessage).
+		return fiber.StatusConflict, UserAlreadyExistsMessage
 	case application.ErrRegistrationRequestExists:
 		return fiber.StatusConflict, "A registration request with this email already exists and is pending approval"
 	case application.ErrNoAdministrators:
@@ -941,14 +984,9 @@ func resetPasswordRule(err error) (rule string, ok bool) {
 	return passwordRule(err, "newPassword")
 }
 
-// registrationSuccessMessage states the outcome of a successful sign-up: an allowlisted
-// address (AIM_PLATFORM_ADMINS) is approved on the spot, everyone else waits for review.
-func registrationSuccessMessage(status domain.RegistrationRequestStatus) string {
-	if status == domain.RegistrationStatusApproved {
-		return "Registration approved. You can sign in now."
-	}
-	return "Registration request submitted successfully. Please wait for admin approval."
-}
+// RegistrationSubmittedMessage answers every accepted sign-up. The request waits for an
+// administrator whatever its address: the route approves none.
+const RegistrationSubmittedMessage = "Registration request submitted successfully. Please wait for admin approval."
 
 // registrationErrorBody is the JSON body for a refused registration or access request; the
 // operator-actionable refusal carries a machine-readable reason as well as its message.

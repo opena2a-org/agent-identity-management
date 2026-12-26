@@ -30,7 +30,7 @@ func TestA2AVerifyAnswersServerErrorWhenTheNonceCannotBeChecked(t *testing.T) {
 	svc := application.NewA2AService(
 		nil, nil, nil, nil, nil, nil,
 		repository.NewA2ARequestNonceRepository(nonceDB),
-		nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		nil, nil, nil, nil, nil, nil, nil, nil,
 	)
 	app := fiber.New()
 	app.Post("/a2a/verify", NewA2AHandler(svc, nil, nil).VerifyRequest)
@@ -96,7 +96,7 @@ func TestA2AVerifyAnswersValidFalseForABodyItCannotRead(t *testing.T) {
 			svc := application.NewA2AService(
 				nil, nil, nil, nil, nil, nil,
 				repository.NewA2ARequestNonceRepository(nonceDB),
-				nil, nil, nil, nil, nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil,
 			)
 			app := fiber.New()
 			app.Post("/a2a/verify", NewA2AHandler(svc, nil, nil).VerifyRequest)
@@ -132,7 +132,7 @@ func TestA2AVerifyAnswersBadRequestForANonceThatCannotBeRecorded(t *testing.T) {
 			svc := application.NewA2AService(
 				nil, nil, nil, nil, nil, nil,
 				repository.NewA2ARequestNonceRepository(nonceDB),
-				nil, nil, nil, nil, nil, nil, nil, nil, nil,
+				nil, nil, nil, nil, nil, nil, nil, nil,
 			)
 
 			status, got := postVerify(t, svc, uuid.New(), nonce)
@@ -161,7 +161,7 @@ func TestA2AVerifyAnswersServerErrorWhenTheAgentCannotBeRead(t *testing.T) {
 	svc := application.NewA2AService(
 		nil, nil, nil, nil, nil, nil,
 		repository.NewA2ARequestNonceRepository(nonceDB),
-		nil, nil, nil, nil, nil,
+		nil, nil, nil, nil,
 		repository.NewAgentRepository(agentDB),
 		nil, nil, nil,
 	)

@@ -69,6 +69,16 @@ func (r *MCPServerRepository) Create(server *domain.MCPServer) error {
 }
 
 func (r *MCPServerRepository) GetByID(id uuid.UUID) (*domain.MCPServer, error) {
+	return getMCPServerByID(r.db, id)
+}
+
+// mcpServerRowReader is the part of *sql.DB and *sql.Tx getMCPServerByID reads through.
+type mcpServerRowReader interface {
+	QueryRow(query string, args ...interface{}) *sql.Row
+}
+
+// getMCPServerByID reads one server row, on the pool or inside a transaction.
+func getMCPServerByID(q mcpServerRowReader, id uuid.UUID) (*domain.MCPServer, error) {
 	query := `
 		SELECT
 			id, organization_id, name, description, url, version,
@@ -91,7 +101,7 @@ func (r *MCPServerRepository) GetByID(id uuid.UUID) (*domain.MCPServer, error) {
 	var createdByAPIKeyID sql.NullString
 	var updatedBy sql.NullString
 
-	err := r.db.QueryRow(query, id).Scan(
+	err := q.QueryRow(query, id).Scan(
 		&server.ID,
 		&server.OrganizationID,
 		&server.Name,
@@ -472,6 +482,163 @@ func (r *MCPServerRepository) Update(server *domain.MCPServer) error {
 	}
 
 	return nil
+}
+
+// UpdateWithdrawingVerification writes the same eight columns as Update and, in
+// the same transaction, withdraws the server's verification when the write
+// changes what the verification was about: the URL, the public key or the
+// verification URL. MCPService.UpdateMCPServer is its only caller.
+//
+// A verification says that one endpoint answered with one key (a manager's
+// challenge check, a registration by an agent), or that agents attested the
+// endpoint as it was (consensus). When one of the three columns changes, the
+// statement sets `status` to pending, `is_verified` to false and
+// `consensus_verified_at` to NULL, whichever of the three ways verified the
+// server, and every still-valid attestation of the server is marked not valid:
+// each is a statement about the endpoint that was replaced. With no valid
+// attestation left, `attestation_count` and `confidence_score`, which describe
+// the valid attestations, are set to zero in the same statement.
+//
+// The comparison is made inside the UPDATE against the stored columns, not
+// against the copy the caller read, and the row is locked first, so the values
+// compared are the values replaced. A NULL public key or verification URL and
+// the empty text are the same value here, as they are when the row is read. A
+// write that changes none of the three leaves the verification columns as they
+// are, so the rule in the comment on Update holds: nothing is written from the
+// caller's copy of `status`, `is_verified` or `last_verified_at`. A status other
+// than verified is never changed, so a pending server stays pending.
+//
+// `trust_score` and `last_verified_at` are never written here. The caller
+// recalculates the score through the calculator after a withdrawal.
+//
+// It returns the row as stored and what the write replaced. If any statement
+// fails nothing is changed. A server id with no row answers "mcp server not
+// found", as GetByID does.
+func (r *MCPServerRepository) UpdateWithdrawingVerification(ctx context.Context, server *domain.MCPServer) (*domain.MCPServerUpdateOutcome, error) {
+	capabilitiesJSON, err := json.Marshal(server.Capabilities)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal capabilities: %w", err)
+	}
+
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to update mcp server: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// Lock the row and read what it holds now. The comparisons are made by the
+	// database on the locked row, here and again in the UPDATE below.
+	outcome := &domain.MCPServerUpdateOutcome{}
+	var wasVerified bool
+	err = tx.QueryRowContext(ctx, `
+		SELECT
+			url,
+			COALESCE(public_key, ''),
+			COALESCE(verification_url, ''),
+			url IS DISTINCT FROM $2::text,
+			COALESCE(public_key, '') IS DISTINCT FROM $3::text,
+			COALESCE(verification_url, '') IS DISTINCT FROM $4::text,
+			status = $5::text
+		FROM mcp_servers
+		WHERE id = $1
+		FOR UPDATE
+	`, server.ID, server.URL, server.PublicKey, server.VerificationURL, string(domain.MCPServerStatusVerified)).Scan(
+		&outcome.PreviousURL,
+		&outcome.PreviousPublicKey,
+		&outcome.PreviousVerificationURL,
+		&outcome.URLChanged,
+		&outcome.PublicKeyChanged,
+		&outcome.VerificationURLChanged,
+		&wasVerified,
+	)
+	if err == sql.ErrNoRows {
+		return nil, fmt.Errorf("mcp server not found")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to update mcp server: %w", err)
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE mcp_servers
+		SET
+			name = $1,
+			description = $2,
+			url = $3::text,
+			version = $4,
+			public_key = $5::text,
+			verification_url = $6::text,
+			capabilities = $7,
+			updated_at = $8,
+			status = CASE
+				WHEN status = $10::text AND (url IS DISTINCT FROM $3::text
+					OR COALESCE(public_key, '') IS DISTINCT FROM $5::text
+					OR COALESCE(verification_url, '') IS DISTINCT FROM $6::text)
+				THEN $11::text ELSE status END,
+			is_verified = CASE
+				WHEN url IS DISTINCT FROM $3::text
+					OR COALESCE(public_key, '') IS DISTINCT FROM $5::text
+					OR COALESCE(verification_url, '') IS DISTINCT FROM $6::text
+				THEN false ELSE is_verified END,
+			consensus_verified_at = CASE
+				WHEN url IS DISTINCT FROM $3::text
+					OR COALESCE(public_key, '') IS DISTINCT FROM $5::text
+					OR COALESCE(verification_url, '') IS DISTINCT FROM $6::text
+				THEN NULL ELSE consensus_verified_at END,
+			attestation_count = CASE
+				WHEN url IS DISTINCT FROM $3::text
+					OR COALESCE(public_key, '') IS DISTINCT FROM $5::text
+					OR COALESCE(verification_url, '') IS DISTINCT FROM $6::text
+				THEN 0 ELSE attestation_count END,
+			confidence_score = CASE
+				WHEN url IS DISTINCT FROM $3::text
+					OR COALESCE(public_key, '') IS DISTINCT FROM $5::text
+					OR COALESCE(verification_url, '') IS DISTINCT FROM $6::text
+				THEN 0 ELSE confidence_score END
+		WHERE id = $9
+	`,
+		server.Name,
+		server.Description,
+		server.URL,
+		server.Version,
+		server.PublicKey,
+		server.VerificationURL,
+		capabilitiesJSON,
+		time.Now().UTC(),
+		server.ID,
+		string(domain.MCPServerStatusVerified),
+		string(domain.MCPServerStatusPending),
+	); err != nil {
+		return nil, fmt.Errorf("failed to update mcp server: %w", err)
+	}
+
+	if outcome.EndpointChanged() {
+		result, err := tx.ExecContext(ctx, `
+			UPDATE mcp_attestations
+			SET is_valid = false
+			WHERE mcp_server_id = $1
+			  AND is_valid = true
+		`, server.ID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to invalidate attestations of mcp server: %w", err)
+		}
+		invalidated, err := result.RowsAffected()
+		if err != nil {
+			return nil, fmt.Errorf("failed to invalidate attestations of mcp server: %w", err)
+		}
+		outcome.AttestationsInvalidated = int(invalidated)
+		outcome.VerificationWithdrawn = wasVerified
+	}
+
+	stored, err := getMCPServerByID(tx, server.ID)
+	if err != nil {
+		return nil, err
+	}
+	outcome.Server = stored
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("failed to update mcp server: %w", err)
+	}
+	return outcome, nil
 }
 
 func (r *MCPServerRepository) Delete(id uuid.UUID) error {

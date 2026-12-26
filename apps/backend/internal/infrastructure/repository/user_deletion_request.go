@@ -18,7 +18,17 @@ import (
 
 // RequestDeletion records the user's request for the deletion of their own
 // account and deactivates the account, in one transaction: status becomes
-// 'deactivated' and deletion_requested_at the time at, as stored.
+// 'deactivated' and deletion_requested_at the time at, as stored, and each
+// sdk_tokens row of the user not yet revoked is revoked with the reason
+// domain.SDKTokenRevokeReasonAccountDeactivated, as an administrator's
+// deactivation revokes them. The rows are revoked in the request's own
+// transaction and not by its caller afterwards: once the request is written
+// the account's session is refused and a second request is answered
+// domain.ErrAccountDeactivated, so a revoke that failed on its own could not
+// be asked for again. An activation that withdraws the request therefore
+// brings back no SDK token from before it. The account's API keys are not
+// written: the API-key middlewares refuse them while the account is
+// deactivated.
 //
 // The organization's only active admin is refused with
 // domain.ErrLastActiveAdmin while the organization has another user who is not
@@ -85,10 +95,18 @@ func (r *UserRepository) RequestDeletion(ctx context.Context, userID uuid.UUID, 
 	var requestedAt time.Time
 	err = tx.QueryRowContext(ctx, `
 		UPDATE users
-		SET status = 'deactivated', deletion_requested_at = $2
+		SET status = 'deactivated', deletion_requested_at = $2,
+		    password_reset_token = NULL, password_reset_expires_at = NULL
 		WHERE id = $1
 		RETURNING deletion_requested_at`, userID, at).Scan(&requestedAt)
 	if err != nil {
+		return domain.AccountDeletion{}, fmt.Errorf("account deletion request: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE sdk_tokens
+		SET revoked_at = $2, revoke_reason = $3
+		WHERE user_id = $1 AND revoked_at IS NULL`,
+		userID, time.Now(), domain.SDKTokenRevokeReasonAccountDeactivated); err != nil {
 		return domain.AccountDeletion{}, fmt.Errorf("account deletion request: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -219,6 +237,14 @@ func organizationsOf(deleted []domain.AccountDeletion) []uuid.UUID {
 // deleted the row would test against what was committed when it started, and
 // would delete that user by cascade.
 //
+// The organization's agents are deleted with it by cascade. Before the delete,
+// and under its savepoint, each of them gets the entry in
+// deleted_agent_revocations that a delete of the agent by id writes
+// (deleteAgentListedQuery), so the issuer's revocation list and GET
+// /api/v1/revocations read it once the rows are gone. An organization that is
+// kept keeps no entry. The Registry is not asked to revoke the credentials it
+// issued for these agents: the purge has no part that sends that request.
+//
 // The delete runs under a savepoint. A delete that a reference to the
 // organization refuses (SQLSTATE 23503, a reference with no ON DELETE action, or
 // 23001, ON DELETE RESTRICT, as the signed audit record chain tables have) is
@@ -229,6 +255,20 @@ func deleteOrganizationLeftWithNoUser(ctx context.Context, tx *sql.Tx, orgID uui
 		return false, nil, err
 	}
 	if _, err := tx.ExecContext(ctx, `SAVEPOINT organization_delete`); err != nil {
+		return false, nil, err
+	}
+	// The organization's agents are deleted by cascade, not by a statement that
+	// names them, so their revocation list entries are written here, under the
+	// savepoint and by the rule of deleteAgentListedQuery: a rollback to the
+	// savepoint removes them with the delete they belong to.
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO deleted_agent_revocations (agent_id, revoked_at)
+		SELECT a.id,
+		       COALESCE(CASE WHEN a.status = 'revoked' THEN a.revoked_at END, statement_timestamp())
+		  FROM agents a
+		 WHERE a.organization_id = $1
+		   AND NOT EXISTS (SELECT 1 FROM users u WHERE u.organization_id = a.organization_id)
+		ON CONFLICT (agent_id) DO UPDATE SET revoked_at = EXCLUDED.revoked_at`, orgID); err != nil {
 		return false, nil, err
 	}
 	res, err := tx.ExecContext(ctx, `
@@ -250,6 +290,12 @@ func deleteOrganizationLeftWithNoUser(ctx context.Context, tx *sql.Tx, orgID uui
 	n, err := res.RowsAffected()
 	if err != nil {
 		return false, nil, err
+	}
+	if n != 1 {
+		// The organization is kept, and so are its agents: no entry stays.
+		if _, err := tx.ExecContext(ctx, `ROLLBACK TO SAVEPOINT organization_delete`); err != nil {
+			return false, nil, err
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `RELEASE SAVEPOINT organization_delete`); err != nil {
 		return false, nil, err

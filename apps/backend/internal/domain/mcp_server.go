@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"context"
 	"time"
 
 	"github.com/google/uuid"
@@ -68,6 +69,11 @@ type MCPServerRepository interface {
 	// A nil-org lookup would leak cross-tenant existence (defect #40).
 	GetByURL(url string, orgID uuid.UUID) (*MCPServer, error)
 	Update(server *MCPServer) error
+	// UpdateWithdrawingVerification writes the fields a caller edits, as Update
+	// does, and withdraws the server's verification when the write changes its
+	// URL, public key or verification URL. MCPService.UpdateMCPServer is its
+	// only caller.
+	UpdateWithdrawingVerification(ctx context.Context, server *MCPServer) (*MCPServerUpdateOutcome, error)
 	Delete(id uuid.UUID) error
 	List(limit, offset int) ([]*MCPServer, error)
 	GetVerificationStatus(id uuid.UUID) (*MCPServerVerificationStatus, error)
@@ -81,4 +87,33 @@ type MCPServerVerificationStatus struct {
 	TrustScore     float64         `json:"trustScore"`
 	PublicKeyCount int             `json:"publicKeyCount"`
 	Status         MCPServerStatus `json:"status"`
+}
+
+// MCPServerUpdateOutcome is what MCPServerRepository.UpdateWithdrawingVerification
+// stored and what the row held before it.
+type MCPServerUpdateOutcome struct {
+	// Server is the row as stored by the update.
+	Server *MCPServer
+	// URLChanged, PublicKeyChanged and VerificationURLChanged say which of the
+	// three differed from the stored value at the moment of the write.
+	URLChanged             bool
+	PublicKeyChanged       bool
+	VerificationURLChanged bool
+	// PreviousURL, PreviousPublicKey and PreviousVerificationURL are the stored
+	// values the write replaced.
+	PreviousURL             string
+	PreviousPublicKey       string
+	PreviousVerificationURL string
+	// VerificationWithdrawn is true when the server was verified before the
+	// write and the write returned it to pending.
+	VerificationWithdrawn bool
+	// AttestationsInvalidated is the number of attestations of the server the
+	// write marked not valid.
+	AttestationsInvalidated int
+}
+
+// EndpointChanged reports whether the write changed the URL, the public key or
+// the verification URL.
+func (o *MCPServerUpdateOutcome) EndpointChanged() bool {
+	return o.URLChanged || o.PublicKeyChanged || o.VerificationURLChanged
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/application"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -50,9 +51,10 @@ func sameOrgUserStub(userID, orgID uuid.UUID) func(uuid.UUID) (*domain.User, err
 //     bypass would nil-deref on the service call → fiber 500 → the
 //     assert.Equal(404) below fires.
 //   - ApproveRegistrationRequest / RejectRegistrationRequest: the
-//     reg-service mock's Approve/Reject funcs are NOT set; if the
-//     gate is bypassed, the default mock returns nil/nil and the
-//     handler returns 200 → assert.Equal(404) fires.
+//     reg-service mock answers ErrRegistrationNotFound, as the real
+//     service does for a request outside the caller's scope; a handler
+//     that answered it as a server error would return 500 →
+//     assert.Equal(404) fires.
 // ===========================
 
 func TestAdminHandler_Approvals_CrossOrgReturns404(t *testing.T) {
@@ -67,14 +69,17 @@ func TestAdminHandler_Approvals_CrossOrgReturns404(t *testing.T) {
 			return &domain.User{ID: targetUserID, OrganizationID: differentOrgID, Status: domain.UserStatusPending}, nil
 		},
 	}
+	// The registration service reads the request inside the caller's scope and
+	// answers ErrRegistrationNotFound for one outside it. The handler must turn
+	// that into the 404 below. The scope itself is tested on the real service
+	// in registration_request_review_scope_test.go.
 	regSvcForeignOrg := &MockRegistrationServiceImpl{
-		GetRegistrationRequestFunc: func(ctx context.Context, reqID uuid.UUID) (*domain.UserRegistrationRequest, error) {
-			oID := differentOrgID
-			return &domain.UserRegistrationRequest{ID: reqID, OrganizationID: &oID, Status: domain.RegistrationStatusPending}, nil
+		ApproveRegistrationRequestFunc: func(ctx context.Context, reqID, adminID, oID uuid.UUID, platformAdmin bool) (*domain.User, error) {
+			return nil, application.ErrRegistrationNotFound
 		},
-		// Approve/Reject funcs intentionally NOT set — a bypass would
-		// fall through to the default mock impls which return nil/nil
-		// or 200, distinguishable from the 404 the gate enforces.
+		RejectRegistrationRequestFunc: func(ctx context.Context, reqID, adminID, oID uuid.UUID, platformAdmin bool, reason string) error {
+			return application.ErrRegistrationNotFound
+		},
 	}
 
 	// AdminService intentionally nil — a bypass on ApproveUser /
@@ -166,41 +171,4 @@ func TestAdminHandler_Approvals_CrossOrgReturns404(t *testing.T) {
 				"%s: cross-tenant 404 body must be existence-secrecy shape, got %s", tt.name, string(body))
 		})
 	}
-}
-
-// Unassigned-claim flow: ApproveRegistrationRequest must STILL succeed
-// when the request has OrganizationID == nil (a new-org signup that
-// any admin can claim). This preserves existing product behavior.
-func TestAdminHandler_ApproveRegistrationRequest_UnassignedRequestAllowed(t *testing.T) {
-	callerOrgID := uuid.New()
-	adminID := uuid.New()
-	requestID := uuid.New()
-
-	regSvc := &MockRegistrationServiceImpl{
-		GetRegistrationRequestFunc: func(ctx context.Context, reqID uuid.UUID) (*domain.UserRegistrationRequest, error) {
-			return &domain.UserRegistrationRequest{ID: reqID, OrganizationID: nil, Status: domain.RegistrationStatusPending}, nil
-		},
-		ApproveRegistrationRequestFunc: func(ctx context.Context, reqID, adminID, oID uuid.UUID) (*domain.User, error) {
-			return &domain.User{ID: uuid.New(), OrganizationID: oID, Email: "new@example.com"}, nil
-		},
-	}
-	auditSvc := &MockAuditServiceImpl{LogActionFunc: func(ctx context.Context, orgID uuid.UUID, userID uuid.UUID, action domain.AuditAction, resourceType string, resourceID uuid.UUID, ipAddress string, userAgent string, metadata map[string]interface{}) error {
-		return nil
-	}}
-	handler := NewAdminHandlerWithInterfaces(nil, nil, nil, nil, auditSvc, nil, regSvc, nil, nil)
-
-	app := fiber.New()
-	app.Post("/admin/registration-requests/:id/approve", func(c fiber.Ctx) error {
-		c.Locals("organization_id", callerOrgID)
-		c.Locals("user_id", adminID)
-		return handler.ApproveRegistrationRequest(c)
-	})
-
-	req := httptest.NewRequest("POST", "/admin/registration-requests/"+requestID.String()+"/approve", nil)
-	resp, err := app.Test(req)
-	require.NoError(t, err)
-	defer func() { _ = resp.Body.Close() }()
-
-	assert.Equal(t, fiber.StatusOK, resp.StatusCode,
-		"unassigned (OrganizationID=nil) registration request must remain claimable by any admin")
 }

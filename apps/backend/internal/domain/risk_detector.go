@@ -11,11 +11,11 @@ const DefaultRiskLevel = RiskLevelMedium
 // More specific namespaces that indicate inherent risk
 var NamespaceRiskMap = map[string]string{
 	// Critical risk namespaces - financial, admin, system
-	"payment":    RiskLevelCritical,
-	"admin":      RiskLevelCritical,
-	"system":     RiskLevelCritical,
-	"billing":    RiskLevelCritical,
-	"finance":    RiskLevelCritical,
+	"payment": RiskLevelCritical,
+	"admin":   RiskLevelCritical,
+	"system":  RiskLevelCritical,
+	"billing": RiskLevelCritical,
+	"finance": RiskLevelCritical,
 
 	// High risk namespaces - user data, external comms
 	"email":        RiskLevelHigh,
@@ -126,12 +126,12 @@ var SpecificCapabilityMap = map[string]string{
 	"api:external": RiskLevelHigh,
 
 	// Database - read is low, others escalate
-	"db:read":  RiskLevelLow,
-	"db:query": RiskLevelLow,
-	"db:write": RiskLevelMedium,
+	"db:read":   RiskLevelLow,
+	"db:query":  RiskLevelLow,
+	"db:write":  RiskLevelMedium,
 	"db:delete": RiskLevelHigh,
-	"db:admin": RiskLevelCritical,
-	"db:drop":  RiskLevelCritical,
+	"db:admin":  RiskLevelCritical,
+	"db:drop":   RiskLevelCritical,
 
 	// File operations
 	"file:read":    RiskLevelLow,
@@ -155,27 +155,48 @@ var SpecificCapabilityMap = map[string]string{
 	"system:admin": RiskLevelCritical,
 }
 
-// DetectRiskLevel automatically detects the risk level of a capability based on its name.
+// DetectRiskLevel returns the risk level of a capability: the higher of the
+// level detected from its name and the level the caller supplies.
 //
-// The detection follows this priority order:
-// 1. Explicit override (if provided and non-empty)
-// 2. Specific capability mapping (e.g., "user:delete" -> critical)
-// 3. Action-based mapping (e.g., ":delete" -> high)
-// 4. Namespace-based mapping (e.g., "payment:" -> critical)
-// 5. Default to "medium"
-func DetectRiskLevel(capability string, override string) string {
-	// Priority 1: Explicit override always wins
-	if override != "" {
-		if isValidRiskLevel(override) {
-			return override
-		}
-		// Invalid override, fall through to detection
-	}
+// The supplied level is a hint that can raise the result and never lowers it.
+// It is compared case-insensitively after trimming; an empty one, or a word
+// that is not low, medium, high or critical, is ignored.
+//
+// The level detected from the name follows this priority order:
+// 1. Specific capability mapping (e.g., "user:delete" -> critical)
+// 2. Action-based mapping (e.g., ":delete" -> high)
+// 3. Namespace-based mapping (e.g., "payment:" -> critical)
+// 4. Default to "medium"
+func DetectRiskLevel(capability string, supplied string) string {
+	level, _ := DetectRiskLevelWithHint(capability, supplied)
+	return level
+}
 
+// DetectRiskLevelWithHint is DetectRiskLevel, and also reports whether the
+// result is the level detected from the capability's name: true when no valid
+// level was supplied, or when the supplied one is lower than the detected one
+// and so was not used. It is false when the supplied level is the result, by
+// being equal to the detected one or higher.
+func DetectRiskLevelWithHint(capability string, supplied string) (level string, fromCapability bool) {
+	detected := detectRiskLevelFromCapability(capability)
+	hint := strings.ToLower(strings.TrimSpace(supplied))
+	if !isValidRiskLevel(hint) {
+		return detected, true
+	}
+	if higherRisk(detected, hint) != hint {
+		// The supplied level is lower than the detected one.
+		return detected, true
+	}
+	return hint, false
+}
+
+// detectRiskLevelFromCapability detects the risk level from the capability's
+// name alone.
+func detectRiskLevelFromCapability(capability string) string {
 	// Normalize capability to lowercase
 	capability = strings.ToLower(strings.TrimSpace(capability))
 
-	// Priority 2: Check specific capability map
+	// Priority 1: Check specific capability map
 	if risk, ok := SpecificCapabilityMap[capability]; ok {
 		return risk
 	}
@@ -193,7 +214,7 @@ func DetectRiskLevel(capability string, override string) string {
 	namespace := parts[0]
 	action := parts[1]
 
-	// Priority 3: Check action-based mapping (actions are more specific)
+	// Priority 2: Check action-based mapping (actions are more specific)
 	if actionRisk, ok := ActionRiskMap[action]; ok {
 		// If namespace has higher inherent risk, use that instead
 		if namespaceRisk, nsOk := NamespaceRiskMap[namespace]; nsOk {
@@ -202,18 +223,18 @@ func DetectRiskLevel(capability string, override string) string {
 		return actionRisk
 	}
 
-	// Priority 4: Check namespace-based mapping
+	// Priority 3: Check namespace-based mapping
 	if namespaceRisk, ok := NamespaceRiskMap[namespace]; ok {
 		return namespaceRisk
 	}
 
-	// Priority 5: Default
+	// Priority 4: Default
 	return DefaultRiskLevel
 }
 
 // DetectRiskLevelWithoutOverride detects risk level from capability only
 func DetectRiskLevelWithoutOverride(capability string) string {
-	return DetectRiskLevel(capability, "")
+	return detectRiskLevelFromCapability(capability)
 }
 
 // isValidRiskLevel checks if a risk level string is valid

@@ -116,7 +116,7 @@ func TestObserveSecurityDecisions_ForwardsDenialsAndRefusedSignIns(t *testing.T)
 	}))
 	require.NoError(t, err)
 
-	agent := &domain.Agent{ID: uuid.New(), OrganizationID: uuid.New()}
+	agent := &domain.Agent{ID: uuid.New(), OrganizationID: uuid.New(), Status: domain.AgentStatusVerified}
 	agentService := application.NewAgentService(&siemAgentRepo{agent: agent}, nil, nil, nil, nil, nil,
 		&siemCapabilityRepo{granted: "files:read"}, nil, nil, nil, nil, nil)
 	fga := application.NewFGAEngine(nil, agentService, nil)
@@ -126,6 +126,23 @@ func TestObserveSecurityDecisions_ForwardsDenialsAndRefusedSignIns(t *testing.T)
 		PublicRegistration: handlers.NewPublicRegistrationHandler(
 			application.NewRegistrationService(siemNoRegistrations{}, siemNoUsers{}, nil, nil, nil), authService, nil, nil),
 	}
+
+	// One refused sign-in for an address with no account, made before the
+	// requests under test and not part of what this test asserts: no observer
+	// is set yet, so it reaches no receiver, and it has no deadline of its
+	// own. The first such refusal in a process makes the no-account hash
+	// (noAccountHash in public_registration_handler.go) and then compares
+	// with it, and under the race detector the two together can use up most
+	// of the 10 s each request below is given. Made here, the hash exists
+	// before those requests, so each of them spends at most one comparison.
+	before := fiber.New()
+	before.Post("/api/v1/public/login", h.PublicRegistration.Login)
+	first := httptest.NewRequest(fiber.MethodPost, "/api/v1/public/login", strings.NewReader(`{"email":"no-account@example.invalid","password":"Not-The-Passw0rd"}`))
+	first.Header.Set("Content-Type", "application/json")
+	firstResp, err := before.Test(first, fiber.TestConfig{Timeout: 0})
+	require.NoError(t, err)
+	_ = firstResp.Body.Close()
+
 	observeSecurityDecisions(forwarder, &Services{FGA: fga}, h)
 
 	allowed, err := fga.Authorize(context.Background(), &application.FGARequest{AgentID: agent.ID, Capability: "files:read"})

@@ -354,7 +354,7 @@ func conformingATC(req registry.ATCIssuanceRequest) *registry.AgentTrustCredenti
 
 func TestIssueForAgent_HappyPath(t *testing.T) {
 	id := uuid.New()
-	agent := &domain.Agent{ID: id, OrganizationID: uuid.New(), Capabilities: []string{"x"}}
+	agent := &domain.Agent{ID: id, OrganizationID: uuid.New(), Status: domain.AgentStatusVerified, Capabilities: []string{"x"}}
 	score := &domain.TrustScore{Score: 0.91, Confidence: 0.6}
 	client := &fakeRegistryClient{respond: func(req registry.ATCIssuanceRequest) *registry.AgentTrustCredential {
 		cred := conformingATC(req)
@@ -406,7 +406,7 @@ func TestIssueForAgent_HappyPath(t *testing.T) {
 func TestIssueForAgent_PublisherFallbackToOrgID(t *testing.T) {
 	id := uuid.New()
 	orgID := uuid.New()
-	agent := &domain.Agent{ID: id, OrganizationID: orgID}
+	agent := &domain.Agent{ID: id, OrganizationID: orgID, Status: domain.AgentStatusVerified}
 	client := &fakeRegistryClient{respond: conformingATC}
 
 	// nil org reader -> fall back to org UUID string.
@@ -422,7 +422,7 @@ func TestIssueForAgent_PublisherFallbackToOrgID(t *testing.T) {
 func TestIssueForAgent_ScoreErrorPropagates(t *testing.T) {
 	id := uuid.New()
 	svc := NewATCIssuanceService(
-		&fakeAgentReader{agent: &domain.Agent{ID: id}},
+		&fakeAgentReader{agent: &domain.Agent{ID: id, Status: domain.AgentStatusVerified}},
 		&fakeCapabilityReader{},
 		nil,
 		&fakeScorer{err: errors.New("boom")},
@@ -441,7 +441,7 @@ func TestIssueForAgent_NoPublicOriginFailsClosed(t *testing.T) {
 	id := uuid.New()
 	client := &fakeRegistryClient{cred: &registry.AgentTrustCredential{}}
 	svc := NewATCIssuanceService(
-		&fakeAgentReader{agent: &domain.Agent{ID: id, OrganizationID: uuid.New()}},
+		&fakeAgentReader{agent: &domain.Agent{ID: id, OrganizationID: uuid.New(), Status: domain.AgentStatusVerified}},
 		&fakeCapabilityReader{},
 		nil,
 		&fakeScorer{score: &domain.TrustScore{Score: 0.8}},
@@ -496,7 +496,7 @@ func TestIssueForAgent_RefusesCredentialThatBreaksATXIssuance(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			id := uuid.New()
-			agent := &domain.Agent{ID: id, OrganizationID: uuid.New()}
+			agent := &domain.Agent{ID: id, OrganizationID: uuid.New(), Status: domain.AgentStatusVerified}
 			client := &fakeRegistryClient{respond: func(req registry.ATCIssuanceRequest) *registry.AgentTrustCredential {
 				if tc.nilCred {
 					return nil
@@ -543,7 +543,7 @@ func TestIssueForAgent_AcceptsConformingCredential(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			id := uuid.New()
-			agent := &domain.Agent{ID: id, OrganizationID: uuid.New()}
+			agent := &domain.Agent{ID: id, OrganizationID: uuid.New(), Status: domain.AgentStatusVerified}
 			client := &fakeRegistryClient{respond: func(req registry.ATCIssuanceRequest) *registry.AgentTrustCredential {
 				cred := conformingATC(req)
 				tc.mutate(cred)

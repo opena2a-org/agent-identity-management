@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -116,6 +117,9 @@ func TestSDKVerificationRoutesRequireJustifiedBareMount(t *testing.T) {
 		},
 		GroupMiddleware: []fiber.Handler{func(c fiber.Ctx) error {
 			groupMiddlewareRan = true
+			// The caller is the agent concreteSDKAPIPath names: the routes'
+			// agent binding and user gates admit an agent acting on itself.
+			c.Locals("agent_id", uuid.MustParse(concreteSDKAPIPathID))
 			return c.Next()
 		}},
 		AgentNameResolver: sdkAPITestNameResolver,
@@ -201,10 +205,13 @@ func TestSDKVerificationRoutesRequireJustifiedBareMount(t *testing.T) {
 	}
 }
 
+// concreteSDKAPIPathID is the UUID concreteSDKAPIPath puts in every parameter.
+const concreteSDKAPIPathID = "6f1a8f4e-6b6f-4a3a-9a9a-2f2b1c0d4e5f"
+
 // concreteSDKAPIPath substitutes a real UUID for every :param in a registered
 // path, so a test can call the route it just mounted without restating it.
 func concreteSDKAPIPath(path string) string {
-	const id = "6f1a8f4e-6b6f-4a3a-9a9a-2f2b1c0d4e5f"
+	const id = concreteSDKAPIPathID
 	segments := strings.Split(path, "/")
 	for i, segment := range segments {
 		if strings.HasPrefix(segment, ":") {

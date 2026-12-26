@@ -13,7 +13,7 @@ const (
 // stand-ins and still gets the real paths and the real middleware order.
 type onboardingTelemetryRouteDeps struct {
 	Authenticate         fiber.Handler // dashboard session (JWT)
-	RequirePlatformAdmin fiber.Handler // org admin on the platform admin allowlist
+	RequirePlatformAdmin fiber.Handler // org admin on the platform admin allowlist whose account the start seed or aim-bootstrap made
 	EventLimit           fiber.Handler
 	MetricsLimit         fiber.Handler
 

@@ -191,7 +191,7 @@ func (h *AgentHandler) RegisterPQCKey(c fiber.Ctx) error {
 
 // RotatePQCKey rotates an agent's post-quantum cryptographic key
 // @Summary Rotate PQC key
-// @Description Rotate an agent's ML-DSA post-quantum public key. The previous key is kept for a grace period.
+// @Description Rotate an agent's ML-DSA post-quantum public key. The new key replaces the old one at once: a signature made with the old key is refused. The previous key is kept for display and the transition record.
 // @Tags agents,pqc
 // @Accept json
 // @Produce json

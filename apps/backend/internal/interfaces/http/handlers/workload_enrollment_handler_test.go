@@ -125,7 +125,7 @@ type workloadRouteTokens struct {
 	rows map[[sha256.Size]byte]bool
 }
 
-func (s *workloadRouteTokens) MarkUsed(_ context.Context, hash [sha256.Size]byte, _ uuid.UUID, _, _ time.Time) (bool, error) {
+func (s *workloadRouteTokens) MarkUsed(_ context.Context, hash, _ [sha256.Size]byte, _ uuid.UUID, _, _ time.Time) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.rows[hash] {

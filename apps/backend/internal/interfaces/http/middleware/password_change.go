@@ -55,35 +55,50 @@ func passwordChangeRoute(c fiber.Ctx) bool {
 // passwordChangeRoute is answered 403 PasswordChangeRequiredCode. A user that
 // no longer exists is answered 401, and a record that cannot be read 503.
 // Nothing is read, and nothing refused, when the JWTService has no reader
-// attached.
-func sessionStateRefusal(c fiber.Ctx, jwtService *auth.JWTService, claims *auth.JWTClaims, userID uuid.UUID) (refused bool, answer error) {
+// attached. The record read is returned with an admitted session, so the
+// caller sets the request's role from it without a second read; it is nil
+// when no reader is attached.
+func sessionStateRefusal(c fiber.Ctx, jwtService *auth.JWTService, claims *auth.JWTClaims, userID uuid.UUID) (state *domain.UserSessionState, refused bool, answer error) {
 	state, attached, err := jwtService.SessionState(c.Context(), userID)
 	if !attached {
-		return false, nil
+		return nil, false, nil
 	}
 	if errors.Is(err, domain.ErrUserNotFound) {
-		return true, c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+		return nil, true, c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
 			"error": "Invalid or expired token",
 		})
 	}
 	if err != nil {
 		log.Printf("Auth: the user record of user %s could not be read: %v", userID, err)
-		return true, c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{
+		return nil, true, c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{
 			"error": "The account could not be read; try again",
 		})
 	}
 	if state.Deactivated {
-		return true, c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+		return nil, true, c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
 			"error": "Token has been revoked: the account is deactivated",
 		})
 	}
 	if auth.SignedInBeforePasswordChange(claims, state.PasswordChangedAt) {
-		return true, c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+		return nil, true, c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
 			"error": "Token has been revoked: the account's password changed after this sign-in",
 		})
 	}
 	if state.ForcePasswordChange && !passwordChangeRoute(c) {
-		return true, PasswordChangeRequired(c)
+		return nil, true, PasswordChangeRequired(c)
 	}
-	return false, nil
+	return state, false, nil
+}
+
+// requestRole is the role a request acts under: the role the user record
+// holds now, read with the rest of the session state on this request. A
+// role change therefore takes effect on the next request, whatever role the
+// access token was issued with. Only when the JWTService has no reader
+// attached (state is nil) is the token's claim used; the server attaches one
+// at start.
+func requestRole(claims *auth.JWTClaims, state *domain.UserSessionState) string {
+	if state == nil {
+		return claims.Role
+	}
+	return string(state.Role)
 }

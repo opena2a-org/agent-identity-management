@@ -50,7 +50,7 @@ func issuanceServiceForGrants(t *testing.T, agent *domain.Agent, grants *fakeCap
 // grant C, issue again: the second credential names exactly B and C.
 func TestIssueForAgent_CapabilitiesFollowGrantsAndRevocations(t *testing.T) {
 	id := uuid.New()
-	agent := &domain.Agent{ID: id, OrganizationID: uuid.New(), Capabilities: []string{"legacy:detected"}}
+	agent := &domain.Agent{ID: id, OrganizationID: uuid.New(), Status: domain.AgentStatusVerified, Capabilities: []string{"legacy:detected"}}
 	a, b, c := grant("file:read"), grant("api:call"), grant("db:read")
 
 	reader := &fakeCapabilityReader{grants: []*domain.AgentCapability{b, a}}
@@ -86,7 +86,7 @@ func TestIssueForAgent_CapabilitiesFollowGrantsAndRevocations(t *testing.T) {
 // its order must not depend on row order.
 func TestIssueForAgent_CapabilitiesAreStableAcrossIssuances(t *testing.T) {
 	id := uuid.New()
-	agent := &domain.Agent{ID: id, OrganizationID: uuid.New()}
+	agent := &domain.Agent{ID: id, OrganizationID: uuid.New(), Status: domain.AgentStatusVerified}
 	rows := []*domain.AgentCapability{grant("file:read"), grant("api:call"), grant("db:read")}
 
 	reader := &fakeCapabilityReader{grants: rows}
@@ -111,7 +111,7 @@ func TestIssueForAgent_CapabilitiesAreStableAcrossIssuances(t *testing.T) {
 // is not a grant. Neither is a capability the credential asserts.
 func TestIssueForAgent_CapabilitiesOmitHoneytokensAndRevokedRows(t *testing.T) {
 	id := uuid.New()
-	agent := &domain.Agent{ID: id, OrganizationID: uuid.New()}
+	agent := &domain.Agent{ID: id, OrganizationID: uuid.New(), Status: domain.AgentStatusVerified}
 	decoy := grant("payment:transfer")
 	decoy.Honeytoken = true
 	revoked := grant("admin:all")
@@ -157,7 +157,7 @@ func TestIssueForAgent_CapabilityOutsideTokenGrammarIsDroppedAndCounted(t *testi
 // member are both wrong.
 func TestIssueForAgent_NoGrantsSendsEmptyCapabilityArray(t *testing.T) {
 	id := uuid.New()
-	agent := &domain.Agent{ID: id, OrganizationID: uuid.New(), Capabilities: []string{"legacy:detected"}}
+	agent := &domain.Agent{ID: id, OrganizationID: uuid.New(), Status: domain.AgentStatusVerified, Capabilities: []string{"legacy:detected"}}
 
 	svc, client := issuanceServiceForGrants(t, agent, &fakeCapabilityReader{})
 	if _, err := svc.IssueForAgent(context.Background(), id); err != nil {
@@ -184,7 +184,7 @@ func TestIssueForAgent_NoGrantsSendsEmptyCapabilityArray(t *testing.T) {
 // never the fallback.
 func TestIssueForAgent_GrantReadErrorFailsClosed(t *testing.T) {
 	id := uuid.New()
-	agent := &domain.Agent{ID: id, OrganizationID: uuid.New(), Capabilities: []string{"legacy:detected"}}
+	agent := &domain.Agent{ID: id, OrganizationID: uuid.New(), Status: domain.AgentStatusVerified, Capabilities: []string{"legacy:detected"}}
 
 	svc, client := issuanceServiceForGrants(t, agent, &fakeCapabilityReader{err: errors.New("db down")})
 	if _, err := svc.IssueForAgent(context.Background(), id); err == nil {

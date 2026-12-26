@@ -249,11 +249,14 @@ func (h *SDKTokenRecoveryHandler) familyEnded(c fiber.Ctx, token string, row *do
 }
 
 // endsFamily reports whether the row was revoked for a reason that ends its
-// token family: a reuse, a logout, the family's maximum age, or a password
-// change. A row retired by a rotation does not end its family by itself.
+// token family: a reuse, a logout, the family's maximum age, a password
+// change, or the deactivation of its user's account, which an activation of
+// the account does not undo. A row retired by a rotation does not end its
+// family by itself.
 func endsFamily(row *domain.SDKToken) bool {
 	return row.RevokedFor(domain.SDKTokenRevokeReasonFamilyRevoked) ||
 		row.RevokedFor(sdkTokenLogoutReason) ||
 		row.RevokedFor(domain.SDKTokenRevokeReasonFamilyMaxAge) ||
-		row.RevokedFor(domain.SDKTokenRevokeReasonPasswordChanged)
+		row.RevokedFor(domain.SDKTokenRevokeReasonPasswordChanged) ||
+		row.RevokedFor(domain.SDKTokenRevokeReasonAccountDeactivated)
 }

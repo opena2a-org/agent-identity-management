@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -42,11 +43,23 @@ func (r *storageUserRepo) GetByPasswordResetToken(value string) (*domain.User, e
 	return nil, fmt.Errorf("not found")
 }
 
-func (r *storageUserRepo) Update(user *domain.User) error {
-	if user.PasswordResetToken != nil {
-		r.written = append(r.written, *user.PasswordResetToken)
-	}
-	r.user = user
+// SetPasswordResetToken writes the two columns of a reset link, as the
+// repository's statement does, and records the stored value.
+func (r *storageUserRepo) SetPasswordResetToken(id uuid.UUID, tokenDigest string, expiresAt time.Time) error {
+	r.written = append(r.written, tokenDigest)
+	r.user.PasswordResetToken = &tokenDigest
+	r.user.PasswordResetExpiresAt = &expiresAt
+	return nil
+}
+
+// UpdatePassword writes the hash and the change's instant, ends a required
+// change, and clears the reset link, as the repository's statement does.
+func (r *storageUserRepo) UpdatePassword(id uuid.UUID, passwordHash string, changedAt time.Time) error {
+	r.user.PasswordHash = &passwordHash
+	r.user.PasswordChangedAt = &changedAt
+	r.user.ForcePasswordChange = false
+	r.user.PasswordResetToken = nil
+	r.user.PasswordResetExpiresAt = nil
 	return nil
 }
 

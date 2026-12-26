@@ -253,7 +253,7 @@ func (m *MockAgentServiceImpl) SetAgentHybridMode(ctx context.Context, agentID u
 
 // MockMCPServiceImpl implements MCPServicer interface
 type MockMCPServiceImpl struct {
-	CreateMCPServerFunc               func(ctx context.Context, req *application.CreateMCPServerRequest, orgID, userID uuid.UUID, agentID *uuid.UUID, sdkTokenID *uuid.UUID, apiKeyID *uuid.UUID) (*domain.MCPServer, error)
+	CreateMCPServerFunc               func(ctx context.Context, req *application.CreateMCPServerRequest, orgID, userID uuid.UUID, agentID *uuid.UUID, agentProvedIdentity bool, sdkTokenID *uuid.UUID, apiKeyID *uuid.UUID) (*domain.MCPServer, error)
 	GetMCPServerFunc                  func(ctx context.Context, id uuid.UUID) (*domain.MCPServer, error)
 	GetMCPServerByNameFunc            func(ctx context.Context, orgID uuid.UUID, name string) (*domain.MCPServer, error)
 	ListMCPServersFunc                func(ctx context.Context, orgID uuid.UUID) ([]*domain.MCPServer, error)
@@ -268,9 +268,9 @@ type MockMCPServiceImpl struct {
 	GenerateVerificationChallengeFunc func(ctx context.Context, serverID uuid.UUID) (string, error)
 }
 
-func (m *MockMCPServiceImpl) CreateMCPServer(ctx context.Context, req *application.CreateMCPServerRequest, orgID, userID uuid.UUID, agentID *uuid.UUID, sdkTokenID *uuid.UUID, apiKeyID *uuid.UUID) (*domain.MCPServer, error) {
+func (m *MockMCPServiceImpl) CreateMCPServer(ctx context.Context, req *application.CreateMCPServerRequest, orgID, userID uuid.UUID, agentID *uuid.UUID, agentProvedIdentity bool, sdkTokenID *uuid.UUID, apiKeyID *uuid.UUID) (*domain.MCPServer, error) {
 	if m.CreateMCPServerFunc != nil {
-		return m.CreateMCPServerFunc(ctx, req, orgID, userID, agentID, sdkTokenID, apiKeyID)
+		return m.CreateMCPServerFunc(ctx, req, orgID, userID, agentID, agentProvedIdentity, sdkTokenID, apiKeyID)
 	}
 	return &domain.MCPServer{ID: uuid.New(), OrganizationID: orgID, Name: req.Name}, nil
 }
@@ -956,36 +956,28 @@ func (m *MockComplianceServiceImpl) ListEvidence(ctx context.Context, orgID uuid
 
 // MockRegistrationServiceImpl implements RegistrationServicer interface
 type MockRegistrationServiceImpl struct {
-	ListPendingRegistrationRequestsFunc func(ctx context.Context, orgID uuid.UUID, limit, offset int) ([]*domain.UserRegistrationRequest, int, error)
-	GetRegistrationRequestFunc          func(ctx context.Context, requestID uuid.UUID) (*domain.UserRegistrationRequest, error)
-	ApproveRegistrationRequestFunc      func(ctx context.Context, requestID, adminID, orgID uuid.UUID) (*domain.User, error)
-	RejectRegistrationRequestFunc       func(ctx context.Context, requestID, adminID uuid.UUID, reason string) error
+	ListPendingRegistrationRequestsFunc func(ctx context.Context, orgID uuid.UUID, platformAdmin bool, limit, offset int) ([]*domain.UserRegistrationRequest, int, error)
+	ApproveRegistrationRequestFunc      func(ctx context.Context, requestID, adminID, orgID uuid.UUID, platformAdmin bool) (*domain.User, error)
+	RejectRegistrationRequestFunc       func(ctx context.Context, requestID, adminID, orgID uuid.UUID, platformAdmin bool, reason string) error
 }
 
-func (m *MockRegistrationServiceImpl) ListPendingRegistrationRequests(ctx context.Context, orgID uuid.UUID, limit, offset int) ([]*domain.UserRegistrationRequest, int, error) {
+func (m *MockRegistrationServiceImpl) ListPendingRegistrationRequests(ctx context.Context, orgID uuid.UUID, platformAdmin bool, limit, offset int) ([]*domain.UserRegistrationRequest, int, error) {
 	if m.ListPendingRegistrationRequestsFunc != nil {
-		return m.ListPendingRegistrationRequestsFunc(ctx, orgID, limit, offset)
+		return m.ListPendingRegistrationRequestsFunc(ctx, orgID, platformAdmin, limit, offset)
 	}
 	return []*domain.UserRegistrationRequest{}, 0, nil
 }
 
-func (m *MockRegistrationServiceImpl) GetRegistrationRequest(ctx context.Context, requestID uuid.UUID) (*domain.UserRegistrationRequest, error) {
-	if m.GetRegistrationRequestFunc != nil {
-		return m.GetRegistrationRequestFunc(ctx, requestID)
-	}
-	return nil, nil
-}
-
-func (m *MockRegistrationServiceImpl) ApproveRegistrationRequest(ctx context.Context, requestID, adminID, orgID uuid.UUID) (*domain.User, error) {
+func (m *MockRegistrationServiceImpl) ApproveRegistrationRequest(ctx context.Context, requestID, adminID, orgID uuid.UUID, platformAdmin bool) (*domain.User, error) {
 	if m.ApproveRegistrationRequestFunc != nil {
-		return m.ApproveRegistrationRequestFunc(ctx, requestID, adminID, orgID)
+		return m.ApproveRegistrationRequestFunc(ctx, requestID, adminID, orgID, platformAdmin)
 	}
 	return &domain.User{ID: uuid.New(), Email: "test@example.com"}, nil
 }
 
-func (m *MockRegistrationServiceImpl) RejectRegistrationRequest(ctx context.Context, requestID, adminID uuid.UUID, reason string) error {
+func (m *MockRegistrationServiceImpl) RejectRegistrationRequest(ctx context.Context, requestID, adminID, orgID uuid.UUID, platformAdmin bool, reason string) error {
 	if m.RejectRegistrationRequestFunc != nil {
-		return m.RejectRegistrationRequestFunc(ctx, requestID, adminID, reason)
+		return m.RejectRegistrationRequestFunc(ctx, requestID, adminID, orgID, platformAdmin, reason)
 	}
 	return nil
 }
@@ -1003,7 +995,7 @@ type MockTrustScoreHandlerImpl struct {
 
 // MockMCPServiceExtendedImpl implements MCPServicerExtended interface
 type MockMCPServiceExtendedImpl struct {
-	CreateMCPServerFunc               func(ctx context.Context, req *application.CreateMCPServerRequest, orgID, userID uuid.UUID, agentID *uuid.UUID, sdkTokenID *uuid.UUID, apiKeyID *uuid.UUID) (*domain.MCPServer, error)
+	CreateMCPServerFunc               func(ctx context.Context, req *application.CreateMCPServerRequest, orgID, userID uuid.UUID, agentID *uuid.UUID, agentProvedIdentity bool, sdkTokenID *uuid.UUID, apiKeyID *uuid.UUID) (*domain.MCPServer, error)
 	GetMCPServerFunc                  func(ctx context.Context, id uuid.UUID) (*domain.MCPServer, error)
 	GetMCPServerByNameFunc            func(ctx context.Context, orgID uuid.UUID, name string) (*domain.MCPServer, error)
 	ListMCPServersFunc                func(ctx context.Context, orgID uuid.UUID) ([]*domain.MCPServer, error)
@@ -1018,9 +1010,9 @@ type MockMCPServiceExtendedImpl struct {
 	GenerateVerificationChallengeFunc func(ctx context.Context, serverID uuid.UUID) (string, error)
 }
 
-func (m *MockMCPServiceExtendedImpl) CreateMCPServer(ctx context.Context, req *application.CreateMCPServerRequest, orgID, userID uuid.UUID, agentID *uuid.UUID, sdkTokenID *uuid.UUID, apiKeyID *uuid.UUID) (*domain.MCPServer, error) {
+func (m *MockMCPServiceExtendedImpl) CreateMCPServer(ctx context.Context, req *application.CreateMCPServerRequest, orgID, userID uuid.UUID, agentID *uuid.UUID, agentProvedIdentity bool, sdkTokenID *uuid.UUID, apiKeyID *uuid.UUID) (*domain.MCPServer, error) {
 	if m.CreateMCPServerFunc != nil {
-		return m.CreateMCPServerFunc(ctx, req, orgID, userID, agentID, sdkTokenID, apiKeyID)
+		return m.CreateMCPServerFunc(ctx, req, orgID, userID, agentID, agentProvedIdentity, sdkTokenID, apiKeyID)
 	}
 	return &domain.MCPServer{ID: uuid.New(), OrganizationID: orgID, Name: req.Name}, nil
 }
@@ -1503,6 +1495,7 @@ type MockVerificationEventServiceForVerificationImpl struct {
 	CreateVerificationEventFunc  func(ctx context.Context, source domain.VerificationEventSource, req *application.CreateVerificationEventRequest) (*domain.VerificationEvent, error)
 	GetVerificationEventFunc     func(ctx context.Context, id uuid.UUID) (*domain.VerificationEvent, error)
 	UpdateVerificationResultFunc func(ctx context.Context, id uuid.UUID, result domain.VerificationResult, reason *string, metadata map[string]interface{}) error
+	DecideVerificationFunc       func(ctx context.Context, id uuid.UUID, orgID uuid.UUID, result domain.VerificationResult, reason *string, fields map[string]interface{}) error
 	SearchVerificationsFunc      func(ctx context.Context, orgID uuid.UUID, params domain.VerificationQueryParams) ([]*domain.VerificationEvent, int, *domain.VerificationStatusCounts, error)
 	UpdateExecutionStatusFunc    func(ctx context.Context, id uuid.UUID, executed bool, strictMode bool, executedAt time.Time, executionError *string) error
 }
@@ -1531,6 +1524,13 @@ func (m *MockVerificationEventServiceForVerificationImpl) GetVerificationEvent(c
 func (m *MockVerificationEventServiceForVerificationImpl) UpdateVerificationResult(ctx context.Context, id uuid.UUID, result domain.VerificationResult, reason *string, metadata map[string]interface{}) error {
 	if m.UpdateVerificationResultFunc != nil {
 		return m.UpdateVerificationResultFunc(ctx, id, result, reason, metadata)
+	}
+	return nil
+}
+
+func (m *MockVerificationEventServiceForVerificationImpl) DecideVerification(ctx context.Context, id uuid.UUID, orgID uuid.UUID, result domain.VerificationResult, reason *string, fields map[string]interface{}) error {
+	if m.DecideVerificationFunc != nil {
+		return m.DecideVerificationFunc(ctx, id, orgID, result, reason, fields)
 	}
 	return nil
 }
@@ -1567,12 +1567,26 @@ func (m *MockOrganizationRepositoryerImpl) GetByID(id uuid.UUID) (*domain.Organi
 
 // MockTrustCalculatorServicerImpl implements TrustCalculatorServicer interface
 type MockTrustCalculatorServicerImpl struct {
+	CalculateFunc                      func(agent *domain.Agent) (*domain.TrustScore, error)
 	CalculateTrustScoreFunc            func(ctx context.Context, agentID uuid.UUID) (*domain.TrustScore, error)
 	GetLatestTrustScoreFunc            func(ctx context.Context, agentID uuid.UUID) (*domain.TrustScore, error)
 	GetTrustScoreHistoryAuditTrailFunc func(ctx context.Context, agentID uuid.UUID, limit int) ([]*domain.TrustScoreHistoryEntry, error)
 	RecordUserFeedbackFunc             func(ctx context.Context, agentID, orgID uuid.UUID, userID *uuid.UUID, rating int, comment string) (*domain.UserFeedback, error)
 	GetUserFeedbackStatsFunc           func(ctx context.Context, agentID uuid.UUID) (*domain.UserFeedbackStats, error)
 	RecordIsolationAttestationFunc     func(ctx context.Context, agentID uuid.UUID, sandbox domain.SandboxType, network domain.NetworkIsolation, filesystem domain.FilesystemIsolation, process domain.ProcessIsolation) (*domain.IsolationAttestation, error)
+}
+
+func (m *MockTrustCalculatorServicerImpl) Calculate(agent *domain.Agent) (*domain.TrustScore, error) {
+	if m.CalculateFunc != nil {
+		return m.CalculateFunc(agent)
+	}
+	return &domain.TrustScore{
+		AgentID:        agent.ID,
+		Score:          0.85,
+		Factors:        domain.TrustScoreFactors{VerificationStatus: 1.0, Uptime: 0.9, SuccessRate: 0.95},
+		Confidence:     0.8,
+		LastCalculated: time.Now(),
+	}, nil
 }
 
 func (m *MockTrustCalculatorServicerImpl) CalculateTrustScore(ctx context.Context, agentID uuid.UUID) (*domain.TrustScore, error) {

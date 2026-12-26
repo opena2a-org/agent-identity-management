@@ -71,7 +71,7 @@ func TestMCPServerKeysRefuseSmallOrderKeysBeforeAnythingIsStored(t *testing.T) {
 	eachSmallOrderKey(t, func(t *testing.T, _ []byte, encoded string) {
 		_, err := svc.CreateMCPServer(context.Background(),
 			&CreateMCPServerRequest{Name: "m", URL: "https://mcp.example.com", PublicKey: encoded},
-			uuid.New(), uuid.New(), nil, nil, nil)
+			uuid.New(), uuid.New(), nil, false, nil, nil)
 		assert.ErrorIs(t, err, ErrPublicKeyNotAccepted, "create")
 
 		_, err = svc.UpdateMCPServer(context.Background(), uuid.New(), &UpdateMCPServerRequest{PublicKey: encoded})

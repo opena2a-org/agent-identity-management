@@ -58,7 +58,7 @@ type sdkAPIHandlers struct {
 	RegisterCapability          fiber.Handler
 	ListAgentCapabilityRequests fiber.Handler
 	CreateCapabilityRequest     fiber.Handler
-	CreateMCPServer             fiber.Handler
+	CreateMCPServerForAgent     fiber.Handler
 	ListMCPServers              fiber.Handler
 	GetMCPServerByName          fiber.Handler
 	RecordMCPConnection         fiber.Handler
@@ -109,8 +109,71 @@ type sdkAPIRoute struct {
 	// parameter serves agent principals other than the one the path names.
 	AgentBindingException string
 
+	// User is what the route asks of a user token: see sdkAPIUserGate. An
+	// agent principal carries no role and no value here refuses or admits it.
+	// Every grouped route that is not a GET declares one, and registration
+	// panics on one that does not, so a route that writes is never open to a
+	// viewer by omission.
+	User sdkAPIUserGate
+
 	// Note records why the route is shaped the way it is.
 	Note string
+}
+
+// sdkAPIUserGate is what a grouped SDK-API route asks of a user token. The
+// group authenticates an agent's signature or, failing that, a user's token of
+// any role; the gate is the role check that follows. It never refuses an agent
+// principal, which the route's AgentParam binding holds to its own ID.
+type sdkAPIUserGate string
+
+const (
+	// sdkAPIUserAnyRole is the zero value: any user of the organization. Only
+	// a GET may leave it unset.
+	sdkAPIUserAnyRole sdkAPIUserGate = ""
+
+	// sdkAPIUserMember admits member, manager and admin and refuses a viewer
+	// (middleware.MemberOrAgentMiddleware).
+	sdkAPIUserMember sdkAPIUserGate = "member"
+
+	// sdkAPIUserManager admits manager and admin
+	// (middleware.ManagerOrAgentMiddleware).
+	sdkAPIUserManager sdkAPIUserGate = "manager"
+
+	// sdkAPIUserRefused refuses every user token
+	// (middleware.AgentOnlyMiddleware). It is for an agent's report on itself:
+	// liveness, isolation posture, detections, MCP usage and connections. A
+	// user who sent one would be recording it for an agent that never did.
+	sdkAPIUserRefused sdkAPIUserGate = "refused"
+)
+
+// sdkAPIUserGateHandler returns the role middleware a route declares, or nil
+// for a bare route (the group's authentication never reaches it, so there is
+// no role to read) and for a GET open to any role. It panics, as
+// sdkAPIAgentBinding does, on a declaration that cannot be honoured.
+func sdkAPIUserGateHandler(route sdkAPIRoute) fiber.Handler {
+	name := route.Method + " " + route.FullPath()
+	if route.Bare {
+		if route.User != sdkAPIUserAnyRole {
+			panic("registerSDKAPIRoutes: " + name + " is bare, so no role is set on it; a user gate there means nothing")
+		}
+		return nil
+	}
+	switch route.User {
+	case sdkAPIUserMember:
+		return middleware.MemberOrAgentMiddleware()
+	case sdkAPIUserManager:
+		return middleware.ManagerOrAgentMiddleware()
+	case sdkAPIUserRefused:
+		return middleware.AgentOnlyMiddleware()
+	case sdkAPIUserAnyRole:
+		if route.Method != http.MethodGet {
+			panic("registerSDKAPIRoutes: " + name + " writes but declares no User gate; " +
+				"a viewer's token would reach it")
+		}
+		return nil
+	default:
+		panic("registerSDKAPIRoutes: " + name + " declares an unknown User gate " + string(route.User))
+	}
 }
 
 // FullPath is the path a client calls.
@@ -162,8 +225,8 @@ func sdkAPIRouteTable(h sdkAPIHandlers) []sdkAPIRoute {
 		},
 
 		// Grouped routes: authenticated by the group's middleware chain.
-		{Method: http.MethodPost, Path: "/verifications/:id/result", Handler: h.SubmitVerificationResult, Note: "withdrawn: 403 for every caller"},
-		{Method: http.MethodPost, Path: "/verifications/:id/execution-status", Handler: h.UpdateExecutionStatus, Note: "agent-owned execution report"},
+		{Method: http.MethodPost, Path: "/verifications/:id/result", Handler: h.SubmitVerificationResult, User: sdkAPIUserMember, Note: "withdrawn: 403 for every caller"},
+		{Method: http.MethodPost, Path: "/verifications/:id/execution-status", Handler: h.UpdateExecutionStatus, User: sdkAPIUserMember, Note: "agent-owned execution report"},
 		//
 		// Every /agents/ route binds its agent parameter to the authenticated
 		// agent: the shipped SDKs call each one with their own ID, and an agent
@@ -176,28 +239,28 @@ func sdkAPIRouteTable(h sdkAPIHandlers) []sdkAPIRoute {
 			AgentParam: "identifier", AgentParamMayBeName: true,
 			Note: "get agent by ID or name (SDK)",
 		},
-		{Method: http.MethodPost, Path: "/agents/:id/capabilities", Handler: h.GrantCapability, AgentParam: "id", Note: "SDK capability reporting (legacy)"},
-		{Method: http.MethodPost, Path: "/agents/:id/capabilities/register", Handler: h.RegisterCapability, AgentParam: "id", Note: "SDK capability registration (respects enforcement mode)"},
+		{Method: http.MethodPost, Path: "/agents/:id/capabilities", Handler: h.GrantCapability, AgentParam: "id", User: sdkAPIUserManager, Note: "grants a capability; the handler refuses an agent caller, so it serves a manager's token only, as POST /agents/:id/capabilities does"},
+		{Method: http.MethodPost, Path: "/agents/:id/capabilities/register", Handler: h.RegisterCapability, AgentParam: "id", User: sdkAPIUserMember, Note: "SDK capability registration (respects enforcement mode)"},
 		{Method: http.MethodGet, Path: "/agents/:id/capability-requests", Handler: h.ListAgentCapabilityRequests, AgentParam: "id", Note: "SDK list agent's capability requests"},
-		{Method: http.MethodPost, Path: "/agents/:id/capability-requests", Handler: h.CreateCapabilityRequest, AgentParam: "id", Note: "SDK capability request creation"},
-		{Method: http.MethodPost, Path: "/agents/:id/mcp-servers", Handler: h.CreateMCPServer, AgentParam: "id", Note: "SDK MCP registration (create new MCP server)"},
+		{Method: http.MethodPost, Path: "/agents/:id/capability-requests", Handler: h.CreateCapabilityRequest, AgentParam: "id", User: sdkAPIUserMember, Note: "SDK capability request creation"},
+		{Method: http.MethodPost, Path: "/agents/:id/mcp-servers", Handler: h.CreateMCPServerForAgent, AgentParam: "id", User: sdkAPIUserMember, Note: "SDK MCP registration (create new MCP server)"},
 		{Method: http.MethodGet, Path: "/agents/:id/mcp-servers", Handler: h.ListMCPServers, AgentParam: "id", Note: "SDK list MCP servers for agent's org"},
 		{Method: http.MethodGet, Path: "/agents/:id/mcp-servers/by-name", Handler: h.GetMCPServerByName, AgentParam: "id", Note: "SDK get MCP by name (capability caching)"},
-		{Method: http.MethodPost, Path: "/agents/:id/mcp-connections", Handler: h.RecordMCPConnection, AgentParam: "id", Note: "SDK record agent-MCP connection (use_mcp_tool)"},
-		{Method: http.MethodPost, Path: "/agents/:id/mcp-usage-report", Handler: h.RecordMCPUsageReport, AgentParam: "id", Note: "SDK MCP supply chain usage analytics"},
-		{Method: http.MethodPost, Path: "/agents/:id/detection/report", Handler: h.ReportDetection, AgentParam: "id", Note: "SDK MCP detection and integration reporting"},
-		{Method: http.MethodPost, Path: "/agents/:id/heartbeat", Handler: h.Heartbeat, AgentParam: "id", Note: "SDK agent heartbeat (liveness)"},
+		{Method: http.MethodPost, Path: "/agents/:id/mcp-connections", Handler: h.RecordMCPConnection, AgentParam: "id", User: sdkAPIUserRefused, Note: "SDK record agent-MCP connection (use_mcp_tool)"},
+		{Method: http.MethodPost, Path: "/agents/:id/mcp-usage-report", Handler: h.RecordMCPUsageReport, AgentParam: "id", User: sdkAPIUserRefused, Note: "SDK MCP supply chain usage analytics"},
+		{Method: http.MethodPost, Path: "/agents/:id/detection/report", Handler: h.ReportDetection, AgentParam: "id", User: sdkAPIUserRefused, Note: "SDK MCP detection and integration reporting"},
+		{Method: http.MethodPost, Path: "/agents/:id/heartbeat", Handler: h.Heartbeat, AgentParam: "id", User: sdkAPIUserRefused, Note: "SDK agent heartbeat (liveness)"},
 
 		// Trust factor 9. Canonical path first, alias second; both reach the
 		// same handler, so an agent's posture lands the same row either way.
 		{
 			Method: http.MethodPost, Path: sdkAPIIsolationAttestationPath,
-			Handler: h.SubmitIsolationAttestation, AgentParam: "id",
+			Handler: h.SubmitIsolationAttestation, AgentParam: "id", User: sdkAPIUserRefused,
 			Note: "SDK self-report of runtime isolation posture (trust factor 9); canonical path per the recorded architecture decision of 2026-08-29",
 		},
 		{
 			Method: http.MethodPost, Path: sdkAPIIsolationAliasPath,
-			Handler: h.SubmitIsolationAttestation, Deprecated: true, AgentParam: "id",
+			Handler: h.SubmitIsolationAttestation, Deprecated: true, AgentParam: "id", User: sdkAPIUserRefused,
 			Note: "deprecated alias for " + sdkAPIIsolationAttestationPath + "; kept because removing a published path would break any client that still calls it",
 		},
 	}
@@ -217,8 +280,10 @@ func mountSDKAPIRoutes(app *fiber.App, deps sdkAPIDeps, table []sdkAPIRoute) []s
 	// Every binding is built before anything is mounted, so a misdeclared row
 	// stops the boot before a single route is served.
 	bindings := make([]fiber.Handler, len(table))
+	gates := make([]fiber.Handler, len(table))
 	for i, route := range table {
 		bindings[i] = sdkAPIAgentBinding(route, deps.AgentNameResolver)
+		gates[i] = sdkAPIUserGateHandler(route)
 	}
 
 	// SECURITY: bare routes are registered first and deliberately. Fiber matches
@@ -258,10 +323,16 @@ func mountSDKAPIRoutes(app *fiber.App, deps sdkAPIDeps, table []sdkAPIRoute) []s
 		// The agent binding sits on the route, between the group chain and the
 		// handler: Fiber fills Params only after route matching, so it cannot
 		// be a group Use().
-		chain := []any{route.Handler}
+		// The user gate follows the binding: an agent naming another agent
+		// gets the binding's refusal on every route, whatever its gate.
+		var chain []any
 		if bindings[i] != nil {
-			chain = []any{bindings[i], route.Handler}
+			chain = append(chain, bindings[i])
 		}
+		if gates[i] != nil {
+			chain = append(chain, gates[i])
+		}
+		chain = append(chain, route.Handler)
 		switch route.Method {
 		case http.MethodGet:
 			group.Get(route.Path, chain[0], chain[1:]...)

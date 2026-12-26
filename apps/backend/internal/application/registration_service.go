@@ -24,6 +24,14 @@ var (
 	ErrRegistrationRequestExists = errors.New("registration request with this email already exists")
 	// ErrNoAdministrators: the request would wait for an approval nobody in this deployment can give.
 	ErrNoAdministrators = errors.New("no administrator can approve a registration request in this deployment")
+	// ErrPlatformAdminAddress: the address is on AIM_PLATFORM_ADMINS, and no
+	// registration, approval or role change makes the account of a platform
+	// administrator.
+	ErrPlatformAdminAddress = errors.New("this address is on the platform administrator list (AIM_PLATFORM_ADMINS): a platform administrator account is made by the start seed (ADMIN_EMAIL and ADMIN_PASSWORD) or by aim-bootstrap, not by a registration, an approval or a role change")
+	// ErrOrganizationHasNoAdministrator: an approval would create the first
+	// user of an organization. An approved registrant is a viewer, so the
+	// organization would have a user and nobody to administer it.
+	ErrOrganizationHasNoAdministrator = errors.New("the organization has no administrator: a registration is approved into an organization that already has one, made by the start seed (ADMIN_EMAIL and ADMIN_PASSWORD) or by aim-bootstrap")
 	// ResetPassword refusals the caller can act on. A mismatched confirmation
 	// is auth.ErrPasswordMismatch and a weak password is the validator's error.
 	ErrResetTokenRequired  = errors.New("reset token is required")
@@ -38,8 +46,44 @@ type RegistrationRepository interface {
 	GetRegistrationRequest(ctx context.Context, id uuid.UUID) (*domain.UserRegistrationRequest, error)
 	GetRegistrationRequestByEmail(ctx context.Context, email string) (*domain.UserRegistrationRequest, error)
 	GetRegistrationRequestByEmailAnyStatus(ctx context.Context, email string) (*domain.UserRegistrationRequest, error)
-	ListPendingRegistrationRequests(ctx context.Context, orgID uuid.UUID, limit, offset int) ([]*domain.UserRegistrationRequest, int, error)
-	UpdateRegistrationRequest(ctx context.Context, req *domain.UserRegistrationRequest) error
+
+	// What a reviewer's request reads and writes. Each carries the reviewer's
+	// scope into the query, so a row outside it is never read or written.
+	GetRegistrationRequestInScope(ctx context.Context, id uuid.UUID, scope domain.RegistrationReviewScope) (*domain.UserRegistrationRequest, error)
+	ListPendingRegistrationRequests(ctx context.Context, scope domain.RegistrationReviewScope, limit, offset int) ([]*domain.UserRegistrationRequest, int, error)
+	DecideRegistrationRequestInScope(ctx context.Context, req *domain.UserRegistrationRequest, scope domain.RegistrationReviewScope) (bool, error)
+	// CountOrganizationsWithUsers counts the organizations that hold a user.
+	CountOrganizationsWithUsers(ctx context.Context) (int, error)
+}
+
+// MayReviewUnassignedRequests is the one place that decides who may list,
+// approve and reject a registration request that has no organization.
+//
+// A platform admin may, always. An organization admin may only while exactly
+// one organization of the server holds a user: there the admin is the
+// operator's own, and nobody else could decide the request. Such an install
+// makes its first admin from ADMIN_EMAIL and ADMIN_PASSWORD or with
+// aim-bootstrap, and neither puts the address on AIM_PLATFORM_ADMINS, so
+// without this the requests would wait for nobody. Once a second organization
+// holds a user, an organization admin sees the rows of its own organization
+// and no others.
+func MayReviewUnassignedRequests(platformAdmin bool, organizationsWithUsers int) bool {
+	return platformAdmin || organizationsWithUsers == 1
+}
+
+// registrationReviewScope builds the scope of a reviewer of orgID.
+func (s *RegistrationService) registrationReviewScope(ctx context.Context, orgID uuid.UUID, platformAdmin bool) (domain.RegistrationReviewScope, error) {
+	scope := domain.RegistrationReviewScope{OrganizationID: orgID}
+	if platformAdmin {
+		scope.IncludeUnassigned = MayReviewUnassignedRequests(true, 0)
+		return scope, nil
+	}
+	organizations, err := s.registrationRepo.CountOrganizationsWithUsers(ctx)
+	if err != nil {
+		return scope, fmt.Errorf("failed to count organizations: %w", err)
+	}
+	scope.IncludeUnassigned = MayReviewUnassignedRequests(false, organizations)
+	return scope, nil
 }
 
 // RegistrationService handles user registration and approval workflows
@@ -96,6 +140,11 @@ func (s *RegistrationService) CreateManualRegistrationRequest(
 		return nil, ErrRegistrationRequestExists
 	}
 
+	// An address on AIM_PLATFORM_ADMINS is refused before anything is written.
+	if err := refuseListedAddress(email, "registration"); err != nil {
+		return nil, err
+	}
+
 	// Hash and validate password
 	passwordHasher := auth.NewPasswordHasher()
 	if err := passwordHasher.ValidatePassword(password); err != nil {
@@ -107,15 +156,15 @@ func (s *RegistrationService) CreateManualRegistrationRequest(
 		return nil, fmt.Errorf("failed to hash password: %w", err)
 	}
 
-	// SECURITY: Auto-approve ONLY for platform admins listed in AIM_PLATFORM_ADMINS env var.
-	// Per-domain auto-approval was removed in PR-A (2026-04-14) because it allowed
-	// domain squatting — anyone could claim "first registrant" of a victim's domain
-	// and become admin of that org. Domain claims now require explicit DNS verification
-	// (see PR-B) and team creation is an explicit user action (see PR-C).
-	emailDomain := extractEmailDomain(email)
-	shouldAutoApprove := isPlatformAdmin(email)
-
-	if err := s.ensureApproverExists(email, shouldAutoApprove); err != nil {
+	// Every request made here is pending until an existing administrator approves
+	// it. The address is typed by the caller and nothing here proves the caller
+	// holds its mailbox, so no address is approved by this path, and not one in
+	// a domain an organization already has. An address on the
+	// AIM_PLATFORM_ADMINS list stores no request at all (refuseListedAddress,
+	// above). This path writes no user row and reads no organization. The first
+	// administrator comes from the server's start (ADMIN_EMAIL and
+	// ADMIN_PASSWORD) or from aim-bootstrap, which both need access to the server.
+	if err := s.ensureApproverExists(); err != nil {
 		return nil, err
 	}
 
@@ -133,62 +182,9 @@ func (s *RegistrationService) CreateManualRegistrationRequest(
 		}
 	}
 
-	if shouldAutoApprove {
-		req.Status = domain.RegistrationStatusApproved
-		now := time.Now()
-		req.ReviewedAt = &now
-		req.ReviewedBy = nil // System auto-approval (platform admin allowlist)
-		fmt.Printf("Auto-approving platform admin for registration request %s\n", req.ID)
-	}
-
 	// Save registration request
 	if err := s.registrationRepo.CreateRegistrationRequest(ctx, req); err != nil {
 		return nil, fmt.Errorf("failed to create registration request: %w", err)
-	}
-
-	// If auto-approved, create the user account immediately
-	if shouldAutoApprove {
-		// Find or create organization
-		targetOrgID, err := s.findOrCreateOrganization(ctx, emailDomain)
-		if err != nil {
-			return nil, fmt.Errorf("failed to find or create organization: %w", err)
-		}
-
-		// Create user account
-		fullName := firstName
-		if lastName != "" {
-			if fullName != "" {
-				fullName += " "
-			}
-			fullName += lastName
-		}
-		if fullName == "" {
-			fullName = email
-		}
-
-		now := time.Now()
-		user := &domain.User{
-			ID:                  uuid.New(),
-			OrganizationID:      targetOrgID,
-			Email:               email,
-			Name:                fullName,
-			Role:                domain.RoleAdmin, // First user becomes admin
-			Provider:            "local",
-			ProviderID:          email,
-			PasswordHash:        &hashedPassword,
-			ApprovedBy:          nil, // System auto-approval (no reviewer)
-			ApprovedAt:          &now,
-			Status:              domain.UserStatusActive,
-			ForcePasswordChange: true,
-			CreatedAt:           now,
-			UpdatedAt:           now,
-		}
-
-		if err := s.userRepo.Create(user); err != nil {
-			return nil, fmt.Errorf("failed to create auto-approved user: %w", err)
-		}
-
-		fmt.Printf("Auto-created admin user %s for registration request %s in organization %s\n", user.ID, req.ID, targetOrgID)
 	}
 
 	// Send registration confirmation email
@@ -258,8 +254,13 @@ func (s *RegistrationService) CreateAccessRequest(
 		return nil, ErrRegistrationRequestExists
 	}
 
-	// An access request is never auto-approved, so it needs an approver like any other.
-	if err := s.ensureApproverExists(email, false); err != nil {
+	// An address on AIM_PLATFORM_ADMINS is refused before anything is written.
+	if err := refuseListedAddress(email, "access request"); err != nil {
+		return nil, err
+	}
+
+	// An access request waits for an administrator, so it needs one to exist.
+	if err := s.ensureApproverExists(); err != nil {
 		return nil, err
 	}
 
@@ -309,39 +310,128 @@ func (s *RegistrationService) GetRegistrationRequestByEmail(ctx context.Context,
 	return s.registrationRepo.GetRegistrationRequestByEmailAnyStatus(ctx, email)
 }
 
-// ListPendingRegistrationRequests returns all pending registration requests for an organization
+// ListPendingRegistrationRequests returns the pending registration requests a
+// reviewer of orgID may decide: the requests of that organization, and the
+// requests with no organization only when MayReviewUnassignedRequests allows.
+// platformAdmin says whether the reviewer passed the platform-admin test.
 func (s *RegistrationService) ListPendingRegistrationRequests(
 	ctx context.Context,
 	orgID uuid.UUID,
+	platformAdmin bool,
 	limit, offset int,
 ) ([]*domain.UserRegistrationRequest, int, error) {
-	return s.registrationRepo.ListPendingRegistrationRequests(ctx, orgID, limit, offset)
+	scope, err := s.registrationReviewScope(ctx, orgID, platformAdmin)
+	if err != nil {
+		return nil, 0, err
+	}
+	return s.registrationRepo.ListPendingRegistrationRequests(ctx, scope, limit, offset)
 }
 
-// ApproveRegistrationRequest approves a registration request and creates the user account
+// loadRegistrationRequestForReview reads the request a reviewer is about to
+// decide, inside the reviewer's scope. A request outside the scope answers
+// ErrRegistrationNotFound, as one that does not exist does.
+func (s *RegistrationService) loadRegistrationRequestForReview(
+	ctx context.Context,
+	requestID, orgID uuid.UUID,
+	platformAdmin bool,
+) (*domain.UserRegistrationRequest, domain.RegistrationReviewScope, error) {
+	scope, err := s.registrationReviewScope(ctx, orgID, platformAdmin)
+	if err != nil {
+		return nil, scope, err
+	}
+	req, err := s.registrationRepo.GetRegistrationRequestInScope(ctx, requestID, scope)
+	if err != nil {
+		return nil, scope, fmt.Errorf("failed to load registration request: %w", err)
+	}
+	if req == nil {
+		return nil, scope, ErrRegistrationNotFound
+	}
+	if !req.IsPending() {
+		return nil, scope, ErrRegistrationNotPending
+	}
+	return req, scope, nil
+}
+
+// decideRegistrationRequest writes the decision already set on req, inside the
+// reviewer's scope. A request that left the scope or was decided since it was
+// read answers ErrRegistrationNotFound.
+func (s *RegistrationService) decideRegistrationRequest(
+	ctx context.Context,
+	req *domain.UserRegistrationRequest,
+	scope domain.RegistrationReviewScope,
+) error {
+	written, err := s.registrationRepo.DecideRegistrationRequestInScope(ctx, req, scope)
+	if err != nil {
+		return fmt.Errorf("failed to update registration request: %w", err)
+	}
+	if !written {
+		return ErrRegistrationNotFound
+	}
+	return nil
+}
+
+// ApproveRegistrationRequest approves a registration request and creates the
+// user account in the reviewer's organization, with the viewer role. The
+// request is read and written inside the reviewer's scope (see
+// ListPendingRegistrationRequests); one outside it answers
+// ErrRegistrationNotFound. Three requests are refused and stay pending, with
+// no user written: one whose address is on AIM_PLATFORM_ADMINS
+// (ErrPlatformAdminAddress), one whose address an account already has in any
+// letter case (ErrUserAlreadyExists), and one decided for an organization
+// that has no user (ErrOrganizationHasNoAdministrator).
 func (s *RegistrationService) ApproveRegistrationRequest(
 	ctx context.Context,
 	requestID uuid.UUID,
 	reviewerID uuid.UUID,
 	orgID uuid.UUID,
+	platformAdmin bool,
 ) (*domain.User, error) {
-	// Get registration request
-	req, err := s.registrationRepo.GetRegistrationRequest(ctx, requestID)
+	req, scope, err := s.loadRegistrationRequestForReview(ctx, requestID, orgID, platformAdmin)
 	if err != nil {
-		return nil, ErrRegistrationNotFound
-	}
-
-	if !req.IsPending() {
-		return nil, ErrRegistrationNotPending
+		return nil, err
 	}
 
 	// Use the approving admin's organization so the user joins the same org
 	targetOrgID := orgID
 
+	// The refusals below come before the decision is written, so a refused
+	// request stays pending and no user row is written for it.
+	//
+	// No approval makes the account of an address on AIM_PLATFORM_ADMINS,
+	// whichever organization's admin decides it and however long ago the
+	// request was made. The request can still be rejected.
+	if isPlatformAdmin(req.Email) {
+		log.Printf("approval of registration request %s refused: its address is on AIM_PLATFORM_ADMINS; a platform administrator account is made by the start seed (ADMIN_EMAIL and ADMIN_PASSWORD) or by aim-bootstrap", req.ID)
+		return nil, ErrPlatformAdminAddress
+	}
+
+	// An account with the address, in any letter case, is an existing account.
+	// A lookup that fails approves nothing.
+	exists, err := s.accountExists(req.Email)
+	if err != nil {
+		return nil, err
+	}
+	if exists {
+		return nil, ErrUserAlreadyExists
+	}
+
+	// An approved registrant is a viewer, always. An organization with no
+	// user has no administrator, and an approval does not make one: its first
+	// administrator comes from the start seed or from aim-bootstrap. The admin
+	// route passes the reviewer's own organization, which holds the reviewer,
+	// so this is not reached through it today; it stays a refusal.
+	existingUsers, err := s.userRepo.GetByOrganization(targetOrgID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to check existing users: %w", err)
+	}
+	if len(existingUsers) == 0 {
+		return nil, ErrOrganizationHasNoAdministrator
+	}
+
 	// Approve request
 	req.Approve(reviewerID)
-	if err := s.registrationRepo.UpdateRegistrationRequest(ctx, req); err != nil {
-		return nil, fmt.Errorf("failed to update registration request: %w", err)
+	if err := s.decideRegistrationRequest(ctx, req, scope); err != nil {
+		return nil, err
 	}
 
 	// Create user account
@@ -369,24 +459,12 @@ func (s *RegistrationService) ApproveRegistrationRequest(
 		}
 	}
 
-	// Check if this is the first user in the organization (make them admin)
-	existingUsers, err := s.userRepo.GetByOrganization(targetOrgID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to check existing users: %w", err)
-	}
-
-	userRole := domain.RoleViewer // Default to viewer
-	if len(existingUsers) == 0 {
-		userRole = domain.RoleAdmin // First user becomes admin
-		fmt.Printf("Making the user of registration request %s admin (first user in organization %s)\n", req.ID, targetOrgID)
-	}
-
 	user := &domain.User{
 		ID:             uuid.New(),
 		OrganizationID: targetOrgID, // Use the approving admin's organization
 		Email:          req.Email,
 		Name:           fullName,
-		Role:           userRole, // Admin if first user, otherwise viewer
+		Role:           domain.RoleViewer, // Always: no approval creates an administrator
 		Provider:       provider,
 		ProviderID:     providerID,
 		PasswordHash:   req.PasswordHash, // Will be set for email/password registrations
@@ -482,27 +560,26 @@ func (s *RegistrationService) ApproveRegistrationRequest(
 	return user, nil
 }
 
-// RejectRegistrationRequest rejects a registration request
+// RejectRegistrationRequest rejects a registration request. The request is
+// read and written inside the reviewer's scope, as ApproveRegistrationRequest
+// does; one outside it answers ErrRegistrationNotFound.
 func (s *RegistrationService) RejectRegistrationRequest(
 	ctx context.Context,
 	requestID uuid.UUID,
 	reviewerID uuid.UUID,
+	orgID uuid.UUID,
+	platformAdmin bool,
 	reason string,
 ) error {
-	// Get registration request
-	req, err := s.registrationRepo.GetRegistrationRequest(ctx, requestID)
+	req, scope, err := s.loadRegistrationRequestForReview(ctx, requestID, orgID, platformAdmin)
 	if err != nil {
-		return ErrRegistrationNotFound
-	}
-
-	if !req.IsPending() {
-		return ErrRegistrationNotPending
+		return err
 	}
 
 	// Reject request
 	req.Reject(reviewerID, reason)
-	if err := s.registrationRepo.UpdateRegistrationRequest(ctx, req); err != nil {
-		return fmt.Errorf("failed to update registration request: %w", err)
+	if err := s.decideRegistrationRequest(ctx, req, scope); err != nil {
+		return err
 	}
 
 	// TODO: Send rejection email to user
@@ -547,11 +624,9 @@ func (s *RegistrationService) RequestPasswordReset(
 	// Set expiration to 24 hours from now
 	expiresAt := time.Now().Add(24 * time.Hour)
 
-	// Update user with reset token digest and expiration
-	user.PasswordResetToken = &tokenDigest
-	user.PasswordResetExpiresAt = &expiresAt
-
-	if err := s.userRepo.Update(user); err != nil {
+	// Store the reset token digest and expiration, and nothing else of the
+	// copy read above.
+	if err := s.userRepo.SetPasswordResetToken(user.ID, tokenDigest, expiresAt); err != nil {
 		return fmt.Errorf("failed to update user with reset token: %w", err)
 	}
 
@@ -630,15 +705,10 @@ func (s *RegistrationService) ResetPassword(
 
 	// Update user password and clear reset token. The reset is a password
 	// change: every session signed in before it is refused from now on.
+	// The write sets the password's own columns, ends a required password
+	// change, and clears the reset token in the same statement.
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	user.PasswordHash = &hashedPassword
-	user.PasswordResetToken = nil
-	user.PasswordResetExpiresAt = nil
-	user.ForcePasswordChange = false // Clear force password change if set
-	user.PasswordChangedAt = &now
-	user.UpdatedAt = now
-
-	if err := s.userRepo.Update(user); err != nil {
+	if err := s.userRepo.UpdatePassword(user.ID, hashedPassword, now); err != nil {
 		return fmt.Errorf("failed to update password: %w", err)
 	}
 	revokeSDKTokenRowsAtPasswordChange(s.sdkTokenRepo, user.ID)
@@ -670,68 +740,42 @@ func hashPasswordResetToken(resetToken string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// extractEmailDomain extracts the domain from an email address
-func extractEmailDomain(email string) string {
-	parts := strings.Split(email, "@")
-	if len(parts) != 2 {
-		return email // Return original if invalid format
+// accountExists reports whether an account has the address, compared without
+// regard to letter case (UserRepository.GetByEmail). The repository answers
+// an address nobody has with an error that says "not found"; any other error
+// is returned.
+func (s *RegistrationService) accountExists(email string) (bool, error) {
+	existing, err := s.userRepo.GetByEmail(email)
+	if err != nil {
+		if errors.Is(err, domain.ErrUserNotFound) || strings.Contains(err.Error(), "not found") {
+			return false, nil
+		}
+		return false, fmt.Errorf("failed to look up an account with the address of the registration request: %s", redactEmailAddresses(err.Error()))
 	}
-	return parts[1]
+	return existing != nil, nil
 }
 
-// findOrCreateOrganization finds an existing organization by domain or creates a new one
-func (s *RegistrationService) findOrCreateOrganization(ctx context.Context, domainName string) (uuid.UUID, error) {
-	// Try to find existing organization by domain
-	org, err := s.orgRepo.GetByDomain(domainName)
-	if err == nil && org != nil {
-		// Organization exists
-		fmt.Printf("Found existing organization for domain: %s\n", domainName)
-		return org.ID, nil
-	}
-
-	// Organization doesn't exist, create new one
-	fmt.Printf("Creating new organization for domain: %s\n", domainName)
-
-	newOrg := &domain.Organization{
-		ID:        uuid.New(),
-		Name:      domainName, // Use domain as organization name
-		Domain:    domainName,
-		PlanType:  "free",
-		MaxAgents: 100,
-		MaxUsers:  10,
-		IsActive:  true,
-		CreatedAt: time.Now(),
-		UpdatedAt: time.Now(),
-	}
-
-	if err := s.orgRepo.Create(newOrg); err != nil {
-		return uuid.Nil, fmt.Errorf("failed to create organization: %w", err)
-	}
-
-	fmt.Printf("Created new organization: %s (ID: %s)\n", domainName, newOrg.ID)
-	return newOrg.ID, nil
-}
-
-// isPlatformAdmin returns true if the email is in the AIM_PLATFORM_ADMINS allowlist.
-// Platform admins are AIM Cloud operators (e.g., the OpenA2A team), distinct from
-// customer org admins. The allowlist is a comma-separated env var, e.g.:
-//
-//	AIM_PLATFORM_ADMINS=info@opena2a.org,abdel@opena2a.org
-//
-// Email comparison is case-insensitive and trims whitespace. Empty env var means
-// no platform admins exist (safe default — only approved-by-existing-admin users
-// can register).
-// ensureApproverExists refuses a request that would wait for an approval nobody in this
-// deployment can give. On a fresh self-hosted install with no AIM_PLATFORM_ADMINS allowlist
-// and no active administrator, a pending request would wait forever and nothing would say
-// so; the refusal happens before anything is written (never write-then-refuse). A request
-// that auto-approves needs no approver.
-func (s *RegistrationService) ensureApproverExists(email string, autoApproved bool) error {
-	if autoApproved {
+// refuseListedAddress answers ErrPlatformAdminAddress for an address on
+// AIM_PLATFORM_ADMINS, compared as isPlatformAdmin compares it, and nil for
+// any other. what names the refused request in the operator's log line, which
+// does not write the address. The public routes answer this refusal exactly
+// as they answer an address that already has an account, so the answer does
+// not say which addresses are on the list.
+func refuseListedAddress(email, what string) error {
+	if !isPlatformAdmin(email) {
 		return nil
 	}
-	// The allowlist is intent; the users table is state. A listed address that never
-	// registered (or a mistyped entry) is not an approver, so the count runs regardless.
+	log.Printf("%s refused and nothing stored: the address is on AIM_PLATFORM_ADMINS; a platform administrator account is made by the start seed (ADMIN_EMAIL and ADMIN_PASSWORD) or by aim-bootstrap", what)
+	return ErrPlatformAdminAddress
+}
+
+// ensureApproverExists refuses a request that would wait for an approval nobody in this
+// deployment can give. On an install with no active administrator, a pending request would
+// wait forever and nothing would say so; the refusal happens before anything is written
+// (never write-then-refuse). Every public request that is stored needs an approver.
+func (s *RegistrationService) ensureApproverExists() error {
+	// The allowlist is intent; the users table is state. A listed address is not an
+	// approver until an account for it exists, so the count runs for every request.
 	approvers, err := s.userRepo.CountByRoleAndStatus(domain.RoleAdmin, domain.UserStatusActive)
 	if err != nil {
 		return fmt.Errorf("failed to count administrators: %w", err)
@@ -739,8 +783,9 @@ func (s *RegistrationService) ensureApproverExists(email string, autoApproved bo
 	if approvers == 0 {
 		// The client receives one message for every sub-case; the sub-case is operator-only.
 		// The refusal comes before a registration request is stored, so there is no id to
-		// name, and the address is not written.
-		log.Printf("registration refused: 0 active administrators, %d valid AIM_PLATFORM_ADMINS entries, registrant listed=%t", len(platformAdminAllowlist()), isPlatformAdmin(email))
+		// name, and the address is not written. A registrant on the list never reaches
+		// this line: refuseListedAddress answered it first.
+		log.Printf("registration refused: 0 active administrators, %d valid AIM_PLATFORM_ADMINS entries", len(platformAdminAllowlist()))
 		return ErrNoAdministrators
 	}
 	return nil
@@ -795,7 +840,7 @@ func ReportPlatformAdminAllowlist() {
 		}
 	}
 	if len(entries) == 0 {
-		log.Printf("AIM_PLATFORM_ADMINS is set but contains no email address; no account will be approved automatically")
+		log.Printf("AIM_PLATFORM_ADMINS is set but contains no email address; no address is on the platform admin list")
 		return
 	}
 	log.Printf("AIM_PLATFORM_ADMINS: %d address(es) accepted", len(entries))
@@ -807,6 +852,39 @@ func IsPlatformAdmin(email string) bool {
 	return isPlatformAdmin(email)
 }
 
+// PlatformAdminAddresses returns the addresses on AIM_PLATFORM_ADMINS, in
+// lower case and trimmed, as platformAdminAllowlist reads them.
+func PlatformAdminAddresses() []string {
+	return platformAdminAllowlist()
+}
+
+// RefuseAdminRoleForListedAddress answers ErrPlatformAdminAddress when user
+// would be made an admin by a role change while its address is on
+// AIM_PLATFORM_ADMINS and its account was not made by the start seed or by
+// aim-bootstrap (User.OperatorCreated). Any other role, any other address and
+// an account one of those two made answer nil.
+func RefuseAdminRoleForListedAddress(user *domain.User, role domain.UserRole) error {
+	if role != domain.RoleAdmin || user == nil || user.OperatorCreated || !isPlatformAdmin(user.Email) {
+		return nil
+	}
+	return ErrPlatformAdminAddress
+}
+
+// isPlatformAdmin returns true if the email is in the AIM_PLATFORM_ADMINS allowlist.
+// Platform admins are the operators of the deployment, distinct from the admins
+// of an organization. The allowlist is a comma-separated env var, e.g.:
+//
+//	AIM_PLATFORM_ADMINS=ops@example.com,second@example.com
+//
+// Email comparison is case-insensitive and trims whitespace. The list approves
+// no registration and creates no account: an address on it gets its account
+// only from the start seed (ADMIN_EMAIL and ADMIN_PASSWORD) or from
+// aim-bootstrap, and a registration, an approval and a role change to admin
+// refuse it (ErrPlatformAdminAddress). It is read for a signed-in admin whose
+// account one of those two made, by the gate on the routes that read every
+// organization (middleware.PlatformAdminAllowlistMiddleware) and by the
+// registration request routes, where a platform admin reviews the requests
+// that have no organization (MayReviewUnassignedRequests).
 func isPlatformAdmin(email string) bool {
 	target := strings.ToLower(strings.TrimSpace(email))
 	for _, entry := range platformAdminAllowlist() {

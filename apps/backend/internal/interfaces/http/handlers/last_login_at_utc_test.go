@@ -125,7 +125,7 @@ func TestLastLoginAt_AdminUserListAnswersInUTC(t *testing.T) {
 		},
 	}
 	registration := &MockRegistrationServiceImpl{
-		ListPendingRegistrationRequestsFunc: func(ctx context.Context, id uuid.UUID, limit, offset int) ([]*domain.UserRegistrationRequest, int, error) {
+		ListPendingRegistrationRequestsFunc: func(ctx context.Context, id uuid.UUID, platformAdmin bool, limit, offset int) ([]*domain.UserRegistrationRequest, int, error) {
 			return nil, 0, nil
 		},
 	}
@@ -221,10 +221,7 @@ func TestLastLoginAt_ApprovedRegistrationAnswersInUTC(t *testing.T) {
 	requestID := uuid.New()
 	stored := lastLoginStored
 	registration := &MockRegistrationServiceImpl{
-		GetRegistrationRequestFunc: func(ctx context.Context, id uuid.UUID) (*domain.UserRegistrationRequest, error) {
-			return &domain.UserRegistrationRequest{ID: id, Email: "approved@example.com", OrganizationID: &orgID}, nil
-		},
-		ApproveRegistrationRequestFunc: func(ctx context.Context, id, reviewer, org uuid.UUID) (*domain.User, error) {
+		ApproveRegistrationRequestFunc: func(ctx context.Context, id, reviewer, org uuid.UUID, platformAdmin bool) (*domain.User, error) {
 			return &domain.User{
 				ID:             uuid.New(),
 				OrganizationID: org,

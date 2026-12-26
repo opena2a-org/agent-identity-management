@@ -65,8 +65,9 @@ func TestWorkloadEnrollmentTokenMigrationOnlyAddsATable(t *testing.T) {
 	assert.Equal(t, 0, count("workload_enrollment_tokens"))
 }
 
-// A hash is stored once: the second MarkUsed of the same hash is not the
-// first. The cleanup deletes a row only when its expiry is before the cutoff,
+// A token key is stored once: the second MarkUsed of the same key is not the
+// first, whatever text hash comes with it, and neither is a MarkUsed whose
+// text hash a row from before holds. The cleanup deletes a row only when its expiry is before the cutoff,
 // a hash that is not 32 bytes is refused by the table, and deleting the rule
 // deletes its rows.
 func TestWorkloadEnrollmentTokenRepositoryStoresAHashOnce(t *testing.T) {
@@ -93,20 +94,41 @@ func TestWorkloadEnrollmentTokenRepositoryStoresAHashOnce(t *testing.T) {
 			`SELECT count(*) FROM workload_enrollment_tokens WHERE rule_id = $1`, rule.ID).Scan(&n))
 		return n
 	}
-	early := sha256.Sum256([]byte("made-up token " + uuid.NewString()))
-	late := sha256.Sum256([]byte("made-up token " + uuid.NewString()))
+	early := sha256.Sum256([]byte("made-up token key " + uuid.NewString()))
+	late := sha256.Sum256([]byte("made-up token key " + uuid.NewString()))
+	earlyText := sha256.Sum256([]byte("made-up token text " + uuid.NewString()))
+	otherText := sha256.Sum256([]byte("made-up token text " + uuid.NewString()))
+	lateText := sha256.Sum256([]byte("made-up token text " + uuid.NewString()))
 	earlyExpiry, lateExpiry := now.Add(time.Minute), now.Add(time.Hour)
 
-	first, err := tokens.MarkUsed(ctx, early, rule.ID, earlyExpiry, now)
+	first, err := tokens.MarkUsed(ctx, early, earlyText, rule.ID, earlyExpiry, now)
 	require.NoError(t, err)
 	assert.True(t, first)
-	first, err = tokens.MarkUsed(ctx, early, rule.ID, lateExpiry, now.Add(time.Second))
+	first, err = tokens.MarkUsed(ctx, early, earlyText, rule.ID, lateExpiry, now.Add(time.Second))
 	require.NoError(t, err)
-	assert.False(t, first, "the same hash was stored twice")
-	first, err = tokens.MarkUsed(ctx, late, rule.ID, lateExpiry, now)
+	assert.False(t, first, "the same key was stored twice")
+	// The same token in another text: the key is the same, the text hash is
+	// not.
+	first, err = tokens.MarkUsed(ctx, early, otherText, rule.ID, lateExpiry, now.Add(time.Second))
+	require.NoError(t, err)
+	assert.False(t, first, "a second text of the same token was stored")
+	first, err = tokens.MarkUsed(ctx, late, lateText, rule.ID, lateExpiry, now)
 	require.NoError(t, err)
 	assert.True(t, first)
 	assert.Equal(t, 2, rows())
+
+	// A row the released version wrote holds the hash of its token's whole
+	// text. It still marks that token as used.
+	before := sha256.Sum256([]byte("made-up token text from before " + uuid.NewString()))
+	_, err = db.ExecContext(ctx,
+		`INSERT INTO workload_enrollment_tokens (token_hash, rule_id, expires_at, used_at) VALUES ($1, $2, $3, $3)`,
+		before[:], rule.ID, now.Add(-time.Hour))
+	require.NoError(t, err)
+	first, err = tokens.MarkUsed(ctx, sha256.Sum256(before[:]), before, rule.ID, lateExpiry, now)
+	require.NoError(t, err)
+	assert.False(t, first, "a token with a row from before the key was stored again")
+	_, err = db.ExecContext(ctx, `DELETE FROM workload_enrollment_tokens WHERE token_hash = $1`, before[:])
+	require.NoError(t, err)
 
 	var storedExpiry, storedUse time.Time
 	require.NoError(t, db.QueryRowContext(ctx,

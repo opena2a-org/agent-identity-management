@@ -79,6 +79,29 @@ const (
 // without a known source.
 var ErrVerificationEventSourceRequired = errors.New("verification event source is required")
 
+// ErrVerificationEventNotFound is returned by a decision on an id that names no
+// event of the given organization. An event of another organization is the same
+// answer as no event.
+var ErrVerificationEventNotFound = errors.New("verification event not found")
+
+// ErrVerificationEventNotPending is returned by a decision on an event of the
+// given organization that is no longer pending: it was approved, denied,
+// expired or completed before. Nothing is written.
+var ErrVerificationEventNotPending = errors.New("verification event is not pending")
+
+// PendingVerificationWindow is how long a pending verification event can be
+// approved or denied, counted from its creation. Past it the event reads as
+// expired, a decision on it is refused, and the background expiry stores it as
+// expired. The read route, the decision statement and the background expiry all
+// read this one figure.
+const PendingVerificationWindow = time.Hour
+
+// ErrVerificationEventExpired is returned by a decision on an event of the
+// given organization that is still stored as pending but was created longer
+// ago than PendingVerificationWindow. Nothing is written; the agent has to ask
+// again.
+var ErrVerificationEventExpired = errors.New("verification event is past its pending window")
+
 // IsKnown reports whether s is one of the sources a writer may record.
 func (s VerificationEventSource) IsKnown() bool {
 	switch s {
@@ -190,7 +213,19 @@ type VerificationEventRepository interface {
 	SearchAdminVerifications(orgID uuid.UUID, params VerificationQueryParams) ([]*VerificationEvent, int, *VerificationStatusCounts, error)
 	GetStatistics(orgID uuid.UUID, startTime, endTime time.Time) (*VerificationStatistics, error)
 	GetAgentStatistics(agentID uuid.UUID, startTime, endTime time.Time) (*AgentVerificationStatistics, error)
+	// UpdateResult writes a result on the event with this id, whatever its
+	// organization and status, and replaces its metadata. It is the write of the
+	// automatic expiry, which has loaded the event and checked its owner before.
+	// An administrator's decision goes through DecidePending.
 	UpdateResult(id uuid.UUID, result VerificationResult, reason *string, metadata map[string]interface{}) error
+	// DecidePending writes an administrator's decision on the event with this id
+	// only when the event belongs to orgID, is still pending and was created
+	// less than PendingVerificationWindow ago by the database's clock, and
+	// merges metadata into the event's own. No row of orgID with this id is
+	// ErrVerificationEventNotFound; a row that is no longer pending is
+	// ErrVerificationEventNotPending; a pending row past its window is
+	// ErrVerificationEventExpired. None of the three changes anything.
+	DecidePending(id, orgID uuid.UUID, result VerificationResult, reason *string, metadata map[string]interface{}) error
 	UpdateExecutionStatus(id uuid.UUID, executed bool, strictMode bool, executedAt time.Time, executionError *string) error
 	Delete(id uuid.UUID) error
 }

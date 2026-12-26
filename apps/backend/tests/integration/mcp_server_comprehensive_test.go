@@ -753,17 +753,17 @@ func TestMCPServer_CrossOrganizationAccessDenied(t *testing.T) {
 		t.Skip("Skipping integration tests in short mode")
 	}
 
-	// The user in a DIFFERENT organization. The server approves a
-	// registration into an organization of its own only for an address on its
-	// AIM_PLATFORM_ADMINS allowlist; otherwise it holds the registration until
-	// an administrator approves it, and that approval puts the user in the
-	// administrator's organization. TEST_CROSS_ORG_EMAIL names an address on
-	// the allowlist in a domain other than the admin's.
+	// The user in a DIFFERENT organization. No registration puts a user in an
+	// organization of its own: the server holds every registration until an
+	// administrator approves it, and that approval puts the user in the
+	// administrator's organization. TEST_CROSS_ORG_EMAIL and
+	// TEST_CROSS_ORG_PASSWORD name an account that aim-bootstrap created in a
+	// second organization before the run.
 	crossOrgEmail := os.Getenv("TEST_CROSS_ORG_EMAIL")
-	if crossOrgEmail == "" {
-		t.Skip("TEST_CROSS_ORG_EMAIL is unset: set it to an address on the backend's AIM_PLATFORM_ADMINS allowlist, in a domain other than the admin's (tests/README.md)")
+	crossOrgPassword := os.Getenv("TEST_CROSS_ORG_PASSWORD")
+	if crossOrgEmail == "" || crossOrgPassword == "" {
+		t.Skip("TEST_CROSS_ORG_EMAIL or TEST_CROSS_ORG_PASSWORD is unset: set them to an account aim-bootstrap created in an organization other than the admin's (tests/README.md)")
 	}
-	crossOrgPassword := "CrossOrgPass123!"
 
 	tc := NewTestContext(t)
 	require.NoError(t, tc.WaitForBackend())
@@ -783,20 +783,9 @@ func TestMCPServer_CrossOrganizationAccessDenied(t *testing.T) {
 	require.NoError(t, json.Unmarshal(mcpResp, &mcpResult))
 	mcpServerID := mcpResult["id"].(string)
 
-	// The first registration of the address creates its organization and is
-	// answered 201; a later run against the same database is answered 409 and
-	// signs in to the account the first run created.
-	regBody := map[string]interface{}{
-		"email":     crossOrgEmail,
-		"password":  crossOrgPassword,
-		"firstName": "Cross",
-		"lastName":  "OrgUser",
-	}
-	regResp, regRespBody := tc.Request("POST", "/api/v1/public/register", regBody, "")
-	require.Contains(t, []int{201, 409}, regResp.StatusCode, "Registration should succeed or find the existing account: %s", string(regRespBody))
-
-	// Login as the cross-org user. The server creates the account with a
-	// forced password change and still issues an access token at sign-in.
+	// Login as the cross-org user. aim-bootstrap creates the account with a
+	// forced password change and the server still issues an access token at
+	// sign-in.
 	loginBody := map[string]interface{}{
 		"email":    crossOrgEmail,
 		"password": crossOrgPassword,
@@ -818,7 +807,7 @@ func TestMCPServer_CrossOrganizationAccessDenied(t *testing.T) {
 	require.NoError(t, json.Unmarshal(tc.AssertStatusCode("GET", "/api/v1/auth/me", nil, crossOrgToken, 200), &crossOrgMe))
 	require.NotEmpty(t, adminMe.OrganizationID)
 	require.NotEqual(t, adminMe.OrganizationID, crossOrgMe.OrganizationID,
-		"TEST_CROSS_ORG_EMAIL must register into an organization other than the admin's")
+		"TEST_CROSS_ORG_EMAIL must be in an organization other than the admin's")
 
 	// Cross-org user should NOT be able to access admin's MCP server (expect 403 or 404)
 	getPath := fmt.Sprintf("/api/v1/mcp-servers/%s", mcpServerID)

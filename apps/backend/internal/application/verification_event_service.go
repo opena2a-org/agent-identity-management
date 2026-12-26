@@ -284,7 +284,54 @@ func (s *VerificationEventService) GetLast24HoursStatistics(ctx context.Context,
 	return s.eventRepo.GetStatistics(orgID, startTime, endTime)
 }
 
-// UpdateVerificationResult updates the result of a verification event
+// DecisionDisplayStatus is the word the admin list shows for a decided event.
+// CreateVerification stores it in the event's metadata under displayStatus
+// ("pending" on an event that waits for a decision), and the list prefers that
+// value to the status column, so a decision has to write it.
+func DecisionDisplayStatus(result domain.VerificationResult) (string, bool) {
+	switch result {
+	case domain.VerificationResultVerified:
+		return "approved", true
+	case domain.VerificationResultDenied:
+		return "denied", true
+	}
+	return "", false
+}
+
+// DecideVerification writes an administrator's approval or denial on a pending
+// verification event of orgID.
+//
+// The fields given are merged into the event's metadata, and displayStatus is
+// set to the decision with them, so the admin list stops showing the event as
+// pending. The repository refuses on its own: an id that names no event of
+// orgID is domain.ErrVerificationEventNotFound, an event that is no longer
+// pending is domain.ErrVerificationEventNotPending, and a pending event past
+// domain.PendingVerificationWindow is domain.ErrVerificationEventExpired. None
+// of the three changes anything.
+func (s *VerificationEventService) DecideVerification(
+	ctx context.Context,
+	id uuid.UUID,
+	orgID uuid.UUID,
+	result domain.VerificationResult,
+	reason *string,
+	fields map[string]interface{},
+) error {
+	displayStatus, ok := DecisionDisplayStatus(result)
+	if !ok {
+		return fmt.Errorf("decide verification event %s: %q is not an approval or a denial", id, result)
+	}
+	metadata := make(map[string]interface{}, len(fields)+1)
+	for k, v := range fields {
+		metadata[k] = v
+	}
+	metadata["displayStatus"] = displayStatus
+	return s.eventRepo.DecidePending(id, orgID, result, reason, metadata)
+}
+
+// UpdateVerificationResult writes a result on the event with this id, whatever
+// its organization and status, and replaces its metadata. Only the automatic
+// expiry calls it, on an event it has loaded and whose owner it has checked.
+// An administrator's decision goes through DecideVerification.
 func (s *VerificationEventService) UpdateVerificationResult(
 	ctx context.Context,
 	id uuid.UUID,

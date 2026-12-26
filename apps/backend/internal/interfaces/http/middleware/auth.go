@@ -150,21 +150,38 @@ func AuthMiddleware(jwtService *auth.JWTService) fiber.Handler {
 			})
 		}
 
+		// SECURITY: an access token minted from an SDK credential reaches the
+		// routes the SDKs call and no other (sdkTokenRoutes), whatever role
+		// its user holds. The refusal is made before the user record is read.
+		if refused, err := refuseSDKTokenOffItsRoutes(c, jwtService, claims, userID, organizationID); refused {
+			return err
+		}
+
 		// SECURITY: the user record decides whether the session may still act
 		// (see sessionStateRefusal): a deactivated account's sessions are
 		// refused, a password change ends every session signed in before it,
 		// and while an account must change its password its session is
 		// admitted only to GET /api/v1/auth/me and
 		// POST /api/v1/auth/change-password.
-		if refused, err := sessionStateRefusal(c, jwtService, claims, userID); refused {
+		state, refused, err := sessionStateRefusal(c, jwtService, claims, userID)
+		if refused {
 			return err
 		}
 
-		// Set user context for downstream handlers
+		// Set user context for downstream handlers. The role is the one the
+		// user record holds now (see requestRole), not the token's claim: a
+		// token issued before a role change acts under the new role.
 		c.Locals("user_id", userID)
 		c.Locals("organization_id", organizationID)
 		c.Locals("email", claims.Email)
-		c.Locals("role", claims.Role)
+		c.Locals("role", requestRole(claims, state))
+		// The record's mark of an account the start seed or aim-bootstrap
+		// made, which the platform admin test requires. It is never read
+		// from the token.
+		c.Locals(OperatorCreatedLocal, operatorCreatedState(state))
+		// AdminMiddleware and PlatformAdminAllowlistMiddleware refuse a token
+		// minted from an SDK credential by this mark.
+		c.Locals(sdkTokenLocal, claims.FromSDKCredential())
 		// The acting token's session (family), id and sign-in time: a
 		// credential-minting route refuses a revoked session before it mints,
 		// and a session that records no sign-in (an access token minted from
@@ -246,20 +263,34 @@ func OptionalAuthMiddleware(jwtService *auth.JWTService) fiber.Handler {
 			return c.Next()
 		}
 
-		// Parse UUIDs
-		userID, err := uuid.Parse(claims.UserID)
-		if err == nil {
-			// SECURITY: a session the user record refuses (of a deactivated
-			// account, signed in before the account's last password change,
-			// or of an account that must change its password) must not
-			// authenticate, even optionally (see AuthMiddleware). Continue
-			// unauthenticated, also when the record cannot be read.
-			if state, attached, readErr := jwtService.SessionState(c.Context(), userID); attached &&
-				(readErr != nil || state.Deactivated || auth.SignedInBeforePasswordChange(claims, state.PasswordChangedAt) || state.ForcePasswordChange) {
-				return c.Next()
-			}
-			c.Locals("user_id", userID)
+		// SECURITY: an access token minted from an SDK credential
+		// authenticates only on the routes the SDKs call (see
+		// AuthMiddleware). Continue unauthenticated.
+		if claims.FromSDKCredential() && !sdkTokenRouteAllowed(c) {
+			return c.Next()
 		}
+
+		// Parse UUIDs. A token without a user ID authenticates nobody: no
+		// record stands behind it to read a role from.
+		userID, err := uuid.Parse(claims.UserID)
+		if err != nil {
+			return c.Next()
+		}
+
+		// SECURITY: a session the user record refuses (of a deactivated
+		// account, signed in before the account's last password change,
+		// or of an account that must change its password) must not
+		// authenticate, even optionally (see AuthMiddleware). Continue
+		// unauthenticated, also when the record cannot be read.
+		state, attached, readErr := jwtService.SessionState(c.Context(), userID)
+		if attached &&
+			(readErr != nil || state == nil || state.Deactivated || auth.SignedInBeforePasswordChange(claims, state.PasswordChangedAt) || state.ForcePasswordChange) {
+			return c.Next()
+		}
+		if !attached {
+			state = nil
+		}
+		c.Locals("user_id", userID)
 
 		organizationID, err := uuid.Parse(claims.OrganizationID)
 		if err == nil {
@@ -267,7 +298,11 @@ func OptionalAuthMiddleware(jwtService *auth.JWTService) fiber.Handler {
 		}
 
 		c.Locals("email", claims.Email)
-		c.Locals("role", claims.Role)
+		// The role is the one the user record holds now (see requestRole),
+		// as in AuthMiddleware.
+		c.Locals("role", requestRole(claims, state))
+		c.Locals(OperatorCreatedLocal, operatorCreatedState(state))
+		c.Locals(sdkTokenLocal, claims.FromSDKCredential())
 
 		return c.Next()
 	}

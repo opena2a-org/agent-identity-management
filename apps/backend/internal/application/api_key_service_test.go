@@ -59,9 +59,10 @@ func (m *MockAgentRepoForAPIKey) Update(agent *domain.Agent) error {
 	return args.Error(0)
 }
 
-func (m *MockAgentRepoForAPIKey) Delete(id uuid.UUID) error {
+func (m *MockAgentRepoForAPIKey) Delete(id uuid.UUID) (domain.AgentStatus, error) {
 	args := m.Called(id)
-	return args.Error(0)
+	status, _ := args.Get(0).(domain.AgentStatus)
+	return status, args.Error(1)
 }
 
 func (m *MockAgentRepoForAPIKey) Count(orgID uuid.UUID) (int, error) {

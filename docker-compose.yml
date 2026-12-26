@@ -249,7 +249,11 @@ services:
       # Admin user configuration (optional). ADMIN_PASSWORD seeds the first administrator
       # (ADMIN_EMAIL) only while no administrator exists; it never changes an existing password.
       - ADMIN_EMAIL=${ADMIN_EMAIL:-admin@opena2a.org}
-      # Comma-separated emails approved automatically at sign-up; they become the first administrators.
+      # Comma-separated emails of the organization admins who may read the figures that cover every
+      # organization, and who decide the sign-up requests that have no organization once more than
+      # one organization holds a user. It approves no sign-up and creates no account: an address
+      # listed here gets its account only from ADMIN_EMAIL and ADMIN_PASSWORD at start or from
+      # aim-bootstrap, and an account made any other way is no platform admin.
       - AIM_PLATFORM_ADMINS=${AIM_PLATFORM_ADMINS:-}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
       # DEFAULT_ADMIN_PASSWORD is not set here: only the one-shot bootstrap

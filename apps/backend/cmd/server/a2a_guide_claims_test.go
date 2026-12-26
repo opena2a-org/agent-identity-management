@@ -46,9 +46,13 @@ var (
 	tsMinTrustDefault    = regexp.MustCompile(`const minTrust = options\?\.minDelegatedTrust \?\? (\d+(?:\.\d+)?);`)
 	// tsChainTrustRead matches a read of either attenuation field from anything
 	// but the verifier's options: a delegation's own fields are unsigned.
-	tsChainTrustRead     = regexp.MustCompile(`[^?]\.(?:trustAttenuation|minDelegatedTrust)\b`)
-	sqlAttenuationColumn = regexp.MustCompile(`trust_attenuation_factor DOUBLE PRECISION NOT NULL DEFAULT (\d+(?:\.\d+)?);`)
-	sqlMinTrustColumn    = regexp.MustCompile(`min_delegated_trust_score DOUBLE PRECISION NOT NULL DEFAULT (\d+(?:\.\d+)?);`)
+	tsChainTrustRead = regexp.MustCompile(`[^?]\.(?:trustAttenuation|minDelegatedTrust)\b`)
+	// tsDelegationTrustRead matches a read of either field through an optional
+	// chain on anything but the verifier's options, which is how the SDK reads
+	// a delegation it has not yet shown to be an object.
+	tsDelegationTrustRead = regexp.MustCompile(`\b([A-Za-z_$][\w$]*)\?\.(?:trustAttenuation|minDelegatedTrust)\b`)
+	sqlAttenuationColumn  = regexp.MustCompile(`trust_attenuation_factor DOUBLE PRECISION NOT NULL DEFAULT (\d+(?:\.\d+)?);`)
+	sqlMinTrustColumn     = regexp.MustCompile(`min_delegated_trust_score DOUBLE PRECISION NOT NULL DEFAULT (\d+(?:\.\d+)?);`)
 )
 
 // guideSubsection returns the text from the third-level heading `heading` to
@@ -275,6 +279,18 @@ func TestA2AGuideAttestationIsAnExplicitCall(t *testing.T) {
 	assert.Equal(t, 2, calls, "the section's Python examples call attest_mcp() and use_mcp_tool()")
 }
 
+// tsDelegationTrustReads returns the optional-chain reads of either trust
+// field in src whose receiver is not the verifier's options.
+func tsDelegationTrustReads(src string) []string {
+	var reads []string
+	for _, m := range tsDelegationTrustRead.FindAllStringSubmatch(src, -1) {
+		if m[1] != "options" {
+			reads = append(reads, m[0])
+		}
+	}
+	return reads
+}
+
 // TestA2AGuideDelegationAttenuationNamesWhereItApplies pins what
 // docs/guides/A2A.md says about delegation trust attenuation to the code that
 // applies it. The server applies each stored delegation's
@@ -386,6 +402,8 @@ func TestA2AGuideDelegationAttenuationNamesWhereItApplies(t *testing.T) {
 	verifyEnd := strings.Index(verify, "\nexport ")
 	require.NotEqual(t, -1, verifyEnd, "verifyDelegationChain is followed by another export")
 	verify = verify[:verifyEnd]
+	assert.Empty(t, tsDelegationTrustReads(verify),
+		"verifyDelegationChain reads neither field through an optional chain on a delegation")
 	assert.Empty(t, tsChainTrustRead.FindAllString(verify, -1),
 		"verifyDelegationChain takes the factor and the floor from its options, never from a delegation's unsigned fields")
 	srcContains(t, section, "`verifyDelegationChain()` does not read them", "the guide says the delegation's own fields are not read")
@@ -397,10 +415,10 @@ func TestA2AGuideDelegationAttenuationNamesWhereItApplies(t *testing.T) {
 	carriedEnd := strings.Index(carried, "\n}\n")
 	require.NotEqual(t, -1, carriedEnd, "carriedTrustFieldsWithoutOption ends")
 	carried = carried[:carriedEnd]
-	assert.Len(t, tsChainTrustRead.FindAllString(carried, -1), 2,
+	assert.Len(t, tsDelegationTrustReads(carried), 2,
 		"carriedTrustFieldsWithoutOption reads each delegation field once, to test whether it is set")
-	srcContains(t, carried, "chain.some((d) => isSet(d.trustAttenuation))", "the factor on a delegation is only tested for presence")
-	srcContains(t, carried, "chain.some((d) => isSet(d.minDelegatedTrust))", "the floor on a delegation is only tested for presence")
+	srcContains(t, carried, "chain.some((d) => isSet(d?.trustAttenuation))", "the factor on a delegation is only tested for presence")
+	srcContains(t, carried, "chain.some((d) => isSet(d?.minDelegatedTrust))", "the floor on a delegation is only tested for presence")
 	srcContains(t, ts, "pass ${fields} in the options to verify this chain", "a chain carrying a field whose option is unset is refused")
 	srcContains(t, section, "A chain in which any delegation carries `trustAttenuation` fails unless the verifier passes `trustAttenuation` in the options",
 		"the guide says a chain carrying a field whose option is unset fails")
@@ -417,8 +435,17 @@ func TestA2AGuideDelegationAttenuationNamesWhereItApplies(t *testing.T) {
 	srcContains(t, section, "`minDelegatedTrust` (default "+floor+")", "the guide gives minDelegatedTrust's default")
 	srcContains(t, section, "`rootTrustScore` (default "+rootTrust+")", "the guide gives rootTrustScore's default")
 
-	srcContains(t, ts, "const EXCLUDED_FROM_SIGNING = new Set(['signature', 'publicKey', 'trustAttenuation', 'minDelegatedTrust']);",
+	// The signed payload is built from SIGNED_FIELDS alone; the attenuation
+	// fields are among the keys a delegation may carry outside it.
+	srcContains(t, ts, "const UNSIGNED_FIELDS: ReadonlySet<string> = new Set(['signature', 'publicKey', 'trustAttenuation', 'minDelegatedTrust']);",
 		"the attenuation fields are left out of the signed payload")
+	signedStart := strings.Index(ts, "const SIGNED_FIELDS = [")
+	require.NotEqual(t, -1, signedStart, "the SDK lists the signed fields")
+	signedFields := ts[signedStart:]
+	signedEnd := strings.Index(signedFields, "] as const")
+	require.NotEqual(t, -1, signedEnd, "the signed field list ends")
+	srcNotContains(t, signedFields[:signedEnd], "trustAttenuation", "trustAttenuation is not a signed field")
+	srcNotContains(t, signedFields[:signedEnd], "minDelegatedTrust", "minDelegatedTrust is not a signed field")
 	srcContains(t, section, "the SDK leaves both out of the signed payload", "the guide says the fields are unsigned")
 
 	createStart := strings.Index(ts, "export async function createDelegation(")

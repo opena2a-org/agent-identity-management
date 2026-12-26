@@ -46,13 +46,13 @@ const ISSUER_DID = 'did:opena2a:issuer-1';
   });
   client.setLocalCredential(atx);
 
-  const allowed = await client.verifyActionLocally({ action: 'file:read' });
+  const allowed = await client.verifyActionLocally({ action: 'file:read' }, undefined, { expectedAgentId: 'agent-cjs' });
   assert.strictEqual(allowed.actionAllowed, true, 'expected file:read allowed');
   assert.strictEqual(allowed.verified, true, 'expected verified');
 
   let denied = false;
   try {
-    await client.verifyActionLocally({ action: 'file:delete' });
+    await client.verifyActionLocally({ action: 'file:delete' }, undefined, { expectedAgentId: 'agent-cjs' });
   } catch (e) {
     denied = e instanceof ActionDeniedError;
   }

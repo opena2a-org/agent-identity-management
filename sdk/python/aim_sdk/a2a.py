@@ -1236,6 +1236,9 @@ class A2AClient:
         card in place of the previous one. The route does not edit a card
         field by field.
 
+        An agent credential may replace only its own card. A user session
+        needs the member role or above; a viewer is answered 403.
+
         Args:
             name: Deprecated. The route does not read it; put it in card_data.
             description: Deprecated, as name.

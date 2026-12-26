@@ -116,7 +116,7 @@ Authorization: Bearer <access_token>
 }
 ```
 
-**Response:** `revoked` reports what the server revoked. For the bearer and a sign-in's refresh token, a value is `true` only when that token was presented, validated, and its id was denylisted; it is `false` when the token was absent or invalid, or when revocation is not configured on the server (no Redis). A downloaded SDK's refresh token ends its whole token family by its `sdk_tokens` rows, whichever of the family's tokens is presented: for it, `refreshToken` is `true` when the presented row is retired and the family's still-active rows are revoked, and, where revocation is configured, its denylist writes succeeded too. Without Redis the rows alone decide it.
+**Response:** `revoked` reports what the server revoked. For the bearer and a sign-in's refresh token, a value is `true` only when that token was presented, validated, and its id was denylisted; it is `false` when the token was absent or invalid, or when revocation is not configured on the server (no Redis). A downloaded SDK's refresh token ends its whole token family by its `sdk_tokens` rows, whichever of the family's tokens is presented: for it, `refreshToken` is `true` when the presented row is retired and the family's still-active rows are revoked, and, where revocation is configured, its denylist writes succeeded too. Without Redis the rows alone decide it. A token the server reports revoked is refused at once by the server that answered and, where more than one server runs, within 30 seconds by every other.
 ```json
 {
   "message": "Logged out successfully",
@@ -291,6 +291,9 @@ Content-Type: application/json
   "createdAt": "2025-01-01T00:00:00Z"
 }
 ```
+
+For a live sign-in session the response also carries `apiKey`, the agent's default API key, shown once and valid for
+90 days. A registration made with an API key, or with an access token from an SDK credential, returns no `apiKey`.
 
 **Example:**
 ```bash
@@ -598,10 +601,25 @@ PUT /api/v1/admin/users/:id/role
 ```json
 {
   "id": "123e4567-e89b-12d3-a456-426614174000",
-  "role": "manager",
-  "updatedAt": "2025-01-05T00:00:00Z"
+  "email": "user@example.com",
+  "role": "manager"
 }
 ```
+
+The new role holds from the user's next request. Every request reads the role and the status from the user record,
+so an access token issued before the change acts under the new role, not the one it was issued with.
+
+**Refusals:**
+- `403` - The `:id` is the caller's own account. An admin does not change their own role; another admin does.
+- `409` - The user is the organization's only active admin and the new role is not `admin`.
+
+`POST /api/v1/admin/users/:id/deactivate` and `POST /api/v1/admin/users/:id/activate` refuse the caller's own account
+too (`400` and `403`), and a deactivation that would leave the organization with no active admin answers `409`. A
+deactivation ends the account's sessions at once and clears a password reset link the account has outstanding. It also
+ends the account's SDK tokens for good (they are marked revoked with the reason `account_deactivated`, and an activation
+does not bring them back). An API key acts only while the user who created it is active and a `member` or above: the
+keys of a deactivated user, and of a user made a `viewer`, are answered `401` until the user is activated or made a
+`member` again. The keys are not disabled by that; `PATCH /api/v1/api-keys/:id/disable` disables one.
 
 ---
 

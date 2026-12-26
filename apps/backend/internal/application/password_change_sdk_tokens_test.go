@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -116,12 +117,17 @@ type resetWrites struct {
 	failReset bool
 }
 
-func (r *resetWrites) Update(u *domain.User) error {
-	if r.failReset && u.PasswordResetToken == nil {
+func (r *resetWrites) SetPasswordResetToken(id uuid.UUID, tokenDigest string, expiresAt time.Time) error {
+	r.writes++
+	return r.storageUserRepo.SetPasswordResetToken(id, tokenDigest, expiresAt)
+}
+
+func (r *resetWrites) UpdatePassword(id uuid.UUID, passwordHash string, changedAt time.Time) error {
+	if r.failReset {
 		return errors.New("connection refused")
 	}
 	r.writes++
-	return r.storageUserRepo.Update(u)
+	return r.storageUserRepo.UpdatePassword(id, passwordHash, changedAt)
 }
 
 // resetWithRows is storageResetService over resetWrites, with rows attached

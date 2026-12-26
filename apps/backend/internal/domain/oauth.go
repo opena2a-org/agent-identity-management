@@ -164,3 +164,12 @@ func (r *UserRegistrationRequest) IsApproved() bool {
 func (r *UserRegistrationRequest) IsRejected() bool {
 	return r.Status == RegistrationStatusRejected
 }
+
+// RegistrationReviewScope names the registration requests one reviewer may
+// list and decide: the rows of OrganizationID, and the rows with no
+// organization only when IncludeUnassigned is set. The repository puts both
+// conditions in the query, so a row outside the scope is never read.
+type RegistrationReviewScope struct {
+	OrganizationID    uuid.UUID
+	IncludeUnassigned bool
+}

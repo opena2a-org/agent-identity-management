@@ -14,14 +14,15 @@ import (
 // the credential_mint_refused row and its SECURITY line.
 const (
 	mintRefusedSessionRevoked = middleware.CredentialRefusedSessionRevoked
-	mintRefusedNoSignIn       = "noSignIn"
+	mintRefusedNoSignIn       = middleware.CredentialRefusedNoSignIn
 )
 
 // refuseUnlessLiveSignIn guards a route that starts a new credential family
 // or sign-in (an SDK download, a device sign-in approval, an SDK credential
-// recovery) or creates a credential that outlives the acting session (an API
-// key's creation): the acting access token must belong to a session that
-// records a sign-in, and then refuseIfFamilyRevoked applies.
+// recovery), creates a credential that outlives the acting session (an API
+// key's creation, a bootstrap token's mint) or chooses the provider the
+// organization's users sign in through: the acting access token must belong to
+// a session that records a sign-in, and then refuseIfFamilyRevoked applies.
 //
 // An access token minted from an SDK-download token carries the download's
 // family (set by the auth middleware as sid) and no auth_time: nobody signed
@@ -33,6 +34,10 @@ const (
 // whose cause is noSignIn. A token with no family (minted before families
 // existed) is not checked. Reports false when the route must stop; it has
 // then written the answer.
+//
+// The auth middleware refuses an access token marked as minted from an SDK
+// credential before these routes run, with the same answer and the same record.
+// This check reads the missing sign-in time itself, not the mark.
 func refuseUnlessLiveSignIn(c fiber.Ctx, jwtService *auth.JWTService, audit AuditServicer, route string) bool {
 	family, _ := c.Locals("sid").(string)
 	if family == "" {
@@ -45,12 +50,31 @@ func refuseUnlessLiveSignIn(c fiber.Ctx, jwtService *auth.JWTService, audit Audi
 	return refuseIfFamilyRevoked(c, jwtService, audit, route)
 }
 
+// recordsLiveSignIn reports whether the acting access token records a sign-in
+// whose session is not revoked: refuseUnlessLiveSignIn's test, for a route that
+// answers either way and adds a credential to its answer only for a live
+// sign-in. It writes no answer and records nothing. A caller with no sign-in
+// time has none, a token with no family and an API key among them.
+func recordsLiveSignIn(c fiber.Ctx, jwtService *auth.JWTService) bool {
+	family, _ := c.Locals("sid").(string)
+	signedIn, _ := c.Locals("auth_time").(time.Time)
+	if family == "" || signedIn.IsZero() {
+		return false
+	}
+	if jwtService == nil {
+		return true
+	}
+	revoked, _ := jwtService.CheckFamilyRevoked(c.Context(), family)
+	return !revoked
+}
+
 // refuseIfFamilyRevoked guards a route that hands out a credential, sets one
 // the caller then holds, or chooses where webhook or alert deliveries go: an
 // SDK download, a device sign-in approval, an SDK credential recovery, an API
-// key's creation, an agent's key read, rotated or replaced, a secret's
-// rotation, a webhook's creation, update or secret rotation, an alert
-// channel's creation or update (middleware.CredentialRoutes). After a session
+// key's creation, a bootstrap token's mint, an agent's key read, rotated or
+// replaced, a secret's rotation, a webhook's creation, update or secret
+// rotation, an alert channel's creation or update, a change of the
+// organization's sign-in provider (middleware.CredentialRoutes). After a session
 // is revoked (a reused refresh token, logout, or a dashboard revoke of an SDK
 // token) the auth middleware refuses its access tokens before such a route
 // runs, and records that refusal as this check records its own: at once on
@@ -85,7 +109,7 @@ func refuseIfFamilyRevoked(c fiber.Ctx, jwtService *auth.JWTService, audit Audit
 
 func refuseMint(c fiber.Ctx) bool {
 	_ = c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
-		"error": "Token has been revoked or is invalid",
+		"error": middleware.CredentialRefusalMessage,
 	})
 	return false
 }

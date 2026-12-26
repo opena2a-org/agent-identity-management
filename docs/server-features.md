@@ -4,7 +4,7 @@ What the AIM server adds over the SDKs' local checks: the authorization engine, 
 
 ## 5-step Fine-Grained Authorization
 
-`POST /api/v1/agents/:id/authorize` and the SDK verification route `POST /api/v1/sdk-api/verifications` run an agent's request for a capability through the checks below, in order, and stop at the first one that denies. When the agent has no FGA policy for that capability, the request is decided under a default policy: no attribute, action or object restriction, no context rules, no chain rules, and the risk level detected from the capability (or the `riskLevel` an SDK verification names), so steps 2, 3 and 4 run and allow, and step 5 runs for HIGH and MEDIUM risk. The `fga.authorize` span says which applied in `fga.policy`: `stored` or `default`.
+`POST /api/v1/agents/:id/authorize` and the SDK verification route `POST /api/v1/sdk-api/verifications` run an agent's request for a capability through the checks below, in order, and stop at the first one that denies. When the agent has no FGA policy for that capability, the request is decided under a default policy: no attribute, action or object restriction, no context rules, no chain rules, and the higher of the risk level detected from the capability and the risk level an SDK verification names (`riskLevel` in the body, `risk_level` in a signed statement), so steps 2, 3 and 4 run and allow, and step 5 runs for HIGH and MEDIUM risk. A named level can raise the detected one and cannot lower it; one that is empty or not `low`, `medium`, `high` or `critical` is ignored. The `fga.authorize` span says which applied in `fga.policy`: `stored` or `default`.
 
 | Step | Check | Latency budget |
 |---|---|---|
@@ -15,6 +15,8 @@ What the AIM server adds over the SDKs' local checks: the authorization engine, 
 | 5 | Intent (NanoMind) | not on the decision path |
 
 Step 5 runs only when the policy's risk level is HIGH or MEDIUM; it is skipped for LOW. It hands the request to a NanoMind daemon (`FGA_DAEMON_URL`, default `http://127.0.0.1:47200`) without holding the decision, records the daemon's classification, and never denies. Neither compose file in this repository starts that daemon.
+
+On `POST /api/v1/agents/:id/authorize`, step 1 is the agent's status and then its grants. A verified agent is answered from the capabilities granted to it. A `pending` agent is answered from them only when its organization is in monitoring mode; in strict mode it is denied with `Agent not verified - all actions denied`. A suspended or revoked agent, or one whose stored status is not a known value, is denied in both modes. Each of these is a denial by step 1 (`deniedBy: capability_check`) with HTTP 200, and writes no violation record and raises no alert. When the agent's status or its organization's enforcement mode cannot be read, the route answers HTTP 500.
 
 The SDKs do not call `POST /api/v1/agents/:id/authorize`. `@perform_action` (Python) and `performAction()` (Java) post each call to `/api/v1/sdk-api/verifications`, where step 1 is the server's capability check: the capabilities granted to the agent, the minimum trust score of each capability's definition, the organization's enforcement mode and its security policies. Steps 2 to 5 then run on the agent's FGA policy for the capability, or on the default policy. A call's `context` may name what it touches under the members the authorize route takes in its body: `attributes` (a list of field names), `action` and `dataClass`; the attribute check reads them, and the tool call and attestation records keep them. A denial by the attribute, context or chain check is enforced as the organization's mode enforces every other denial on that route: in strict mode the call is denied with the check's reason, and in monitoring mode it runs, with the denial recorded in the audit entry and the verification event under `fgaDeniedBy` and `fgaDeniedReason`. Both records carry the decision's `fgaOutcome` and `fgaStepsTriggered`. The route records an `fga.authorize` span for each decision with one child span per step that ran.
 
@@ -30,7 +32,7 @@ On a strict-mode organization, a score below the threshold of an enabled `trust_
 
 ## MCP attestation
 
-Multi-agent consensus. 3+ attesters across 2+ owners, each connecting and reporting the same tool set, equals verified. A server verified this way returns to pending when its attesters stop agreeing.
+Multi-agent consensus. 3+ attesters across 2+ owners, each connecting and reporting the same tool set, equals verified. A server verified this way returns to pending when its attesters stop agreeing. Changing a server's URL, public key or verification URL returns it to pending and ends the validity of its attestations, however it was verified. Only attesters in good standing count: the attestations of a suspended agent are not counted while it is suspended, and revoking an agent ends the validity of its attestations.
 
 ## Privileged Access Management
 
@@ -55,7 +57,7 @@ Splunk HEC. Set `SIEM_SPLUNK_HEC_URL` and `SIEM_SPLUNK_HEC_TOKEN` and every audi
 
 ## Issuer discovery document and revocation list
 
-The server publishes where its Agent Trust Credential (ATC) issuer key and revocation list are, and a signed revocation list of the agents it has revoked. Both are served at the root, not under `/api/v1`, and need no authentication. Both carry the general rate limit by address. Nothing turns them on: every server serves them.
+The server publishes where its Agent Trust Credential (ATC) issuer key and revocation list are, and a signed revocation list of the agents it has revoked or deleted. Both are served at the root, not under `/api/v1`, and need no authentication. Both carry the general rate limit by address. Nothing turns them on: every server serves them.
 
 `GET /.well-known/atp` serves the discovery document. It is not signed and carries no private key material (`Cache-Control: public, max-age=300`).
 
@@ -63,15 +65,17 @@ The server publishes where its Agent Trust Credential (ATC) issuer key and revoc
 - `publicKeys` lists one key, the issuer's active `atc-issuer` key, which signs the list: its `keyId` (the hex SHA-256 of the public key, the `kid` of the key set), `algorithm` (`Ed25519`), `publicKeyHex` and `status` (`active`). It lists no retired key and no key of another purpose, because a reader accepts a list signed by any key the document lists. Retired keys stay in `/.well-known/jwks.json`.
 - `revocationScope` says what the list covers: `credential` (`atc`), `maxCredentialLifeSeconds` (`3600`, the longest life of an ATC), `entryLifeSeconds` (`3630`, how long an entry stays on the list) and `statement`: "This list covers only the Agent Trust Credentials (ATCs) of this issuer, which live at most one hour. It must not be used to judge an agent or any other credential."
 
-`GET /.well-known/atp/revocations` serves the revocation list. The server builds and signs one at startup, when the revoked agents in the database change (it reads them every 5 seconds), and when the list it holds is 5 minutes old. A request builds and signs nothing: it is answered from the list held, with `Cache-Control: no-cache` and an `ETag`, and `304` when `If-None-Match` is that `ETag`. Before the first list is built it is answered `503` with `{"error": "The signed revocation list is not built yet"}`.
+`GET /.well-known/atp/revocations` serves the revocation list. The server builds and signs one at startup, when the revoked and deleted agents in the database change (it reads them every 5 seconds), and when the list it holds is 5 minutes old. A request builds and signs nothing: it is answered from the list held, with `Cache-Control: no-cache` and an `ETag`, and `304` when `If-None-Match` is that `ETag`. Before the first list is built it is answered `503` with `{"error": "The signed revocation list is not built yet"}`.
 
 | Member | Value |
 |---|---|
-| `revocations` | One entry per revoked agent: `agentDid` (`did:aip:aim_<agent id>`), `reason` (always `revoked`) and `revokedAt`. |
+| `revocations` | One entry per revoked or deleted agent: `agentDid` (`did:aip:aim_<agent id>`), `reason` (always `revoked`) and `revokedAt`. A deleted agent's entry counts from the delete, or from the revocation when the agent was revoked before it was deleted. |
 | `entryCount` | The number of entries. |
 | `thisUpdate`, `nextUpdate` | When the list starts and ends. It ends 15 minutes after it starts. |
 | `crlNumber` | A number kept in the database that rises with every new list, across restarts and across servers on one database. |
 | `signatures` | One signature by the active `atc-issuer` key: its `keyId`, `algorithm` `Ed25519`, and `value`, the base64 Ed25519 signature over the list without `signatures`, in its canonical form (RFC 8785). |
+
+A suspended agent has no entry: a suspension can be undone and is not a revocation. The server issues no new credential for a suspended agent, or for one whose stored status is not `pending` or `verified`: `POST /api/v1/agents/:id/atc` answers `409` with `reasonCode` `agentStatusDenied`, as it answers `409` with `agentRevoked` for a revoked agent (see the [API reference](API.md#post-apiv1agentsidatc)). A credential issued before the suspension lives at most one hour.
 
 Entries are dated by the database's clock. The time of a revocation is written once, in `agents.revoked_at`, and the database decides by that clock which entries are still on the list. An entry stays for 1 hour and 30 seconds after the revocation, then leaves the list. `revokedAt` is the stored time rounded up to the whole minute. The server's clock sets only `thisUpdate` and `nextUpdate` and when the list is 5 minutes old.
 

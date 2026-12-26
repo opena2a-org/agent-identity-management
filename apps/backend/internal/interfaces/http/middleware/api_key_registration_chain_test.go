@@ -40,8 +40,9 @@ func apiKeyHashForTest(key string) string {
 	return base64.StdEncoding.EncodeToString(h[:])
 }
 
-// A valid X-API-Key on an active key for a verified agent is admitted at
-// POST /api/v1/agents with auth_method=api_key and the key's organization.
+// A valid X-API-Key on an active key for a verified agent, created by an active
+// member, is admitted at POST /api/v1/agents with auth_method=api_key and the
+// key's organization.
 func TestXAPIKeyHeaderIsAdmittedAtPostAgents(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
@@ -51,8 +52,9 @@ func TestXAPIKeyHeaderIsAdmittedAtPostAgents(t *testing.T) {
 	orgID, agentID, userID, keyID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	mock.ExpectQuery("SELECT ak.id, ak.organization_id, ak.agent_id").
 		WithArgs(apiKeyHashForTest(key)).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "organization_id", "agent_id", "user_id", "name", "is_active", "expires_at", "status"}).
-			AddRow(keyID, orgID, agentID, userID, "k", true, nil, "verified"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "organization_id", "agent_id", "user_id", "name", "is_active", "expires_at", "status",
+			"user_status", "user_role", "user_deleted_at"}).
+			AddRow(keyID, orgID, agentID, userID, "k", true, nil, "verified", "active", "member", nil))
 	mock.ExpectExec("UPDATE api_keys SET last_used_at").WithArgs(keyID).WillReturnResult(sqlmock.NewResult(0, 1))
 
 	app := apiKeyRegistrationApp(t, db)

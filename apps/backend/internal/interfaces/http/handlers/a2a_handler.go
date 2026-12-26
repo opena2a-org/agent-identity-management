@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -24,12 +26,14 @@ type A2AHandler struct {
 	// LoadOwned loaders (RevokeConsent + UpdateTaskState — A3d-vii.b).
 	// Defaults to a2aService in NewA2AHandler; tests can swap a mock.
 	a2aReader A2AReader
-	// a2aWriter is the narrow write-side interface behind the five request-
-	// body handlers that resolve the ACTING agent out of the body
-	// (RegisterSkill, AttestSkill, CheckSecurity, SignRequestAlt,
-	// RegisterAgentCardAlt). Defaults to a2aService in NewA2AHandler; tests
-	// swap a double so the same-organization path can be shown to reach the
-	// service and the cross-organization path shown never to.
+	// a2aWriter is the narrow write-side interface behind the handlers that
+	// resolve the ACTING agent out of the body (RegisterSkill, AttestSkill,
+	// CheckSecurity, SignRequestAlt, LogTask, RecordConsent,
+	// RegisterAgentCardAlt) or out of the row the request names
+	// (UpdateTaskState, RevokeConsent), and behind SignRequest. Defaults to
+	// a2aService in NewA2AHandler; tests swap a double so an agent acting as
+	// itself can be shown to reach the service and an agent naming another
+	// agent, or a caller naming another organization's, shown never to.
 	a2aWriter A2ABodyWriter
 	// agentService is typed as the interface (AgentServicer) rather than the
 	// concrete *application.AgentService so tests can swap a mock. The
@@ -83,11 +87,10 @@ func (h *A2AHandler) loadOwnedAgent(c fiber.Ctx, agentID, orgID uuid.UUID) *doma
 // RegisterAgentCard registers an A2A agent card for an agent
 // POST /api/v1/a2a/agents/:id/card
 func (h *A2AHandler) RegisterAgentCard(c fiber.Ctx) error {
-	orgID, err := RequireOrganizationID(c)
+	orgID, userID, err := RequireOrgAndUserID(c)
 	if err != nil {
 		return err
 	}
-	userID := c.Locals("user_id").(uuid.UUID)
 
 	agentID, err := uuid.Parse(c.Params("id"))
 	if err != nil {
@@ -121,7 +124,7 @@ func (h *A2AHandler) RegisterAgentCard(c fiber.Ctx) error {
 		CardData: req.CardData,
 	})
 	if err != nil {
-		return respondAgentCardError(c, agentID, err)
+		return respondAgentCardError(c, orgID, agentID, err)
 	}
 
 	// Log audit
@@ -177,11 +180,10 @@ func (h *A2AHandler) GetAgentCard(c fiber.Ctx) error {
 // RefreshCardAttestation refreshes the attestation for an agent's card
 // POST /api/v1/a2a/agents/:id/card/refresh
 func (h *A2AHandler) RefreshCardAttestation(c fiber.Ctx) error {
-	orgID, err := RequireOrganizationID(c)
+	orgID, userID, err := RequireOrgAndUserID(c)
 	if err != nil {
 		return err
 	}
-	userID := c.Locals("user_id").(uuid.UUID)
 
 	agentID, err := uuid.Parse(c.Params("id"))
 	if err != nil {
@@ -199,6 +201,11 @@ func (h *A2AHandler) RefreshCardAttestation(c fiber.Ctx) error {
 
 	card, err := h.a2aService.RefreshAttestation(c.Context(), agentID)
 	if err != nil {
+		// The agent was read as the caller's organization's above, so the
+		// status answer names the status to a member of that organization.
+		if answered, out := respondA2AStatusDenied(c, orgID, err); answered {
+			return out
+		}
 		return respondA2AFailureCause(c, a2aServerError, err)
 	}
 
@@ -234,6 +241,11 @@ func (h *A2AHandler) RefreshCardAttestation(c fiber.Ctx) error {
 
 // SignRequest signs an A2A request for an agent
 // POST /api/v1/a2a/agents/:id/sign
+//
+// The route binds :id to an agent credential and holds a user to member or
+// above. The signature is made with the private key the server holds for the
+// agent; an agent with none is answered 409 and no key is made for it. The
+// request is written to the audit log.
 func (h *A2AHandler) SignRequest(c fiber.Ctx) error {
 	agentID, err := uuid.Parse(c.Params("id"))
 	if err != nil {
@@ -262,15 +274,9 @@ func (h *A2AHandler) SignRequest(c fiber.Ctx) error {
 		return nil
 	}
 
-	signature, err := h.a2aService.SignA2ARequest(
-		withTransitionActor(c),
-		agentID,
-		req.Method,
-		req.Path,
-		[]byte(req.Body),
-	)
+	signature, err := h.signForAgent(c, orgID, agentID, req.Method, req.Path, []byte(req.Body))
 	if err != nil {
-		return respondA2AFailureCause(c, a2aServerError, err)
+		return respondSignError(c, orgID, err)
 	}
 
 	return c.JSON(fiber.Map{
@@ -320,8 +326,10 @@ func (h *A2AHandler) VerifyRequest(c fiber.Ctx) error {
 
 // GetA2ATrustScore returns the A2A-specific trust score for an agent
 // GET /api/v1/a2a/agents/:id/trust-score
-// Auto-computes trust score if none exists or score is zero; a computation
-// that fails is answered 500.
+// It answers the stored score, a stored zero included, and stores nothing. An
+// agent with no stored score is answered 200 with a null score and the
+// unscored status; a failed read is answered 500. A manager computes and
+// stores the score with POST /api/v1/a2a/agents/:id/trust-score/compute.
 func (h *A2AHandler) GetA2ATrustScore(c fiber.Ctx) error {
 	agentID, err := uuid.Parse(c.Params("id"))
 	if err != nil {
@@ -339,28 +347,58 @@ func (h *A2AHandler) GetA2ATrustScore(c fiber.Ctx) error {
 		return nil
 	}
 
-	// First try to get existing trust score
-	score, err := h.a2aService.GetA2ATrustScore(c.Context(), agentID)
-	if err != nil || score == nil || score.A2ATrustScore == nil || *score.A2ATrustScore == 0 {
-		// Auto-compute if no score exists or score is zero
-		computedScore, computeErr := h.a2aService.ComputeA2ATrustScore(c.Context(), agentID)
-		if computeErr != nil {
-			return respondA2AFailureCause(c, a2aServerError, fmt.Errorf("a2a trust score computation failed for agent %s: %w", agentID, computeErr))
-		}
-		return c.JSON(computedScore)
-	}
+	return h.respondStoredA2ATrustScore(c, agentID)
+}
 
+// respondStoredA2ATrustScore answers a read of agentID's A2A trust score.
+func (h *A2AHandler) respondStoredA2ATrustScore(c fiber.Ctx, agentID uuid.UUID) error {
+	score, err := h.storedA2ATrustScore(c.Context(), agentID)
+	if err != nil {
+		return respondA2AFailureCause(c, a2aServerError, err)
+	}
 	return c.JSON(score)
+}
+
+// StoredA2ATrustScore is the answer of a read of an agent's A2A trust score. It
+// has the members of domain.A2ATrustScore. The score is always in the answer,
+// null while the agent is unscored, and the times of the row are null when the
+// agent has none.
+type StoredA2ATrustScore struct {
+	domain.A2ATrustScore
+	Score     *float64   `json:"a2aTrustScore"`
+	CreatedAt *time.Time `json:"createdAt"`
+	UpdatedAt *time.Time `json:"updatedAt"`
+}
+
+// storedA2ATrustScore reads the A2A trust score stored for agentID. It computes
+// and stores nothing: an agent with no row is unscored. The caller has checked
+// that the agent is one of the caller's organization.
+func (h *A2AHandler) storedA2ATrustScore(ctx context.Context, agentID uuid.UUID) (*StoredA2ATrustScore, error) {
+	row, err := h.a2aService.GetA2ATrustScore(ctx, agentID)
+	if err != nil {
+		return nil, fmt.Errorf("a2a trust score of agent %s not read: %w", agentID, err)
+	}
+	if row == nil {
+		return &StoredA2ATrustScore{A2ATrustScore: domain.A2ATrustScore{
+			AgentID:     agentID,
+			ScoreStatus: domain.A2AScoreStatusOf(nil),
+		}}, nil
+	}
+	return &StoredA2ATrustScore{
+		A2ATrustScore: *row,
+		Score:         row.A2ATrustScore,
+		CreatedAt:     &row.CreatedAt,
+		UpdatedAt:     &row.UpdatedAt,
+	}, nil
 }
 
 // ComputeA2ATrustScore computes and updates the A2A trust score
 // POST /api/v1/a2a/agents/:id/trust-score/compute
 func (h *A2AHandler) ComputeA2ATrustScore(c fiber.Ctx) error {
-	orgID, err := RequireOrganizationID(c)
+	orgID, userID, err := RequireOrgAndUserID(c)
 	if err != nil {
 		return err
 	}
-	userID := c.Locals("user_id").(uuid.UUID)
 
 	agentID, err := uuid.Parse(c.Params("id"))
 	if err != nil {
@@ -574,6 +612,13 @@ func (h *A2AHandler) LogTask(c fiber.Ctx) error {
 		}
 	}
 
+	// An agent credential logs only its own tasks: another agent's ID as the
+	// client agent is refused as the path binding refuses it, before any
+	// lookup.
+	if !middleware.BindAgentID(c, "POST /api/v1/a2a/tasks", req.ClientAgentID) {
+		return nil
+	}
+
 	// SECURITY (body-class #2): the ClientAgentID has been resolved
 	// from one of three paths (SDK body, internal body, or Locals
 	// context). All three are attacker-controlled in the body-supplied
@@ -600,7 +645,7 @@ func (h *A2AHandler) LogTask(c fiber.Ctx) error {
 		return nil
 	}
 
-	task, err := h.a2aService.LogA2ATask(c.Context(), req)
+	task, err := h.a2aWriter.LogA2ATask(c.Context(), req)
 	if err != nil {
 		// err.Error() is NOT echoed — could carry victim agent state
 		// via wrapped service errors (mirrors A3d-vii.b PR #187 +
@@ -611,14 +656,29 @@ func (h *A2AHandler) LogTask(c fiber.Ctx) error {
 	return c.Status(fiber.StatusCreated).JSON(task)
 }
 
-// UpdateTaskState updates the state of an A2A task
+// UpdateTaskState records the state the task's client reports
 // PUT /api/v1/a2a/tasks/:id/state
-// NOTE (A3d-vii): UpdateTaskState is intentionally NOT closed in
-// A3d-vii.a. The path :id is a TASK UUID, not an agent UUID — the
-// service does not take orgID and there is no current FK-via-agent
-// resolution helper. Tracked in the audit doc as A3d-vii.c follow-up
-// (LoadOwnedViaAgent on tasks once domain.A2ATask gets an AgentID
-// accessor exposed at the handler layer).
+//
+// Answers:
+//
+//	200  the state is stored, or the task already holds this state and
+//	     nothing is written
+//	400  the task ID, the body or the state cannot be read
+//	404  no such task for the caller's organization
+//	409  the task already reached another final state (COMPLETED, FAILED or
+//	     CANCELLED), or the stored state has no move to the reported one
+//	     (a return to SUBMITTED); the stored state is kept
+//	500  the server failed
+//
+// A task counts toward the A2A trust figures once, at its first final state,
+// and for the client agent only. For a remote agent of another organization it
+// is also counted apart, where no score and no agent card reads it. A state
+// that is not final (SUBMITTED, WORKING, INPUT_NEEDED) counts nothing.
+//
+// The path :id is a task, not an agent: the acting agent is the task's
+// client. The task is loaded, its client is scoped to the caller's
+// organization, and an agent credential is then held to tasks whose client
+// it is.
 func (h *A2AHandler) UpdateTaskState(c fiber.Ctx) error {
 	orgID, err := RequireOrganizationID(c)
 	if err != nil {
@@ -640,7 +700,7 @@ func (h *A2AHandler) UpdateTaskState(c fiber.Ctx) error {
 	}
 
 	state := domain.A2ATaskState(req.State)
-	if !isValidTaskState(state) {
+	if !state.IsKnown() {
 		return respondA2AFailure(c, a2aInvalidTaskState)
 	}
 
@@ -662,8 +722,21 @@ func (h *A2AHandler) UpdateTaskState(c fiber.Ctx) error {
 	if LoadOwned(c, agentLoader, task.ClientAgentID, orgID, agentOrgID) == nil {
 		return nil
 	}
+	// An agent credential moves only its own tasks: a task whose client is
+	// another agent of the organization is refused as the path binding
+	// refuses another agent's ID. The organization is compared first, so a
+	// task of another organization stays not found.
+	if !middleware.BindAgentID(c, "PUT /api/v1/a2a/tasks/:id/state", task.ClientAgentID) {
+		return nil
+	}
 
-	if err := h.a2aService.UpdateA2ATaskState(c.Context(), taskID, state, req.ErrorCode, req.ErrorMessage); err != nil {
+	if err := h.a2aWriter.UpdateA2ATaskState(c.Context(), taskID, state, req.ErrorCode, req.ErrorMessage); err != nil {
+		if errors.Is(err, application.ErrA2ATaskStateFinal) {
+			return respondA2AFailure(c, a2aTaskStateFinal)
+		}
+		if errors.Is(err, application.ErrA2ATaskStateMoveNotAllowed) {
+			return respondA2AFailure(c, a2aTaskStateMoveNotAllowed)
+		}
 		return respondA2AFailureCause(c, a2aServerError, err)
 	}
 
@@ -812,12 +885,16 @@ func (h *A2AHandler) CapableOf(c fiber.Ctx) error {
 
 // RecordConsent records user consent for cross-agent data sharing
 // POST /api/v1/a2a/consent
+//
+// The caller needs a user: a user's token, or an API key, which carries its
+// owner. A caller authenticated by an agent's signature alone has none and is
+// answered 401. An agent credential records consent only with itself as the
+// grantor.
 func (h *A2AHandler) RecordConsent(c fiber.Ctx) error {
-	orgID, err := RequireOrganizationID(c)
+	orgID, userID, err := RequireOrgAndUserID(c)
 	if err != nil {
 		return err
 	}
-	userID := c.Locals("user_id").(uuid.UUID)
 
 	var req application.RecordConsentRequest
 	if err := c.Bind().JSON(&req); err != nil {
@@ -832,11 +909,18 @@ func (h *A2AHandler) RecordConsent(c fiber.Ctx) error {
 	// only source of truth.
 	req.OrganizationID = &orgID
 
+	// An agent credential records consent only as the grantor it is: another
+	// agent's ID as the grantor is refused as the path binding refuses it,
+	// before any lookup. The service scopes the grantor to the organization.
+	if !middleware.BindAgentID(c, "POST /api/v1/a2a/consent", req.GrantorAgentID) {
+		return nil
+	}
+
 	// Set IP and User-Agent from request
 	req.IPAddress = c.IP()
 	req.UserAgent = c.Get("User-Agent")
 
-	consent, err := h.a2aService.RecordConsent(c.Context(), req)
+	consent, err := h.a2aWriter.RecordConsent(c.Context(), req)
 	if err != nil {
 		// A grantor the caller does not own is a client error, not a backend
 		// fault. 404 rather than 403 because the service collapses "no such
@@ -964,7 +1048,15 @@ func (h *A2AHandler) RevokeConsent(c fiber.Ctx) error {
 	consentLoader := func(id uuid.UUID) (*domain.A2AConsentRecord, error) {
 		return h.a2aReader.GetConsent(c.Context(), id)
 	}
-	if LoadOwned(c, consentLoader, consentID, orgID, consentOrgID) == nil {
+	consent := LoadOwned(c, consentLoader, consentID, orgID, consentOrgID)
+	if consent == nil {
+		return nil
+	}
+	// An agent credential revokes only consent it granted: a record whose
+	// grantor is another agent of the organization is refused as the path
+	// binding refuses another agent's ID. The organization is compared first,
+	// so a record of another organization stays not found.
+	if !middleware.BindAgentID(c, "POST /api/v1/a2a/consent/:id/revoke", consent.GrantorAgentID) {
 		return nil
 	}
 
@@ -979,7 +1071,7 @@ func (h *A2AHandler) RevokeConsent(c fiber.Ctx) error {
 		return respondA2AFailure(c, a2aInvalidBody)
 	}
 
-	if err := h.a2aService.RevokeConsent(c.Context(), consentID, req.Reason); err != nil {
+	if err := h.a2aWriter.RevokeConsent(c.Context(), consentID, req.Reason); err != nil {
 		return respondA2AFailureCause(c, a2aServerError, err)
 	}
 
@@ -1235,6 +1327,12 @@ func (h *A2AHandler) RegisterSkill(c fiber.Ctx) error {
 		}
 	}
 
+	// An agent credential registers only its own skills: another agent's ID
+	// in the body is refused as the path binding refuses it, before any
+	// lookup.
+	if !middleware.BindAgentID(c, "POST /api/v1/a2a/skills", agentID) {
+		return nil
+	}
 	// The acting agent was resolved from the body or the context
 	// principal; both are caller-controlled, so it is scoped to the caller's
 	// organization on the RESOLVED id, before the service is reached, with
@@ -1304,6 +1402,12 @@ func (h *A2AHandler) AttestSkill(c fiber.Ctx) error {
 		}
 	}
 
+	// An agent credential attests only as itself: another agent's ID as the
+	// attesting agent is refused as the path binding refuses it, before any
+	// lookup.
+	if !middleware.BindAgentID(c, "POST /api/v1/a2a/attestations", attestingAgentID) {
+		return nil
+	}
 	// The ATTESTING agent (the attested agent is the endpoint's cross-organization subject and gains no predicate) was resolved from the body or the context
 	// principal; both are caller-controlled, so it is scoped to the caller's
 	// organization on the RESOLVED id, before the service is reached, with
@@ -1326,6 +1430,12 @@ func (h *A2AHandler) AttestSkill(c fiber.Ctx) error {
 
 	attestation, err := h.a2aWriter.AttestSkill(c.Context(), attestReq)
 	if err != nil {
+		// Only the attesting agent was scoped to the caller's organization
+		// above. The attested agent may be another organization's, and its
+		// status is then not named.
+		if answered, out := respondA2AStatusDenied(c, orgID, err); answered {
+			return out
+		}
 		return respondA2AFailureCause(c, a2aServerError, err)
 	}
 
@@ -1473,6 +1583,12 @@ func (h *A2AHandler) CheckSecurity(c fiber.Ctx) error {
 		return respondA2AFailure(c, a2aInvalidTargetAgentID)
 	}
 
+	// An agent credential asks only as itself: another agent's ID as the
+	// requesting agent is refused as the path binding refuses it, before any
+	// lookup.
+	if !middleware.BindAgentID(c, "POST /api/v1/a2a/security/check", requestingID) {
+		return nil
+	}
 	// The REQUESTING agent (the target is the endpoint's cross-organization subject and gains no predicate; a violation row can then only name a requester the caller owns) was resolved from the body or the context
 	// principal; both are caller-controlled, so it is scoped to the caller's
 	// organization on the RESOLVED id, before the service is reached, with
@@ -1563,7 +1679,13 @@ func (h *A2AHandler) SignRequestAlt(c fiber.Ctx) error {
 		}
 	}
 
-	// The signing agent (no key material is generated or read for a foreign agent) was resolved from the body or the context
+	// An agent credential signs only as itself: another agent's ID in the
+	// body is refused as POST /agents/:id/sign refuses it in the path, before
+	// any lookup.
+	if !middleware.BindAgentID(c, "POST /api/v1/a2a/sign", agentID) {
+		return nil
+	}
+	// The signing agent (no key material is read for a foreign agent) was resolved from the body or the context
 	// principal; both are caller-controlled, so it is scoped to the caller's
 	// organization on the RESOLVED id, before the service is reached, with
 	// the read side's not-found shape (the LogTask guard, body-class #2).
@@ -1574,18 +1696,111 @@ func (h *A2AHandler) SignRequestAlt(c fiber.Ctx) error {
 	if h.loadOwnedAgent(c, agentID, orgID) == nil {
 		return nil
 	}
-	signature, err := h.a2aWriter.SignA2ARequest(withTransitionActor(c), agentID, req.Method, req.Path, []byte(req.Body))
+	signature, err := h.signForAgent(c, orgID, agentID, req.Method, req.Path, []byte(req.Body))
 	if err != nil {
-		return respondA2AFailureCause(c, a2aServerError, err)
+		return respondSignError(c, orgID, err)
 	}
 
 	return c.JSON(signature)
 }
 
+// signForAgent asks the service for agentID's signature over the request the
+// caller described and writes the audit row of the asking, whatever the
+// outcome. The caller has already bound an agent credential to agentID and
+// scoped agentID to orgID.
+func (h *A2AHandler) signForAgent(c fiber.Ctx, orgID, agentID uuid.UUID, method, path string, body []byte) (*domain.A2ARequestSignature, error) {
+	signature, err := h.a2aWriter.SignA2ARequest(c.Context(), agentID, method, path, body)
+	outcome := "signed"
+	switch {
+	case errors.Is(err, application.ErrAgentNoServerSigningKey):
+		outcome = "refused: no server-held signing key"
+	case errors.Is(err, application.ErrAgentStatusNotPermitted):
+		outcome = "refused: the agent's status does not permit signing"
+	case err != nil:
+		outcome = "failed"
+	}
+	h.recordSignRequested(c, orgID, agentID, method, path, outcome)
+	return signature, err
+}
+
+// respondSignError answers a signing error: 409 for an agent whose private
+// key the server does not hold, 403 for an agent whose status does not permit
+// signing, 500 with the cause in the server log for anything else. Both sign
+// routes scope the agent to orgID before the service is reached, so the 403
+// names the status to a caller of the agent's organization.
+func respondSignError(c fiber.Ctx, orgID uuid.UUID, err error) error {
+	if errors.Is(err, application.ErrAgentNoServerSigningKey) {
+		return respondA2AFailure(c, a2aNoServerSigningKey)
+	}
+	if answered, out := respondA2AStatusDenied(c, orgID, err); answered {
+		return out
+	}
+	return respondA2AFailureCause(c, a2aServerError, err)
+}
+
+// The longest method and path of a request to sign that the audit row keeps.
+const (
+	signAuditMethodMax = 16
+	signAuditPathMax   = 2048
+)
+
+// recordSignRequested writes the audit row of a signature asked for on
+// POST /agents/:id/sign or POST /sign: who asked (the user when the caller is
+// one, otherwise the calling agent), the agent to sign as, the route, and the
+// method and path of the request to sign. The body to sign and the signature
+// are never written.
+func (h *A2AHandler) recordSignRequested(c fiber.Ctx, orgID, agentID uuid.UUID, method, path, outcome string) {
+	if h.auditService == nil {
+		return
+	}
+	metadata := map[string]interface{}{
+		"agentId": agentID,
+		"route":   c.Method() + " " + c.Path(),
+		"method":  truncateText(method, signAuditMethodMax),
+		"path":    truncateText(path, signAuditPathMax),
+		"outcome": outcome,
+	}
+	callerAgentID, agentErr := h.getAgentIDFromContext(c)
+	if agentErr == nil && callerAgentID != uuid.Nil {
+		metadata["callerAgentId"] = callerAgentID
+	}
+	var err error
+	if userID, ok := GetUserID(c); ok && userID != uuid.Nil {
+		err = h.auditService.LogAction(c.Context(), orgID, userID, domain.AuditActionGenerate,
+			"a2a_request_signature", agentID, c.IP(), c.Get("User-Agent"), metadata)
+	} else if agentErr == nil && callerAgentID != uuid.Nil {
+		err = h.auditService.LogAgentAction(c.Context(), orgID, callerAgentID, domain.AuditActionGenerate,
+			"a2a_request_signature", agentID, c.IP(), c.Get("User-Agent"), metadata)
+	} else {
+		if agentErr != nil {
+			log.Printf("a2a: signature for agent %s asked for by a caller with neither a user nor an agent identity: %v", agentID, agentErr)
+		} else {
+			log.Printf("a2a: signature for agent %s asked for by a caller with neither a user nor an agent identity", agentID)
+		}
+		return
+	}
+	if err != nil {
+		log.Printf("a2a: audit row for the signature asked for agent %s not written: %v", agentID, err)
+	}
+}
+
+// truncateText returns s cut to at most max bytes, on a rune boundary.
+func truncateText(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	cut := max
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
+}
+
 // GetTrustScoreAlt handles trust score with agent ID in path (SDK compatibility)
 // GET /api/v1/a2a/trust/:id
-// Auto-computes trust score if none exists or score is zero; a computation
-// that fails is answered 500.
+// It gives the answer of GET /api/v1/a2a/agents/:id/trust-score: the stored
+// score, or a null score with the unscored status when none is stored. It
+// stores nothing.
 func (h *A2AHandler) GetTrustScoreAlt(c fiber.Ctx) error {
 	agentID, err := uuid.Parse(c.Params("id"))
 	if err != nil {
@@ -1602,18 +1817,7 @@ func (h *A2AHandler) GetTrustScoreAlt(c fiber.Ctx) error {
 		return nil
 	}
 
-	// First try to get existing trust score
-	score, err := h.a2aService.GetA2ATrustScore(c.Context(), agentID)
-	if err != nil || score == nil || score.A2ATrustScore == nil || *score.A2ATrustScore == 0 {
-		// Auto-compute if no score exists or score is zero
-		computedScore, computeErr := h.a2aService.ComputeA2ATrustScore(c.Context(), agentID)
-		if computeErr != nil {
-			return respondA2AFailureCause(c, a2aServerError, fmt.Errorf("a2a trust score computation failed for agent %s: %w", agentID, computeErr))
-		}
-		return c.JSON(computedScore)
-	}
-
-	return c.JSON(score)
+	return h.respondStoredA2ATrustScore(c, agentID)
 }
 
 // RouteByIntentPost handles intent routing via POST (SDK compatibility)
@@ -1678,19 +1882,6 @@ func (h *A2AHandler) getOrgIDFromContext(c fiber.Ctx) (uuid.UUID, error) {
 	return uuid.UUID{}, fmt.Errorf("organization ID not found in context")
 }
 
-func isValidTaskState(state domain.A2ATaskState) bool {
-	switch state {
-	case domain.A2ATaskStateSubmitted,
-		domain.A2ATaskStateWorking,
-		domain.A2ATaskStateInputNeeded,
-		domain.A2ATaskStateCompleted,
-		domain.A2ATaskStateFailed,
-		domain.A2ATaskStateCancelled:
-		return true
-	}
-	return false
-}
-
 // ============================================================================
 // SDK Compatibility Handlers
 // ============================================================================
@@ -1704,14 +1895,17 @@ const A2ATrustScoreNotAsserted = "the A2A trust score is measured from recorded 
 // The route used to bind a {score, confidence, reason} body, tenant-scope the
 // target and then recompute the composite from recorded data, discarding the
 // body: an accepted-and-ignored write contract. The composite has no write:
-// its inputs arrive through POST /trust/:id/interaction and the task path, and
-// a recompute is POST /agents/:id/trust-score/compute. A caller that sends a
-// score now hears so instead of receiving a 200 that did not mean it.
+// its inputs arrive through the task path, and a recompute is
+// POST /agents/:id/trust-score/compute. A caller that sends a score now hears
+// so instead of receiving a 200 that did not mean it.
 func (h *A2AHandler) RefuseTrustScoreWrite(c fiber.Ctx) error {
 	return respondA2AFailure(c, a2aTrustScoreNotWritable)
 }
 
-// RecordInteraction records an interaction (success or failure) with a peer agent
+// RecordInteraction answers an agent's report of an interaction with a peer
+// agent of its organization with the peer's stored A2A trust score, as
+// GET /api/v1/a2a/trust/:id does. It computes and stores nothing: finished
+// tasks feed the score, and a manager recomputes it.
 // POST /api/v1/a2a/trust/:id/interaction
 func (h *A2AHandler) RecordInteraction(c fiber.Ctx) error {
 	targetAgentID, err := uuid.Parse(c.Params("id"))
@@ -1719,8 +1913,7 @@ func (h *A2AHandler) RecordInteraction(c fiber.Ctx) error {
 		return respondA2AFailure(c, a2aInvalidAgentID)
 	}
 
-	agentID, err := h.getAgentIDFromContext(c)
-	if err != nil {
+	if _, err := h.getAgentIDFromContext(c); err != nil {
 		return respondA2AFailure(c, a2aAgentIDRequired)
 	}
 
@@ -1740,11 +1933,8 @@ func (h *A2AHandler) RecordInteraction(c fiber.Ctx) error {
 	// 400-shape contract. Note this is the opposite role from
 	// GetPeerTrustScore (where path :id is the caller-side agent and
 	// peer_id is the cross-org peer): here path :id IS the target
-	// peer, so scoping it confines the recompute side effect
-	// (`ComputeA2ATrustScore(targetAgentID)` at line ~1635) to agents
-	// in caller's own org. Without this gate, any authenticated A2A
-	// caller could trigger trust-score recomputation across any org
-	// by submitting fake interactions against a guessed target UUID.
+	// peer, so scoping it confines the answer to the scores of agents
+	// in the caller's own org.
 	orgID, err := RequireOrganizationID(c)
 	if err != nil {
 		return err
@@ -1753,36 +1943,12 @@ func (h *A2AHandler) RecordInteraction(c fiber.Ctx) error {
 		return nil
 	}
 
-	// Update peer trust based on interaction
-	peerTrust, err := h.a2aService.GetPeerTrustScore(c.Context(), agentID, targetAgentID)
+	// Answered here and not through respondStoredA2ATrustScore: the SDKs'
+	// reply field tests compare this route by the c.JSON of its handler.
+	score, err := h.storedA2ATrustScore(c.Context(), targetAgentID)
 	if err != nil {
-		// Create new peer trust relationship if doesn't exist
-		peerTrust = &domain.A2APeerTrust{
-			AgentID:     agentID,
-			PeerAgentID: targetAgentID,
-		}
+		return respondA2AFailureCause(c, a2aServerError, err)
 	}
-
-	// Adjust trust based on success/failure
-	currentTrust := 0.5
-	if peerTrust.PeerTrustScore != nil {
-		currentTrust = *peerTrust.PeerTrustScore
-	}
-
-	if req.Success {
-		currentTrust = min(1.0, currentTrust+0.05)
-	} else {
-		currentTrust = max(0.0, currentTrust-0.1)
-	}
-
-	peerTrust.PeerTrustScore = &currentTrust
-
-	// Return the computed trust score
-	score, err := h.a2aService.ComputeA2ATrustScore(c.Context(), targetAgentID)
-	if err != nil {
-		return respondA2AFailureCause(c, a2aTrustScoreNotComputed, err)
-	}
-
 	return c.JSON(score)
 }
 
@@ -1893,7 +2059,7 @@ func (h *A2AHandler) RegisterAgentCardAlt(c fiber.Ctx) error {
 	if err != nil {
 		// The card service's reason carries the outcome of the server-side
 		// card fetch; it stays in the server log.
-		return respondAgentCardError(c, agentID, err)
+		return respondAgentCardError(c, orgID, agentID, err)
 	}
 
 	return c.Status(fiber.StatusCreated).JSON(card)
@@ -1975,7 +2141,7 @@ func (h *A2AHandler) UpdateAgentCard(c fiber.Ctx) error {
 				refusal.unread = append(refusal.unread, cardFieldMembers[i])
 			}
 		}
-		return respondAgentCardError(c, agentID, refusal)
+		return respondAgentCardError(c, orgID, agentID, refusal)
 	}
 
 	resp, err := h.a2aService.RegisterAgentCard(c.Context(), application.RegisterAgentCardRequest{
@@ -1984,7 +2150,7 @@ func (h *A2AHandler) UpdateAgentCard(c fiber.Ctx) error {
 		CardData: req.CardData,
 	})
 	if err != nil {
-		return respondAgentCardError(c, agentID, err)
+		return respondAgentCardError(c, orgID, agentID, err)
 	}
 
 	h.recordCardReplaced(c, orgID, agentID, resp)

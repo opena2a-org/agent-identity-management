@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -217,29 +219,103 @@ func (h *MCPHandler) CreateMCPServer(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+	// This route's path names no agent, and no path parameter is read for it.
+	return h.registerMCPServer(c, mcpRegistrationScope{OrganizationID: orgID})
+}
 
-	// Support both JWT auth (user_id) and Ed25519 agent auth (agent_id)
+// CreateMCPServerForAgent creates a new MCP server on the route that names
+// the registering agent in its path.
+// @Summary Create MCP server for an agent
+// @Description Register a new Model Context Protocol server on the SDK route of the registering agent
+// @Tags mcp-servers
+// @Accept json
+// @Produce json
+// @Param id path string true "Agent ID"
+// @Param request body application.CreateMCPServerRequest true "MCP server details"
+// @Success 201 {object} domain.MCPServer
+// @Failure 400 {object} map[string]interface{}
+// @Failure 500 {object} map[string]interface{}
+// @Router /api/v1/sdk-api/agents/{id}/mcp-servers [post]
+func (h *MCPHandler) CreateMCPServerForAgent(c fiber.Ctx) error {
+	orgID, err := RequireOrganizationID(c)
+	if err != nil {
+		return err
+	}
+	// The route declares :id, the registering agent. It is read here, where
+	// the route is known to declare it, and handed on as a plain value. It
+	// selects no row: it is only compared with the authenticated agent, and
+	// the server is stored in the caller's organization.
+	return h.registerMCPServer(c, mcpRegistrationScope{
+		OrganizationID:  orgID,
+		RouteNamesAgent: true,
+		RouteAgent:      c.Params("id"),
+	})
+}
+
+// mcpRegistrationScope is what a registration's handler establishes from its
+// own request and route before the shared registration runs.
+type mcpRegistrationScope struct {
+	// OrganizationID is the caller's organization, from RequireOrganizationID.
+	// The server is stored in it, whatever the route or the body names.
+	OrganizationID uuid.UUID
+	// RouteNamesAgent says whether the route's path names the registering
+	// agent.
+	RouteNamesAgent bool
+	// RouteAgent is the text of that path parameter. It is read only when
+	// RouteNamesAgent is true.
+	RouteAgent string
+}
+
+// registerMCPServer is the registration behind CreateMCPServer and
+// CreateMCPServerForAgent. It reads no path parameter and resolves no
+// organization: each of the two handlers hands over the caller's organization
+// and what its route says about the registering agent.
+func (h *MCPHandler) registerMCPServer(c fiber.Ctx, scope mcpRegistrationScope) error {
+	orgID := scope.OrganizationID
+
+	// Two facts about the agent are kept apart here:
+	//
+	//   agentID      the agent the registration is linked to (registeredByAgent
+	//                and the agent-MCP connection). Tracking only.
+	//   agentProved  that agent authenticated this request with its own
+	//                credential. The only ground on which the service stores
+	//                the server verified.
+	//
+	// An agent authenticator of the route (a signature, or another agent
+	// credential the route's middleware accepts) sets c.Locals("agent_id")
+	// and nothing else does, so that value is the agent's proof. A user
+	// session proves the user and no agent.
 	var userID uuid.UUID
-	var agentID *uuid.UUID // Track agent ID for SDK registrations
+	var agentID *uuid.UUID
+	agentProved := false
 
-	if userIDLocal := c.Locals("user_id"); userIDLocal != nil {
-		// JWT authentication - user creating MCP server
-		userID = userIDLocal.(uuid.UUID)
-		agentID = nil // No agent involved
-	} else if agentIDLocal := c.Locals("agent_id"); agentIDLocal != nil {
-		// Ed25519 agent authentication - agent registering MCP server via SDK
-		// Use agent's creator as the user_id for audit logging
-		agentIDVal := agentIDLocal.(uuid.UUID)
-		agentID = &agentIDVal // Store agent ID for connection tracking
+	sessionUserID, hasUser := c.Locals("user_id").(uuid.UUID)
+	principalID, hasAgent := c.Locals("agent_id").(uuid.UUID)
+	hasAgent = hasAgent && principalID != uuid.Nil
 
-		agent, err := h.agentRepository.GetByID(agentIDVal)
-		if err != nil {
-			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
-				"error": "Agent not found",
-			})
+	switch {
+	case hasAgent:
+		// The authenticated agent is the registering agent.
+		agentID = &principalID
+		agentProved = registeringAgentIsRouteAgent(scope.RouteNamesAgent, scope.RouteAgent, principalID)
+		if hasUser {
+			// A credential that also names its user (an API key).
+			userID = sessionUserID
+		} else {
+			// Use agent's creator as the user_id for audit logging
+			agent, err := h.getAgentRepository().GetByID(principalID)
+			if err != nil || agent == nil {
+				return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+					"error": "Agent not found",
+				})
+			}
+			userID = agent.CreatedBy
 		}
-		userID = agent.CreatedBy
-	} else {
+	case hasUser:
+		// JWT authentication - user creating MCP server. No agent has proved
+		// anything on this request.
+		userID = sessionUserID
+	default:
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
 			"error": "Authentication required",
 		})
@@ -273,8 +349,12 @@ func (h *MCPHandler) CreateMCPServer(c fiber.Ctx) error {
 		})
 	}
 
-	// ✅ If SDK passes RegisteredByAgent in request body, use it for connection tracking
-	// This allows OAuth-authenticated requests to still create agent-MCP connections.
+	// A caller that is not an agent may name the agent to link the server to
+	// in registeredByAgent. The value is used for connection tracking only: it
+	// leaves agentProved false, so the server is stored pending, as on a
+	// registration that names no agent. An authenticated agent is linked as
+	// itself, and the body value is not read for it: it replaces nothing and
+	// proves nothing.
 	//
 	// SECURITY (defect #18): the body-supplied agent ID is attacker-controlled.
 	// Before this check, an SDK token for org A could register an MCP linked to
@@ -285,7 +365,7 @@ func (h *MCPHandler) CreateMCPServer(c fiber.Ctx) error {
 	// itself is otherwise valid.
 	if req.RegisteredByAgent != "" && agentID == nil {
 		if parsedAgentID, err := uuid.Parse(req.RegisteredByAgent); err == nil {
-			if agent, err := h.agentRepository.GetByID(parsedAgentID); err == nil && agent != nil && agent.OrganizationID == orgID {
+			if agent, err := h.getAgentRepository().GetByID(parsedAgentID); err == nil && agent != nil && agent.OrganizationID == orgID {
 				agentID = &parsedAgentID
 			}
 		}
@@ -310,7 +390,7 @@ func (h *MCPHandler) CreateMCPServer(c fiber.Ctx) error {
 	}
 
 	// SECURITY: No error logging to prevent information leakage
-	server, err := h.mcpService.CreateMCPServer(withTransitionActor(c), &req, orgID, userID, agentID, sdkTokenID, apiKeyID)
+	server, err := h.getMCPService().CreateMCPServer(withTransitionActor(c), &req, orgID, userID, agentID, agentProved, sdkTokenID, apiKeyID)
 	if err != nil {
 		// Return 409 Conflict for duplicate URL errors - include existing server ID for SDK
 		if err.Error() == "mcp server with this URL already exists" {
@@ -333,7 +413,7 @@ func (h *MCPHandler) CreateMCPServer(c fiber.Ctx) error {
 	}
 
 	// Log audit
-	if err := h.auditService.LogAction(
+	if err := h.getAuditService().LogAction(
 		c.Context(),
 		orgID,
 		userID,
@@ -343,15 +423,43 @@ func (h *MCPHandler) CreateMCPServer(c fiber.Ctx) error {
 		c.IP(),
 		c.Get("User-Agent"),
 		map[string]interface{}{
-			"serverName": server.Name,
-			"serverUrl":  server.URL,
-			"authMethod": c.Locals("auth_method"), // Ed25519 or JWT
+			"serverName":         server.Name,
+			"serverUrl":          server.URL,
+			"authMethod":         c.Locals("auth_method"), // Ed25519 or JWT
+			"status":             server.Status,
+			"verificationMethod": server.VerificationMethod,
 		},
 	); err != nil {
 		logAuditFailure(c, err)
 	}
 
 	return c.Status(fiber.StatusCreated).JSON(server)
+}
+
+// registeringAgentIsRouteAgent reports whether the authenticated agent's
+// proof counts for the registration, given what the route says about the
+// registering agent.
+//
+// routeNamesAgent is false on a route whose path names no agent (POST
+// /api/v1/mcp-servers): the authenticated agent stands for itself, and the
+// answer is true. routeAgent is not read.
+//
+// routeNamesAgent is true on a route whose path names the registering agent
+// (POST /sdk-api/agents/:id/mcp-servers), and routeAgent is the text of that
+// path parameter: the answer is true only when the text parses as a UUID and
+// equals the authenticated agent. The proof of one agent is not a proof for
+// another, and an empty or malformed text is not a proof. The route's
+// AgentPathBinding refuses such a request before the handler; this holds if a
+// mount ever lacks the binding.
+//
+// Whether the route names an agent is told by the handler mounted on it, and
+// is not inferred from the text.
+func registeringAgentIsRouteAgent(routeNamesAgent bool, routeAgent string, principalID uuid.UUID) bool {
+	if !routeNamesAgent {
+		return true
+	}
+	routeAgentID, err := uuid.Parse(routeAgent)
+	return err == nil && routeAgentID == principalID
 }
 
 // ListMCPServers lists all MCP servers for the organization
@@ -535,13 +643,16 @@ func (h *MCPHandler) UpdateMCPServer(c fiber.Ctx) error {
 		return nil
 	}
 
-	server, err := h.mcpService.UpdateMCPServer(c.Context(), serverID, &req)
+	outcome, err := h.mcpService.UpdateMCPServerWithOutcome(c.Context(), serverID, &req)
 	if err != nil {
 		if errors.Is(err, application.ErrPublicKeyNotAccepted) {
 			return publicKeyNotAccepted(c)
 		}
 		return respondServerError(c, fiber.StatusInternalServerError, err)
 	}
+	// The row as stored: a change of URL, public key or verification URL has
+	// returned the server to pending, and the answer shows it.
+	server := outcome.Server
 
 	// Log audit
 	if err := h.auditService.LogAction(
@@ -553,14 +664,52 @@ func (h *MCPHandler) UpdateMCPServer(c fiber.Ctx) error {
 		server.ID,
 		c.IP(),
 		c.Get("User-Agent"),
-		map[string]interface{}{
-			"serverName": server.Name,
-		},
+		mcpServerUpdateAuditMetadata(outcome),
 	); err != nil {
 		logAuditFailure(c, err)
 	}
 
 	return c.JSON(server)
+}
+
+// mcpServerUpdateAuditMetadata is the metadata of the audit row of an MCP
+// server update. It says whether the update withdrew the server's
+// verification and, for each of the URL, the verification URL and the public
+// key the update changed, what the record held before and holds now, so a
+// reader of the audit trail can see what the server pointed at when it was
+// verified. A public key is recorded as a fingerprint, never as the key.
+func mcpServerUpdateAuditMetadata(outcome *domain.MCPServerUpdateOutcome) map[string]interface{} {
+	metadata := map[string]interface{}{
+		"serverName":            outcome.Server.Name,
+		"verificationWithdrawn": outcome.VerificationWithdrawn,
+	}
+	if outcome.EndpointChanged() {
+		metadata["attestationsInvalidated"] = outcome.AttestationsInvalidated
+	}
+	if outcome.URLChanged {
+		metadata["previousUrl"] = outcome.PreviousURL
+		metadata["newUrl"] = outcome.Server.URL
+	}
+	if outcome.VerificationURLChanged {
+		metadata["previousVerificationUrl"] = outcome.PreviousVerificationURL
+		metadata["newVerificationUrl"] = outcome.Server.VerificationURL
+	}
+	if outcome.PublicKeyChanged {
+		metadata["previousPublicKeyFingerprint"] = mcpPublicKeyFingerprint(outcome.PreviousPublicKey)
+		metadata["newPublicKeyFingerprint"] = mcpPublicKeyFingerprint(outcome.Server.PublicKey)
+	}
+	return metadata
+}
+
+// mcpPublicKeyFingerprint is the first 16 hexadecimal digits of the SHA-256 of
+// a stored public key's text: enough to tell two keys apart in the audit
+// trail, without the key. No key gives the empty text.
+func mcpPublicKeyFingerprint(publicKey string) string {
+	if publicKey == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(publicKey))
+	return hex.EncodeToString(sum[:8])
 }
 
 // DeleteMCPServer deletes an MCP server

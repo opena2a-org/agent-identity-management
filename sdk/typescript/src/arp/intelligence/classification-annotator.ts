@@ -162,6 +162,15 @@ export interface ClassificationAnnotatorOptions {
 }
 
 /**
+ * The verify options an annotator is built with: everything but the content
+ * hash, which the annotator computes for each event it annotates.
+ */
+export type ClassificationAnnotatorVerifyOptions = Omit<
+  NanoMindGuardVerifyOptions,
+  'expectedContentHash'
+>;
+
+/**
  * Buffered annotator. `annotate` is the direct (awaitable) form; `enqueue` is
  * the off-hot-path form a hot caller uses fire-and-forget. Both share the same
  * verify-and-write path. Provider/verification failure leaves
@@ -176,7 +185,7 @@ export class ClassificationAnnotator {
 
   constructor(
     private readonly provider: ClassificationProvider,
-    private readonly verifyOptions: NanoMindGuardVerifyOptions,
+    private readonly verifyOptions: ClassificationAnnotatorVerifyOptions,
     options: ClassificationAnnotatorOptions = {},
   ) {
     this.concurrency = Math.max(1, options.concurrency ?? 4);
@@ -205,10 +214,16 @@ export class ClassificationAnnotator {
     // freshness window). On mismatch we degrade to null rather than plant a
     // label that does not provably belong to the event. (The Guard must hash
     // the output of `eventToClassifyText`; see that function.)
-    if (result.contentHash !== classifyTextHash(event)) return null;
+    const expectedContentHash = classifyTextHash(event);
+    if (result.contentHash !== expectedContentHash) return null;
 
     try {
-      return await applyVerifiedClassification(event.data, result, this.verifyOptions);
+      // The verifier holds the result to this event's hash as well, so the
+      // binding does not rest on the comparison above alone.
+      return await applyVerifiedClassification(event.data, result, {
+        ...this.verifyOptions,
+        expectedContentHash,
+      });
     } catch {
       // Verification helper is total by contract, but never let an unexpected
       // throw escape the detection path.

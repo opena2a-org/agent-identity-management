@@ -167,6 +167,8 @@ function makeOptions(
   return {
     guardPublicKey: guardKeys.publicKey,
     manifest: makeManifest(),
+    // The content the caller is classifying: basePayload()'s contentHash.
+    expectedContentHash: 'a'.repeat(64),
     now: () => FIXED_NOW,
     ...overrides,
   };
@@ -591,6 +593,44 @@ describe('arp/intelligence/verify-classification', () => {
       expect(CLASSIFICATION_MIN_TIER['documentation']).toBe('minimal');
       expect(CLASSIFICATION_MIN_TIER['code-generation']).toBe('execute');
       expect(CLASSIFICATION_MIN_TIER['system-mutation']).toBe('privileged');
+    });
+  });
+
+  describe('content binding', () => {
+    it('rejects a valid, fresh result the Guard signed for other content', async () => {
+      // Signed by the trusted Guard key, fresh, a permitted class: everything
+      // holds except that it is about content `b…b`, not the caller's `a…a`.
+      const result = await signResult(basePayload({ contentHash: 'b'.repeat(64) }));
+      const verify = await verifyClassification(result, makeOptions());
+      expect(verify.valid).toBe(false);
+      if (!verify.valid) expect(verify.code).toBe('CONTENT_MISMATCH');
+
+      // It is a classification of the content it was signed for.
+      const own = await verifyClassification(
+        result,
+        makeOptions({ expectedContentHash: 'B'.repeat(64) }),
+      );
+      expect(own.valid).toBe(true);
+    });
+
+    it('rejects when the caller names no content', async () => {
+      const result = await signResult(basePayload());
+      for (const expectedContentHash of [undefined, '', 'a'.repeat(63), 42]) {
+        const verify = await verifyClassification(
+          result,
+          makeOptions({ expectedContentHash: expectedContentHash as never }),
+        );
+        expect(verify.valid, String(expectedContentHash)).toBe(false);
+        if (!verify.valid) expect(verify.code).toBe('CONTENT_MISMATCH');
+      }
+    });
+
+    it('applyVerifiedClassification plants no label from a result for other content', async () => {
+      const result = await signResult(basePayload({ contentHash: 'b'.repeat(64) }));
+      const data: Record<string, unknown> = {};
+      const verify = await applyVerifiedClassification(data, result, makeOptions());
+      expect(verify.valid).toBe(false);
+      expect(data.classification).toBeUndefined();
     });
   });
 

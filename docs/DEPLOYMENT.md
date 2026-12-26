@@ -234,6 +234,16 @@ POSTGRES_DB=identity
 # POSTGRES_REPLICA_URL=
 
 # Redis
+# The cache service. Token revocation and refresh token rotation need it too:
+# the server keeps the revoked token ids and sessions in it. The server reads
+# REDIS_HOST, REDIS_PORT, REDIS_PASSWORD, REDIS_DB and REDIS_USE_TLS.
+# - A revoked session is refused at once on the server that revoked it and
+#   within 30 seconds on every other server.
+# - Without a cache service (REDIS_HOST empty, or a Redis that cannot be
+#   reached at startup) the server starts, but sign-out and the SDK token
+#   revoke end no access token already issued, and refresh tokens are not
+#   rotated. The startup log line that begins "Token revocation" says which.
+# See "Token Revocation and the Cache Service" below.
 REDIS_URL=redis://redis:6379/0
 
 # Elasticsearch
@@ -402,7 +412,7 @@ This list covers only the Agent Trust Credentials (ATCs) of this issuer, which l
 | Address | Serves |
 |---------|--------|
 | `/.well-known/atp` | The issuer's discovery document. `endpoints.revocations` is the address of the signed revocation list and `endpoints.jwks` the address of the key set, both written without a host. `publicKeys` lists the active `atc-issuer` public key only, with its `keyId` (the `kid` of the key set), its `algorithm` (`Ed25519`), its `publicKeyHex` and its `status` (`active`). `revocationScope` says what the list covers: `credential` (`atc`), `maxCredentialLifeSeconds` (the longest life of an ATC, in seconds), `entryLifeSeconds` (how long an entry stays on the list, in seconds) and `statement` (the two sentences above). The document is not signed. |
-| `/.well-known/atp/revocations` | The signed revocation list of the agents this install has revoked. |
+| `/.well-known/atp/revocations` | The signed revocation list of the agents this install has revoked or deleted. |
 
 Retired `atc-issuer` keys stay in `/.well-known/jwks.json`, and a list signed by a retired key is refused.
 
@@ -410,15 +420,15 @@ The list is a JSON object with these members:
 
 | Member | Value |
 |--------|-------|
-| `revocations` | One entry per revoked agent: `agentDid` (`did:aip:aim_<agent id>`), `reason` (always `revoked`) and `revokedAt`. |
+| `revocations` | One entry per revoked or deleted agent: `agentDid` (`did:aip:aim_<agent id>`), `reason` (always `revoked`) and `revokedAt`. A deleted agent's entry counts from the delete, or from the revocation when the agent was revoked before it was deleted. |
 | `entryCount` | The number of entries. |
 | `thisUpdate`, `nextUpdate` | The start time and the end time of the list. The end time is 15 minutes after the start time. |
 | `crlNumber` | A number that rises with every new list. It is kept in the database, so it also rises across restarts and across servers on one database. |
 | `signatures` | One signature: the `keyId` of the active `atc-issuer` key, `algorithm` `Ed25519`, and `value`, the base64 Ed25519 signature over the list without `signatures` in its canonical form (RFC 8785). |
 
-The list shows nothing that `GET /api/v1/revocations` does not show, apart from the signature, the times and the number. `revokedAt` is the time of the revocation rounded up to the whole minute. That older route is unchanged, stays unsigned and does not serve `revokedAt`. Both routes of this section carry the general rate limit by address, as that older route does.
+The list shows nothing that `GET /api/v1/revocations` does not show, apart from the signature, the times and the number. `revokedAt` is the time of the revocation, or of the delete of an agent that was not revoked, rounded up to the whole minute. A deleted agent stays on `GET /api/v1/revocations` until the hourly cleanup removes its entry, which it does once the entry is two entry lives old; a revoked agent that is not deleted stays on it. That older route is unchanged, stays unsigned and does not serve `revokedAt`. Both routes of this section carry the general rate limit by address, as that older route does.
 
-**When a list is built.** The server builds and signs a list at startup, when it sees a change in the revoked agents whose entry is still on the list (it reads those from the database every 5 seconds), and when the list it holds is 5 minutes old. Each read of the database has a deadline of 3 seconds; a read that does not answer in that time builds nothing, and the list held stays. A request is answered from the list held and builds nothing. A request that carries the list's `ETag` in `If-None-Match` is answered `304`. Several servers on one database each hold their own list, numbered from the one counter in the database.
+**When a list is built.** The server builds and signs a list at startup, when it sees a change in the revoked and deleted agents whose entry is still on the list (it reads those from the database every 5 seconds), and when the list it holds is 5 minutes old. Each read of the database has a deadline of 3 seconds; a read that does not answer in that time builds nothing, and the list held stays. A request is answered from the list held and builds nothing. A request that carries the list's `ETag` in `If-None-Match` is answered `304`. Several servers on one database each hold their own list, numbered from the one counter in the database.
 
 **How long an entry stays.** An entry stays for 1 hour and 30 seconds after the revocation: the longest life of a credential the verifier accepts (1 hour) plus the clock allowance it grants (30 seconds). Then it leaves the list. The time of a revocation is written once, in `agents.revoked_at`, by the database's clock, and the database decides by that same clock which entries are still on the list. The server's clock sets `thisUpdate` and `nextUpdate` and decides when a list is 5 minutes old, and nothing else. `revokedAt` is the stored time rounded up to the whole minute: it is never before the revocation and less than one minute after it. For an agent revoked before the upgrade, migration `145_agent_revoked_at.sql` stores the time: the migration's own time when the agent's row was last written within the day before it, and the time of that last write when it is older. After a restart the list is built again from the database.
 
@@ -945,6 +955,13 @@ kubectl apply -f <manifests>/postgres.yaml
 kubectl apply -f <manifests>/redis.yaml
 ```
 
+##### Token Revocation and the Cache Service
+
+Redis is the server's cache service, and it is also where the server keeps revoked token ids and revoked sessions. Two things follow for an operator.
+
+- **A revoked session is refused at once on the server that revoked it and within 30 seconds on every other server.** Each server remembers for 30 seconds that a token it checked was not revoked, so that it does not read Redis on every request. The server that writes a revocation (sign-out, a reused refresh token, a dashboard revoke of an SDK token) forgets its own answer when the write returns; another server behind the same load balancer forgets its answer when the 30 seconds end. The refresh route reads Redis on every request and has no such wait.
+- **Without a cache service the server starts, but sign-out and the SDK token revoke end no access token already issued, and refresh tokens are not rotated.** Every access token is accepted until its own expiry (`JWT_ACCESS_TTL`), and a sign-in's refresh token until its expiry or the end of the session (`JWT_SESSION_MAX_AGE`). A downloaded SDK's refresh token is still ended through its `sdk_tokens` row. The startup log line says which mode the server is in: `Token revocation enabled (fail-open=false)`, or `Token revocation disabled (...)` with the reason (no Redis configured, Redis unavailable, or the cache could not be built). In that mode `POST /api/v1/auth/logout` reports `revoked: false` for the tokens it did not revoke; see [the API reference](guides/API_REFERENCE.md).
+
 #### 4. Deploy AIM
 
 ```bash
@@ -1027,6 +1044,8 @@ spec:
         type: Utilization
         averageUtilization: 80
 ```
+
+With more than one backend replica, a revoked session is refused at once on the replica that revoked it and within 30 seconds on every other replica. All replicas must reach the same Redis; a replica without one revokes nothing. See [Token Revocation and the Cache Service](#token-revocation-and-the-cache-service).
 
 ---
 
@@ -1191,7 +1210,25 @@ Production deployment (Azure, GCP, AWS): [infrastructure/DEPLOYMENT.md](../infra
 
 Merges to `main` no longer publish images: only a push of a `platform-vX.Y.Z` tag does, and it publishes `X.Y.Z`, `X.Y`, `X` and `latest` for both images on both registries. The `edge` tag is frozen at the last build of `main` published before this change and will be removed; to follow `main`, build from source (next section). This change does not move `1`, `1.0` or `1.0.0`. A running image is identified by its digest and its revision label (`org.opencontainers.image.revision`), not by the tag it was pulled by.
 
-New accounts wait for an administrator's approval. To bootstrap the first administrator, set `AIM_PLATFORM_ADMINS` (comma-separated emails) before starting the backend: accounts on that list are approved automatically and approve everyone else from the dashboard's admin area. Until a listed address has registered, or some administrator exists, other sign-ups are refused with an error that says so; nothing is queued. The backend logs how the variable was read at startup, so a mistyped entry is visible there.
+New accounts wait for an administrator's approval, whatever address they register with. No registration and no approval creates an administrator: an approved account is a viewer of the approving administrator's organization, and none joins an organization before an administrator approves it. Until an active administrator exists, sign-ups are refused with an error that says so; nothing is queued.
+
+The first administrator is created on the server. Set `ADMIN_EMAIL` to the address and `ADMIN_PASSWORD` to an initial password that meets the password policy, in the backend's environment, and start the backend. While the database has no administrator and no account for that address, the start creates the address as an active administrator of the `admin.opena2a.org` organization and logs `Seeded administrator <address> from ADMIN_PASSWORD`. The dashboard asks for a new password at the first sign-in. A later start changes no account, so `ADMIN_PASSWORD` can be removed once the administrator has signed in. `ADMIN_EMAIL` is `admin@opena2a.org` when it is not set. `docker-compose.yml` and `docker-compose.quickstart.yml` pass both variables to the backend.
+
+When an administrator already exists, or the only one is deactivated, the start creates none. Run `aim-bootstrap`, which is in the backend image and reads the database from the backend's `POSTGRES_*` variables:
+
+```bash
+docker compose exec backend /app/aim-bootstrap --yes \
+  --admin-email you@example.com --admin-password '<initial password>' \
+  --org-name 'Example' --org-domain example.com
+```
+
+It creates the address as an active administrator of the organization with that domain, and creates the organization when none has the domain. If the organization already has an account for the address, stored in the same letter case, the run makes it an active administrator and sets its password to the one given. The account must change the password at the first sign-in.
+
+`AIM_PLATFORM_ADMINS` (comma-separated emails) approves no registration and creates no account. It lists the organization admins who may read the figures that cover every organization (`GET /api/v1/platform-admin/onboarding-metrics`) and who list and decide the registration requests that have no organization. A platform admin is an account that meets three conditions: it holds the admin role, its address is on the list, and one of the two steps above made it: the start seed (`ADMIN_EMAIL` and `ADMIN_PASSWORD`) or `aim-bootstrap`. Those two are the only ways an address on the list gets its account. The sign-up page and the access-request form store nothing for a listed address, an administrator cannot approve a pending request for one, and an administrator cannot give the admin role to an account with a listed address that neither step made. The backend logs how the variable was read at startup, so a mistyped entry is visible there.
+
+Upgrading an existing deployment: the accounts made before this rule carry no record of how they were made. The first start of the backend after the upgrade marks, once, the active admins of the `admin.opena2a.org` organization whose address is on `AIM_PLATFORM_ADMINS` at that start, and logs how many it marked. A listed admin in any other organization, and an address put on the list after that start, is answered `403` by the platform admin routes until `aim-bootstrap` is run for it once, with the command above, the account's address as it is stored and its organization's domain. That run sets the account's password to the one given, and the account changes it at the next sign-in.
+
+A request made on the sign-up page has no organization until an administrator approves it. On a server where exactly one organization holds a user, the admins of that organization list and decide such requests, and `AIM_PLATFORM_ADMINS` can stay unset: the administrator made by either step above is not on the list and does not need to be. The organization `admin.opena2a.org`, which every database has, is not counted while it holds no user, so an install whose administrator `aim-bootstrap` put in an organization of its own is still a server with one organization. Once a second organization holds a user, only a platform admin (an admin listed in `AIM_PLATFORM_ADMINS` whose account the start seed or `aim-bootstrap` made) lists and decides the requests with no organization; every other admin sees the requests of its own organization and gets `404` for the rest. Before a second organization gets its first user, list the address of at least one such admin there, or new sign-up requests wait with nobody to decide them.
 
 The `aim-server` and `aim-dashboard` image tags `1.23`, `1.23.0`, `1.5` and `1.5.0`, and the `aim-server` tags `1.22` and `1.22.0`, are withdrawn: their numbers sort above `1.0.0`, but no platform release has used them. Not every withdrawn tag is gone from the registries. On 2026-10-21, Docker Hub (`opena2a/aim-server` and `opena2a/aim-dashboard`) answered `MANIFEST_UNKNOWN` for `1.22`, `1.22.0`, `1.23` and `1.23.0` and still served `1.5` and `1.5.0` of both images, and the GitHub Container Registry (`ghcr.io/opena2a-org/aim-server` and `ghcr.io/opena2a-org/aim-dashboard`) still served every tag named above. Do not run an image pulled by one of these tags. The images behind them bundle components with critical-rated vulnerabilities, described in [GHSA-rqgr-f9m6-xphr](https://github.com/opena2a-org/agent-identity-management/security/advisories/GHSA-rqgr-f9m6-xphr) for the dashboard and [GHSA-fxfm-hhhw-3mgf](https://github.com/opena2a-org/agent-identity-management/security/advisories/GHSA-fxfm-hhhw-3mgf) for the server. The dashboard images are also affected by [GHSA-638x-gwq7-xfh7](https://github.com/opena2a-org/agent-identity-management/security/advisories/GHSA-638x-gwq7-xfh7), rated high. Each of these advisories lists the images it affects and shows how to check a deployment.
 

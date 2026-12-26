@@ -53,9 +53,10 @@ func (m *SharedMockAgentRepository) Update(agent *domain.Agent) error {
 	return args.Error(0)
 }
 
-func (m *SharedMockAgentRepository) Delete(id uuid.UUID) error {
+func (m *SharedMockAgentRepository) Delete(id uuid.UUID) (domain.AgentStatus, error) {
 	args := m.Called(id)
-	return args.Error(0)
+	status, _ := args.Get(0).(domain.AgentStatus)
+	return status, args.Error(1)
 }
 
 func (m *SharedMockAgentRepository) List(limit, offset int) ([]*domain.Agent, error) {
@@ -233,6 +234,10 @@ func (m *SharedMockMCPServerRepository) GetByURL(url string, orgID uuid.UUID) (*
 func (m *SharedMockMCPServerRepository) Update(server *domain.MCPServer) error {
 	args := m.Called(server)
 	return args.Error(0)
+}
+
+func (m *SharedMockMCPServerRepository) UpdateWithdrawingVerification(ctx context.Context, server *domain.MCPServer) (*domain.MCPServerUpdateOutcome, error) {
+	return &domain.MCPServerUpdateOutcome{Server: server}, m.Update(server)
 }
 
 func (m *SharedMockMCPServerRepository) Delete(id uuid.UUID) error {
@@ -668,9 +673,24 @@ func (m *SharedMockUserRepository) Update(user *domain.User) error {
 	return args.Error(0)
 }
 
+// The narrow writes below are recorded under the "Update" expectation, as a
+// user that carries the ID and only the columns the write sets, so a test
+// states one expectation for "the service wrote the row" and reads what was
+// written from that user.
 func (m *SharedMockUserRepository) UpdateRole(id uuid.UUID, role domain.UserRole) error {
-	args := m.Called(id, role)
-	return args.Error(0)
+	return m.MethodCalled("Update", &domain.User{ID: id, Role: role}).Error(0)
+}
+
+func (m *SharedMockUserRepository) UpdateStatus(id uuid.UUID, status domain.UserStatus, approvedBy *uuid.UUID) error {
+	return m.MethodCalled("Update", &domain.User{ID: id, Status: status, ApprovedBy: approvedBy}).Error(0)
+}
+
+func (m *SharedMockUserRepository) UpdatePassword(id uuid.UUID, passwordHash string, changedAt time.Time) error {
+	return m.MethodCalled("Update", &domain.User{ID: id, PasswordHash: &passwordHash, PasswordChangedAt: &changedAt}).Error(0)
+}
+
+func (m *SharedMockUserRepository) SetPasswordResetToken(id uuid.UUID, tokenDigest string, expiresAt time.Time) error {
+	return m.MethodCalled("Update", &domain.User{ID: id, PasswordResetToken: &tokenDigest, PasswordResetExpiresAt: &expiresAt}).Error(0)
 }
 
 func (m *SharedMockUserRepository) UpdateLastLogin(id uuid.UUID, at time.Time) error {
@@ -924,6 +944,11 @@ func (m *SharedMockVerificationEventRepository) GetAgentStatistics(agentID uuid.
 
 func (m *SharedMockVerificationEventRepository) UpdateResult(id uuid.UUID, result domain.VerificationResult, reason *string, metadata map[string]interface{}) error {
 	args := m.Called(id, result, reason, metadata)
+	return args.Error(0)
+}
+
+func (m *SharedMockVerificationEventRepository) DecidePending(id, orgID uuid.UUID, result domain.VerificationResult, reason *string, metadata map[string]interface{}) error {
+	args := m.Called(id, orgID, result, reason, metadata)
 	return args.Error(0)
 }
 

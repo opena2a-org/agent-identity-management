@@ -108,7 +108,7 @@ func sdkAPITestHandlers(h fiber.Handler) sdkAPIHandlers {
 		RegisterCapability:          h,
 		ListAgentCapabilityRequests: h,
 		CreateCapabilityRequest:     h,
-		CreateMCPServer:             h,
+		CreateMCPServerForAgent:     h,
 		ListMCPServers:              h,
 		GetMCPServerByName:          h,
 		RecordMCPConnection:         h,

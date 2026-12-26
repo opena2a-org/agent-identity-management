@@ -130,13 +130,13 @@ type Policy interface {
 ```
 
 - **What an identity holds.** Five fields: the provider's id, the provider's own id for the person, an email address, whether the provider verified that address, and a display name. The last four are what the OIDC sign-in reads from a provider today (`oidc_provider.go:256`). An identity holds no role, no organisation, no token and no password. The server decides those as it does today. It refuses an identity whose address is empty or not verified, as the OIDC path does (`apps/backend/internal/application/oidc_sign_in_service.go:562`).
-- **Default.** With no provider the sign-in routes are the ones before (`main.go:2007`, `:2008`). With no policy the registration service decides as today: a platform administrator's address is approved at once and every other request is held (`registration_service.go:116`).
+- **Default.** With no provider the sign-in routes are the ones before (`main.go:2007`, `:2008`). With no policy the registration service decides as today: every request is held for an administrator, whatever its address (`registration_service.go:117`), and an approved request makes a viewer. An address on `AIM_PLATFORM_ADMINS` is the one exception, with or without a policy: nothing is stored for it and no approval or policy makes its account, which comes only from the start seed (`ADMIN_EMAIL` and `ADMIN_PASSWORD`) or from `aim-bootstrap`.
 - **Cannot.**
   - A provider cannot name a role or an organisation, or mint a session.
   - A provider cannot use the id of a built-in provider (`oauth.go:13` to `:16`). That is refused at startup.
   - A policy cannot choose a role or see a password.
   - A policy that returns an error, or an answer outside the three, holds. `Hold` is the zero value.
-- **Hook.** Part one: a login route and a callback route for each provider, beside the OIDC pair in the rate-limited group (`main.go:1997`, `:1998`), mounted only when a provider exists. The provider is wired where the OIDC sign-in service is (`main.go:1215`). Part two: the line that decides whether a request is approved at once (`registration_service.go:116`).
+- **Hook.** Part one: a login route and a callback route for each provider, beside the OIDC pair in the rate-limited group (`main.go:1997`, `:1998`), mounted only when a provider exists. The provider is wired where the OIDC sign-in service is (`main.go:1215`). Part two: the line before a request is stored, where every request is held today (`registration_service.go:117`).
 - **Sample.** `apps/backend/ext/sample/signin.go`: a provider that completes to one fixed test identity and no other. `apps/backend/ext/sample/policy.go`: a policy that holds one fixed address and allows the rest.
 - **Test.** Row 9: the sample signs in one fixed test identity, no other; a built-in provider's id is refused at startup; with no extension the sign-in routes are the ones before. Row 10: the sample holds one address for approval and allows the rest; with no policy the registration tests pass unedited.
 
@@ -528,7 +528,7 @@ The rest were found while writing this note.
 9. **The web hand-over.** The table has no row for how a build outside this repository hands its list to the web application. `extensions` is a constant in the package. Is that row wanted now, or after W1 is used once?
 10. **The reserve's order.** Is it accepted that a file numbered 200 to 299 cannot rely on this repository's 300 and later (section 6)?
 11. **Versions.** Which version does "a major version" count? The release workflow knows the tag `platform-v*` and one form for each SDK (`.github/workflows/release.yml:8` to `:11`). Go reads a nested module's versions from tags that begin with the module's folder, and the workflow has no such form for `apps/backend`.
-12. **A policy's allow.** Which role does a registration get when a policy allows it? Today only a platform administrator's address is approved at once (`registration_service.go:116`).
+12. **A policy's allow.** Which role does a registration get when a policy allows it? Today no registration is approved at once: every request is held for an administrator (`registration_service.go:117`), and an approval makes a viewer, never an administrator. A policy's allow does not reach an address on `AIM_PLATFORM_ADMINS`: its account comes only from the start seed or from `aim-bootstrap`.
 13. **A limiter's refusal.** Which status answers a create that a limiter refuses?
 14. **Attached data and deletion.** Is a value removed when its record is? The key holds a kind and an id, so the database cannot do it by a foreign key.
 

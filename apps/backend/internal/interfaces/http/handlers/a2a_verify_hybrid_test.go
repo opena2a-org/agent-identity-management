@@ -66,7 +66,7 @@ func postSignedA2AVerify(t *testing.T, pub ed25519.PublicKey, priv ed25519.Priva
 	svc := application.NewA2AService(
 		nil, nil, nil, nil, nil, nil,
 		repository.NewA2ARequestNonceRepository(nonceDB),
-		nil, nil, nil, nil, nil,
+		nil, nil, nil, nil,
 		repository.NewAgentRepository(agentDB),
 		nil, nil, nil,
 	)

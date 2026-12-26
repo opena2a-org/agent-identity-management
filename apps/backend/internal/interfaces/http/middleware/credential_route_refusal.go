@@ -13,7 +13,8 @@ import (
 )
 
 // Labels of the credential routes: the routes that hand out a credential, set
-// one the caller then holds, or choose where webhook or alert deliveries go.
+// one the caller then holds, choose where webhook or alert deliveries go, or
+// choose the provider the organization's users sign in through.
 // A refusal at one of them is recorded as credential_mint_refused under the
 // route's label, by the route's own check (refuseIfFamilyRevoked and
 // refuseUnlessLiveSignIn in the handlers package) and by AuthMiddleware.
@@ -32,11 +33,23 @@ const (
 	CredentialRouteWebhookRotateSecret    = "webhook_rotate_secret"
 	CredentialRouteAlertChannelCreate     = "alert_channel_create"
 	CredentialRouteAlertChannelUpdate     = "alert_channel_update"
+	CredentialRouteBootstrapTokenMint     = "bootstrap_token_mint"
+	CredentialRouteOIDCSignInUpdate       = "oidc_sign_in_update"
 )
 
 // CredentialRefusedSessionRevoked is the cause recorded when a credential
 // route refuses an access token whose session (token family) was revoked.
 const CredentialRefusedSessionRevoked = "sessionRevoked"
+
+// CredentialRefusedNoSignIn is the cause recorded when a credential route
+// refuses an access token that records no sign-in: one minted from an SDK
+// credential.
+const CredentialRefusedNoSignIn = "noSignIn"
+
+// CredentialRefusalMessage is the `error` of the 401 a credential route
+// answers an access token it refuses, whatever the cause. The refresh route
+// answers a refused refresh token with the same text.
+const CredentialRefusalMessage = "Token has been revoked or is invalid"
 
 // CredentialRoute is a credential route as the server mounts it: the method,
 // the full path pattern, and the label a refusal there is recorded under.
@@ -64,6 +77,8 @@ var credentialRoutes = []CredentialRoute{
 	{fiber.MethodPost, "/api/v1/webhooks/:id/rotate-secret", CredentialRouteWebhookRotateSecret},
 	{fiber.MethodPost, "/api/v1/alert-channels", CredentialRouteAlertChannelCreate},
 	{fiber.MethodPut, "/api/v1/alert-channels/:id", CredentialRouteAlertChannelUpdate},
+	{fiber.MethodPost, "/api/v1/onboarding/bootstrap-tokens", CredentialRouteBootstrapTokenMint},
+	{fiber.MethodPut, "/api/v1/admin/oidc-sign-in", CredentialRouteOIDCSignInUpdate},
 }
 
 // CredentialRoutes returns a copy of the credential route table.
@@ -72,25 +87,32 @@ func CredentialRoutes() []CredentialRoute {
 }
 
 // credentialRouteLabel returns the label of the credential route the request
-// was made at, or "" for any other route. The path is compared as the router
-// matches it, under the app's case sensitivity and strict routing; a HEAD
-// request is compared as the GET whose handlers the router runs for it.
+// was made at, or "" for any other route.
 func credentialRouteLabel(c fiber.Ctx) string {
-	cfg := c.App().Config()
-	method := c.Method()
-	if method == fiber.MethodHead && !cfg.DisableHeadAutoRegister {
-		method = fiber.MethodGet
-	}
-	path := c.Path()
-	if !cfg.StrictRouting && len(path) > 1 {
-		path = strings.TrimRight(path, "/")
-	}
+	method, path, cfg := routedRequest(c)
 	for _, route := range credentialRoutes {
 		if route.Method == method && fiber.RoutePatternMatch(path, route.Path, cfg) {
 			return route.Label
 		}
 	}
 	return ""
+}
+
+// routedRequest returns the request's method and path as they are compared
+// with a route table's entries through fiber.RoutePatternMatch: as the router
+// matches them, under the app's case sensitivity and strict routing. A HEAD
+// request is compared as the GET whose handlers the router runs for it.
+func routedRequest(c fiber.Ctx) (method, path string, cfg fiber.Config) {
+	cfg = c.App().Config()
+	method = c.Method()
+	if method == fiber.MethodHead && !cfg.DisableHeadAutoRegister {
+		method = fiber.MethodGet
+	}
+	path = c.Path()
+	if !cfg.StrictRouting && len(path) > 1 {
+		path = strings.TrimRight(path, "/")
+	}
+	return method, path, cfg
 }
 
 // CredentialRefusal is one refused request at a credential route: the

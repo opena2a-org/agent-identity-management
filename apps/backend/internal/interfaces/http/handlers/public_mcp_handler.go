@@ -170,8 +170,11 @@ func (h *PublicMCPHandler) RegisterMCPServer(c fiber.Ctx) error {
 	// Note: sdkTokenID and apiKeyID are nil for agent-authenticated requests (uses cryptographic signature auth)
 	// The agent signed the request, so it is the actor of the talks_to entry
 	// the registration adds.
+	// The signature above verified under this agent's registered key, so the
+	// agent proved its own identity on this request: the ground the service
+	// asks for before it stores the server verified.
 	actorCtx := transition.WithActor(c.Context(), transition.Agent(agentID))
-	server, err := h.mcpService.CreateMCPServer(actorCtx, createReq, agent.OrganizationID, agentID, &agentID, nil, nil)
+	server, err := h.mcpService.CreateMCPServer(actorCtx, createReq, agent.OrganizationID, agentID, &agentID, true, nil, nil)
 	if err != nil {
 		if errors.Is(err, application.ErrPublicKeyNotAccepted) {
 			return publicKeyNotAccepted(c)

@@ -312,7 +312,12 @@ func (s *AuthService) CountActiveUsers(ctx context.Context, orgID uuid.UUID, wit
 	return s.userRepo.CountActiveUsers(orgID, withinMinutes)
 }
 
-// UpdateUserRole updates a user's role
+// UpdateUserRole updates a user's role. A caller cannot change the role of
+// their own account (ErrOwnAccount), the admin role is not taken from an
+// organization's only active admin (domain.ErrOnlyActiveAdmin), and it is not
+// given to a user whose address is on AIM_PLATFORM_ADMINS unless the start
+// seed or aim-bootstrap made the account (ErrPlatformAdminAddress). The role is
+// written alone, so nothing else of the copy read here goes back to the row.
 func (s *AuthService) UpdateUserRole(
 	ctx context.Context,
 	userID uuid.UUID,
@@ -330,16 +335,38 @@ func (s *AuthService) UpdateUserRole(
 		return nil, fmt.Errorf("user not found in organization")
 	}
 
-	// Update role
-	user.Role = role
-	if err := s.userRepo.Update(user); err != nil {
+	if userID == adminID {
+		return nil, ErrOwnAccount
+	}
+
+	// An address on AIM_PLATFORM_ADMINS becomes an admin's only on an account
+	// the start seed or aim-bootstrap made.
+	if err := RefuseAdminRoleForListedAddress(user, role); err != nil {
 		return nil, err
 	}
+
+	// Update role
+	if err := s.userRepo.UpdateRole(userID, role); err != nil {
+		return nil, err
+	}
+	user.Role = role
 
 	return user, nil
 }
 
-// DeactivateUser deactivates a user account (soft delete)
+// DeactivateUser deactivates a user account. A caller cannot deactivate
+// their own account, and an organization's only active admin cannot be
+// deactivated (domain.ErrOnlyActiveAdmin). The status is written alone, and
+// the same statement clears an outstanding password reset link.
+//
+// Once the status is written, each sdk_tokens row of the user not yet revoked
+// is revoked with the reason domain.SDKTokenRevokeReasonAccountDeactivated,
+// so an activation of the account brings back no SDK token from before the
+// deactivation. A status write that fails revokes no row. A revoke that fails
+// leaves the account deactivated and is returned as an error that says so
+// (ErrSDKTokensNotEnded), and the call can be made again: on an account that
+// is already deactivated it writes the status and revokes again. With no
+// sdk_tokens repository attached, no row is revoked.
 func (s *AuthService) DeactivateUser(
 	ctx context.Context,
 	userID uuid.UUID,
@@ -361,12 +388,31 @@ func (s *AuthService) DeactivateUser(
 		return fmt.Errorf("cannot deactivate your own account")
 	}
 
-	// Update status to deactivated (soft delete) and set deleted_at timestamp
-	now := time.Now()
-	user.Status = domain.UserStatusDeactivated
-	user.DeletedAt = &now
-	user.UpdatedAt = now
-	return s.userRepo.Update(user)
+	if err := s.userRepo.UpdateStatus(userID, domain.UserStatusDeactivated, nil); err != nil {
+		return err
+	}
+	return RevokeSDKTokenRowsAtDeactivation(s.sdkTokenRepo, userID)
+}
+
+// ErrSDKTokensNotEnded is returned when an account was deactivated and its
+// sdk_tokens rows could not be revoked.
+var ErrSDKTokensNotEnded = errors.New("the account is deactivated, but its SDK tokens were not ended; deactivate it again")
+
+// RevokeSDKTokenRowsAtDeactivation marks each sdk_tokens row of the user not
+// yet revoked as revoked, with the reason
+// domain.SDKTokenRevokeReasonAccountDeactivated, once the account's
+// deactivation is written. Unlike a password change, a deactivation refuses a
+// token only while it lasts, so a failed write is returned, wrapping
+// ErrSDKTokensNotEnded: the rows would act again after an activation. Nil rows
+// revoke nothing.
+func RevokeSDKTokenRowsAtDeactivation(rows domain.SDKTokenRepository, userID uuid.UUID) error {
+	if rows == nil {
+		return nil
+	}
+	if err := rows.RevokeAllForUser(userID, domain.SDKTokenRevokeReasonAccountDeactivated); err != nil {
+		return fmt.Errorf("%w: %v", ErrSDKTokensNotEnded, err)
+	}
+	return nil
 }
 
 // ChangePassword changes a user's password
@@ -408,13 +454,11 @@ func (s *AuthService) ChangePassword(
 	// signed in before it is refused from now on (users.password_changed_at).
 	// Microseconds are what the column stores, so the instant read back is
 	// the one written.
+	// The write sets the password's own columns only, and clears an
+	// outstanding password reset link: a link asked for before the change
+	// sets no password after it.
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	user.PasswordHash = &newHash
-	user.ForcePasswordChange = false
-	user.PasswordChangedAt = &now
-	user.UpdatedAt = now
-
-	if err := s.userRepo.Update(user); err != nil {
+	if err := s.userRepo.UpdatePassword(user.ID, newHash, now); err != nil {
 		return fmt.Errorf("failed to update password: %w", err)
 	}
 

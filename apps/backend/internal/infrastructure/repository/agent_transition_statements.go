@@ -252,35 +252,63 @@ func SuspendActiveAgentTx(ctx context.Context, tx *sql.Tx, id uuid.UUID) (bool, 
 	return n == 1, nil
 }
 
-// SetAgentServerKeyTx stores an Ed25519 key the service generated for an
-// agent that holds no server key, in tx, and reports whether it did. The
-// public key and its encrypted private key replace the agent's public key,
-// and no previous key is kept. An agent that came to hold a server key after
-// it was read is left as it is.
-func SetAgentServerKeyTx(ctx context.Context, tx *sql.Tx, id uuid.UUID, publicKey, encryptedPrivateKey string) (bool, error) {
-	res, err := tx.ExecContext(ctx, `
-		UPDATE agents
-		   SET public_key = $2, encrypted_private_key = $3, updated_at = NOW()
-		 WHERE id = $1 AND (encrypted_private_key IS NULL OR encrypted_private_key = '')`,
-		id, publicKey, encryptedPrivateKey)
-	if err != nil {
-		return false, fmt.Errorf("set agent server key: %w", err)
+// deleteAgentListedQuery deletes the agent row with id $1 and, in the same
+// statement, writes the agent's entry in deleted_agent_revocations, which the
+// issuer's revocation list and GET /api/v1/revocations read once the row is
+// gone. The entry counts from the agent's own revoked_at when the agent was
+// revoked, and else from statement_timestamp(), the clock the list reads with.
+// A revoked row that holds no revoked_at is dated at the delete, as the list
+// dated it at each read. The statement returns the status the row had, and no
+// row when no agent has the id: then it writes no entry. When the entry cannot
+// be written the statement fails and no row is deleted. An id that already has
+// an entry gets the time of this delete.
+const deleteAgentListedQuery = `
+	WITH gone AS (
+		DELETE FROM agents
+		 WHERE id = $1
+		RETURNING id, status, revoked_at
+	), listed AS (
+		INSERT INTO deleted_agent_revocations (agent_id, revoked_at)
+		SELECT id,
+		       COALESCE(CASE WHEN status = 'revoked' THEN revoked_at END, statement_timestamp())
+		  FROM gone
+		ON CONFLICT (agent_id) DO UPDATE SET revoked_at = EXCLUDED.revoked_at
+	)
+	SELECT status FROM gone`
+
+// rowQueryer is the part of *sql.DB and *sql.Tx deleteAgentListed runs its
+// statement through.
+type rowQueryer interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// deleteAgentListed runs deleteAgentListedQuery for id through q. It returns
+// the status the deleted row had, and whether a row was deleted.
+func deleteAgentListed(ctx context.Context, q rowQueryer, id uuid.UUID) (domain.AgentStatus, bool, error) {
+	var status string
+	err := q.QueryRowContext(ctx, deleteAgentListedQuery, id).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
 	}
-	n, err := res.RowsAffected()
 	if err != nil {
-		return false, fmt.Errorf("set agent server key: %w", err)
+		return "", false, err
 	}
-	return n == 1, nil
+	return domain.AgentStatus(status), true, nil
 }
 
 // DeleteAgentTx deletes an agent's row in tx, and with it the rows that
-// cascade from it.
-func DeleteAgentTx(ctx context.Context, tx *sql.Tx, id uuid.UUID) error {
-	res, err := tx.ExecContext(ctx, `DELETE FROM agents WHERE id = $1`, id)
+// cascade from it, and writes in the same statement the entry that keeps the
+// agent on the revocation lists (deleteAgentListedQuery). It returns the
+// status the row had. It fails when no agent has the id.
+func DeleteAgentTx(ctx context.Context, tx *sql.Tx, id uuid.UUID) (domain.AgentStatus, error) {
+	status, deleted, err := deleteAgentListed(ctx, tx, id)
 	if err != nil {
-		return fmt.Errorf("delete agent: %w", err)
+		return "", fmt.Errorf("delete agent: %w", err)
 	}
-	return oneRow(res, "delete agent")
+	if !deleted {
+		return "", fmt.Errorf("delete agent: 0 rows changed, not 1")
+	}
+	return status, nil
 }
 
 // CreateCapabilityRequestTx runs the statement of the capability request

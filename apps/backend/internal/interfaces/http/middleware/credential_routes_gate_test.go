@@ -25,12 +25,19 @@ import (
 // valid principal so a 401 on a gated route can only be the gate. Revocation itself is
 // covered against a real database in agent_revocation_integration_test.go — a sqlmock
 // cannot prove a JOIN reads the column it claims to.
+//
+// The last three columns mirror the JOIN on `users`: the key's creating user is
+// an active member here, for the same reason. The creator's state is covered in
+// api_key_creator_test.go and, against a real database, in
+// api_key_creator_integration_test.go.
 func newAPIKeyDB(t *testing.T, active bool) *sql.DB {
 	t.Helper()
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	rows := sqlmock.NewRows([]string{"id", "organization_id", "agent_id", "user_id", "name", "is_active", "expires_at", "agent_status"}).
-		AddRow(uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), "honeymap-cartographer-machine-key", active, nil, "verified")
+	rows := sqlmock.NewRows([]string{"id", "organization_id", "agent_id", "user_id", "name", "is_active", "expires_at", "agent_status",
+		"user_status", "user_role", "user_deleted_at"}).
+		AddRow(uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), "honeymap-cartographer-machine-key", active, nil, "verified",
+			"active", "member", nil)
 	mock.ExpectQuery("api_keys").WithArgs(sqlmock.AnyArg()).WillReturnRows(rows)
 	// The UPDATE last_used_at only runs when the key is active (middleware returns early otherwise).
 	if active {

@@ -676,7 +676,8 @@ function backendRepliesFrom(sources: Map<string, string>): { repliesOf(handler: 
   const calleeKeys = (call: string, depth: number): Set<string> => {
     const m = call.match(/^((?:[\w]+\s*\.\s*)*)(\w+)\s*\(/);
     if (!m) return fail(`${call.slice(0, 40)} is not a call the reader can follow`);
-    let cands = (byBare.get(m[2]) ?? []).filter((f) => f.results !== '');
+    // A function that returns only an error (the handler of the same name) returns no reply value.
+    let cands = (byBare.get(m[2]) ?? []).filter((f) => f.results !== '' && f.results !== 'error');
     if (cands.length > 1) {
       const owner = m[1].replace(/\s+/g, '').split('.').filter(Boolean).pop()?.toLowerCase();
       const named = owner ? cands.filter((f) => f.receiverType && f.receiverType.toLowerCase().includes(owner.replace(/s$/, '').replace(/^(?:h|svc|s)$/, ''))) : [];
@@ -1320,6 +1321,7 @@ const KNOWN_GAPS: readonly Gap[] = [
   { file: 'apps/web/lib/api.ts', line: 3909, route: 'POST /api/v1/a2a/consent/:param/revoke', field: 'createdAt', reason: 'h.A2A.RevokeConsent does not write it in a success reply' },
   { file: 'apps/web/lib/api.ts', line: 3909, route: 'POST /api/v1/a2a/consent/:param/revoke', field: 'updatedAt', reason: 'h.A2A.RevokeConsent does not write it in a success reply' },
   { file: 'apps/web/lib/api.ts', line: 3925, route: 'GET /api/v1/a2a/consent/check', field: 'consent', reason: 'h.A2A.CheckConsent does not write it in a success reply' },
+  { file: 'apps/web/lib/api.ts', line: 3209, route: 'GET /api/v1/compliance/access-review', field: 'total', reason: 'h.Compliance.GetAccessReview does not write it in a success reply' },
 ];
 
 describe('JSON reply fields the web app reads are ones the backend writes', () => {

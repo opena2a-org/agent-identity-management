@@ -35,13 +35,14 @@ func TestAuthMiddleware_ExposesTheActingTokensSignInTime(t *testing.T) {
 	var seenSet bool
 	app := fiber.New()
 	app.Use(AuthMiddleware(svc))
-	app.Get("/protected", func(c fiber.Ctx) error {
+	// A route the SDKs call, so the token minted from an SDK credential reaches it.
+	app.Get("/api/v1/agents", func(c fiber.Ctx) error {
 		seen, seenSet = c.Locals("auth_time").(time.Time)
 		return c.JSON(fiber.Map{"ok": true})
 	})
 	call := func(token string) int {
 		seen, seenSet = time.Time{}, false
-		req := httptest.NewRequest("GET", "/protected", nil)
+		req := httptest.NewRequest("GET", "/api/v1/agents", nil)
 		req.Header.Set("Authorization", "Bearer "+token)
 		resp, err := app.Test(req)
 		require.NoError(t, err)

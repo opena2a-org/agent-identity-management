@@ -138,6 +138,74 @@ func (r *OAuthRepositoryPostgres) GetRegistrationRequest(ctx context.Context, id
 	return &req, nil
 }
 
+// registrationReviewScopeCondition is the organization condition of every
+// query a reviewer's request runs on user_registration_requests. $%d is the
+// reviewer's organization and $%d says whether the rows with no organization
+// are in scope too.
+const registrationReviewScopeCondition = `(organization_id = $%d OR ($%d AND organization_id IS NULL))`
+
+// GetRegistrationRequestInScope reads one registration request by id, and only
+// when it is inside the reviewer's scope. A row outside the scope and a row
+// that does not exist both answer nil with no error, so the two cannot be told
+// apart.
+func (r *OAuthRepositoryPostgres) GetRegistrationRequestInScope(
+	ctx context.Context,
+	id uuid.UUID,
+	scope domain.RegistrationReviewScope,
+) (*domain.UserRegistrationRequest, error) {
+	query := `
+		SELECT id, email, first_name, last_name,
+			   organization_id, status, requested_at, reviewed_at, reviewed_by,
+			   rejection_reason, password_hash, metadata, created_at, updated_at
+		FROM user_registration_requests
+		WHERE id = $1 AND ` + fmt.Sprintf(registrationReviewScopeCondition, 2, 3)
+
+	var req domain.UserRegistrationRequest
+	var metadataRaw []byte
+
+	err := r.db.QueryRowContext(ctx, query, id, scope.OrganizationID, scope.IncludeUnassigned).Scan(
+		&req.ID,
+		&req.Email,
+		&req.FirstName,
+		&req.LastName,
+		&req.OrganizationID,
+		&req.Status,
+		&req.RequestedAt,
+		&req.ReviewedAt,
+		&req.ReviewedBy,
+		&req.RejectionReason,
+		&req.PasswordHash,
+		&metadataRaw,
+		&req.CreatedAt,
+		&req.UpdatedAt,
+	)
+
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get registration request: %w", err)
+	}
+
+	if req.Metadata, err = unmarshalRegistrationMetadata(metadataRaw); err != nil {
+		return nil, err
+	}
+
+	return &req, nil
+}
+
+// CountOrganizationsWithUsers counts the organizations that hold at least one
+// user row, of any status, soft-deleted rows included. An organization with no
+// user has no administrator, so it is not counted: migration 013 creates one
+// that stays empty when aim-bootstrap is given an organization of its own.
+func (r *OAuthRepositoryPostgres) CountOrganizationsWithUsers(ctx context.Context) (int, error) {
+	var count int
+	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(DISTINCT organization_id) FROM users`).Scan(&count); err != nil {
+		return 0, fmt.Errorf("failed to count organizations with users: %w", err)
+	}
+	return count, nil
+}
+
 // GetRegistrationRequestByOAuth is deprecated and no longer used (OAuth removed)
 func (r *OAuthRepositoryPostgres) GetRegistrationRequestByOAuth(
 	ctx context.Context,
@@ -246,9 +314,12 @@ func (r *OAuthRepositoryPostgres) GetRegistrationRequestByEmailAnyStatus(
 	return &req, nil
 }
 
+// ListPendingRegistrationRequests lists the pending registration requests
+// inside the reviewer's scope: the rows of its organization, and the rows with
+// no organization only when the scope includes them.
 func (r *OAuthRepositoryPostgres) ListPendingRegistrationRequests(
 	ctx context.Context,
-	orgID uuid.UUID,
+	scope domain.RegistrationReviewScope,
 	limit, offset int,
 ) ([]*domain.UserRegistrationRequest, int, error) {
 	// Count total
@@ -256,9 +327,8 @@ func (r *OAuthRepositoryPostgres) ListPendingRegistrationRequests(
 	countQuery := `
 		SELECT COUNT(*)
 		FROM user_registration_requests
-		WHERE status = $1 AND (organization_id = $2 OR organization_id IS NULL)
-	`
-	if err := r.db.QueryRowContext(ctx, countQuery, domain.RegistrationStatusPending, orgID).Scan(&total); err != nil {
+		WHERE status = $1 AND ` + fmt.Sprintf(registrationReviewScopeCondition, 2, 3)
+	if err := r.db.QueryRowContext(ctx, countQuery, domain.RegistrationStatusPending, scope.OrganizationID, scope.IncludeUnassigned).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("failed to count registration requests: %w", err)
 	}
 
@@ -268,12 +338,12 @@ func (r *OAuthRepositoryPostgres) ListPendingRegistrationRequests(
 			   organization_id, status, requested_at, reviewed_at, reviewed_by,
 			   rejection_reason, password_hash, metadata, created_at, updated_at
 		FROM user_registration_requests
-		WHERE status = $1 AND (organization_id = $2 OR organization_id IS NULL)
+		WHERE status = $1 AND ` + fmt.Sprintf(registrationReviewScopeCondition, 2, 3) + `
 		ORDER BY requested_at DESC
-		LIMIT $3 OFFSET $4
+		LIMIT $4 OFFSET $5
 	`
 
-	rows, err := r.db.QueryContext(ctx, query, domain.RegistrationStatusPending, orgID, limit, offset)
+	rows, err := r.db.QueryContext(ctx, query, domain.RegistrationStatusPending, scope.OrganizationID, scope.IncludeUnassigned, limit, offset)
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to list registration requests: %w", err)
 	}
@@ -314,28 +384,41 @@ func (r *OAuthRepositoryPostgres) ListPendingRegistrationRequests(
 	return requests, total, nil
 }
 
-func (r *OAuthRepositoryPostgres) UpdateRegistrationRequest(ctx context.Context, req *domain.UserRegistrationRequest) error {
+// DecideRegistrationRequestInScope writes a reviewer's decision on a pending
+// registration request, and only when the row is inside the reviewer's scope.
+// It reports whether a row was written: false means the request is outside the
+// scope, does not exist, or is no longer pending.
+func (r *OAuthRepositoryPostgres) DecideRegistrationRequestInScope(
+	ctx context.Context,
+	req *domain.UserRegistrationRequest,
+	scope domain.RegistrationReviewScope,
+) (bool, error) {
 	query := `
 		UPDATE user_registration_requests
 		SET status = $1, reviewed_at = $2, reviewed_by = $3,
 			rejection_reason = $4, updated_at = $5
-		WHERE id = $6
-	`
+		WHERE id = $6 AND status = $7 AND ` + fmt.Sprintf(registrationReviewScopeCondition, 8, 9)
 
-	_, err := r.db.ExecContext(ctx, query,
+	result, err := r.db.ExecContext(ctx, query,
 		req.Status,
 		req.ReviewedAt,
 		req.ReviewedBy,
 		req.RejectionReason,
 		req.UpdatedAt,
 		req.ID,
+		domain.RegistrationStatusPending,
+		scope.OrganizationID,
+		scope.IncludeUnassigned,
 	)
-
 	if err != nil {
-		return fmt.Errorf("failed to update registration request: %w", err)
+		return false, fmt.Errorf("failed to update registration request: %w", err)
+	}
+	written, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("failed to update registration request: %w", err)
 	}
 
-	return nil
+	return written > 0, nil
 }
 
 // OAuth connection methods - deprecated (OAuth removed, oauth_connections table dropped)

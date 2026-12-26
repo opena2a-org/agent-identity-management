@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -18,9 +19,9 @@ import (
 )
 
 // An API key's creation, an agent's key read (raw or inside its SDK), rotated
-// or replaced, a secret's rotation and a webhook's creation, update or secret
-// rotation refuse
-// an acting access token whose session (family) was revoked, through the same
+// or replaced, a secret's rotation, a webhook's creation, update or secret
+// rotation, a bootstrap token's mint and a change of the organization's sign-in
+// provider refuse an acting access token whose session (family) was revoked, through the same
 // guard as the three credential-minting routes (credential_mint_family_test.go):
 // the unchanged 401, one credential_mint_refused row and one SECURITY line
 // under the route's own label, and no call to anything behind the route. A
@@ -69,6 +70,10 @@ func sessionRoutes() []sessionRoute {
 			mint: "UpdateWebhook", handler: handlerOf(webhookHandlerFor, (*WebhookHandler).UpdateWebhook)},
 		{label: "webhook_rotate_secret", method: "POST", route: "/webhooks/:id/rotate-secret", liveStatus: fiber.StatusOK,
 			mint: "RotateWebhookSecret", handler: handlerOf(webhookHandlerFor, (*WebhookHandler).RotateWebhookSecret)},
+		{label: "bootstrap_token_mint", method: "POST", route: "/onboarding/bootstrap-tokens", liveStatus: fiber.StatusCreated,
+			mint: "Mint", handler: handlerOf(bootstrapHandlerFor, (*BootstrapTokenHandler).Mint)},
+		{label: "oidc_sign_in_update", method: "PUT", route: "/admin/oidc-sign-in", body: `{"issuer":"https://idp.example.com","clientId":"c"}`, liveStatus: fiber.StatusOK,
+			mint: "Configure", handler: handlerOf(oidcHandlerFor, (*OIDCSignInHandler).PutConfiguration)},
 	}
 }
 
@@ -176,6 +181,39 @@ func TestCredentialRoutes_NoSessionIsNotChecked(t *testing.T) {
 	}
 }
 
+// A session that records no sign-in is refused on each route that needs a live
+// sign-in, by the route's own check: the unchanged 401, one row and one
+// SECURITY line with the cause noSignIn, and no call to anything behind it.
+func TestCredentialRoutes_ASessionWithNoSignInIsRefusedWhereOneIsNeeded(t *testing.T) {
+	needsSignIn := map[string]bool{"api_key_create": true, "bootstrap_token_mint": true, "oidc_sign_in_update": true}
+	ran := 0
+	for _, cell := range sessionRoutes() {
+		if !needsSignIn[cell.label] {
+			continue
+		}
+		ran++
+		t.Run(cell.label, func(t *testing.T) {
+			logBuf := captureLog(t)
+			f := newMintFixture(t, &rotationStore{}, false)
+			var calls []string
+			handler := cell.handler(f, &calls)
+			app := fiber.New()
+			app.Add([]string{cell.method}, cell.route, f.acting(f.family, func(c fiber.Ctx) error {
+				c.Locals("auth_time", time.Time{})
+				return handler(c)
+			}))
+			status, body := doRequest(t, app, cell.method, cell.route, cell.body)
+			assert.Equal(t, fiber.StatusUnauthorized, status)
+			assert.True(t, strings.Contains(body, mintRefusal), "the body is the refresh route's refusal")
+			assert.Empty(t, calls, "nothing behind the route is called")
+			assertRefusedRow(t, f, cell.label)
+			assert.Equal(t, "noSignIn", f.audit.rows[0].Metadata["cause"])
+			assert.Equal(t, 1, strings.Count(logBuf.String(), "SECURITY credential_mint_refused route="+cell.label+" cause=noSignIn "))
+		})
+	}
+	assert.Equal(t, len(needsSignIn), ran)
+}
+
 // N1: a handler built without an audit service passes a nil *AuditService;
 // the guard still refuses a revoked session and records no row.
 func TestRefuseIfFamilyRevoked_NilAuditServiceRefusesWithoutARow(t *testing.T) {
@@ -257,6 +295,40 @@ func agentHandlerFor(f *mintFixture, calls *[]string) *AgentHandler {
 	h := NewAgentHandlerWithInterfaces(agents, nil, application.NewAuditService(f.audit), nil, nil, nil, nil, nil, nil, nil, nil)
 	h.jwtService = f.svc
 	return h
+}
+
+// mintBootstrapService and mintOIDCService record the one call each route
+// guards; any other call fails on the nil interface they embed.
+type mintBootstrapService struct {
+	bootstrapTokenService
+	calls *[]string
+}
+
+func (s *mintBootstrapService) Mint(context.Context, uuid.UUID, uuid.UUID, application.BootstrapRequestMeta) (*application.MintedBootstrapToken, error) {
+	*s.calls = append(*s.calls, "Mint")
+	return &application.MintedBootstrapToken{Token: &domain.BootstrapToken{ID: uuid.New()}, Plaintext: "FAKE-BOOTSTRAP-TOKEN"}, nil
+}
+
+func bootstrapHandlerFor(f *mintFixture, calls *[]string) *BootstrapTokenHandler {
+	return NewBootstrapTokenHandler(&mintBootstrapService{calls: calls}, "", f.svc, application.NewAuditService(f.audit))
+}
+
+type mintOIDCService struct {
+	oidcSignInService
+	calls *[]string
+}
+
+func (s *mintOIDCService) Configure(_ context.Context, organizationID, _ uuid.UUID, in application.OIDCSignInConfigInput) (*domain.OIDCSignInConfig, error) {
+	*s.calls = append(*s.calls, "Configure")
+	return &domain.OIDCSignInConfig{OrganizationID: organizationID, Issuer: in.Issuer, ClientID: in.ClientID}, nil
+}
+
+func (s *mintOIDCService) RedirectURL() string {
+	return "https://console.example.com/auth/oidc/callback"
+}
+
+func oidcHandlerFor(f *mintFixture, calls *[]string) *OIDCSignInHandler {
+	return &OIDCSignInHandler{service: &mintOIDCService{calls: calls}, jwtService: f.svc, auditService: application.NewAuditService(f.audit)}
 }
 
 func secretsHandlerFor(f *mintFixture, calls *[]string) *SecretsHandler {

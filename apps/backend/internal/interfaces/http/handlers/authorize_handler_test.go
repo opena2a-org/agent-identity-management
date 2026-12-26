@@ -239,7 +239,7 @@ func TestAuthorize_EngineError_Returns500WithErrorResultBody(t *testing.T) {
 	assertCarriesNoDriverText(t, string(raw), readErr, "fga_policies")
 }
 
-const authorizeEngineErrorReason = "Authorization error: the agent's FGA policy or granted capabilities could not be read"
+const authorizeEngineErrorReason = "Authorization error: the agent's FGA policy, its status, its organization's enforcement mode or its granted capabilities could not be read"
 
 // The route over the real engine: the agent's FGA policy cannot be read. The
 // body is the engine's ERROR result with the fixed reason; the driver's error

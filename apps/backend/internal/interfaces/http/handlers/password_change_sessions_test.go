@@ -54,7 +54,13 @@ func (r *pwChangeUserRepo) GetSessionState(_ context.Context, id uuid.UUID) (*do
 	if id != r.user.ID {
 		return nil, domain.ErrUserNotFound
 	}
-	return &domain.UserSessionState{PasswordChangedAt: r.user.PasswordChangedAt, ForcePasswordChange: r.user.ForcePasswordChange}, nil
+	return &domain.UserSessionState{
+		PasswordChangedAt:   r.user.PasswordChangedAt,
+		ForcePasswordChange: r.user.ForcePasswordChange,
+		Deactivated:         r.user.Status == domain.UserStatusDeactivated || r.user.DeletedAt != nil,
+		Role:                r.user.Role,
+		Status:              r.user.Status,
+	}, nil
 }
 
 func (r *pwChangeUserRepo) GetByID(id uuid.UUID) (*domain.User, error) {
@@ -77,17 +83,21 @@ func (r *pwChangeUserRepo) GetByEmail(email string) (*domain.User, error) {
 	return &u, nil
 }
 
-func (r *pwChangeUserRepo) Update(u *domain.User) error {
+// UpdatePassword writes what UserRepository.UpdatePassword's statement
+// writes: the hash, the end of a required change, a cleared reset link, and
+// the change's instant, which only moves forward.
+func (r *pwChangeUserRepo) UpdatePassword(id uuid.UUID, passwordHash string, changedAt time.Time) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if u.ID != r.user.ID {
+	if id != r.user.ID {
 		return errors.New("user not found")
 	}
-	r.user.PasswordHash = u.PasswordHash
-	r.user.ForcePasswordChange = u.ForcePasswordChange
-	// As UserRepository.Update's query: the recorded change only moves forward.
-	if u.PasswordChangedAt != nil && (r.user.PasswordChangedAt == nil || u.PasswordChangedAt.After(*r.user.PasswordChangedAt)) {
-		at := *u.PasswordChangedAt
+	r.user.PasswordHash = &passwordHash
+	r.user.ForcePasswordChange = false
+	r.user.PasswordResetToken = nil
+	r.user.PasswordResetExpiresAt = nil
+	if r.user.PasswordChangedAt == nil || changedAt.After(*r.user.PasswordChangedAt) {
+		at := changedAt
 		r.user.PasswordChangedAt = &at
 	}
 	return nil
@@ -309,8 +319,8 @@ func TestPasswordChange_TheChangingSessionIsIssuedANewPair(t *testing.T) {
 
 // An SDK-download token minted before the change is refused at the refresh
 // route, and an access token minted from one before the change is refused
-// on GET /api/v1/auth/me: neither carries a sign-in time, so its own iat is
-// compared. A download after the change is not refused.
+// on POST /api/v1/agents, which the SDKs call: neither carries a sign-in time,
+// so its own iat is compared. A download after the change is not refused.
 func TestPasswordChange_EndsTheSDKTokensMintedBeforeIt(t *testing.T) {
 	users := newPasswordChangeUser(t, false)
 	env := newPasswordChangeApp(t, users)
@@ -319,6 +329,8 @@ func TestPasswordChange_EndsTheSDKTokensMintedBeforeIt(t *testing.T) {
 	require.Equal(t, fiber.StatusOK, status, "control: an SDK-download token refreshes before the change: %v", out)
 	sdkAccess, _ := out["accessToken"].(string)
 	require.NotEmpty(t, sdkAccess)
+	status, _ = env.call(t, "POST", "/api/v1/agents", sdkAccess, `{"name":"a"}`)
+	require.Equal(t, fiber.StatusCreated, status, "control: its access token is accepted before the change")
 	before := env.sdkToken(t)
 	changingAccess, _, err := env.jwt.GenerateTokenPair(users.user.ID.String(), users.user.OrganizationID.String(), users.user.Email, "admin")
 	require.NoError(t, err)
@@ -328,7 +340,7 @@ func TestPasswordChange_EndsTheSDKTokensMintedBeforeIt(t *testing.T) {
 
 	status, _ = env.refresh(t, before)
 	assert.Equal(t, fiber.StatusUnauthorized, status, "an SDK-download token minted before the change")
-	status, _ = env.call(t, "GET", "/api/v1/auth/me", sdkAccess, "")
+	status, _ = env.call(t, "POST", "/api/v1/agents", sdkAccess, `{"name":"a"}`)
 	assert.Equal(t, fiber.StatusUnauthorized, status, "an access token minted from an SDK-download token before the change")
 
 	waitForNextSecond()

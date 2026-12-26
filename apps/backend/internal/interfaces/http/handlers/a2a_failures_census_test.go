@@ -33,6 +33,7 @@ var a2aFailureWriters = map[string]bool{
 	"respondA2AVerifyRefused":    true,
 	"respondA2ANoAgentForIntent": true,
 	"respondAgentCardError":      true,
+	"respondA2AStatusDenied":     true,
 }
 
 // a2aResponsesOutsideTheMapping returns each response src builds outside the
@@ -127,7 +128,7 @@ func TestEveryA2AFailureHasAnAnswer(t *testing.T) {
 		}
 		assert.GreaterOrEqualf(t, answer.status, 400, "failure %d", kind)
 		assert.Lessf(t, answer.status, 600, "failure %d", kind)
-		if kind != a2aVerifyRefused {
+		if kind != a2aVerifyRefused && kind != a2aAgentStatusDenied {
 			assert.NotEmptyf(t, answer.reason, "failure %d states no reason", kind)
 		}
 		if answer.verdict {

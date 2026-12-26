@@ -118,7 +118,7 @@ func (m *mockAgentRepo) Create(_ *domain.Agent) error                           
 func (m *mockAgentRepo) GetByName(_ uuid.UUID, _ string) (*domain.Agent, error) { return nil, nil }
 func (m *mockAgentRepo) GetByOrganization(_ uuid.UUID) ([]*domain.Agent, error) { return nil, nil }
 func (m *mockAgentRepo) Update(_ *domain.Agent) error                           { return nil }
-func (m *mockAgentRepo) Delete(_ uuid.UUID) error                               { return nil }
+func (m *mockAgentRepo) Delete(_ uuid.UUID) (domain.AgentStatus, error)         { return "", nil }
 func (m *mockAgentRepo) List(_, _ int) ([]*domain.Agent, error)                 { return nil, nil }
 func (m *mockAgentRepo) UpdateTrustScore(_ uuid.UUID, _ float64) error          { return nil }
 func (m *mockAgentRepo) IncrementViolationCount(_ uuid.UUID) error              { return nil }

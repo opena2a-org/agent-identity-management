@@ -232,11 +232,19 @@ private_key.txt
 
 ## Key Rotation
 
-The Python SDK has no key rotation call. Rotate an agent's Ed25519 keys from
-the dashboard, or with `POST /api/v1/agents/{id}/rotate-credentials` and a
-member's access token. The server generates the new keypair and keeps the
-previous public key for a grace period; download the agent's credentials again
-afterwards so the SDK signs with the new key.
+The Python SDK has no key rotation call. Rotate an agent's Ed25519 keys with
+`POST /api/v1/agents/{id}/rotate-credentials` and the access token of a member,
+manager or administrator. The server generates the new keypair, and the new key
+replaces the old one at once: a request signed with the old key is refused from
+then on. Download the agent's credentials again, with
+`GET /api/v1/agents/{id}/credentials` and the same role, before the SDK can sign
+for the agent.
+
+The server does not rotate a key by itself, and a key does not stop working when
+its `keyExpiresAt` passes: that date is a reminder to rotate.
+
+A key rotation does not change the agent's API keys. They keep working until each
+one is disabled with `PATCH /api/v1/api-keys/{id}/disable`, or expires.
 
 For post-quantum keys the SDK does have calls: `register_pqc_key()`,
 `rotate_pqc_key()` and `set_hybrid_mode()`. See the

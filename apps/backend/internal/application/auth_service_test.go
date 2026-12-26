@@ -74,9 +74,24 @@ func (m *MockUserRepository) Update(user *domain.User) error {
 	return args.Error(0)
 }
 
+// The narrow writes below are recorded under the "Update" expectation, as a
+// user that carries the ID and only the columns the write sets, so a test
+// states one expectation for "the service wrote the row" and reads what was
+// written from that user.
 func (m *MockUserRepository) UpdateRole(id uuid.UUID, role domain.UserRole) error {
-	args := m.Called(id, role)
-	return args.Error(0)
+	return m.MethodCalled("Update", &domain.User{ID: id, Role: role}).Error(0)
+}
+
+func (m *MockUserRepository) UpdateStatus(id uuid.UUID, status domain.UserStatus, approvedBy *uuid.UUID) error {
+	return m.MethodCalled("Update", &domain.User{ID: id, Status: status, ApprovedBy: approvedBy}).Error(0)
+}
+
+func (m *MockUserRepository) UpdatePassword(id uuid.UUID, passwordHash string, changedAt time.Time) error {
+	return m.MethodCalled("Update", &domain.User{ID: id, PasswordHash: &passwordHash, PasswordChangedAt: &changedAt}).Error(0)
+}
+
+func (m *MockUserRepository) SetPasswordResetToken(id uuid.UUID, tokenDigest string, expiresAt time.Time) error {
+	return m.MethodCalled("Update", &domain.User{ID: id, PasswordResetToken: &tokenDigest, PasswordResetExpiresAt: &expiresAt}).Error(0)
 }
 
 func (m *MockUserRepository) UpdateLastLogin(id uuid.UUID, at time.Time) error {

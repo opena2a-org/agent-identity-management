@@ -95,6 +95,10 @@ func (h *APIKeyHandler) ListAPIKeys(c fiber.Ctx) error {
 	})
 }
 
+// apiKeyLifetimeDays is how long an API key lasts from its issue: one created
+// at POST /api-keys, and the default key of an agent created at POST /agents.
+const apiKeyLifetimeDays = 90
+
 // CreateAPIKey generates a new API key
 func (h *APIKeyHandler) CreateAPIKey(c fiber.Ctx) error {
 	// Safe type assertion with error checking
@@ -156,17 +160,16 @@ func (h *APIKeyHandler) CreateAPIKey(c fiber.Ctx) error {
 		})
 	}
 
-	// The key expires 90 days after it is issued. The request's expiresAt is
-	// decoded but not read yet (TODO: parse it and convert it to days).
-	expiresInDays := 90
-
+	// The key expires apiKeyLifetimeDays after it is issued. The request's
+	// expiresAt is decoded but not read yet (TODO: parse it and convert it to
+	// days).
 	plainKey, apiKey, err := h.apiKeyService.GenerateAPIKey(
 		c.Context(),
 		agentID,
 		orgID,
 		userID,
 		req.Name,
-		expiresInDays,
+		apiKeyLifetimeDays,
 	)
 	if err != nil {
 		return respondServerError(c, fiber.StatusInternalServerError, err)

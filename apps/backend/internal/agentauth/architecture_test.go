@@ -294,6 +294,30 @@ var admittedStatusReads = map[string]struct {
 		1, "after ed25519.Verify in the same function, before the grant read and the nonce write; " +
 			"the agent row, which holds the public key the signature is checked with, is read " +
 			"before the verify and not through Keys and LoadVerifiedAgent"},
+	"application/a2a_service.go#agentStatusRefusal": {
+		1, "not an authentication: the refusal of the A2A routes that register or refresh an agent's card, sign " +
+			"for an agent or attest a skill; the caller is authenticated and the acting agent checked to be of " +
+			"the caller's organization before the service is reached, and an attested agent of another " +
+			"organization is refused without its status"},
+	"application/a2a_service.go#*A2AService.CheckA2ASecurity": {
+		2, "not an authentication: the caller is authenticated and the requesting agent checked to be of the " +
+			"caller's organization before the service is reached; one read for each of the two agents, and the " +
+			"reason says which agent does not permit without naming its status"},
+	"application/a2a_service.go#*A2AService.AutoAttestAfterTask": {
+		2, "not an authentication, and no route reaches it: it has no caller; one read for each of the task's " +
+			"two agents, and nothing is attested unless both statuses permit"},
+	"application/atc_issuance_service.go#*ATCIssuanceService.IssueForAgent": {
+		2, "not an authentication: the caller is authenticated and the agent checked to be of the caller's " +
+			"organization before the service is reached; read before anything is sent to the Registry and " +
+			"again once it has answered, and an agent whose status would refuse its own sign-in is handed " +
+			"no credential"},
+	"application/workload_enrollment_service.go#*WorkloadEnrollmentService.Enroll": {
+		1, "after the workload token verifies under one enabled rule's keys and the key proof verifies, on the " +
+			"agent of that name in the rule's organization that the rule made for the token's subject"},
+	"application/agent_decision_status.go#*AgentService.decisionPermittedFor": {
+		1, "not an authentication: the caller is authenticated before the decision route, and the agent " +
+			"is read in the caller's organization or is the caller itself; an agent whose status would " +
+			"refuse its own sign-in is answered for by no decision route, in either enforcement mode"},
 	"application/agent_identity_challenge_service.go#trustedEd25519Key": {
 		1, "Verify calls it after ed25519.Verify; Issue calls it for a caller authenticated before the route, " +
 			"about an agent of the caller's organization, and authenticates nobody"},
@@ -301,6 +325,10 @@ var admittedStatusReads = map[string]struct {
 		1, "not an authentication: the caller is authenticated before the route, the chain's agents are " +
 			"read in the caller's organization, and an agent whose status would refuse its own sign-in " +
 			"fails the delegation that names it"},
+	"domain/mcp_attestation.go#*MCPAttestation.CountsTowardConsensus": {
+		1, "not an authentication: it decides whether a stored attestation of a tool server is weighed by " +
+			"the consensus checks, read by MCPAttestationService after the attestation was recorded; the " +
+			"attestation of an agent whose status would refuse its own sign-in is left out"},
 	"infrastructure/atc/agent_status_revocation.go#*AgentStatusRevocation.AgentRevoked": {
 		1, "the ATC verifier's revocation step: RealATCVerifier.Verify reads it after the issuer's Ed25519 " +
 			"signature, and the ML-DSA one when present, verifies, or for a token it cached after they did; " +

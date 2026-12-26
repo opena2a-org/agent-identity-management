@@ -305,9 +305,10 @@ func (m *TrustCalcMockAgentRepository) Update(agent *domain.Agent) error {
 	return args.Error(0)
 }
 
-func (m *TrustCalcMockAgentRepository) Delete(id uuid.UUID) error {
+func (m *TrustCalcMockAgentRepository) Delete(id uuid.UUID) (domain.AgentStatus, error) {
 	args := m.Called(id)
-	return args.Error(0)
+	status, _ := args.Get(0).(domain.AgentStatus)
+	return status, args.Error(1)
 }
 
 func (m *TrustCalcMockAgentRepository) UpdateTrustScore(agentID uuid.UUID, score float64) error {

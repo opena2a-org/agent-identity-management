@@ -86,7 +86,7 @@ type Agent struct {
 	KeyCreatedAt          *time.Time `json:"keyCreatedAt"`
 	KeyExpiresAt          *time.Time `json:"keyExpiresAt"`
 	KeyRotationGraceUntil *time.Time `json:"keyRotationGraceUntil,omitempty"`
-	PreviousPublicKey     *string    `json:"-"` // Not exposed in API, used for grace period verification
+	PreviousPublicKey     *string    `json:"-"` // Not in the agent's JSON; kept for display and the transition record, no verifier accepts it
 	RotationCount         int        `json:"rotationCount"`
 	// Post-Quantum Cryptography (PQC) support
 	PQCPublicKey         *string    `json:"pqcPublicKey,omitempty"`
@@ -94,7 +94,7 @@ type Agent struct {
 	HybridModeEnabled    bool       `json:"hybridModeEnabled"`
 	PQCKeyCreatedAt      *time.Time `json:"pqcKeyCreatedAt,omitempty"`
 	PQCKeyExpiresAt      *time.Time `json:"pqcKeyExpiresAt,omitempty"`
-	PreviousPQCPublicKey *string    `json:"-"` // Not exposed in API, used for grace period verification
+	PreviousPQCPublicKey *string    `json:"-"` // Not in the agent's JSON; kept for display and the transition record, no verifier accepts it
 	CreatedAt            time.Time  `json:"createdAt"`
 	UpdatedAt            time.Time  `json:"updatedAt"`
 	CreatedBy            uuid.UUID  `json:"createdBy"`
@@ -181,9 +181,15 @@ type AgentRepository interface {
 	// counts the agents that pass, not the organization's.
 	GetByOrganizationFiltered(orgID uuid.UUID, filter AgentListFilter, limit, offset int) ([]*Agent, int, error)
 	Update(agent *Agent) error
-	Delete(id uuid.UUID) error
+	// Delete deletes the agent's row and returns the status the row had. In
+	// the same statement it writes the entry that keeps the agent on the
+	// revocation lists. When no agent has the id it deletes nothing, writes
+	// no entry and returns the empty status and no error.
+	Delete(id uuid.UUID) (AgentStatus, error)
 	List(limit, offset int) ([]*Agent, error)
-	// ListRevokedIDs returns one page of revoked agent ids, newest first.
+	// ListRevokedIDs returns one page of the ids the revocation list names,
+	// newest first: the revoked agents, and the deleted agents whose entry
+	// the delete wrote.
 	//
 	// Separate from List because the revocation list is served on an unauthenticated
 	// route: filtering in Go means every request reads every agent row, including the
@@ -236,6 +242,26 @@ func AgentStatusPermitsAuth(status AgentStatus) bool {
 	}
 }
 
+// AgentStatusesPermittingAuth returns the statuses AgentStatusPermitsAuth admits, for a
+// query that has to apply the rule in SQL: the counts of agents whose attestations
+// count toward consensus pass this list as a parameter. It is the same allow-list as the
+// function above, kept next to it, and TestAgentStatusesPermittingAuthAgreesWithTheRule
+// fails when the two differ. Each call returns a new slice.
+func AgentStatusesPermittingAuth() []AgentStatus {
+	return []AgentStatus{AgentStatusVerified, AgentStatusPending}
+}
+
+// AgentStatusNamesPermittingAuth returns AgentStatusesPermittingAuth as the text values
+// the agents.status column holds.
+func AgentStatusNamesPermittingAuth() []string {
+	statuses := AgentStatusesPermittingAuth()
+	names := make([]string, len(statuses))
+	for i, status := range statuses {
+		names[i] = string(status)
+	}
+	return names
+}
+
 // AgentStatusDeniedMessage is the denial body for a status-denied request. It names the
 // status so an operator whose agent stopped working can see why without opening a support
 // ticket. That is safe only because every caller sends it after the credential verified:
@@ -243,6 +269,10 @@ func AgentStatusPermitsAuth(status AgentStatus) bool {
 // and the signature authenticators read the agent row only through agentauth, which hands
 // back the status only once the signature has verified. So it is only reached by a caller
 // already holding valid credentials for that specific agent.
+//
+// The A2A routes that sign, attest or vouch for an agent also send it, to an
+// authenticated caller the route has first checked to be of the agent's own
+// organization. An agent of another organization is answered without its status.
 func AgentStatusDeniedMessage(status AgentStatus) string {
 	return "Agent is not permitted to authenticate (status: " + string(status) + ")"
 }

@@ -1,0 +1,100 @@
+# Exported service methods that nothing outside tests calls.
+#
+# uncalled_service_method_census_test.go derives this set from the source and
+# fails when the two differ, in either direction. A row here does not make a
+# method part of the product: it says the method is not, and why. When a
+# method is wired or removed, remove its row in the same change. When a new
+# method has no caller, wire it, remove it, or add a row with a reason.
+#
+# Three tab-separated columns: Type.Method, reason kind, one sentence.
+# Reason kinds:
+#   test-hook         exists only so a test can reach inside
+#   product-decision  awaiting a product decision; the sentence says which, and what does not happen meanwhile
+#   start-up-later    attached at start-up by a later change; the sentence says which
+#   duplicate         duplicate of another method that is the one in use; the sentence names it
+#   remove            to be removed; the sentence names the task or says "none yet"
+#
+# method	kind	sentence
+A2AService.AutoAttestAfterTask	product-decision	Whether a completed task attests a skill automatically is not decided; it is not called, so no skill attestation is recorded after a task.
+A2AService.GetAgentCard	remove	A reader of an agent's stored card that no route or job calls; the card routes call A2AService.GetEnhancedAgentCard. Task: none yet.
+A2AService.GetSecurityViolationsByType	remove	A reader of A2A violations by type that no route or job calls. Task: none yet.
+A2AService.GetViolationStats	remove	A reader of A2A violation counts that no route or job calls. Task: none yet.
+A2AService.IncrementSkillUsage	product-decision	Whether a skill's usage counters are kept is not decided; it is not called, so no task adds to a skill's usage count, success count or duration through it.
+APIKeyService.ValidateAPIKey	duplicate	Duplicate of the API-key middleware's own check, which is the one in use; to be removed. It reads neither the creating user's state nor the agent's status, so it must not be mounted as it is.
+AdminService.DeactivateUser	duplicate	Duplicate of AuthService.DeactivateUser, which the mounted route calls; to be removed. It does not end the user's SDK tokens, so it must not be mounted as it is.
+AdminService.GetAllUsers	duplicate	Duplicate of AuthService.GetUsersByOrganization, which lists an organization's users for the admin routes; to be removed, task: none yet.
+AdminService.SuspendUser	product-decision	Whether a user can be suspended is not decided: no route suspends a user and nothing else writes the suspended status, so no user is ever suspended.
+AdminService.UpdateUserRole	duplicate	Duplicate of AuthService.UpdateUserRole, which the mounted route calls; to be removed, task: none yet.
+AgentService.CreateCapabilityViolation	remove	Nothing calls it, so it records no capability violation for the dashboard. Task: none yet.
+AgentService.EnforceKeyExpiry	product-decision	Where key expiry is enforced, at authentication or by a scheduled sweep, is not decided; it is not called, so no agent is suspended because its key expired. Its helpers enforceKeyExpiryRecorded and the repository's expired-key statements are reached from it alone.
+AgentService.GetAgentMCPServers	remove	A reader of the MCP servers an agent talks to that no route or job calls. Task: none yet.
+AgentService.ListAgentsPaged	duplicate	Duplicate of AgentService.ListAgentsFiltered and ListAgents, which the agent list routes call; to be removed, task: none yet.
+AgentService.RecalculateTrustScore	remove	Nothing calls it; an agent's trust score is recalculated after a change by the paths that make the change, so this one recalculates nothing. Task: none yet.
+AgentService.SetTransitionRecorder	start-up-later	No start-up code on this line attaches a transition recorder, so agent suspensions, reactivations, revocations and key rotations write no authorization_transition record; the change that configures a recorder at start-up attaches it here.
+AlertChannelService.SetDeliveryClientForIntegrationTest	test-hook	Replaces the client alert channel deliveries are sent with so an integration test can receive them on a loopback server; its file is built only with the integration tag.
+AlertChannelService.SetRetryDelaysForIntegrationTest	test-hook	Replaces the waits before each delivery retry so an integration test need not wait; its file is built only with the integration tag.
+AlertService.CheckAPIKeyExpiry	product-decision	Whether an expiring API key raises an alert is not decided; its body does nothing and only the uncalled RunProactiveChecks calls it, so no alert is raised for an expiring API key.
+AlertService.CheckTrustScoreDrop	duplicate	Duplicate of AgentService.checkAndCreateTrustScoreDropAlert, which AgentService.UpdateTrustScore calls and which is the one in use; to be removed, task: none yet. It is not called, so no other writer of a trust score raises a drop alert through it.
+AlertService.CheckTrustScores	product-decision	Whether a sweep raises low-trust-score alerts is not decided; only the uncalled RunProactiveChecks calls it, so no alert is raised for a verified agent whose score is under 0.4 by this sweep.
+AlertService.GetUnacknowledgedAlerts	remove	A reader of unacknowledged alerts that no route or job calls. Task: none yet.
+AlertService.RunProactiveChecks	product-decision	Whether a scheduled sweep raises alerts is not decided; no job calls it, so its two checks, API key expiry and low trust scores, never run.
+AuditBatcher.Pending	test-hook	Reports how many entries are queued so a test can wait for the worker; nothing else reads it.
+AuditService.GetLogs	remove	A reader of an organization's audit log that no route or job calls. Task: none yet.
+AuditService.GetResourceLogs	remove	A reader of one resource's audit log that no route or job calls. Task: none yet.
+AuditService.GetUserLogs	remove	A reader of one user's audit log that no route or job calls. Task: none yet.
+AuditService.SearchLogs	remove	A search of the audit log that no route or job calls. It takes no organization, so it must not be mounted as it is. Task: none yet.
+AuthService.SetPasswordHasher	test-hook	Only tests attach a hasher; the server attaches none and ChangePassword hashes at auth.BcryptCost.
+AuthService.ValidateAPIKey	duplicate	Duplicate of the API-key middleware's own check, which is the one in use; to be removed. It does not read the creating user's state, so it must not be mounted as it is.
+BehaviorAnalysisService.GetBaselineStatus	remove	A reader of an agent's behavior baseline status that no route or job calls. Task: none yet.
+BehaviorAnalysisService.GetRecentAnomalies	remove	A reader of an agent's recent anomalies that no route or job calls. Task: none yet.
+BootstrapTokenService.SetClock	test-hook	Replaces the service clock; its own comment says tests only.
+CapabilityRequestService.SetTransitionRecorder	start-up-later	No start-up code on this line attaches a transition recorder, so capability requests and their decisions write no authorization_transition record; the change that configures a recorder at start-up attaches it here.
+CapabilityService.GetRecentViolations	remove	A reader of the last minutes' capability violations that no route or job calls. Task: none yet.
+CapabilityService.SetTransitionRecorder	start-up-later	No start-up code on this line attaches a transition recorder, so capability grants and revocations write no authorization_transition record; the change that configures a recorder at start-up attaches it here.
+CapabilityService.VerifyAction	duplicate	Duplicate of the decision the verification routes make in VerificationHandler.decideAndRecord, which is the one in use; to be removed, task: none yet. Its own steps (signature check, capability check, violation record, trust decrease, suspension under the threshold) run for no request.
+ComplianceService.ExportAuditLog	remove	An audit log export that no route or job calls. Task: none yet.
+ComplianceService.GenerateComplianceReport	remove	A compliance report builder that no route or job calls. Task: none yet.
+ComplianceService.GetComplianceViolations	remove	A reader of compliance violations that no route or job calls. Task: none yet.
+ComplianceService.GetDataRetentionPolicies	remove	A reader of data retention policies that no route or job calls. Task: none yet.
+ComplianceService.GetDataRetentionStatus	remove	A reader of data retention status that no route or job calls. Task: none yet.
+ComplianceService.ListAccessReviews	remove	A list of access reviews that no route or job calls. Task: none yet.
+ComplianceService.ListComplianceReports	remove	A list of recent compliance reports that no route or job calls. Task: none yet.
+ComplianceService.ListEvidenceSimple	duplicate	Duplicate of ComplianceService.ListEvidence, which it calls and which is the one in use; to be removed, task: none yet.
+ComplianceService.RemediateViolation	product-decision	Whether a compliance violation can be marked remediated is not decided; its body does nothing and nothing calls it, so no violation is ever marked remediated.
+DetectionService.SetTransitionRecorder	start-up-later	No start-up code on this line attaches a transition recorder, so detections reported by an agent write no authorization_transition record; the change that configures a recorder at start-up attaches it here.
+DeviceAuthService.CleanupExpired	product-decision	Whether a job removes expired device codes is not decided; nothing calls it, so expired device codes stay in their table.
+DeviceAuthService.DenyDeviceCode	product-decision	Whether a user can deny a device sign-in request is not decided; no route calls it, so a pending device code is never marked denied and ends only by expiring.
+FGAEngine.EmitSDKVerificationSpan	remove	The SDK verification route emitted its trace span with it until the route went through Authorize; no handler calls it since. Task: none yet.
+GoalCheckResult.Match	test-hook	Only tests read it; nothing in the module decides by it.
+MCPAttestationService.InvalidateExpiredAttestations	product-decision	Whether a job marks expired attestations invalid is not decided; its comment calls it a background job and no start-up code schedules it, so no sweep marks an expired attestation invalid.
+MCPAttestationService.RecalculateAllConfidenceScores	product-decision	Whether a job recalculates every MCP server's confidence score is not decided; its comment calls it a background job and no start-up code schedules it, so no sweep recalculates the scores.
+MCPCapabilityService.GetCapabilitiesByType	remove	A reader of an MCP server's capabilities by type that no route or job calls. Task: none yet.
+MCPPolicyEvaluator.EvaluateAllMCPServers	product-decision	Whether an organization's MCP servers are evaluated against its policies in one sweep is not decided; nothing calls it, so no such sweep runs.
+MCPPolicyEvaluator.EvaluateMCPServer	product-decision	Whether an MCP server is evaluated against every applicable policy at once is not decided; only the uncalled EvaluateAllMCPServers calls it, so no server is evaluated through it.
+MCPService.GetConnectedAgentsCount	remove	A count of the agents using an MCP server that no route or job calls. Task: none yet.
+MCPService.SetTransitionRecorder	start-up-later	No start-up code on this line attaches a transition recorder, so MCP server registrations and attestations write no authorization_transition record; the change that configures a recorder at start-up attaches it here.
+MCPService.UpdateMCPServer	duplicate	Duplicate of MCPService.UpdateMCPServerWithOutcome, which it calls and which the mounted route calls; to be removed, task: none yet.
+MCPTrustCalculator.GetLatestTrustScore	remove	A reader of an MCP server's latest trust score that no route or job calls. Task: none yet.
+MCPTrustCalculator.GetTrustScoreHistory	remove	A reader of an MCP server's trust score history that no route or job calls. Task: none yet.
+OnboardingTelemetryService.SetClock	test-hook	Replaces the service clock; its own comment says tests only.
+OnboardingTelemetryService.SetDispatch	test-hook	Replaces how server-side writes are scheduled so a test can run the write before returning.
+SDKTokenService.CleanupExpiredTokens	product-decision	Whether a job deletes expired SDK tokens is not decided; its comment says it is for scheduled jobs and none calls it, so expired SDK token rows are not deleted.
+SDKTokenService.GetOrganizationTokens	remove	A reader of an organization's SDK tokens that no route or job calls. Task: none yet.
+SDKTokenService.RevokeAllUserTokens	duplicate	Duplicate of SDKTokenService.RevokeAllUserTokenRows, which is the one in use and also reports the rows so each token family is ended; to be removed, task: none yet.
+SDKTokenService.RevokeToken	duplicate	Duplicate of SDKTokenService.RevokeTokenRow, which it calls and which the mounted route calls; to be removed, task: none yet.
+SecurityPolicyService.CreateDefaultPolicies	product-decision	Whether a new organization is given default security policies when it is made is not decided; nothing calls it, so it gives none, and cmd/backfill_policies holds a list of its own.
+SecurityPolicyService.SetTransitionRecorder	start-up-later	No start-up code on this line attaches a transition recorder, so suspensions of an agent whose trust score fell under the critical threshold write no authorization_transition record; the change that configures a recorder at start-up attaches it here.
+SecurityService.BlockThreat	product-decision	Whether a threat can be blocked is not decided; no route calls it, so no threat is ever marked blocked.
+SecurityService.CreateAnomaly	remove	Nothing calls it, so it records no anomaly. Task: none yet.
+SecurityService.CreateIncident	remove	Nothing calls it, so it records no security incident. Task: none yet.
+SecurityService.CreateThreat	remove	Nothing calls it, so it records no threat. Task: none yet.
+SecurityService.GetSecurityScan	remove	A reader of a security scan that no route or job calls; no scan is started either, see RunSecurityScan. Task: none yet.
+SecurityService.ResolveIncident	product-decision	Whether a security incident can be marked resolved through this service is not decided; nothing calls it, so it resolves none.
+SecurityService.RunSecurityScan	product-decision	Whether a security scan can be started is not decided; no route or job calls it, so no scan record is made and no scan runs.
+TrustCalculator.CalculateFactors	remove	A wrapper over calculateFactorsDetailed, which Calculate calls itself; nothing calls the wrapper. Task: none yet.
+TrustCalculator.GetTrustScoreHistory	remove	A reader of an agent's trust score history that no route or job calls. Task: none yet.
+VerificationEventService.GetPendingVerifications	remove	A reader of pending verification requests that no route or job calls. Task: none yet.
+WebhookService.GetDeliveries	remove	A reader of a webhook's delivery history that no route or job calls. Task: none yet.
+WebhookService.ReplayDelivery	product-decision	Whether a webhook delivery can be sent again on request is not decided; no route calls it, so no delivery is replayed.
+WebhookService.SetConfig	test-hook	Replaces the delivery configuration; only tests call it and the server keeps the default.
+WebhookService.SetDeliveryClientForIntegrationTest	test-hook	Replaces the client webhook deliveries are sent with so an integration test can receive them on a loopback server; its file is built only with the integration tag.

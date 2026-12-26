@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -26,7 +27,6 @@ import (
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/repository"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/utils"
-	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/record/transition"
 )
 
 // ErrConsentGrantorNotOwned is returned when a consent record names a grantor
@@ -46,18 +46,53 @@ var ErrConsentGrantorNotOwned = errors.New("grantor agent not found in this orga
 // it. The rest of the error is for the server log, not for the caller.
 var ErrAgentCardURLRefused = errors.New("invalid agent card URL")
 
+// ErrAgentStatusNotPermitted is the refusal of an A2A operation that would
+// make the server sign, attest or vouch for an agent whose status does not
+// permit it: one domain.AgentStatusPermitsAuth answers false for. A function
+// returns it as an *AgentStatusNotPermittedError, which carries the status.
+var ErrAgentStatusNotPermitted = errors.New("the agent's status does not permit this")
+
+// AgentStatusNotPermittedError is ErrAgentStatusNotPermitted for one agent. It
+// carries the agent's organization so a handler can name the status to a
+// caller of that organization and to nobody else.
+type AgentStatusNotPermittedError struct {
+	AgentID        uuid.UUID
+	OrganizationID uuid.UUID
+	Status         domain.AgentStatus
+}
+
+func (e *AgentStatusNotPermittedError) Error() string {
+	return fmt.Sprintf("%s (agent %s, status: %s)", ErrAgentStatusNotPermitted.Error(), e.AgentID, e.Status)
+}
+
+// Is makes errors.Is(err, ErrAgentStatusNotPermitted) true for the error.
+func (e *AgentStatusNotPermittedError) Is(target error) bool {
+	return target == ErrAgentStatusNotPermitted
+}
+
+// agentStatusRefusal is nil for an agent whose status permits, by
+// domain.AgentStatusPermitsAuth, and the refusal for any other. It is the one
+// place the A2A service turns an agent row into that refusal.
+func agentStatusRefusal(agent *domain.Agent) error {
+	if domain.AgentStatusPermitsAuth(agent.Status) {
+		return nil
+	}
+	return &AgentStatusNotPermittedError{AgentID: agent.ID, OrganizationID: agent.OrganizationID, Status: agent.Status}
+}
+
 // MaxA2ANonceLength is the longest nonce, in characters, a verified A2A request
 // may carry: the width of a2a_request_nonces.nonce, VARCHAR(64).
 const MaxA2ANonceLength = 64
 
 // InvalidA2ANonceMessage is the line a handler answers, with 400, for a request
 // VerifyA2ARequest refused with ErrInvalidA2ANonce.
-var InvalidA2ANonceMessage = fmt.Sprintf("nonce must be 1 to %d characters of UTF-8 text without a NUL character", MaxA2ANonceLength)
+var InvalidA2ANonceMessage = fmt.Sprintf("nonce must be 1 to %d characters of UTF-8 text without a NUL character, and must not start with %s", MaxA2ANonceLength, domain.A2AVerifiedRequestMarkPrefix)
 
 // ErrInvalidA2ANonce is returned by VerifyA2ARequest for a request whose nonce
 // cannot be recorded: an empty one, one longer than MaxA2ANonceLength
-// characters, or one that is not UTF-8 text without a NUL character. It is a
-// malformed request, not a verdict on one.
+// characters, one that is not UTF-8 text without a NUL character, or one that
+// starts with domain.A2AVerifiedRequestMarkPrefix. It is a malformed request,
+// not a verdict on one.
 var ErrInvalidA2ANonce = errors.New(InvalidA2ANonceMessage)
 
 // a2aHybridRequiredMessage is the error VerifyA2ARequest reports for an agent in
@@ -75,6 +110,14 @@ const (
 
 	// DefaultNonceExpiryMinutes is how long a nonce is valid
 	DefaultNonceExpiryMinutes = 5
+
+	// MaxA2ARequestHashBytes is the longest request hash a verification
+	// reads: a SHA-256, the hash the signing route and the SDKs make.
+	MaxA2ARequestHashBytes = 32
+
+	// A2ARequestAlreadyVerifiedMessage is the error of a verification whose
+	// request hash already verified for the agent.
+	A2ARequestAlreadyVerifiedMessage = "request already verified (replay attack)"
 
 	// DefaultSignatureTimestampToleranceSeconds is the allowed clock skew
 	DefaultSignatureTimestampToleranceSeconds = 300 // 5 minutes
@@ -120,10 +163,9 @@ type A2AService struct {
 	peerTrustRepo   *repository.A2APeerTrustRepository
 	consentRepo     *repository.A2AConsentRepository
 	trustScoreRepo  *repository.A2ATrustScoreRepository
-	nonceRepo       *repository.A2ARequestNonceRepository
+	nonceRepo       domain.A2ARequestNonceRepository
 	policyRepo      *repository.A2APolicyRepository
 	attestationRepo *repository.A2AAgentAttestationRepository
-	revokedRepo     *repository.A2ARevokedAgentRepository
 	securityRepo    *repository.A2ASecuritySettingsRepository
 	violationRepo   *repository.A2ASecurityViolationRepository
 	agentRepo       *repository.AgentRepository
@@ -136,7 +178,6 @@ type A2AService struct {
 	// cardAttestationKey signs agent card attestations and nothing else.
 	cardAttestationKey *crypto.SigningKey
 	httpClient         *http.Client
-	transitions        *transition.Recorder // Optional: set by SetTransitionRecorder
 }
 
 // NewA2AService creates a new A2A service
@@ -150,7 +191,6 @@ func NewA2AService(
 	nonceRepo *repository.A2ARequestNonceRepository,
 	policyRepo *repository.A2APolicyRepository,
 	attestationRepo *repository.A2AAgentAttestationRepository,
-	revokedRepo *repository.A2ARevokedAgentRepository,
 	securityRepo *repository.A2ASecuritySettingsRepository,
 	violationRepo *repository.A2ASecurityViolationRepository,
 	agentRepo *repository.AgentRepository,
@@ -168,7 +208,6 @@ func NewA2AService(
 		nonceRepo:          nonceRepo,
 		policyRepo:         policyRepo,
 		attestationRepo:    attestationRepo,
-		revokedRepo:        revokedRepo,
 		securityRepo:       securityRepo,
 		violationRepo:      violationRepo,
 		agentRepo:          agentRepo,
@@ -202,7 +241,9 @@ type RegisterAgentCardResponse struct {
 	Skills             []string  `json:"skills"`
 }
 
-// RegisterAgentCard registers an A2A agent card and creates AIM attestation
+// RegisterAgentCard registers an A2A agent card and creates AIM attestation.
+// An agent whose status does not permit is refused with
+// ErrAgentStatusNotPermitted before any card is fetched, attested or stored.
 func (s *A2AService) RegisterAgentCard(ctx context.Context, req RegisterAgentCardRequest) (*RegisterAgentCardResponse, error) {
 	// 1. Fetch the agent
 	agent, err := s.agentRepo.GetByID(req.AgentID)
@@ -211,6 +252,9 @@ func (s *A2AService) RegisterAgentCard(ctx context.Context, req RegisterAgentCar
 	}
 	if agent == nil {
 		return nil, fmt.Errorf("agent not found")
+	}
+	if err := agentStatusRefusal(agent); err != nil {
+		return nil, err
 	}
 
 	// 2. Get card data: use provided cardData directly, or fetch from URL
@@ -385,7 +429,9 @@ func (s *A2AService) GetEnhancedAgentCard(ctx context.Context, agentID uuid.UUID
 	return &parsed, nil
 }
 
-// RefreshAttestation refreshes the attestation for an agent card
+// RefreshAttestation refreshes the attestation for an agent card. An agent
+// whose status does not permit is refused with ErrAgentStatusNotPermitted and
+// its card row is left as it was.
 func (s *A2AService) RefreshAttestation(ctx context.Context, agentID uuid.UUID) (*domain.A2AAgentCard, error) {
 	// Get existing card
 	card, err := s.cardRepo.GetByAgentID(ctx, agentID)
@@ -400,6 +446,9 @@ func (s *A2AService) RefreshAttestation(ctx context.Context, agentID uuid.UUID) 
 	agent, err := s.agentRepo.GetByID(agentID)
 	if err != nil || agent == nil {
 		return nil, fmt.Errorf("agent not found")
+	}
+	if err := agentStatusRefusal(agent); err != nil {
+		return nil, err
 	}
 
 	// Create new attestation. card.CardHash is the hash of the registered card bytes;
@@ -424,7 +473,16 @@ func (s *A2AService) RefreshAttestation(ctx context.Context, agentID uuid.UUID) 
 // Request Signing & Verification
 // ============================================================================
 
-// SignA2ARequest signs an A2A request for the given agent
+// ErrAgentNoServerSigningKey is returned by SignA2ARequest for an agent whose
+// private key the server does not hold: an agent that registered its own
+// public key signs with the private key it kept.
+var ErrAgentNoServerSigningKey = errors.New("the agent has no server-held signing key")
+
+// SignA2ARequest signs an A2A request with the private key the server holds
+// for the agent. It reads the agent and never writes it: an agent with no
+// server-held private key is refused with ErrAgentNoServerSigningKey, and no
+// key is generated or stored for it. An agent whose status does not permit is
+// refused with ErrAgentStatusNotPermitted before its key is read or opened.
 func (s *A2AService) SignA2ARequest(
 	ctx context.Context,
 	agentID uuid.UUID,
@@ -436,38 +494,12 @@ func (s *A2AService) SignA2ARequest(
 	if err != nil || agent == nil {
 		return nil, fmt.Errorf("agent not found")
 	}
+	if err := agentStatusRefusal(agent); err != nil {
+		return nil, err
+	}
 
-	// Auto-generate keys if agent doesn't have a server-side private key
-	// This happens when agents were registered with SDK-provided public keys
 	if agent.EncryptedPrivateKey == nil || *agent.EncryptedPrivateKey == "" {
-		keyPair, err := crypto.GenerateEd25519KeyPair()
-		if err != nil {
-			return nil, fmt.Errorf("failed to generate keys: %w", err)
-		}
-		encodedKeys := crypto.EncodeKeyPair(keyPair)
-
-		encPrivKey, err := s.keyVault.EncryptPrivateKey(agent.ID, encodedKeys.PrivateKeyBase64)
-		if err != nil {
-			return nil, fmt.Errorf("failed to encrypt private key: %w", err)
-		}
-		if s.transitions != nil {
-			held, err := s.storeServerKey(ctx, agent, encodedKeys.PublicKeyBase64, encPrivKey)
-			if err != nil {
-				return nil, err
-			}
-			if held != nil {
-				agent = held
-			} else {
-				agent.PublicKey = &encodedKeys.PublicKeyBase64
-				agent.EncryptedPrivateKey = &encPrivKey
-			}
-		} else {
-			agent.EncryptedPrivateKey = &encPrivKey
-			agent.PublicKey = &encodedKeys.PublicKeyBase64
-			if err := s.agentRepo.Update(agent); err != nil {
-				return nil, fmt.Errorf("failed to update agent keys: %w", err)
-			}
-		}
+		return nil, ErrAgentNoServerSigningKey
 	}
 
 	// Decrypt private key
@@ -619,11 +651,15 @@ func (s *A2AService) VerifyA2ARequest(
 		return result, nil
 	}
 
+	// The request hash is what the agent signed, and with the agent it is what
+	// a verified request is marked by. It is 1 to MaxA2ARequestHashBytes
+	// bytes in hex; the mark holds it in one spelling, lowercase.
 	requestHashBytes, err := hex.DecodeString(req.RequestHash)
-	if err != nil {
+	if err != nil || len(requestHashBytes) == 0 || len(requestHashBytes) > MaxA2ARequestHashBytes {
 		result.Error = "invalid request hash format"
 		return result, nil
 	}
+	requestHash := hex.EncodeToString(requestHashBytes)
 
 	if !ed25519.Verify(publicKey, requestHashBytes, signature) {
 		result.Error = "signature verification failed"
@@ -659,20 +695,28 @@ func (s *A2AService) VerifyA2ARequest(
 		return nil, fmt.Errorf("failed to load capability grants: %w", err)
 	}
 
-	// 5. Record nonce to prevent replay. The request is valid only once its
-	// nonce is recorded: one whose nonce is not stored could be presented again.
-	// A nonce recorded since the check in step 2 was used by another request in
-	// the meantime, so this one is refused as step 2 refuses a used nonce. Any
-	// other failed write says nothing about the request and is returned as an
-	// error.
+	// 5. Record the request to prevent replay. The signature covers the
+	// request hash and nothing else: the nonce and the timestamp are stated by
+	// the caller, so the same signature could be sent again with another
+	// nonce. The mark is therefore keyed on the agent and the request hash,
+	// and written with the nonce in one statement. A request is valid only
+	// once that is recorded. A request hash that already verified for the
+	// agent is refused as a replay, whatever its nonce; a nonce recorded
+	// since the check in step 2 was used by another request in the meantime
+	// and is refused as step 2 refuses it. Any other failed write says
+	// nothing about the request and is returned as an error.
 	nonceRecord := &domain.A2ARequestNonce{
 		Nonce:       req.Nonce,
 		AgentID:     req.AgentID,
 		UsedAt:      time.Now().UTC(),
 		ExpiresAt:   time.Now().UTC().Add(time.Duration(getNonceExpiryMinutes()) * time.Minute),
-		RequestHash: req.RequestHash,
+		RequestHash: requestHash,
 	}
-	if err := s.nonceRepo.Create(ctx, nonceRecord); err != nil {
+	if err := s.nonceRepo.CreateVerified(ctx, nonceRecord); err != nil {
+		if errors.Is(err, repository.ErrA2ARequestHashVerified) {
+			result.Error = A2ARequestAlreadyVerifiedMessage
+			return result, nil
+		}
 		if errors.Is(err, repository.ErrA2ANonceExists) {
 			result.Error = "nonce already used (replay attack)"
 			return result, nil
@@ -698,8 +742,11 @@ func (s *A2AService) VerifyA2ARequest(
 // validA2ANonce reports whether nonce can be recorded in a2a_request_nonces:
 // at least one and at most MaxA2ANonceLength characters, counted as Postgres
 // counts a VARCHAR, of UTF-8 text without the NUL character Postgres refuses.
+// A nonce that starts with domain.A2AVerifiedRequestMarkPrefix is refused:
+// that prefix is kept for the rows that mark a verified request.
 func validA2ANonce(nonce string) bool {
 	return nonce != "" &&
+		!strings.HasPrefix(nonce, domain.A2AVerifiedRequestMarkPrefix) &&
 		utf8.ValidString(nonce) &&
 		!strings.ContainsRune(nonce, 0) &&
 		utf8.RuneCountInString(nonce) <= MaxA2ANonceLength
@@ -838,49 +885,87 @@ func (s *A2AService) GetA2ATask(ctx context.Context, taskID uuid.UUID) (*domain.
 	return s.taskRepo.GetByID(ctx, taskID)
 }
 
-// UpdateA2ATaskState updates the state of an A2A task
+// ErrA2ATaskStateFinal refuses a state report for a task that has already
+// reached a final state other than the one reported. A final state is kept.
+var ErrA2ATaskStateFinal = errors.New("the task has already reached a final state")
+
+// ErrA2ATaskStateMoveNotAllowed refuses a state report for a task that is not
+// final and cannot move from its stored state to the one reported.
+var ErrA2ATaskStateMoveNotAllowed = errors.New("the task cannot move from its stored state to the reported one")
+
+// maxA2ATaskMoveAttempts bounds how often one report is judged again because
+// another report moved the task between its read and its write.
+const maxA2ATaskMoveAttempts = 5
+
+// UpdateA2ATaskState records the state the task's client reports.
+//
+// The moves a task may make are domain.A2ATaskState.CanMoveTo. A report of the
+// stored state is a success that writes nothing and counts nothing. A report
+// the stored state has no move to is refused and writes nothing: with
+// ErrA2ATaskStateFinal when the stored state is final, and with
+// ErrA2ATaskStateMoveNotAllowed when it is not.
+//
+// A task counts once, at its move into a final state, in the transaction that
+// stores the state. COMPLETED adds to a completed count; FAILED and CANCELLED
+// add to a failed count. It counts for the client agent: on its task counters
+// and on its peer row for the remote agent. When the remote agent belongs to
+// another organization, it also counts on the remote agent's row in
+// a2a_cross_org_task_reports, which no score and no agent card reads. The
+// remote agent's own counters and peer rows are not written: they are the
+// remote side's to report. A count that cannot be written fails the report and
+// leaves the task where it was, so the report can be sent again.
 func (s *A2AService) UpdateA2ATaskState(
 	ctx context.Context,
 	taskID uuid.UUID,
 	state domain.A2ATaskState,
 	errorCode, errorMessage string,
 ) error {
-	task, err := s.taskRepo.GetByID(ctx, taskID)
-	if err != nil {
-		return err
-	}
-	if task == nil {
-		return fmt.Errorf("task not found")
-	}
+	for attempt := 0; attempt < maxA2ATaskMoveAttempts; attempt++ {
+		task, err := s.taskRepo.GetByID(ctx, taskID)
+		if err != nil {
+			return err
+		}
+		if task == nil {
+			return fmt.Errorf("task not found")
+		}
 
-	now := time.Now().UTC()
-	task.State = state
-	task.ErrorCode = errorCode
-	task.ErrorMessage = errorMessage
+		from := task.State
+		if from == state {
+			return nil
+		}
+		if !from.CanMoveTo(state) {
+			if from.IsFinal() {
+				return ErrA2ATaskStateFinal
+			}
+			return ErrA2ATaskStateMoveNotAllowed
+		}
 
-	switch state {
-	case domain.A2ATaskStateWorking:
-		task.StartedAt = &now
-	case domain.A2ATaskStateCompleted, domain.A2ATaskStateFailed, domain.A2ATaskStateCancelled:
-		task.CompletedAt = &now
-		if task.StartedAt != nil {
-			task.DurationMs = int(now.Sub(*task.StartedAt).Milliseconds())
+		now := time.Now().UTC()
+		task.State = state
+		task.ErrorCode = errorCode
+		task.ErrorMessage = errorMessage
+		switch {
+		case state == domain.A2ATaskStateWorking:
+			task.StartedAt = &now
+		case state.IsFinal():
+			task.CompletedAt = &now
+			if task.StartedAt != nil {
+				task.DurationMs = int(now.Sub(*task.StartedAt).Milliseconds())
+			}
+		}
+
+		// The statement names the state read above. When it changes no row,
+		// another report moved the task after the read, and this one is
+		// judged again from the state stored now.
+		moved, err := s.taskRepo.MoveState(ctx, task, from)
+		if err != nil {
+			return fmt.Errorf("a2a task %s was not moved from %s to %s: %w", taskID, from, state, err)
+		}
+		if moved {
+			return nil
 		}
 	}
-
-	if err := s.taskRepo.Update(ctx, task); err != nil {
-		return fmt.Errorf("failed to update task: %w", err)
-	}
-
-	// Update trust scores
-	isCompleted := state == domain.A2ATaskStateCompleted
-	_ = s.trustScoreRepo.IncrementTaskStats(ctx, task.ClientAgentID, true, isCompleted)
-	_ = s.trustScoreRepo.IncrementTaskStats(ctx, task.RemoteAgentID, false, isCompleted)
-
-	// Update peer trust
-	s.updatePeerTrust(ctx, task, isCompleted)
-
-	return nil
+	return fmt.Errorf("a2a task %s was moved by another report at each of %d attempts to store %s", taskID, maxA2ATaskMoveAttempts, state)
 }
 
 // ============================================================================
@@ -1229,6 +1314,7 @@ const (
 )
 
 // AutoAttestAfterTask creates attestation after successful A2A task
+// It has no caller and stays unwired: COMPLETED is the client's own report, not evidence of the remote agent's skill.
 func (s *A2AService) AutoAttestAfterTask(ctx context.Context, task *domain.A2ATask) error {
 	if task.State != domain.A2ATaskStateCompleted {
 		return nil // Only attest successful tasks
@@ -1239,14 +1325,22 @@ func (s *A2AService) AutoAttestAfterTask(ctx context.Context, task *domain.A2ATa
 	if err != nil || clientAgent == nil {
 		return nil
 	}
+	if !domain.AgentStatusPermitsAuth(clientAgent.Status) {
+		return nil // An agent whose status does not permit attests nothing
+	}
 	if clientAgent.TrustScore < DefaultMinTrustForA2AAttestation {
 		return nil // Low trust agents can't attest
 	}
 
-	// Check if remote agent is revoked
-	revoked, _ := s.revokedRepo.IsRevoked(ctx, task.RemoteAgentID)
-	if revoked {
-		return nil // Don't attest revoked agents
+	// The remote agent is attested only when its row is read and its status
+	// permits: a row that cannot be read means no attestation.
+	remoteAgent, err := s.agentRepo.GetByID(task.RemoteAgentID)
+	if err != nil {
+		log.Printf("a2a: no attestation after task %s: remote agent %s could not be read: %v", task.ID, task.RemoteAgentID, err)
+		return nil
+	}
+	if remoteAgent == nil || !domain.AgentStatusPermitsAuth(remoteAgent.Status) {
+		return nil
 	}
 
 	// Create attestation
@@ -1341,21 +1435,6 @@ func (s *A2AService) checkAndApplyA2AConsensus(ctx context.Context, agentID uuid
 	s.skillRepo.MarkVerified(ctx, agentID, skillID)
 }
 
-// IsAgentRevoked checks if an agent has been revoked
-func (s *A2AService) IsAgentRevoked(ctx context.Context, agentID uuid.UUID) (bool, error) {
-	return s.revokedRepo.IsRevoked(ctx, agentID)
-}
-
-// RevokeAgent marks an agent as revoked
-func (s *A2AService) RevokeAgent(ctx context.Context, agentID uuid.UUID, reason string, revokedBy *uuid.UUID) error {
-	return s.revokedRepo.Revoke(ctx, agentID, reason, revokedBy)
-}
-
-// ReinstateAgent removes an agent from the revoked list
-func (s *A2AService) ReinstateAgent(ctx context.Context, agentID uuid.UUID) error {
-	return s.revokedRepo.Reinstate(ctx, agentID)
-}
-
 // GetAgentAttestations returns attestations for an agent
 func (s *A2AService) GetAgentAttestations(ctx context.Context, agentID uuid.UUID, skillID string) ([]*domain.A2AAgentAttestation, error) {
 	return s.attestationRepo.GetByAttestedAgent(ctx, agentID, skillID)
@@ -1371,12 +1450,17 @@ type AttestSkillRequest struct {
 	Evidence         map[string]interface{} `json:"evidence"`
 }
 
-// AttestSkill creates a manual attestation for another agent's skill
+// AttestSkill creates a manual attestation for another agent's skill. Either
+// agent with a status that does not permit is refused with
+// ErrAgentStatusNotPermitted, and no attestation is signed or stored.
 func (s *A2AService) AttestSkill(ctx context.Context, req AttestSkillRequest) (*domain.A2AAgentAttestation, error) {
 	// Validate attesting agent exists and has sufficient trust
 	attestingAgent, err := s.agentRepo.GetByID(req.AttestingAgentID)
 	if err != nil || attestingAgent == nil {
 		return nil, fmt.Errorf("attesting agent not found")
+	}
+	if err := agentStatusRefusal(attestingAgent); err != nil {
+		return nil, err
 	}
 	if attestingAgent.TrustScore < DefaultMinTrustForA2AAttestation {
 		return nil, fmt.Errorf("attesting agent trust score too low: %.2f < %.2f", attestingAgent.TrustScore, DefaultMinTrustForA2AAttestation)
@@ -1388,10 +1472,8 @@ func (s *A2AService) AttestSkill(ctx context.Context, req AttestSkillRequest) (*
 		return nil, fmt.Errorf("attested agent not found")
 	}
 
-	// Check if attested agent is revoked
-	revoked, _ := s.revokedRepo.IsRevoked(ctx, req.AttestedAgentID)
-	if revoked {
-		return nil, fmt.Errorf("cannot attest revoked agent")
+	if err := agentStatusRefusal(attestedAgent); err != nil {
+		return nil, err
 	}
 
 	// Serialize evidence
@@ -1496,7 +1578,20 @@ func (s *A2AService) UpdateSecuritySettings(ctx context.Context, settings *domai
 	return s.securityRepo.Update(ctx, settings)
 }
 
-// CheckA2ASecurity evaluates all security policies for an A2A request
+// The reasons CheckA2ASecurity states for a status violation, one for each of
+// the two agents of the request.
+const (
+	a2aRequestingAgentStatusReason = "the requesting agent's status does not permit A2A requests, or the agent could not be read"
+	a2aTargetAgentStatusReason     = "the target agent's status does not permit A2A requests"
+)
+
+// CheckA2ASecurity evaluates all security policies for an A2A request.
+//
+// Each of the two agents is held to domain.AgentStatusPermitsAuth on its row.
+// A requesting agent whose row is missing or cannot be read is not treated as
+// in good standing. Either agent failing the rule adds one
+// A2AViolationRevokedAgent, and the reason says which agent it was without
+// naming the status: the target may belong to another organization.
 func (s *A2AService) CheckA2ASecurity(ctx context.Context, req *domain.A2ASecurityCheckRequest) (*domain.A2ASecurityCheckResult, error) {
 	// Get target agent to find organization
 	targetAgent, err := s.agentRepo.GetByID(req.TargetAgentID)
@@ -1513,9 +1608,20 @@ func (s *A2AService) CheckA2ASecurity(ctx context.Context, req *domain.A2ASecuri
 	settings, _ := s.GetSecuritySettings(ctx, targetAgent.OrganizationID)
 	violations := make([]domain.A2AViolationType, 0)
 
-	// Check 1: Is requesting agent revoked?
-	revoked, _ := s.revokedRepo.IsRevoked(ctx, req.RequestingAgentID)
-	if revoked {
+	// Check 1: does each agent's status permit? The requesting agent's row is
+	// read here; the target's was read above.
+	statusReasons := make([]string, 0)
+	requestingAgent, err := s.agentRepo.GetByID(req.RequestingAgentID)
+	if err != nil {
+		log.Printf("a2a: security check: requesting agent %s could not be read and is not treated as in good standing: %v", req.RequestingAgentID, err)
+	}
+	if err != nil || requestingAgent == nil || !domain.AgentStatusPermitsAuth(requestingAgent.Status) {
+		statusReasons = append(statusReasons, a2aRequestingAgentStatusReason)
+	}
+	if !domain.AgentStatusPermitsAuth(targetAgent.Status) {
+		statusReasons = append(statusReasons, a2aTargetAgentStatusReason)
+	}
+	if len(statusReasons) > 0 {
 		violations = append(violations, domain.A2AViolationRevokedAgent)
 	}
 
@@ -1603,10 +1709,15 @@ func (s *A2AService) CheckA2ASecurity(ctx context.Context, req *domain.A2ASecuri
 		}
 	}
 
-	reason := ""
+	// The reason of a request that is not allowed counts its violations. A
+	// status violation is named in the reason whatever the mode, so the
+	// caller can tell which of the two agents it was.
+	reasons := make([]string, 0, 1+len(statusReasons))
 	if !allowed {
-		reason = fmt.Sprintf("blocked due to %d security violations", len(violations))
+		reasons = append(reasons, fmt.Sprintf("blocked due to %d security violations", len(violations)))
 	}
+	reasons = append(reasons, statusReasons...)
+	reason := strings.Join(reasons, "; ")
 
 	return &domain.A2ASecurityCheckResult{
 		Allowed:    allowed,
@@ -1669,7 +1780,10 @@ func (s *A2AService) CleanupExpiredNonces(ctx context.Context) (int, error) {
 	return s.nonceRepo.DeleteExpired(ctx, DefaultSignatureTimestampToleranceSeconds*time.Second)
 }
 
-// RefreshExpiredCards refreshes cards with expired attestations
+// RefreshExpiredCards refreshes cards with expired attestations and returns
+// how many it refreshed. A card RefreshAttestation refuses, such as the card
+// of an agent whose status does not permit, is left as it is and not counted,
+// and the sweep goes on to the next card.
 func (s *A2AService) RefreshExpiredCards(ctx context.Context) (int, error) {
 	cards, err := s.cardRepo.GetExpiredCards(ctx)
 	if err != nil {
@@ -1804,9 +1918,10 @@ func (a *cardAttestation) applyTo(card *domain.A2AAgentCard) {
 func (s *A2AService) createCardAttestation(agent *domain.Agent, cardHash string, issuedAt, expiresAt time.Time) (*cardAttestation, error) {
 	// SECURITY: Use the AIM server's card-attestation key, NOT the agent's own key.
 	// Self-attestation provides no trust guarantee — an attacker controlling an agent
-	// could sign any card data. Server-signed attestation proves the AIM platform
-	// verified and approved this agent card. The key signs card attestations only, so
-	// an attestation signature never verifies as a token or a credential.
+	// could sign any card data. The server signs that the card whose bytes hash to
+	// cardHash was registered for this agent by a caller entitled to write the agent's
+	// card; it says nothing about what the card claims. The key signs card attestations
+	// only, so an attestation signature never verifies as a token or a credential.
 	if s.cardAttestationKey == nil {
 		return nil, fmt.Errorf("card attestation key not configured — cannot issue attestation")
 	}
@@ -1848,61 +1963,6 @@ func servedCardAttestation(card *domain.A2AAgentCard) *domain.A2AAttestation {
 		KeyID:     stringValue(card.AttestationKeyID),
 		Alg:       stringValue(card.AttestationAlg),
 	}
-}
-
-func (s *A2AService) updatePeerTrust(ctx context.Context, task *domain.A2ATask, completed bool) {
-	// Update client -> remote trust
-	clientToRemote, _ := s.peerTrustRepo.GetByPeer(ctx, task.ClientAgentID, task.RemoteAgentID)
-	if clientToRemote == nil {
-		clientToRemote = &domain.A2APeerTrust{
-			AgentID:     task.ClientAgentID,
-			PeerAgentID: task.RemoteAgentID,
-		}
-		now := time.Now().UTC()
-		clientToRemote.FirstInteractionAt = &now
-	}
-
-	clientToRemote.TasksInitiated++
-	if completed {
-		clientToRemote.TasksInitiatedCompleted++
-	} else {
-		clientToRemote.TasksInitiatedFailed++
-	}
-	now := time.Now().UTC()
-	clientToRemote.LastInteractionAt = &now
-	clientToRemote.TrustDataPoints++
-
-	// Calculate success rate
-	total := clientToRemote.TasksInitiatedCompleted + clientToRemote.TasksInitiatedFailed
-	if total > 0 {
-		rate := float64(clientToRemote.TasksInitiatedCompleted) / float64(total)
-		clientToRemote.SuccessRate = &rate
-		clientToRemote.PeerTrustScore = &rate // Simple: trust = success rate
-		clientToRemote.TrustComputedAt = &now
-	}
-
-	_ = s.peerTrustRepo.Upsert(ctx, clientToRemote)
-
-	// Update remote -> client trust (as receiver)
-	remoteToClient, _ := s.peerTrustRepo.GetByPeer(ctx, task.RemoteAgentID, task.ClientAgentID)
-	if remoteToClient == nil {
-		remoteToClient = &domain.A2APeerTrust{
-			AgentID:     task.RemoteAgentID,
-			PeerAgentID: task.ClientAgentID,
-		}
-		remoteToClient.FirstInteractionAt = &now
-	}
-
-	remoteToClient.TasksReceived++
-	if completed {
-		remoteToClient.TasksReceivedCompleted++
-	} else {
-		remoteToClient.TasksReceivedFailed++
-	}
-	remoteToClient.LastInteractionAt = &now
-	remoteToClient.TrustDataPoints++
-
-	_ = s.peerTrustRepo.Upsert(ctx, remoteToClient)
 }
 
 func stringValue(s *string) string {

@@ -31,7 +31,7 @@ func dashboardDocsEntry(t *testing.T, src, path string) string {
 // a token is required, fails here, in the tree that carries both.
 func TestPublicAgentRegistrationDocsContract(t *testing.T) {
 	mainSrc := aim03ReadRepoFile(t, "apps/backend/cmd/server/main.go")
-	srcContains(t, mainSrc, `public.Post("/agents/register", h.PublicAgent.Register)`,
+	srcContains(t, mainSrc, `public.Post("/agents/register", middleware.MemberUnlessAnonymousMiddleware(), h.PublicAgent.Register)`,
 		"the route is served by PublicAgentHandler.Register")
 
 	handler := aim03ReadRepoFile(t, "apps/backend/internal/interfaces/http/handlers/public_agent_handler.go")

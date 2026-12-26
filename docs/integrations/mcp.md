@@ -175,10 +175,23 @@ What AIM does at MCP-server registration is a process check, not a vulnerability
 
 | Registered via | `status` | `is_verified` | `trust_score` | `verification_method` |
 |---|---|---|---|---|
-| SDK (agent-authenticated) | `verified` | `true` | `75` | `sdk_registration` |
-| Manual / dashboard | `pending` | `false` | `0` | `manual` (admin must click Verify) |
+| A request the registering agent authenticated itself | `verified` | `true` | calculated | `sdk_registration` |
+| Any other request, with or without `registeredByAgent` | `pending` | `false` | calculated | `manual` (admin must click Verify) |
 
-The SDK-registration auto-verify is set in `mcp_service.go:208-239` and is not the result of an external scan. It is a trust assumption that the calling agent has already proved its own identity through OAuth. Manual registrations stay pending until an admin acts on them in the dashboard.
+The automatic verification is set in `CreateMCPServer` in `mcp_service.go` and is not the result of an external scan. It is a trust assumption that the registering agent has proved its own identity on the request. The backend holds a registration to that:
+
+- The server is stored verified only when the request was authenticated by the agent's own credential: its signature on `POST /api/v1/sdk-api/agents/:id/mcp-servers`, where `:id` is that agent. An agent's signature on a route that names another agent is refused with 403.
+- `registeredByAgent` in the body links the server to an agent. It is tracking only and never verifies the server. A signed-in user (member or above) may name an agent of their own organization there, on `POST /api/v1/sdk-api/agents/:id/mcp-servers` or on `POST /api/v1/mcp-servers`. The server is linked to that agent and stored pending, and the reply says so: `status` is `pending`, `isVerified` is `false` and `verificationMethod` is `manual`. An SDK that registers with a user's token and no agent signature gets the same pending server.
+- An agent of another organization, an agent that does not exist, or a value that is not an agent ID is dropped: the server is registered with no linked agent.
+- An authenticated agent is linked as itself. A different agent named in `registeredByAgent` does not replace it.
+
+Pending registrations stay pending until an admin acts on them in the dashboard. The trust score is not set at registration; it is calculated from the server's own inputs once the row exists.
+
+### What an update does to the verification
+
+A verification is about the endpoint and the key the record holds. `PUT /api/v1/mcp-servers/:id` (member or above) edits the name, description, version and capabilities with no effect on it. When the request changes the URL, the public key or the verification URL, the server returns to pending, whoever verified it: a manager's check, consensus, or registration by an agent. In the same write `status` becomes `pending`, `is_verified` becomes `false`, the server's attestations stop being valid, because each was a statement about the endpoint as it was, and the trust score is calculated again. A member left empty, or equal to the stored value, is not a change. The audit entry records whether the verification was withdrawn and the previous and new values, with a public key shown as a short fingerprint. The server is verified again by a manager's check or by new attestations of the endpoint it now has.
+
+`POST /api/v1/mcp-servers/:id/keys` adds a row to the server's list of additional keys. No verification check reads that list, so adding a key changes nothing about the verification.
 
 ### What AIM does NOT do at registration time
 
@@ -189,7 +202,7 @@ The SDK-registration auto-verify is set in `mcp_service.go:208-239` and is not t
 
 ### What "pre-connection" actually means in current AIM
 
-The closest current AIM gets to a pre-connection check is the cryptographic attestation flow described in [How Attestation Works](#how-attestation-works): the agent proves it currently holds a private key that matches the MCP server's registered public key. That confirms the MCP is the same MCP, but it does not confirm anything about the MCP's own dependencies, vulnerabilities, or configuration.
+The closest current AIM gets to a pre-connection check is the cryptographic attestation flow described in [How Attestation Works](#how-attestation-works): the agent signs, with its own registered key, a statement of what it saw of the MCP server, together with a challenge AIM issued. That proves which agent made the statement at that time and says nothing about a key of the MCP server, and it does not confirm anything about the MCP's own dependencies, vulnerabilities, or configuration.
 
 If your operational requirement is "no agent talks to an MCP that has not been scanned by HackMyAgent within the last N days," that needs to be a separate primitive that:
 
@@ -260,7 +273,7 @@ print(f"   New confidence score: {result.get('mcp_confidence_score', 'N/A')}%")
 3. **Verify Signature**: AIM verifies the signature using the agent's public key
 4. **Update Trust**: MCP server's confidence score increases
 
-This proves the agent holds the private key at attestation time and prevents replay attacks.
+With the challenge, this proves the agent holds the private key at attestation time and prevents replay attacks: AIM accepts a challenge once, for the agent and the server it was issued for. AIM also refuses an attestation whose timestamp is more than five minutes behind its clock or more than one minute ahead of it.
 
 ---
 
@@ -427,6 +440,8 @@ The attestation lifecycle has three timeframes, none of which trigger an automat
 | SDK MCP attestation record | 30 days from `verified_at` | Record stays in `mcp_attestations` for history; `is_valid` returns false; the server does NOT automatically queue a re-scan (`mcp_attestation_service.go:504`) |
 | Manual MCP attestation record | 90 days from `verified_at` | Same: history retained, `is_valid` false, no auto re-scan (`mcp_attestation_service.go:1247`) |
 
+Only an agent in good standing counts toward consensus. The attestations of a suspended or revoked agent are left out of the counts of attesting agents and owners, of the agreement check and of the confidence score. A suspended agent's attestations stay valid and count again once the agent is reactivated. Revoking an agent (`POST /api/v1/agents/:id/revoke`) ends the validity of every attestation it made and recalculates the confidence of the servers concerned. A server that consensus already verified keeps its status when an attester is suspended or revoked, unless the attestations that remain disagree. An attestation that expires still triggers nothing on the server.
+
 No background goroutine in `cmd/server/main.go` walks `mcp_attestations` to mark expired rows or to invoke a re-scan against HackMyAgent. The only periodic cleanup job (`startExpirationCleanupJob`, runs every 5 minutes) operates on `verification_events`, not MCP attestations.
 
 ### Client-side refresh interval
@@ -439,7 +454,7 @@ A 7-day window does appear in the attestation code, but it is a **recency factor
 
 ### Vulnerability discovery is independent of the attestation lifecycle
 
-The attestation flow asserts that an agent currently holds a private key matching an MCP server's public key. It does not, by itself, scan the MCP server for new CVEs in its dependencies. CVE discovery against an MCP server is the job of HackMyAgent / the supply-chain scanner; the attestation lifecycle does not currently invoke it. Treat "re-attestation" and "re-scan" as separate primitives, not as the same cycle.
+The attestation flow records a statement an agent signed with its own registered key about what it saw of an MCP server; no key of the MCP server takes part. It does not, by itself, scan the MCP server for new CVEs in its dependencies. CVE discovery against an MCP server is the job of HackMyAgent / the supply-chain scanner; the attestation lifecycle does not currently invoke it. Treat "re-attestation" and "re-scan" as separate primitives, not as the same cycle.
 
 If your operational requirement is "every MCP server gets a fresh vulnerability scan every N days," that needs to be a separate scheduled job that calls into HackMyAgent. It is not implied by the attestation TTLs above.
 

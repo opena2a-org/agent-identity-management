@@ -81,7 +81,8 @@ func TestAgentDeleteReachesItsA2ATaskMessageAndConsentRows(t *testing.T) {
 	otherMessage := insertA2AMessage(t, db, ctx, &otherTask, counterpart)
 	otherConsent := insertA2AConsent(t, db, ctx, f.orgID, counterpart, bystander)
 
-	require.NoError(t, NewAgentRepository(db).Delete(deleted),
+	_, err = NewAgentRepository(db).Delete(deleted)
+	require.NoError(t, err,
 		"deleting an agent that has A2A task, message and consent rows must succeed")
 
 	assert.False(t, rowExists(t, db, ctx, "agents", deleted), "the agent row must be gone")

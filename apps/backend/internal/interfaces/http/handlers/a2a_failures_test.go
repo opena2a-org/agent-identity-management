@@ -197,7 +197,7 @@ func newA2AStore(t *testing.T, store a2aStore) *sql.DB {
 type a2aRecordRead int
 
 const (
-	a2aRecordOwned   a2aRecordRead = iota // the caller's consent; a task whose client is the caller's agent
+	a2aRecordOwned   a2aRecordRead = iota // a consent the caller's agent granted; a task whose client is the caller's agent
 	a2aRecordMissing                      // no record
 	a2aRecordForeign                      // another organization's consent
 	a2aRecordFails                        // the load fails
@@ -215,7 +215,7 @@ func a2aRecordReader(read a2aRecordRead) A2AReader {
 			case a2aRecordForeign:
 				return &domain.A2AConsentRecord{ID: id, OrganizationID: &a2aOtherOrg}, nil
 			}
-			return &domain.A2AConsentRecord{ID: id, OrganizationID: &a2aCallerOrg}, nil
+			return &domain.A2AConsentRecord{ID: id, OrganizationID: &a2aCallerOrg, GrantorAgentID: a2aAgent}, nil
 		},
 		GetA2ATaskFunc: func(_ context.Context, id uuid.UUID) (*domain.A2ATask, error) {
 			switch read {
@@ -247,7 +247,6 @@ func newA2AFailureHandler(t *testing.T, db *sql.DB, read a2aRecordRead) *A2AHand
 		repository.NewA2ARequestNonceRepository(db),
 		repository.NewA2APolicyRepository(db),
 		repository.NewA2AAgentAttestationRepository(db),
-		repository.NewA2ARevokedAgentRepository(db),
 		repository.NewA2ASecuritySettingsRepository(db),
 		repository.NewA2ASecurityViolationRepository(db),
 		agentRepo,
@@ -308,6 +307,12 @@ func a2aStored(store a2aStore) a2aFailureCell {
 		a2aStoreNonceWriteFails: "nonce write fails",
 	}
 	return a2aFailureCell{failure: names[store], store: store}
+}
+
+// a2aNoServerKey is a request to sign as the stored agent, which registered
+// its own public key: the store serves, and holds no private key for it.
+func a2aNoServerKey() a2aFailureCell {
+	return a2aFailureCell{failure: "agent holds no server-held key", store: a2aStoreServes}
 }
 
 func a2aRecord(read a2aRecordRead, failure string) a2aFailureCell {
@@ -407,6 +412,7 @@ func a2aFailureRoutes() []a2aFailureRoute {
 					a2aMalformed(),
 					a2aSends("neither cardUrl nor cardData", `{}`),
 					a2aSends("card URL refused", `{"cardUrl":"http://127.0.0.1/card.json"}`),
+					a2aStored(a2aStoreSuspendedAgent),
 				),
 			),
 		},
@@ -424,7 +430,10 @@ func a2aFailureRoutes() []a2aFailureRoute {
 			method: "POST", path: "/api/v1/a2a/agents/:id/sign", target: "/api/v1/a2a/agents/" + A + "/sign",
 			body:   `{"method":"POST","path":"/api/v1/a2a/tasks","body":"{}"}`,
 			handle: func(h *A2AHandler) fiber.Handler { return h.SignRequest },
-			cells:  cells(one(a2aNoOrg(), a2aMalformed()), agentPath("/api/v1/a2a/agents/", "/sign"), agentLoads),
+			// The stored agent registered its own public key, so the server
+			// holds no key to sign with: 409, whether the rest of the store
+			// serves or fails, since signing reads the agent and writes no key.
+			cells: cells(one(a2aNoOrg(), a2aMalformed()), agentPath("/api/v1/a2a/agents/", "/sign"), agentLoads, one(a2aNoServerKey(), a2aStored(a2aStoreSuspendedAgent))),
 		},
 		{
 			method: "GET", path: "/api/v1/a2a/agents/:id/trust-score", target: "/api/v1/a2a/agents/" + A + "/trust-score",
@@ -619,6 +628,7 @@ func a2aFailureRoutes() []a2aFailureRoute {
 				a2aSends("attestedAgentId not a UUID", `{"attestingAgentId":"`+A+`","attestedAgentId":"billing"}`),
 				a2aSends("attestingAgentId not a UUID", `{"attestingAgentId":"billing","attestedAgentId":"`+P+`"}`),
 				a2aNoAgentPrincipal("no attesting agent", `{"attestedAgentId":"`+P+`","skillId":"summarize"}`),
+				a2aStored(a2aStoreSuspendedAgent),
 				a2aStored(a2aStoreNoAgent),
 				a2aStored(a2aStoreAgentReadFails),
 				a2aStored(a2aStoreFails),
@@ -680,6 +690,8 @@ func a2aFailureRoutes() []a2aFailureRoute {
 				a2aStored(a2aStoreNoAgent),
 				a2aStored(a2aStoreAgentReadFails),
 				a2aStored(a2aStoreFails),
+				a2aNoServerKey(),
+				a2aStored(a2aStoreSuspendedAgent),
 			),
 		},
 		{
@@ -735,6 +747,7 @@ func a2aFailureRoutes() []a2aFailureRoute {
 				a2aStored(a2aStoreNoAgent),
 				a2aStored(a2aStoreForeignAgent),
 				a2aStored(a2aStoreAgentReadFails),
+				a2aStored(a2aStoreSuspendedAgent),
 				a2aAt("card URL refused", ""),
 			),
 		},
@@ -755,6 +768,7 @@ func a2aFailureRoutes() []a2aFailureRoute {
 					a2aSends("neither cardUrl nor cardData", `{}`),
 					a2aSends("field members without a card document", `{"name":"billing-agent"}`),
 					a2aSends("card URL refused", `{"cardUrl":"http://127.0.0.1/card.json"}`),
+					a2aStored(a2aStoreSuspendedAgent),
 				),
 			),
 		},
@@ -992,10 +1006,16 @@ var a2aFailureAnswers = map[string]string{
 	"GET /.well-known/agent.json | agent read fails":                                       `404 {"error":"Agent card not found"}`,
 	"GET /.well-known/agent.json | repository fails":                                       `404 {"error":"Agent card not found"}`,
 	"POST /api/v1/a2a/verify | malformed JSON":                                             `400 {"error":"Invalid request body","valid":false}`,
-	"POST /api/v1/a2a/verify | nonce empty":                                                `400 {"error":"nonce must be 1 to 64 characters of UTF-8 text without a NUL character","valid":false}`,
+	"POST /api/v1/a2a/verify | nonce empty":                                                `400 {"error":"nonce must be 1 to 64 characters of UTF-8 text without a NUL character, and must not start with verified:","valid":false}`,
 	"POST /api/v1/a2a/verify | timestamp outside the window":                               `401 {"error":"timestamp outside tolerance window","valid":false}`,
 	"POST /api/v1/a2a/verify | invalid signature":                                          `401 {"error":"signature verification failed","valid":false}`,
 	"POST /api/v1/a2a/verify | unknown agent":                                              `401 {"error":"agent not found","valid":false}`,
+	"POST /api/v1/a2a/agents/:id/card | suspended agent":                                   `403 {"error":"Agent is not permitted to authenticate (status: suspended)","reasonCode":"agentStatusDenied"}`,
+	"POST /api/v1/a2a/agents/:id/sign | suspended agent":                                   `403 {"error":"Agent is not permitted to authenticate (status: suspended)","reasonCode":"agentStatusDenied"}`,
+	"POST /api/v1/a2a/attestations | suspended agent":                                      `403 {"error":"Agent is not permitted to authenticate (status: suspended)","reasonCode":"agentStatusDenied"}`,
+	"POST /api/v1/a2a/sign | suspended agent":                                              `403 {"error":"Agent is not permitted to authenticate (status: suspended)","reasonCode":"agentStatusDenied"}`,
+	"POST /api/v1/a2a/cards | suspended agent":                                             `403 {"error":"Agent is not permitted to authenticate (status: suspended)","reasonCode":"agentStatusDenied"}`,
+	"PUT /api/v1/a2a/cards/:id | suspended agent":                                          `403 {"error":"Agent is not permitted to authenticate (status: suspended)","reasonCode":"agentStatusDenied"}`,
 	"POST /api/v1/a2a/verify | suspended agent":                                            `401 {"error":"Agent is not permitted to authenticate (status: suspended)","valid":false}`,
 	"POST /api/v1/a2a/verify | agent read fails":                                           `500 {"error":"An internal error occurred. Please try again later."}`,
 	"POST /api/v1/a2a/verify | nonce already used":                                         `401 {"error":"nonce already used (replay attack)","valid":false}`,
@@ -1028,7 +1048,8 @@ var a2aFailureAnswers = map[string]string{
 	"POST /api/v1/a2a/agents/:id/sign | unknown agent":                                     `404 {"error":"not found"}`,
 	"POST /api/v1/a2a/agents/:id/sign | agent of another organization":                     `404 {"error":"not found"}`,
 	"POST /api/v1/a2a/agents/:id/sign | agent read fails":                                  `404 {"error":"not found"}`,
-	"POST /api/v1/a2a/agents/:id/sign | repository fails":                                  `500 {"error":"An internal error occurred. Please try again later."}`,
+	"POST /api/v1/a2a/agents/:id/sign | repository fails":                                  `409 {"error":"The agent has no server-held signing key: an agent that registered its own public key signs with the private key it holds"}`,
+	"POST /api/v1/a2a/agents/:id/sign | agent holds no server-held key":                    `409 {"error":"The agent has no server-held signing key: an agent that registered its own public key signs with the private key it holds"}`,
 	"GET /api/v1/a2a/agents/:id/trust-score | no organization in context":                  `401 {"error":true,"message":"Organization ID not found in context"}`,
 	"GET /api/v1/a2a/agents/:id/trust-score | id not UTF-8":                                `400 {"error":"Invalid agent ID"}`,
 	"GET /api/v1/a2a/agents/:id/trust-score | unknown agent":                               `404 {"error":"not found"}`,
@@ -1169,7 +1190,8 @@ var a2aFailureAnswers = map[string]string{
 	"POST /api/v1/a2a/sign | no agent":                                                     `400 {"error":"Invalid or missing agent ID"}`,
 	"POST /api/v1/a2a/sign | unknown agent":                                                `404 {"error":"not found"}`,
 	"POST /api/v1/a2a/sign | agent read fails":                                             `404 {"error":"not found"}`,
-	"POST /api/v1/a2a/sign | repository fails":                                             `500 {"error":"An internal error occurred. Please try again later."}`,
+	"POST /api/v1/a2a/sign | repository fails":                                             `409 {"error":"The agent has no server-held signing key: an agent that registered its own public key signs with the private key it holds"}`,
+	"POST /api/v1/a2a/sign | agent holds no server-held key":                               `409 {"error":"The agent has no server-held signing key: an agent that registered its own public key signs with the private key it holds"}`,
 	"GET /api/v1/a2a/trust/:id | no organization in context":                               `401 {"error":true,"message":"Organization ID not found in context"}`,
 	"GET /api/v1/a2a/trust/:id | id not UTF-8":                                             `400 {"error":"Invalid agent ID"}`,
 	"GET /api/v1/a2a/trust/:id | unknown agent":                                            `404 {"error":"not found"}`,
@@ -1184,7 +1206,7 @@ var a2aFailureAnswers = map[string]string{
 	"POST /api/v1/a2a/trust/:id/interaction | unknown agent":                               `404 {"error":"not found"}`,
 	"POST /api/v1/a2a/trust/:id/interaction | agent of another organization":               `404 {"error":"not found"}`,
 	"POST /api/v1/a2a/trust/:id/interaction | agent read fails":                            `404 {"error":"not found"}`,
-	"POST /api/v1/a2a/trust/:id/interaction | repository fails":                            `500 {"error":"Failed to compute trust score"}`,
+	"POST /api/v1/a2a/trust/:id/interaction | repository fails":                            `500 {"error":"An internal error occurred. Please try again later."}`,
 	"POST /api/v1/a2a/discovery/route | malformed JSON":                                    `400 {"error":"Invalid request body"}`,
 	"POST /api/v1/a2a/discovery/route | intent missing":                                    `400 {"error":"Intent is required"}`,
 	"POST /api/v1/a2a/discovery/route | repository fails":                                  `500 {"error":"An internal error occurred. Please try again later."}`,

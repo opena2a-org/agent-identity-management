@@ -54,6 +54,29 @@ var ErrATCNotConforming = errors.New("atc issuance: the issued credential does n
 // (AgentService.RevokeAgent), so it does not ask it for a new one.
 var ErrATCAgentRevoked = errors.New("atc issuance: the agent is revoked")
 
+// ErrATCAgentStatusNotPermitted is returned when the status of the agent a
+// credential is asked for does not permit authentication
+// (domain.AgentStatusPermitsAuth) and is not revoked: a suspended agent, and an
+// agent whose stored status is none of the known ones. It is returned too when
+// the agent has such a status once the Registry has answered. The error
+// returned is an *ATCAgentStatusError, which carries the status read.
+var ErrATCAgentStatusNotPermitted = errors.New("atc issuance: the agent's status does not permit a credential")
+
+// ATCAgentStatusError is the ErrATCAgentStatusNotPermitted IssueForAgent
+// returns, with the status it read.
+type ATCAgentStatusError struct {
+	Status domain.AgentStatus
+}
+
+func (e *ATCAgentStatusError) Error() string {
+	return fmt.Sprintf("%s (status: %q)", ErrATCAgentStatusNotPermitted.Error(), string(e.Status))
+}
+
+// Is reports the error as ErrATCAgentStatusNotPermitted.
+func (e *ATCAgentStatusError) Is(target error) bool {
+	return target == ErrATCAgentStatusNotPermitted
+}
+
 // The signature suites ATX registers (core section 14), as an ATX credential
 // names them in a signature's algorithm member.
 const (
@@ -167,16 +190,30 @@ func (s *ATCIssuanceService) SetRegistryATCRevocations(q *RegistryATCRevocations
 
 // IssueForAgent computes the agent's behavioral score, builds the issuance
 // request, and calls the Registry. It returns the signed credential plus the
-// unsigned provenance context, ErrATCAgentRevoked when the agent is revoked
-// when it is first read or when it is read again after the Registry has
-// answered, or ErrATCNotConforming when the Registry's credential fails
-// checkIssuedATC.
+// unsigned provenance context, or ErrATCNotConforming when the Registry's
+// credential fails checkIssuedATC.
+//
+// A credential is issued only for an agent whose status permits authentication
+// (domain.AgentStatusPermitsAuth): pending or verified. The status is read
+// twice, first of all and again once the Registry has answered, and each read
+// refuses the same way:
+//
+//   - a revoked agent with ErrATCAgentRevoked;
+//   - a suspended agent, and an agent whose stored status is none of the
+//     known ones, with ErrATCAgentStatusNotPermitted (an *ATCAgentStatusError
+//     carrying the status).
+//
+// The first read refuses before the capability grants are read, the trust
+// score is computed or the Registry is called. The second hands no credential
+// on. Only for an agent revoked by then is the Registry asked to revoke the
+// agent's credentials again: a suspension is local and can be undone, so no
+// revocation request is stored or sent for it.
 //
 // Side effect: CalculateTrustScore recomputes and persists the agent's current
 // trust score, so an issuance attempt updates stored trust state even if the
 // subsequent Registry call fails. This is intentional — the credential carries
 // the freshly-computed score — but it means /atc is not a side-effect-free read.
-// A revoked agent is refused before its score is computed.
+// An agent refused at the first read has no score computed or stored.
 func (s *ATCIssuanceService) IssueForAgent(ctx context.Context, agentID uuid.UUID) (*ATCIssuanceResult, error) {
 	if s.publicOrigin == "" {
 		return nil, errATCPublicOriginNotConfigured
@@ -188,6 +225,9 @@ func (s *ATCIssuanceService) IssueForAgent(ctx context.Context, agentID uuid.UUI
 	}
 	if agent.Status == domain.AgentStatusRevoked {
 		return nil, ErrATCAgentRevoked
+	}
+	if !domain.AgentStatusPermitsAuth(agent.Status) {
+		return nil, &ATCAgentStatusError{Status: agent.Status}
 	}
 
 	// The credential asserts the agent's active grants as of this call. A grant
@@ -219,6 +259,11 @@ func (s *ATCIssuanceService) IssueForAgent(ctx context.Context, agentID uuid.UUI
 	// reaches it after this issuance. It is asked whatever the issuance
 	// answered: a request whose answer did not arrive may still have been
 	// signed.
+	//
+	// An agent whose status by then does not permit authentication and is not
+	// revoked (a suspended agent, or one with a status that is none of the
+	// known ones) is handed no credential either. The Registry is not asked to
+	// revoke anything for it: a suspension is not a revocation.
 	current, err := s.loadAgent(agentID)
 	switch {
 	case err == nil && current.Status == domain.AgentStatusRevoked:
@@ -228,6 +273,8 @@ func (s *ATCIssuanceService) IssueForAgent(ctx context.Context, agentID uuid.UUI
 			startRegistryATCRevocation(s.revoker, agentID, nil)
 		}
 		return nil, ErrATCAgentRevoked
+	case err == nil && !domain.AgentStatusPermitsAuth(current.Status):
+		return nil, &ATCAgentStatusError{Status: current.Status}
 	case issueErr != nil:
 		return nil, fmt.Errorf("atc issuance: registry issue: %w", issueErr)
 	case err != nil:

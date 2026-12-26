@@ -13,6 +13,32 @@ import (
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
 )
 
+// apiKeyCreatorDeniedMessage is the 401 body for a key whose creating user may
+// not act through it now. It is the same whether the user's status or role
+// decided it.
+const apiKeyCreatorDeniedMessage = "API key cannot be used: the user who created it is not active or is below member"
+
+// apiKeyCreator is what the API-key middlewares read of the user who created
+// a key: the columns domain.User.CanActThroughAPIKey decides on. A NULL status
+// or role scans as the empty value, which the rule refuses.
+type apiKeyCreator struct {
+	Status    sql.NullString
+	Role      sql.NullString
+	DeletedAt sql.NullTime
+}
+
+// mayAct reports whether a key this user created may act now.
+func (c apiKeyCreator) mayAct() bool {
+	user := &domain.User{
+		Status: domain.UserStatus(c.Status.String),
+		Role:   domain.UserRole(c.Role.String),
+	}
+	if c.DeletedAt.Valid {
+		user.DeletedAt = &c.DeletedAt.Time
+	}
+	return user.CanActThroughAPIKey()
+}
+
 // APIKeyMiddleware validates API keys from Authorization header or X-API-Key header
 // Used for SDK authentication and direct API calls
 // SECURITY: No debug logging of API keys or auth headers to prevent credential leakage
@@ -63,6 +89,7 @@ func APIKeyMiddleware(db *sql.DB) fiber.Handler {
 		ExpiresAt      *time.Time `db:"expires_at"`
 		AgentStatus    string     `db:"agent_status"`
 	}
+	var creator apiKeyCreator
 
 	// SECURITY: joins `agents` so agent revocation is enforced on this path too.
 	// `is_active` revokes the KEY (APIKeyRepository.Revoke sets it); it says nothing
@@ -74,10 +101,21 @@ func APIKeyMiddleware(db *sql.DB) fiber.Handler {
 	// NOT NULL REFERENCES agents(id), so a row always exists for a legitimate key. If
 	// it somehow does not, the query returns no row and lands on the "Invalid API key"
 	// 401 below rather than authenticating without a status to check.
+	//
+	// It joins `users` as well: a key acts as the user who created it (user_id
+	// below is created_by), and AuthMiddleware reads no user record for a
+	// request a key authenticated, so the creator's state is read here. The key
+	// is refused while its creator is not active or is below member, and acts
+	// again when the creator is active and member or above again; the key's row
+	// is not changed either way. This join is an inner join for the same reason
+	// as the agent's: `api_keys.created_by` is NOT NULL and cascades, so a key
+	// with no user row returns no row and is answered "Invalid API key".
 	query := `
-		SELECT ak.id, ak.organization_id, ak.agent_id, ak.created_by as user_id, ak.name, ak.is_active, ak.expires_at, a.status
+		SELECT ak.id, ak.organization_id, ak.agent_id, ak.created_by as user_id, ak.name, ak.is_active, ak.expires_at, a.status,
+		       u.status, u.role, u.deleted_at
 		FROM api_keys ak
 		JOIN agents a ON a.id = ak.agent_id
+		JOIN users u ON u.id = ak.created_by
 		WHERE ak.key_hash = $1
 		LIMIT 1
 	`
@@ -91,6 +129,9 @@ func APIKeyMiddleware(db *sql.DB) fiber.Handler {
 		&keyData.IsActive,
 		&keyData.ExpiresAt,
 		&keyData.AgentStatus,
+		&creator.Status,
+		&creator.Role,
+		&creator.DeletedAt,
 	)
 
 		if err != nil {
@@ -117,6 +158,15 @@ func APIKeyMiddleware(db *sql.DB) fiber.Handler {
 		if agentStatus := domain.AgentStatus(keyData.AgentStatus); !agentStatusPermitsAuth(agentStatus) {
 			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
 				"error": agentStatusDeniedMessage(agentStatus),
+			})
+		}
+
+		// Check that the user who created the key, whom the key acts as, may
+		// still act through it. One message for every refusal here: it does not
+		// say whether the status or the role decided it.
+		if !creator.mayAct() {
+			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+				"error": apiKeyCreatorDeniedMessage,
 			})
 		}
 
@@ -175,12 +225,16 @@ func OptionalAPIKeyMiddleware(db *sql.DB) fiber.Handler {
 		ExpiresAt      *time.Time `db:"expires_at"`
 		AgentStatus    string     `db:"agent_status"`
 	}
+	var creator apiKeyCreator
 
-	// SECURITY: same agent-status join as APIKeyMiddleware — see the comment there.
+	// SECURITY: same agent-status join and same join of the key's creating user
+	// as APIKeyMiddleware — see the comment there.
 	query := `
-		SELECT ak.id, ak.organization_id, ak.agent_id, ak.created_by as user_id, ak.name, ak.is_active, ak.expires_at, a.status
+		SELECT ak.id, ak.organization_id, ak.agent_id, ak.created_by as user_id, ak.name, ak.is_active, ak.expires_at, a.status,
+		       u.status, u.role, u.deleted_at
 		FROM api_keys ak
 		JOIN agents a ON a.id = ak.agent_id
+		JOIN users u ON u.id = ak.created_by
 		WHERE ak.key_hash = $1
 		LIMIT 1
 	`
@@ -194,6 +248,9 @@ func OptionalAPIKeyMiddleware(db *sql.DB) fiber.Handler {
 		&keyData.IsActive,
 		&keyData.ExpiresAt,
 		&keyData.AgentStatus,
+		&creator.Status,
+		&creator.Role,
+		&creator.DeletedAt,
 	)
 
 		// If key not found or invalid, continue without auth
@@ -211,6 +268,12 @@ func OptionalAPIKeyMiddleware(db *sql.DB) fiber.Handler {
 		// context rather than 401ing — the same shape as the inactive-key branch above.
 		// Downstream handlers see no organization_id / agent_id and reject on their own.
 		if !agentStatusPermitsAuth(domain.AgentStatus(keyData.AgentStatus)) {
+			return c.Next()
+		}
+
+		// Check that the user who created the key may still act through it. A
+		// refused key continues WITHOUT auth context, as the branches above do.
+		if !creator.mayAct() {
 			return c.Next()
 		}
 

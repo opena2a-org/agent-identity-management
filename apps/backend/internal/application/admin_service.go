@@ -2,12 +2,16 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
 )
+
+// ErrOwnAccount refuses a role change or a status change a caller asks for
+// on their own account.
+var ErrOwnAccount = errors.New("a user cannot change the role or status of their own account")
 
 // AdminService handles administrative operations
 type AdminService struct {
@@ -52,12 +56,9 @@ func (s *AdminService) ApproveUser(ctx context.Context, userID, adminID, adminOr
 		return fmt.Errorf("user is not pending approval (status: %s)", user.Status)
 	}
 
-	now := time.Now()
-	user.Status = domain.UserStatusActive
-	user.ApprovedBy = &adminID
-	user.ApprovedAt = &now
-
-	if err := s.userRepo.Update(user); err != nil {
+	// The status and the approver are written alone: nothing else of the
+	// copy read above goes back to the row.
+	if err := s.userRepo.UpdateStatus(userID, domain.UserStatusActive, &adminID); err != nil {
 		return fmt.Errorf("failed to approve user: %w", err)
 	}
 
@@ -90,7 +91,11 @@ func (s *AdminService) RejectUser(ctx context.Context, userID, adminID, adminOrg
 	return nil
 }
 
-// UpdateUserRole updates a user's role
+// UpdateUserRole updates a user's role. The repository refuses, with
+// domain.ErrOnlyActiveAdmin, a change that takes the admin role from the
+// organization's only active admin. The admin role is not given to a user
+// whose address is on AIM_PLATFORM_ADMINS unless the start seed or
+// aim-bootstrap made the account (ErrPlatformAdminAddress).
 func (s *AdminService) UpdateUserRole(ctx context.Context, userID, adminOrgID uuid.UUID, role domain.UserRole) error {
 	user, err := s.userRepo.GetByID(userID)
 	if err != nil {
@@ -106,6 +111,10 @@ func (s *AdminService) UpdateUserRole(ctx context.Context, userID, adminOrgID uu
 		return fmt.Errorf("cannot change role of non-active user (status: %s)", user.Status)
 	}
 
+	if err := RefuseAdminRoleForListedAddress(user, role); err != nil {
+		return err
+	}
+
 	if err := s.userRepo.UpdateRole(userID, role); err != nil {
 		return fmt.Errorf("failed to update user role: %w", err)
 	}
@@ -113,7 +122,8 @@ func (s *AdminService) UpdateUserRole(ctx context.Context, userID, adminOrgID uu
 	return nil
 }
 
-// SuspendUser suspends a user account
+// SuspendUser suspends a user account. A caller cannot suspend their own
+// account, and the organization's only active admin cannot be suspended.
 func (s *AdminService) SuspendUser(ctx context.Context, userID, adminID, adminOrgID uuid.UUID) error {
 	user, err := s.userRepo.GetByID(userID)
 	if err != nil {
@@ -125,19 +135,23 @@ func (s *AdminService) SuspendUser(ctx context.Context, userID, adminID, adminOr
 		return fmt.Errorf("unauthorized: user belongs to a different organization")
 	}
 
+	if userID == adminID {
+		return ErrOwnAccount
+	}
+
 	if user.Status == domain.UserStatusSuspended {
 		return fmt.Errorf("user is already suspended")
 	}
 
-	user.Status = domain.UserStatusSuspended
-	if err := s.userRepo.Update(user); err != nil {
+	if err := s.userRepo.UpdateStatus(userID, domain.UserStatusSuspended, nil); err != nil {
 		return fmt.Errorf("failed to suspend user: %w", err)
 	}
 
 	return nil
 }
 
-// ActivateUser activates a suspended or deactivated user account
+// ActivateUser activates a suspended or deactivated user account. A caller
+// cannot activate their own account.
 func (s *AdminService) ActivateUser(ctx context.Context, userID, adminID, adminOrgID uuid.UUID) error {
 	user, err := s.userRepo.GetByID(userID)
 	if err != nil {
@@ -149,27 +163,26 @@ func (s *AdminService) ActivateUser(ctx context.Context, userID, adminID, adminO
 		return fmt.Errorf("unauthorized: user belongs to a different organization")
 	}
 
+	if userID == adminID {
+		return ErrOwnAccount
+	}
+
 	if user.Status == domain.UserStatusActive && user.DeletedAt == nil {
 		return fmt.Errorf("user is already active")
 	}
 
-	user.Status = domain.UserStatusActive
-	user.DeletedAt = nil // Clear deleted_at timestamp on activation
-	now := time.Now()
-	if user.ApprovedBy == nil {
-		user.ApprovedBy = &adminID
-		user.ApprovedAt = &now
-	}
-	user.UpdatedAt = now
-
-	if err := s.userRepo.Update(user); err != nil {
+	// The status is written alone, with the approver when the record has
+	// none. deleted_at is not written here.
+	if err := s.userRepo.UpdateStatus(userID, domain.UserStatusActive, &adminID); err != nil {
 		return fmt.Errorf("failed to activate user: %w", err)
 	}
 
 	return nil
 }
 
-// DeactivateUser deactivates a user account (soft delete)
+// DeactivateUser deactivates a user account. A caller cannot deactivate
+// their own account, and the organization's only active admin cannot be
+// deactivated. The write clears an outstanding password reset link.
 func (s *AdminService) DeactivateUser(ctx context.Context, userID, adminID, adminOrgID uuid.UUID) error {
 	user, err := s.userRepo.GetByID(userID)
 	if err != nil {
@@ -181,16 +194,15 @@ func (s *AdminService) DeactivateUser(ctx context.Context, userID, adminID, admi
 		return fmt.Errorf("unauthorized: user belongs to a different organization")
 	}
 
+	if userID == adminID {
+		return ErrOwnAccount
+	}
+
 	if user.Status == domain.UserStatusDeactivated && user.DeletedAt != nil {
 		return fmt.Errorf("user is already deactivated")
 	}
 
-	now := time.Now()
-	user.Status = domain.UserStatusDeactivated
-	user.DeletedAt = &now // Set deleted_at timestamp
-	user.UpdatedAt = now
-	
-	if err := s.userRepo.Update(user); err != nil {
+	if err := s.userRepo.UpdateStatus(userID, domain.UserStatusDeactivated, nil); err != nil {
 		return fmt.Errorf("failed to deactivate user: %w", err)
 	}
 

@@ -51,10 +51,55 @@ While the agent is silent, the thief's tokens keep working at most this long:
   no maximum age, and each refresh issues a refresh token that lasts 90 days.
 - **An access token**: at most `JWT_ACCESS_TTL` from when it was issued (**2 hours** by default).
   A refresh does not retire an access token, so one stolen before a refresh is still accepted
-  after it.
+  after it. It acts under the role the user record holds at each request, not the role it was
+  issued with: after an admin lowers the user's role, the token has the lower role on its next
+  request, and after an admin deactivates the user it is refused.
 
 On a server without Redis a sign-in from `aim-sdk login` is not rotated, so a stolen copy of its
 refresh token keeps working as long as the agent's own, until the sign-in ends.
+
+### What an SDK Credential Can Reach
+
+An SDK download carries an SDK credential: a refresh token whose refreshes yield access tokens. The
+server marks each of those access tokens as minted from an SDK credential, with the claim
+`"credential": "sdk"`, and holds it to the routes the SDKs call. The user's role still applies on
+each of them, so the token reaches a route of the list only when the user may use it.
+
+What such an access token reaches, for the user's organization and within the user's role:
+
+- **Agents**: register, list, read, update and delete an agent; set its public key and its
+  post-quantum key; read its trust score, audit log, feedback, capabilities and tags; add tags and
+  MCP servers to it.
+- **The agent's own calls**: the verification, capability, capability request, MCP and report routes
+  under `/api/v1/sdk-api` and `/api/v1/detection`. A report an agent makes on itself still needs the
+  agent's signature.
+- **MCP servers**: read and delete one, ask for its attestation challenge, attest it, and verify a
+  capability.
+- **A2A**: the agent card, skill, task, consent, trust, attestation, discovery, policy and security
+  routes the SDKs call.
+- **Secrets**: list, create, read and delete a namespace, store and rotate its credential, and read
+  the secrets audit log.
+
+What it does not reach, whatever the user's role:
+
+- **Every administrator route**: `/api/v1/admin`, `/api/v1/compliance` and each other route that
+  needs the admin role. The answer is `403`, and `401` for `PUT /api/v1/admin/oidc-sign-in`, which
+  also needs a live sign-in.
+- **Every other route that takes a signed-in user**, such as `GET /api/v1/auth/me`, the analytics
+  routes, and an agent's `verify` and `suspend`. The answer is `403`.
+- **Every route that would turn it into another credential**: an SDK download, a device sign-in
+  approval, an SDK credential recovery, an API key, a bootstrap token, and an agent's private key,
+  read or rotated. The routes that set where webhooks and notices are delivered are held the same
+  way. The answer is `401`, and the refusal is recorded in the audit log as
+  `credential_mint_refused`.
+
+An agent registered with such a token gets no default API key. A sign-in from `aim-sdk login` is not
+an SDK credential: it is a sign-in, it reaches what the user reaches, and it ends as a sign-in does.
+
+The routes are one table in the server, `sdkTokenRoutes` in
+`apps/backend/internal/interfaces/http/middleware/sdk_token_routes.go`. A test compares it with the
+calls in the SDK sources. An access token issued before the server was upgraded to this version
+carries no mark, and lasts at most `JWT_ACCESS_TTL`.
 
 ---
 

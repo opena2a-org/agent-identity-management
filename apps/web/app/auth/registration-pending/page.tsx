@@ -57,11 +57,10 @@ function RegistrationPendingContent() {
 
           <div className="mt-5 rounded-inset bg-glass-inset-gray px-4 py-3">
             <p className="text-sm leading-relaxed text-ink-secondary">
-              Running this deployment yourself? Accounts whose email is listed in the{" "}
-              <code className="font-mono text-ink">AIM_PLATFORM_ADMINS</code> environment variable
-              (comma-separated, for example{" "}
-              <code className="font-mono text-ink">AIM_PLATFORM_ADMINS=you@example.com</code>) are
-              approved automatically and become administrators of their own organization.
+              Running this deployment yourself? No registration creates an administrator. The server
+              creates the first one at start from the{" "}
+              <code className="font-mono text-ink">ADMIN_EMAIL</code> and{" "}
+              <code className="font-mono text-ink">ADMIN_PASSWORD</code> environment variables.
               Administrators approve everyone else under Organization &gt; Registrations in the dashboard.
             </p>
           </div>

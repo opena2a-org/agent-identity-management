@@ -87,6 +87,7 @@ export {
   toSignedResult,
   type ClassificationProvider,
   type ClassificationAnnotatorOptions,
+  type ClassificationAnnotatorVerifyOptions,
 } from './intelligence/classification-annotator';
 export {
   SequenceLogWriter,

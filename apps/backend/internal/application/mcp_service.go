@@ -106,6 +106,17 @@ func (s *MCPService) scoreServer(ctx context.Context, server *domain.MCPServer, 
 	server.TrustScore = score.Score
 }
 
+// The verification method a tool server is stored with at registration.
+const (
+	// MCPVerificationMethodSDKRegistration is the method of a server stored
+	// verified because the registering agent proved its identity on the
+	// request.
+	MCPVerificationMethodSDKRegistration = "sdk_registration"
+	// MCPVerificationMethodManual is the method of every other registration:
+	// the server is pending until an administrator verifies it.
+	MCPVerificationMethodManual = "manual"
+)
+
 // CreateMCPServerRequest represents the request to create an MCP server
 type CreateMCPServerRequest struct {
 	Name              string   `json:"name" validate:"required"`
@@ -116,7 +127,7 @@ type CreateMCPServerRequest struct {
 	VerificationURL   string   `json:"verificationUrl"`
 	Capabilities      []string `json:"capabilities"`
 	TagIds            []string `json:"tagIds,omitempty"`          // ✅ Tags to apply during registration
-	RegisteredByAgent string   `json:"registeredByAgent,omitempty"` // ✅ Agent ID when SDK registers MCP
+	RegisteredByAgent string   `json:"registeredByAgent,omitempty"` // Agent to link the server to. Tracking only: it never verifies the server.
 }
 
 // UpdateMCPServerRequest represents the request to update an MCP server
@@ -137,10 +148,15 @@ type AddPublicKeyRequest struct {
 }
 
 // CreateMCPServer creates a new MCP server
-// agentID is optional - if provided (SDK registration), creates agent-MCP connection automatically
+// agentID is optional - the agent the registration is linked to. It is stored as
+// registeredByAgent and gets the agent-MCP connection. It is tracking only, and
+// is no ground for verification.
+// agentProvedIdentity says the linked agent authenticated this request with its
+// own credential. Only then is the server stored verified (see
+// MCPRegistrationVerificationMethod); a caller that has not shown this passes false.
 // sdkTokenID is optional - tracks which SDK token was used to create this server
 // apiKeyID is optional - tracks which API key was used to create this server
-func (s *MCPService) CreateMCPServer(ctx context.Context, req *CreateMCPServerRequest, orgID, userID uuid.UUID, agentID *uuid.UUID, sdkTokenID *uuid.UUID, apiKeyID *uuid.UUID) (*domain.MCPServer, error) {
+func (s *MCPService) CreateMCPServer(ctx context.Context, req *CreateMCPServerRequest, orgID, userID uuid.UUID, agentID *uuid.UUID, agentProvedIdentity bool, sdkTokenID *uuid.UUID, apiKeyID *uuid.UUID) (*domain.MCPServer, error) {
 	// A public key the request brings is stored as sent, so it has to be an
 	// acceptable Ed25519 key first.
 	if req.PublicKey != "" {
@@ -253,28 +269,28 @@ func (s *MCPService) CreateMCPServer(ctx context.Context, req *CreateMCPServerRe
 		}
 	}
 
-	// ✅ AUTO-VERIFICATION: MCP servers registered via SDK are auto-verified
-	// This matches agent behavior where SDK-registered agents are auto-verified
-	// Manual registrations (no agentID) remain pending for admin review
-	isSDKRegistration := agentID != nil
+	// AUTOMATIC VERIFICATION: a server is stored verified only when the agent
+	// it is linked to proved its own identity on this request. The link alone
+	// (agentID) proves nothing: a signed-in user may name any agent of the
+	// organization, and that registration stays pending for an administrator,
+	// as one with no agent does.
 	var status domain.MCPServerStatus
 	var isVerified bool
 	var verificationMethod string
 	var lastVerifiedAt *time.Time
 
-	if isSDKRegistration {
-		// SDK registration: auto-verify since agent is authenticated
+	if agentID != nil && agentProvedIdentity {
 		status = domain.MCPServerStatusVerified
 		isVerified = true
-		verificationMethod = "sdk_registration"
+		verificationMethod = MCPVerificationMethodSDKRegistration
 		now := time.Now()
 		lastVerifiedAt = &now
-		fmt.Printf("Auto-verifying MCP server %s (registered via SDK by agent %s)\n", req.Name, agentID)
+		fmt.Printf("Auto-verifying MCP server %s (registered by agent %s on its own credential)\n", req.Name, agentID)
 	} else {
-		// Manual registration: requires admin verification
+		// Requires an administrator's verification
 		status = domain.MCPServerStatusPending
 		isVerified = false
-		verificationMethod = "manual"
+		verificationMethod = MCPVerificationMethodManual
 	}
 
 	// The trust score is NOT set here. It is calculated from the server's real
@@ -449,8 +465,29 @@ func (s *MCPService) ListMCPServers(ctx context.Context, orgID uuid.UUID) ([]*do
 	return s.mcpRepo.GetByOrganization(orgID)
 }
 
-// UpdateMCPServer updates an MCP server
+// UpdateMCPServer updates an MCP server and returns the row as stored. See
+// UpdateMCPServerWithOutcome for what the update does to the verification.
 func (s *MCPService) UpdateMCPServer(ctx context.Context, id uuid.UUID, req *UpdateMCPServerRequest) (*domain.MCPServer, error) {
+	outcome, err := s.UpdateMCPServerWithOutcome(ctx, id, req)
+	if err != nil {
+		return nil, err
+	}
+	return outcome.Server, nil
+}
+
+// UpdateMCPServerWithOutcome updates an MCP server and returns the row as
+// stored together with what the write replaced.
+//
+// An empty field of the request leaves that column as it is. The name,
+// description, version and capabilities are edited with no effect on the
+// verification. A URL, public key or verification URL that differs from the
+// stored one, after the trimming applied here, returns the server to pending
+// and marks its attestations not valid, however the server was verified
+// (MCPServerRepository.UpdateWithdrawingVerification); the trust score is then
+// calculated again, as it is after a verification, so it no longer counts the
+// server as verified. An invalid public key is refused before anything is
+// read or written.
+func (s *MCPService) UpdateMCPServerWithOutcome(ctx context.Context, id uuid.UUID, req *UpdateMCPServerRequest) (*domain.MCPServerUpdateOutcome, error) {
 	if req.PublicKey != "" {
 		if _, err := ed25519key.Decode(req.PublicKey, false); err != nil {
 			return nil, ErrPublicKeyNotAccepted
@@ -485,11 +522,19 @@ func (s *MCPService) UpdateMCPServer(ctx context.Context, id uuid.UUID, req *Upd
 		server.Capabilities = req.Capabilities
 	}
 
-	if err := s.mcpRepo.Update(server); err != nil {
+	outcome, err := s.mcpRepo.UpdateWithdrawingVerification(ctx, server)
+	if err != nil {
 		return nil, err
 	}
 
-	return server, nil
+	// The score counted the verification and the attestations the write took
+	// away. It is calculated again from what the row holds now; a write that
+	// changed neither leaves the score alone.
+	if outcome.VerificationWithdrawn || outcome.AttestationsInvalidated > 0 {
+		s.scoreServer(ctx, outcome.Server, "endpoint change")
+	}
+
+	return outcome, nil
 }
 
 // DeleteMCPServer deletes an MCP server

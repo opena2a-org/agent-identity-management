@@ -374,7 +374,13 @@ what was rejected.
 
 #### 1. The agent was revoked
 
-Someone called `DELETE /api/v1/agents/{id}`, or revoked it from the dashboard.
+Someone revoked it from the dashboard, or called `POST /api/v1/agents/{id}/revoke`.
+
+A deleted agent has no status, so a delete (`DELETE /api/v1/agents/{id}`) is not a
+cause of this error. A signed request from a deleted agent is answered `401` with
+"the signing key is not the registered key of a known agent" and `reasonCode`
+`agentKeyNotRecognized`, and its API keys are deleted with it, so a request that
+carries one is answered `401` with "Invalid API key".
 
 ```bash
 # Check the agent's current status
@@ -386,22 +392,32 @@ A revoked agent cannot be reactivated, verified or suspended: the server refuses
 each with `409` and `reasonCode` `agentStatusTransitionRefused`. Register a new
 agent to replace it.
 
-#### 2. The agent was suspended by key expiry
+#### 2. The agent was suspended
 
-Agents whose signing key passed its expiry and its rotation grace period are
-suspended automatically. This is the common cause when nobody remembers revoking
-anything.
+A suspended agent was suspended in one of two ways:
+
+- A manager or an administrator suspended it, from the dashboard or with
+  `POST /api/v1/agents/{id}/suspend`.
+- The trust score policy suspended it, which it can do when the agent's trust
+  score drops below 50%.
+
+An old signing key is not a cause. The server stores `keyExpiresAt`, one year
+after the key was registered or rotated, and shows it, but the date is not
+enforced: the server does not refuse a request and does not suspend an agent
+because the date has passed. It is a reminder to rotate the key.
 
 ```bash
-# Was it a key-expiry suspension? A keyExpiresAt in the past alongside
-# status "suspended" is the signature of this case.
+# Read the agent's status, and the age of its key. A keyExpiresAt in the past
+# does not explain status "suspended": the server does not act on that date.
 curl -s http://localhost:8080/api/v1/agents/YOUR_AGENT_ID \
   -H "Authorization: Bearer YOUR_JWT_TOKEN" \
   | jq '{status, keyExpiresAt, keyCreatedAt, rotationCount}'
 ```
 
-**Fix**: rotate the signing key, then have an admin reinstate the agent. Rotating
-on a schedule ahead of `keyExpiresAt` avoids the suspension entirely.
+**Fix**: find out why the agent was suspended, then have a manager or an
+administrator reactivate it with `POST /api/v1/agents/{id}/reactivate`, which
+sets its status to `verified`. Rotating the key does not lift a suspension, and
+reactivating the agent does not change its key.
 
 #### 3. An API key still works but its agent does not
 
@@ -648,6 +664,14 @@ curl -X POST http://localhost:8080/api/v1/admin/users/COMPROMISED_USER_ID/deacti
 # Investigate source of compromise
 # Review access logs
 ```
+
+The deactivation ends the account's sessions at once: its access tokens are refused from the next request. It also clears a password reset link the account has outstanding, so the link sets no password afterwards. An admin cannot deactivate their own account, and the organization's only active admin cannot be deactivated (`409`).
+
+What the deactivation ends, and what it does not:
+
+- **Ended at once:** the account's sessions, token refresh, SDK token refresh and SDK token recovery, all refused while the account is deactivated. Every SDK-download token from before the deactivation is ended for good: the user's SDK tokens are marked revoked with the reason `account_deactivated`, so they are refused at `POST /api/v1/auth/refresh` and are not recovered at `POST /api/v1/auth/sdk/recover`, also after the account is activated again. If the answer is `500` with `The account is deactivated, but its SDK tokens were not ended. Send the request again.`, send the request again.
+- **Refused while the account is deactivated:** the API keys the user created. A key acts as the user who created it, so it is answered `401` while that user is not active or holds a role below `member` (a member made a `viewer` is refused the same way). The keys are not disabled or deleted, and they work again if the account is activated or the role is raised to `member` again. Disable a key in doubt with `PATCH /api/v1/api-keys/{id}/disable`. A bootstrap token the user minted registers no agent while the user is deactivated or below `member`.
+- **Not ended:** the agents the user created; an agent in doubt is revoked on its own. After the account is activated again, a login session from before the deactivation works again while it is inside its limits: an access token until it expires (`JWT_ACCESS_TTL`, 2 hours by default), an access token minted from an SDK token before the deactivation among them, and a login refresh token until the session's maximum age (`JWT_SESSION_MAX_AGE`, 8 hours by default).
 
 The server registers no route that revokes another user's tokens or forces their password to be reset. The user revokes their own SDK tokens with `POST /api/v1/users/me/sdk-tokens/revoke-all` and changes their password with `POST /api/v1/auth/change-password`. The change ends every session signed in before it and every SDK-download token minted before it, marks the user's SDK tokens revoked with the reason `password_changed`, and answers with a new `accessToken` and `refreshToken` for the session that made it.
 

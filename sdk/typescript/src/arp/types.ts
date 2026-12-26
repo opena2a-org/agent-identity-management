@@ -497,8 +497,34 @@ export interface ProxyConfig {
    * proxy loads and verifies the manifest at `start()`. On any verification
    * failure the proxy enters a deny-all state and every request is answered
    * with 403. See `src/arp/crypto/manifest-loader.ts` for the wire format.
+   *
+   * Requires `manifestTrustedKeys`: with a path set and no trusted key the
+   * proxy does not start.
    */
   manifestPath?: string;
+  /**
+   * The signer keys a capability manifest must be signed by: a list of
+   * Ed25519+ML-DSA-65 public keys (`EncodedHybridPublicKey`), one such key,
+   * or the JSON text of either (optionally base64-wrapped, the form the
+   * `ARP_MANIFEST_TRUSTED_KEYS` environment variable carries).
+   *
+   * Resolution order (see `config/loader.ts`):
+   * `proxy.manifestTrustedKeys ?? process.env.ARP_MANIFEST_TRUSTED_KEYS`.
+   * There is no default and no fallback to the keys inside the manifest
+   * file: the manifest sets the agent's tier ceiling and comply envelope, so
+   * it is believed only under a key named here.
+   */
+  manifestTrustedKeys?:
+    | string
+    | import('./crypto/types').EncodedHybridPublicKey
+    | import('./crypto/types').EncodedHybridPublicKey[];
+  /**
+   * Longest time a capability manifest stays valid after its signed
+   * `issuedAt`, in milliseconds. A manifest with no `expiresAt` is refused
+   * unless this is set. When set it also bounds a manifest that has an
+   * `expiresAt`.
+   */
+  manifestMaxAgeMs?: number;
 }
 
 /**
@@ -508,7 +534,10 @@ export interface ProxyConfig {
  * request never sees these details; it only gets a generic 403 deny reason.
  */
 export interface ManifestRejectionLog {
-  /** Discrete error code from the loader (e.g. SIGNATURE_INVALID, EXPIRED). */
+  /**
+   * Discrete error code from the loader (e.g. SIGNATURE_INVALID,
+   * SIGNER_UNTRUSTED, AGENT_MISMATCH, EXPIRED).
+   */
   code: string;
   /** Absolute or relative path the loader attempted to read, if any. */
   manifestPath?: string;
@@ -643,6 +672,8 @@ export type NanoMindGuardVerifyErrorCode =
   | 'ALGORITHM_UNSUPPORTED'
   | 'KEY_FORMAT_ERROR'
   | 'SIGNATURE_INVALID'
+  /** The result is signed over other content than the caller is classifying. */
+  | 'CONTENT_MISMATCH'
   | 'STALE'
   | 'FUTURE_DATED'
   | 'TIER_REJECTED'
@@ -671,7 +702,8 @@ export type NanoMindGuardVerifyResult =
 /**
  * Configuration passed to `verifyClassification`. The caller supplies the
  * trusted Guard public key (Ed25519+ML-DSA-44), the capability manifest that
- * bounds the agent, and optional freshness parameters.
+ * bounds the agent, the hash of the content the result must be about, and
+ * optional freshness parameters.
  *
  * A clock override is exposed so the unit tests can drive the freshness
  * check without mocking the global clock.
@@ -681,6 +713,13 @@ export interface NanoMindGuardVerifyOptions {
   guardPublicKey: import('./crypto/types').EncodedHybridPublicKey;
   /** Capability manifest whose `tier` keys the rejection matrix. */
   manifest: CapabilityManifest;
+  /**
+   * SHA-256 (64 hex characters) of the content the caller is classifying. The
+   * result is accepted only when its signed `contentHash` equals this, so a
+   * valid, fresh result the Guard signed for other content cannot be applied
+   * here. Required: without it the verifier rejects with `CONTENT_MISMATCH`.
+   */
+  expectedContentHash: string;
   /**
    * Maximum age of a Guard signature before it is rejected as STALE.
    * Default: 5 minutes (300_000 ms). Per-event signing is expected to be
@@ -699,8 +738,9 @@ export interface NanoMindGuardVerifyOptions {
 
 /**
  * Capability manifest for an AIComply-governed agent.
- * Must be signed with an Ed25519+ML-DSA-65 hybrid signature before ARP will load it
- * (see `src/arp/crypto/hybrid-signing.ts`). Invalid or missing signatures trigger
+ * Must be signed with an Ed25519+ML-DSA-65 hybrid signature, by a key the caller
+ * trusts and for the running agent, before ARP will load it
+ * (see `src/arp/crypto/manifest-loader.ts`). Invalid or missing signatures trigger
  * parse-to-deny via the existing CR-001 code path.
  *
  * Wire format (YAML on disk) carries the fields below as the signed payload, plus a
@@ -718,10 +758,17 @@ export interface CapabilityManifest {
   comply: ComplyEnvelope;
   /** ISO timestamp when the manifest was issued. */
   issuedAt: string;
-  /** Optional ISO timestamp when the manifest expires. */
+  /**
+   * ISO timestamp when the manifest expires. A manifest without one loads
+   * only when the caller states a maximum age.
+   */
   expiresAt?: string;
-  /** Base64-encoded Ed25519 public key used to co-sign the manifest. */
+  /**
+   * Base64-encoded Ed25519 public key the manifest names as its signer. The
+   * loader returns a manifest only when this pair equals a key the caller
+   * trusts.
+   */
   ed25519PublicKey: string;
-  /** Base64-encoded ML-DSA-65 public key used to co-sign the manifest. */
+  /** Base64-encoded ML-DSA-65 public key the manifest names as its signer. */
   mldsa65PublicKey: string;
 }

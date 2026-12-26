@@ -49,14 +49,16 @@ func NewAuthorizeHandlerWithInterface(fga FGAAuthorizer, agentRepo domain.AgentR
 
 // authorizationEngineErrorReason is the deniedReason of the ERROR result the
 // route answers with HTTP 500. FGAEngine.Authorize returns an error when the
-// agent's FGA policy or the capabilities granted to it cannot be read.
-const authorizationEngineErrorReason = "Authorization error: the agent's FGA policy or granted capabilities could not be read"
+// agent's FGA policy, its status, the enforcement mode of its organization or
+// the capabilities granted to it cannot be read.
+const authorizationEngineErrorReason = "Authorization error: the agent's FGA policy, its status, its organization's enforcement mode or its granted capabilities could not be read"
 
 // authorizeRequestBody mirrors application.FGARequest minus AgentID, RiskLevel
 // and CapabilityCheck: the agent ID is taken from the URL path so the route
 // parameter is the single source of truth and cannot be spoofed by a request
 // body that disagrees, the risk level of an agent with no stored policy is
-// detected from the capability, and step 1 is the engine's own grant check.
+// detected from the capability, and step 1 is the engine's own: the check that
+// the agent's status permits a decision, and then the grant check.
 type authorizeRequestBody struct {
 	AgentID    *uuid.UUID `json:"agentId,omitempty"`
 	Capability string     `json:"capability"`

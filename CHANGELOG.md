@@ -11,6 +11,158 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Changed: an MCP attestation states the current time, and a user's manual attestations count once
+
+- `POST /api/v1/mcp-servers/:id/attest` refuses, with its `403` `Attestation could not be verified.`, an attestation whose `timestamp` is more than one minute ahead of the server's clock, as it refuses one more than five minutes behind it; a refused attestation stores nothing and leaves its challenge unused. `POST /api/v1/mcp-servers/:id/manual-attest` stores its attestation with `signatureVerified` `false`, since nothing is signed, and `GET /api/v1/mcp-servers/:id/attestations` lists it so. In an MCP server's confidence score a user's valid manual attestations count once: only the newest takes part in the manual points (5 for each user, 25 at most), in the recency share and in `attestationCount`. Stored attestations are not rewritten; they are counted this way the next time the score is computed. The consensus thresholds are unchanged.
+
+### Changed: a test lists the exported service methods that nothing outside tests calls
+
+- `TestUncalledServiceMethodCensus_ListMatchesSource` reads the backend's source and fails when an exported method of a type in `apps/backend/internal/application` has no caller outside tests and is not in `apps/backend/internal/application/uncalled_service_methods.tsv` with a reason, and when a method listed there has a caller or no longer exists. No route, job or answer changes.
+
+### Changed: reading a trust score stores nothing
+
+- `GET /api/v1/a2a/agents/:id/trust-score` and `GET /api/v1/a2a/trust/:id` answer the stored A2A trust score, a stored zero included, and an agent with no stored score is answered `200` with `a2aTrustScore` `null` and `scoreStatus` `unscored`. `POST /api/v1/a2a/trust/:id/interaction` gives the same answer for the agent it names and computes and stores nothing. `GET /api/v1/trust-score/agents/:id`, its `/breakdown` and `GET /api/v1/agents/:id/trust-score`, when no score is stored, answer one calculated for that answer only: no score is saved, the agent is not updated and no webhook is sent. A manager computes and stores a score with `POST /api/v1/a2a/agents/:id/trust-score/compute`, `POST /api/v1/trust-score/calculate/:id` and `POST /api/v1/agents/:id/trust-score/recalculate`, as before. No migration is needed. See [Trust Scores](docs/API.md#get-apiv1trust-scoreagentsid).
+
+### Changed: a risk level named in a request can raise the level the server detects, never lower it
+
+- `POST /api/v1/verifications`, `POST /api/v1/sdk-api/verifications` and `POST /api/v1/agents/:id/verify-capability` record and answer, as `riskLevel`, the higher of the level the server detects from the capability and the level the request names (`riskLevel` in the body, `risk_level` in a signed statement), compared without regard to case; a named level that is empty or not `low`, `medium`, `high` or `critical` is ignored, and `riskAutoDetected` is `false` only when the named level is the one recorded. The alert for an action allowed without a grant, its severity and the default policy's tier follow that level and no longer the request's own: such an action, when its capability is not on the server's fixed list of read-only capabilities, raises the alert when the level is above `low`, whatever the request names, and raises none when the server rates the capability `low` and the request names no higher level. `GET /api/v1/admin/verifications/pending` shows as `riskLevel` the level the server stored for each request, `medium` for an event that holds none, and no longer a `risk_level` from the request's context. No migration is needed. See [Server features](docs/server-features.md).
+
+### Changed: a trust credential is issued only for an agent whose status permits authentication
+
+- `POST /api/v1/agents/:id/atc` issues a credential for a `pending` or `verified` agent only. A suspended agent, and an agent whose stored status is none of the known ones, is answered `409` with `reasonCode` `agentStatusDenied` and no credential; its trust score is not computed and the Registry is not asked. An agent that gets such a status while the Registry is issuing is answered the same and handed no credential, and no revocation request is sent for it. A revoked agent is answered `409` with `agentRevoked` as before. `POST /api/v1/workload/enroll` refuses an agent of that rule and subject whose stored status is none of the known ones with `agent_not_active`, as it refuses a revoked or suspended one. See [Agent Trust Credential](docs/API.md#post-apiv1agentsidatc).
+
+### Changed: deleting an agent lists it on the revocation list and asks the Registry to revoke
+
+- `DELETE /api/v1/agents/:id` lists the deleted agent on `GET /.well-known/atp/revocations` for the list's entry life, counted from the delete, or from the revocation when the agent was already revoked, and on `GET /api/v1/revocations` for at least as long, and asks the Registry to revoke the credentials it issued for the agent, as `POST /api/v1/agents/:id/revoke` does. An agent that was already revoked gets no second request. The entries are kept in the new table `deleted_agent_revocations` (migration 151), which holds an agent's id and a time, and the hourly cleanup removes an entry once it is two entry lives old. An agent deleted with its organization by the account deletion purge is listed the same way; the Registry is not asked about it. Agents deleted before the migration are not listed. See [DELETE /api/v1/agents/{id}](docs/API.md#delete-apiv1agentsid).
+
+### Changed: a revoked token is refused by the server that revoked it from the moment the revocation returns
+
+- After sign-out, a refresh token rotation, a reused refresh token or a dashboard revoke of an SDK token has returned, the server that handled it refuses the revoked token on every later request; a request that was already reading the revocation store when the revocation was written is answered once by what it read and its answer is not kept. Another server behind the same load balancer refuses the token within 30 seconds, as before. No setting changes and no migration is needed. See [Token Revocation and the Cache Service](docs/DEPLOYMENT.md#token-revocation-and-the-cache-service).
+
+### Changed: a verification the server does not allow is denied in monitoring mode with or without `jit_access`
+
+- `POST /api/v1/verifications` and `POST /api/v1/sdk-api/verifications` answer a request the server does not allow `403` `denied` with the server's reason in an organization in monitoring mode, whether or not the request's `context` carries `jit_access: true`; the flag no longer changes that answer, the audit entry or the verification event. In strict mode the flag still turns a denial into a `pending` request that an admin approves or denies, and the audit entry and the event of that request now hold the server's reason under `serverReason`. `GET /api/v1/admin/verifications/pending` gives it in a new member `serverReason` of each request stored as pending, empty for a request stored before this change. A request the server allows is answered as before. No migration is needed. See [Python SDK](docs/sdk/python.md#agentperform_action).
+
+### Changed: every A2A decision reads the agent's one status
+
+- `POST /api/v1/a2a/agents/:id/sign`, `POST /api/v1/a2a/sign`, `POST /api/v1/a2a/attestations`, `POST /api/v1/a2a/agents/:id/card/refresh`, `POST /api/v1/a2a/cards/:id/attestation` and the routes that register or replace an agent card answer `403` with `reasonCode` `agentStatusDenied` for an agent whose status is suspended or revoked, and sign, attest and store nothing for it. The scheduled refresh of card attestations skips such an agent's card. `POST /api/v1/a2a/security/check` lists `REVOKED_AGENT` when the requesting or the target agent is suspended or revoked, or the requesting agent cannot be read. The table `a2a_revoked_agents` is no longer read or written; it stays in the schema and no migration is needed. See [A2A Tasks](docs/API.md#a2a-tasks-endpoints).
+
+### Changed: an MCP server's verification follows its URL, its key and the standing of its attesters
+
+- `PUT /api/v1/mcp-servers/:id` returns a server to pending when the request changes its URL, public key or verification URL, however it was verified; its attestations stop being valid, its trust score is calculated again, and the audit entry records the previous and new values. Other edits leave the verification as it is. Only agents whose status permits authentication count toward MCP and A2A skill consensus, and `POST /api/v1/agents/:id/revoke` ends the validity of the attestations the agent made of MCP servers. No migration is needed. See [MCP Servers](docs/API.md#put-apiv1mcp-serversid).
+
+### Fixed: the authentication pages say what an agent key's expiry date and a key rotation do
+
+- `docs/troubleshooting/authentication.md` and `docs/sdk/authentication.md` match the server: `keyExpiresAt` is stored and shown but not enforced, so no agent is suspended and no request refused because it has passed, and a key rotation replaces the old key at once and leaves the agent's API keys as they are. The server's behaviour is unchanged.
+
+### Changed: only workload enrolment writes the record of which rule and subject made an agent
+
+- `POST /api/v1/agents` stores an agent's `metadata` without the member `workloadEnrollment`, and `PUT /api/v1/agents/:id` keeps the stored member as it is whatever the request's `metadata` holds; neither answers an error for a request that carries it. A later `POST /api/v1/workload/enroll` names in `grantedCapabilities` only capabilities the agent holds a grant for. Stored agents are not rewritten and no migration is needed. See [Workload Enrolment](docs/API.md#post-apiv1workloadenroll).
+
+### Changed: a workload token enrols once by the text its signature covers, a session token has one accepted text, and an A2A request hash verifies once
+
+- `POST /api/v1/workload/enroll` decodes the token strictly and marks a used token by the SHA-256 of the text its signature covers, so a token enrols once whatever text it is sent in and a second enrolment is `replayed`. A `jti` is not required. A mark from an earlier release still counts until its token expires, and no migration is needed. A session, refresh or SDK token is accepted only in the one text it was issued in. `POST /api/v1/a2a/verify` accepts a request hash of 1 to 32 bytes once for an agent, whatever nonce it is sent with, answers a second one `request already verified (replay attack)`, and refuses a nonce that starts with `verified:`. See [Workload Enrolment](docs/API.md#post-apiv1workloadenroll).
+
+### Changed: an A2A task moves only between allowed states, and tasks reported from another organization are counted apart
+
+- `PUT /api/v1/a2a/tasks/:id/state` answers `409` for a return to `SUBMITTED`, and a report of the stored state changes
+  nothing. The state and its counts are stored together or not at all. A finished task whose remote agent belongs to
+  another organization is also counted in `a2a_cross_org_task_reports` (migration 149), which no trust score and no
+  agent card reads. See [A2A Tasks](docs/API.md#a2a-tasks-endpoints).
+
+### Changed: no approval creates an administrator, and a listed platform admin address gets its account only from the start seed or `aim-bootstrap`
+
+- An approved registration is always a `viewer` of the approving administrator's organization. An approval into an
+  organization that has no user is refused with `409` and a message that says the organization has no administrator;
+  the request stays pending.
+- A platform admin is now an account that holds the admin role, whose address is on `AIM_PLATFORM_ADMINS`, and that
+  the start seed (`ADMIN_EMAIL` and `ADMIN_PASSWORD`) or `aim-bootstrap` made. Migration `150` adds the column that
+  records this, `users.operator_created`; only those two set it. The platform admin routes answer any other account
+  `403` with a message that names the two ways.
+- For an address on the list: `POST /api/v1/public/register` and `POST /api/v1/public/request-access` store nothing and
+  answer `409` with the body they give for an address that already has an account, with no request id; a pending
+  request for it is not approved (`409`) and can be rejected; and `PUT /api/v1/admin/users/:id/role` does not give the
+  admin role to an account with such an address that neither of the two made (`409`). Addresses are compared without
+  regard to letter case.
+- A registration, an access request and an approval treat an account whose address differs only in letter case as the
+  existing account. The stored address is not changed. `POST /api/v1/public/login` finds such an account too, and a
+  sign-in refused for an address with no account takes the time of one password comparison.
+- Upgrading: the first start after the migration marks, once, the active admins of the `admin.opena2a.org`
+  organization whose address is on `AIM_PLATFORM_ADMINS` at that start, and logs the count. A migration cannot read
+  the list, so this is done at start. A listed admin of another organization, or an address listed later, reaches the
+  platform admin routes after `aim-bootstrap` is run for it once; see `docs/DEPLOYMENT.md`.
+
+### Changed: an A2A task counts toward a trust score once, at its first final state, for the reporting agent only
+
+- `PUT /api/v1/a2a/tasks/:id/state` counts a task once, when it first reaches `COMPLETED`, `FAILED` or `CANCELLED`,
+  and for the client agent that reports it; a `SUBMITTED`, `WORKING` or `INPUT_NEEDED` report counts nothing. A final
+  state is kept: the same state again is answered `200`, and a different one `409`. Stored counters are not recomputed.
+
+### Changed: the authorize route and the capability check answer only for an agent whose status permits it
+
+- `POST /api/v1/agents/:id/authorize` checks the agent's status before its grants. A `pending` agent is answered from
+  its grants only on an organization in monitoring mode, and is denied by step 1 with `Agent not verified - all actions
+  denied` on a strict-mode one; a suspended or revoked agent, or one whose stored status is not a known value, is
+  denied in both modes. `POST /api/v1/agents/:id/verify-capability` denies such an agent in monitoring mode as well. A
+  verified agent's answers are unchanged. When the status or the enforcement mode cannot be read the authorize route
+  answers `500`, and its fixed `deniedReason` now names them.
+
+### Changed: the SDK paths that write an agent card, and the skill delete, need member or above
+
+- `POST /api/v1/a2a/cards`, `PUT /api/v1/a2a/cards/:id`, `POST /api/v1/a2a/cards/:id/attestation` and
+  `DELETE /api/v1/a2a/skills/:id` answer a `viewer` `403`. An agent credential still writes its own card there.
+
+### Changed: an API key acts only while the user who created it is active and a member or above, and a deactivation ends the account's SDK tokens
+
+- An API key is answered `401` while the user who created it is deactivated, suspended or a `viewer`, and works again
+  once the user is activated or made a `member` again; the key is not disabled. `POST /api/v1/admin/users/:id/deactivate`
+  and `POST /api/v1/auth/delete-account` mark the account's SDK tokens revoked with the reason `account_deactivated`, so
+  an activation brings none of them back. A bootstrap token registers no agent while its minting user cannot act.
+
+### Changed: a registration request with no organization is listed to and decided by a platform admin
+
+- `GET /api/v1/admin/registration-requests`, its approve and reject routes and `GET /api/v1/admin/users` answer an
+  admin the requests of its own organization. A request with no organization goes to an admin listed in
+  `AIM_PLATFORM_ADMINS`, and to an organization's admins only while one organization holds a user; otherwise `404`.
+
+### Changed: an access token from an SDK credential reaches the routes the SDKs call and no administrator route
+
+- The access token a downloaded SDK's refresh yields carries the claim `"credential": "sdk"` and is answered `403` on
+  every route the SDKs do not call, or `401` where the route hands out a credential. `POST /api/v1/agents` returns a
+  default API key only to a live sign-in, valid for 90 days instead of 365. `POST /api/v1/onboarding/bootstrap-tokens`
+  and `PUT /api/v1/admin/oidc-sign-in` need a live sign-in. `docs/security/token-rotation.md` lists what is reached.
+
+### Changed: a request acts under the role its user record holds now, and no one changes their own role or status
+
+- Every request reads the role and the status from the user record, so `PUT /api/v1/admin/users/:id/role` holds from the
+  user's next request, at `POST /api/v1/public/agents/register` too. The role, activate and deactivate routes answer
+  `403` or `400` for the caller's own account and `409` for the organization's only active admin. Role, status and
+  password are each written alone, and a password change or a deactivation clears an outstanding password reset link.
+
+### Changed: a registration waits for an administrator whatever its address, and no registration creates one
+
+- `POST /api/v1/public/register` stores every request as pending, an address on `AIM_PLATFORM_ADMINS` included, and
+  writes no user and no organization. The first administrator comes from `ADMIN_EMAIL` and `ADMIN_PASSWORD` at the
+  server's start, and a later one from `aim-bootstrap`; `docs/DEPLOYMENT.md` has both. The list now only names who may
+  read the figures that cover every organization.
+
+### Changed: a tool server registration is stored verified only when the registering agent authenticated the request itself
+
+- `POST /api/v1/sdk-api/agents/:id/mcp-servers` and `POST /api/v1/mcp-servers` store a server pending when a user session
+  names an agent in `registeredByAgent`. The agent is still linked. An agent's own signed registration is still verified.
+
+### Changed: a verification event is approved or denied only by an admin of its own organization, while it is pending inside its one-hour window
+
+- `POST /api/v1/admin/verifications/:id/approve` and `/deny` answer 404 for an event of another organization, as for a
+  missing one, and 409 for an event already decided. The approver's fields are merged into the event's metadata. A
+  decision is final; a Deny no longer changes an approval that was already given.
+- A pending event is decided only inside its one-hour window, counted from its creation by the database's clock. Past
+  the window both routes answer 409 with the code `verification_expired` and write nothing, and the agent must ask
+  again. The background expiry now stores such an event as expired, with the status `timeout`.
+- `GET /api/v1/admin/verifications/pending` lists a pending event past its window, and an event stored as expired, with
+  the status `expired`. The JIT Access Requests page shows Approve and Deny only on a pending row; a decided or expired
+  row shows its state and who decided it.
+
 ### Added: migration 148 creates `agent_security_contexts`, the table the context check reads
 
 - Step 3 of the authorization engine reads one row per agent from `agent_security_contexts` when a policy of the agent

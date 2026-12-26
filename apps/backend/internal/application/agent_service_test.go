@@ -238,7 +238,7 @@ func TestAgentService_DeleteAgent_Success(t *testing.T) {
 	service := &AgentService{agentRepo: mockAgentRepo}
 
 	agentID := uuid.New()
-	mockAgentRepo.On("Delete", agentID).Return(nil)
+	mockAgentRepo.On("Delete", agentID).Return(domain.AgentStatusVerified, nil)
 
 	ctx := context.Background()
 	err := service.DeleteAgent(ctx, agentID)
@@ -2012,6 +2012,10 @@ func (m *AgentServiceMockMCPServerRepository) GetByURL(url string, orgID uuid.UU
 func (m *AgentServiceMockMCPServerRepository) Update(server *domain.MCPServer) error {
 	args := m.Called(server)
 	return args.Error(0)
+}
+
+func (m *AgentServiceMockMCPServerRepository) UpdateWithdrawingVerification(ctx context.Context, server *domain.MCPServer) (*domain.MCPServerUpdateOutcome, error) {
+	return &domain.MCPServerUpdateOutcome{Server: server}, m.Update(server)
 }
 
 func (m *AgentServiceMockMCPServerRepository) Delete(id uuid.UUID) error {

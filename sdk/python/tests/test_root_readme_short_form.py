@@ -188,7 +188,9 @@ def test_each_kept_quick_start_sentence_is_short(marker):
     )
 
 
-AGENT_SERVICE = REPO_ROOT / "apps" / "backend" / "internal" / "application" / "agent_service.go"
+APPLICATION = REPO_ROOT / "apps" / "backend" / "internal" / "application"
+AGENT_SERVICE = APPLICATION / "agent_service.go"            # titles the monitoring-mode alert
+DECISION_STATUS = APPLICATION / "agent_decision_status.go"  # refuses a pending agent outside monitoring mode
 PENDING_MONITORING_ALERT = "Unverified Agent Action (Monitoring Mode)"
 PENDING_STRICT_REFUSAL = "Agent not verified - all actions denied"
 
@@ -200,7 +202,14 @@ def test_the_pending_paragraph_says_what_a_pending_agents_call_does_in_each_mode
     server uses."""
     server = AGENT_SERVICE.read_text(encoding="utf-8")
     assert f'"{PENDING_MONITORING_ALERT}: %s"' in server, "the server no longer titles the alert this way"
-    assert f'"{PENDING_STRICT_REFUSAL}"' in server, "the server no longer refuses with this reason"
+    refusal = DECISION_STATUS.read_text(encoding="utf-8")
+    assert f'const agentNotVerifiedReason = "{PENDING_STRICT_REFUSAL}"' in refusal, (
+        "the server no longer refuses with this reason"
+    )
+    assert re.search(
+        r"if mode != domain\.EnforcementModeMonitoring \{\s*return false, agentNotVerifiedReason, nil\s*\}\s*return true,",
+        refusal,
+    ), "the server no longer answers a pending agent by its organization's mode alone"
 
     found = [p for p, _ in paragraphs() if p.startswith("The agent starts `pending`")]
     assert len(found) == 1, f"the Quick start must say once that the agent starts pending: {found}"

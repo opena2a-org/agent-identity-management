@@ -185,7 +185,7 @@ public class SecurityConfig {
 
 ### JIT access
 
-`jitAccess = true` pauses execution and creates an approval request in the AIM dashboard. The method returns only after a human approves, or throws `JITAccessTimeoutException` after `jitTimeout` seconds.
+`jitAccess = true` pauses execution and creates an approval request in the AIM dashboard. The method returns only after a human approves, or throws `JITAccessTimeoutException` after `jitTimeout` seconds. An administrator can approve or deny the request on the dashboard's JIT Access Requests page for one hour after it is created; after that the request has expired, the page shows it as expired with no Approve or Deny button, and the agent must ask again. A decision is final.
 
 ### MCP server integration
 

@@ -7,6 +7,98 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security: a local credential authorizes only its own agent, and a delegation chain can be held to a trusted root
+
+- **Behaviour change.** `AIMClient.verifyActionLocally()`, and `verifyAction()` when it takes the local path,
+  deny a credential whose `agentId` is not the one in the client's credentials. A third argument to
+  `verifyActionLocally()`, `{ expectedAgentId, expectedAgentDid }`, names another agent to expect instead. A
+  client with no agent credentials that names none has nothing to compare with, and throws
+  `AuthenticationError`.
+- `LocalVerifier.authorize()` takes `expectedAgentId` and `expectedAgentDid` and refuses a credential that names
+  another agent, with `verified: false` and a `denialReason` naming both. With neither set it does not compare the
+  subject, as before.
+- **Behaviour change.** A credential must carry an ML-DSA-65 signature whenever `publicKeys` holds an
+  `ML-DSA-65` key eligible for its issuer; without one it rejects as `SIGNATURE_INVALID`. The new
+  `localVerification.requireMldsa` overrides this: `true` requires one from every issuer, `false` from
+  none. Set `false` while an issuer whose ML-DSA-65 key you configured still issues Ed25519-only
+  credentials.
+- **Behaviour change.** With more than one trusted issuer, `new LocalVerifier` and `new AIMClient` throw
+  `ConfigurationError` for a key whose `keyId` names no controller (no `keyId`, no `#`, or nothing before
+  the `#`). Set each `keyId` to `<issuer DID>#<key name>`. One trusted issuer still takes keys without a
+  `keyId`.
+- `verifyDelegationChain()` takes `trustedRoots`, the delegator DIDs a chain may start from, and `expectedDelegate`, the
+  DID it must end in. A chain that starts or ends elsewhere is invalid, with an error on the first or last result.
+- `verifyDelegationChain()` returns `rootChecked`, which is `false` when `trustedRoots` is not set. A valid result then
+  proves that the chain is consistent, not that its root has any authority: a chain from any fresh key is valid. The
+  verdict without the new options has not changed.
+- Tests: `src/local/LocalVerifier.binding.test.ts`, `src/client/AIMClient.local.test.ts`,
+  `src/crypto/delegation-chain-root.test.ts`.
+
+### Security: a capability manifest loads only under a trusted signer key, for this agent, inside a lifetime
+
+- **Behaviour change.** `loadCapabilityManifest(filePath, options)` and
+  `parseCapabilityManifest(yamlText, options)` (ARP, `src/arp/crypto/manifest-loader.ts`) now take the
+  signer keys the caller trusts (`options.trustedKeys`) and check the manifest's signature under one
+  of them. The manifest sets the agent's tier ceiling and comply envelope, so it is believed only
+  under a key the caller trusts. The keys in the file are now only compared with the trusted keys, as
+  a pair: a manifest naming any other pair is refused with `SIGNER_UNTRUSTED`. With no trusted key the
+  loaders throw `TRUSTED_KEY_MISSING` without reading the file; there is no fallback to the keys in
+  the file. A trusted key that is not an Ed25519+ML-DSA-65 key of the right sizes is
+  `TRUSTED_KEY_INVALID`.
+- **Behaviour change.** The loaders take the agent the manifest must be for (`options.expectedAgentId`) and refuse a
+  manifest whose signed `agentId` differs with `AGENT_MISMATCH`. With no expected agent they throw
+  `EXPECTED_AGENT_MISSING`.
+- **Behaviour change.** A manifest with no `expiresAt` is refused with `EXPIRY_MISSING` unless the caller states
+  `options.maxAgeMs`, counted from the signed `issuedAt`. When `maxAgeMs` is stated it also ends a manifest whose
+  `expiresAt` is later. An `issuedAt` more than `options.clockSkewMs` (default five minutes) in the future is refused
+  with `NOT_YET_VALID`.
+- **Behaviour change.** `ARPProxy` with `proxy.manifestPath` set needs `proxy.manifestTrustedKeys` (new: one key, a
+  list, or the JSON text of either, optionally base64-encoded) and `ARPProxyDeps.agentName` (new). Without a trusted
+  key, or without an agent name, `start()` rejects with a `CapabilityManifestError` whose message names the setting,
+  and nothing listens. `loadConfig()` fills `proxy.manifestTrustedKeys` from the new `ARP_MANIFEST_TRUSTED_KEYS`
+  environment variable when the config's `proxy` section does not set it. `proxy.manifestMaxAgeMs` (new) is the
+  maximum age. A manifest that fails a check still puts the proxy in its deny-all state, as before. To keep a proxy
+  that uses a manifest running, set the trusted keys to the public key of the manifest's signer and `agentName` to
+  the manifest's `agentId`, and give a manifest that has no `expiresAt` one, or set `proxy.manifestMaxAgeMs`.
+- New exports from the ARP crypto module: `CapabilityManifestVerifyOptions`, `parseTrustedManifestKeys()`,
+  `DEFAULT_MANIFEST_CLOCK_SKEW_MS`, `MANIFEST_OPTION_ERROR_CODES`. `CapabilityManifestError` gains `summary`, its
+  message without the code prefix.
+- **Behaviour change.** `verifyClassification()` and `applyVerifiedClassification()` (ARP) take
+  `options.expectedContentHash`, the SHA-256 of the content the caller is classifying, and reject a
+  NanoMind-Guard result whose signed `contentHash` differs, or any result when the option is
+  absent, with the new code `CONTENT_MISMATCH`. `ClassificationAnnotator` computes the hash for
+  each event and is built with `ClassificationAnnotatorVerifyOptions` (new: the verify options
+  without the hash), so code that constructs one needs no change. A direct caller must pass the
+  hash.
+- Tests: `tests/arp/crypto/manifest-trust.test.ts`, `tests/arp/proxy/manifest-trusted-key.test.ts`, and the
+  content binding cases in `tests/arp/intelligence/verify-classification.test.ts`.
+
+### Security: a delegation verifies only under its delegator's key, and only with its known fields
+
+- **Behaviour change.** `verifyDelegation()` and
+  `verifyDelegationSignature()` now return `false` unless the `publicKey` a
+  delegation carries is the key of the did:key it names as `delegator` (what
+  `verifyDelegatorIdentity()` checks). `verifyDelegationChain()` already
+  checked this for each delegation. A delegation made by `createDelegation()`
+  verifies as before.
+- **Behaviour change.** A delegation object is refused when it carries a key that
+  is not a field of `Delegation` (`delegator`, `delegate`, `scopes`, `createdAt`,
+  `expiresAt`, `parentDelegation`, `signature`, `publicKey`, `trustAttenuation`,
+  `minDelegatedTrust`), or two keys that map to one signed name, such as
+  `expiresAt` and `expires_at`: `delegationSignablePayload()` throws,
+  `verifyDelegation()`, `verifyDelegationSignature()` and
+  `verifyDelegatorIdentity()` return `false`, and `verifyDelegationChain()` fails
+  that delegation with an error naming the key, and the delegation after it. A
+  verifier that adds fields of its own to a delegation object must remove them
+  before it verifies.
+- The signed payload is now built from the six signed fields, each under its one snake_case name. The bytes for
+  a delegation made by `createDelegation()` are the same, so signatures already issued verify.
+- The verifiers read a delegation object once and check the values that went into the signed bytes: the
+  `createdAt`/`expiresAt` window, the rule that a delegation does not outlive its parent, the scopes, and the
+  match of a delegation's delegator with its parent's delegate. A `createdAt` or `expiresAt` that is not a string
+  fails the window.
+- Tests: `src/crypto/delegation-verification-binding.test.ts`.
+
 ### Added: a technique id on each built-in ARP pattern, and `qualifiedPatternId`
 
 - `ThreatPattern` has two optional fields. `techniqueId` is the Threat Matrix technique (`T-NNNN`) that a match of the

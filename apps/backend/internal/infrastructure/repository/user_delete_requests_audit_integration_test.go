@@ -321,7 +321,13 @@ func userDeleteFileRequest(t *testing.T, db *sql.DB, ctx context.Context, email 
 	default:
 		t.Fatalf("unknown registration status %q", status)
 	}
-	require.NoError(t, repo.UpdateRegistrationRequest(ctx, req))
+	scope := domain.RegistrationReviewScope{IncludeUnassigned: true}
+	if orgID != nil {
+		scope.OrganizationID = *orgID
+	}
+	written, err := repo.DecideRegistrationRequestInScope(ctx, req, scope)
+	require.NoError(t, err)
+	require.True(t, written, "the decision is written")
 	return req.ID
 }
 

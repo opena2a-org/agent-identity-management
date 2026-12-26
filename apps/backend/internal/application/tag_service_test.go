@@ -148,9 +148,10 @@ func (m *MockAgentRepoForTags) Update(agent *domain.Agent) error {
 	return args.Error(0)
 }
 
-func (m *MockAgentRepoForTags) Delete(id uuid.UUID) error {
+func (m *MockAgentRepoForTags) Delete(id uuid.UUID) (domain.AgentStatus, error) {
 	args := m.Called(id)
-	return args.Error(0)
+	status, _ := args.Get(0).(domain.AgentStatus)
+	return status, args.Error(1)
 }
 
 func (m *MockAgentRepoForTags) Count(orgID uuid.UUID) (int, error) {
@@ -289,6 +290,10 @@ func (m *MockMCPServerRepoForTags) GetByPublicKeyHash(hash string) (*domain.MCPS
 func (m *MockMCPServerRepoForTags) Update(server *domain.MCPServer) error {
 	args := m.Called(server)
 	return args.Error(0)
+}
+
+func (m *MockMCPServerRepoForTags) UpdateWithdrawingVerification(ctx context.Context, server *domain.MCPServer) (*domain.MCPServerUpdateOutcome, error) {
+	return &domain.MCPServerUpdateOutcome{Server: server}, m.Update(server)
 }
 
 func (m *MockMCPServerRepoForTags) Delete(id uuid.UUID) error {

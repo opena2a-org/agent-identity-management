@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
 )
 
@@ -159,13 +160,18 @@ func (r *MCPAttestationRepository) GetAttestationsByMCP(mcpServerID uuid.UUID) (
 	return attestations, nil
 }
 
+// GetValidAttestationsByMCP returns the attestations of a server that are valid and not expired,
+// each with its agent's name, trust score and status. It returns the attestations of every agent,
+// whatever its status, because the connection graph shows them; the consensus checks leave out
+// those of an agent that is not in good standing (domain.MCPAttestation.CountsTowardConsensus).
 func (r *MCPAttestationRepository) GetValidAttestationsByMCP(mcpServerID uuid.UUID) ([]*domain.MCPAttestation, error) {
 	query := `
 		SELECT
 			a.id, a.mcp_server_id, a.agent_id, a.attestation_data, a.signature,
 			a.signature_verified, a.verified_at, a.expires_at, a.is_valid, a.created_at,
 			ag.name AS agent_name,
-			ag.trust_score AS agent_trust_score
+			ag.trust_score AS agent_trust_score,
+			ag.status AS agent_status
 		FROM mcp_attestations a
 		LEFT JOIN agents ag ON ag.id = a.agent_id
 		WHERE a.mcp_server_id = $1
@@ -186,6 +192,7 @@ func (r *MCPAttestationRepository) GetValidAttestationsByMCP(mcpServerID uuid.UU
 		attestationJSON := make([]byte, 0)
 		var agentName sql.NullString
 		var agentTrustScore sql.NullFloat64
+		var agentStatus sql.NullString
 
 		err := rows.Scan(
 			&attestation.ID,
@@ -200,6 +207,7 @@ func (r *MCPAttestationRepository) GetValidAttestationsByMCP(mcpServerID uuid.UU
 			&attestation.CreatedAt,
 			&agentName,
 			&agentTrustScore,
+			&agentStatus,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan attestation: %w", err)
@@ -211,6 +219,9 @@ func (r *MCPAttestationRepository) GetValidAttestationsByMCP(mcpServerID uuid.UU
 		}
 		if agentTrustScore.Valid {
 			attestation.AgentTrustScore = agentTrustScore.Float64
+		}
+		if agentStatus.Valid {
+			attestation.AgentStatus = domain.AgentStatus(agentStatus.String)
 		}
 
 		// Unmarshal attestation data
@@ -747,20 +758,26 @@ func (r *MCPAttestationRepository) ListConsensusVerifiedMCPServerIDs() ([]uuid.U
 }
 
 // GetUniqueAttestingAgentCount returns the number of unique agents that have attested an MCP server
-// Only counts valid SDK attestations (not manual attestations or expired ones)
+// Only counts valid SDK attestations (not manual attestations or expired ones), and only those of
+// agents in good standing: an agent whose status does not permit authentication
+// (domain.AgentStatusPermitsAuth) is not counted while it is in that status. The statuses are
+// passed as a parameter from domain.AgentStatusNamesPermittingAuth, so the rule has one home.
+// A suspended agent's attestations stay valid and count again when it is reactivated.
 func (r *MCPAttestationRepository) GetUniqueAttestingAgentCount(mcpServerID uuid.UUID) (int, error) {
 	query := `
-		SELECT COUNT(DISTINCT agent_id)
-		FROM mcp_attestations
-		WHERE mcp_server_id = $1
-		  AND agent_id IS NOT NULL
-		  AND is_valid = true
-		  AND expires_at > NOW()
-		  AND signature != 'manual-attestation'
+		SELECT COUNT(DISTINCT ma.agent_id)
+		FROM mcp_attestations ma
+		JOIN agents a ON ma.agent_id = a.id
+		WHERE ma.mcp_server_id = $1
+		  AND ma.agent_id IS NOT NULL
+		  AND ma.is_valid = true
+		  AND ma.expires_at > NOW()
+		  AND ma.signature != 'manual-attestation'
+		  AND a.status = ANY($2)
 	`
 
 	var count int
-	err := r.db.QueryRow(query, mcpServerID).Scan(&count)
+	err := r.db.QueryRow(query, mcpServerID, pq.Array(domain.AgentStatusNamesPermittingAuth())).Scan(&count)
 	if err != nil {
 		return 0, fmt.Errorf("failed to count unique attesting agents: %w", err)
 	}
@@ -769,7 +786,8 @@ func (r *MCPAttestationRepository) GetUniqueAttestingAgentCount(mcpServerID uuid
 }
 
 // GetUniqueAgentOwnerCount returns the number of unique agent owners who have attested an MCP server
-// This ensures attestations come from truly independent sources (different users)
+// This ensures attestations come from truly independent sources (different users). It counts the
+// owners of the same agents GetUniqueAttestingAgentCount counts: those in good standing.
 func (r *MCPAttestationRepository) GetUniqueAgentOwnerCount(mcpServerID uuid.UUID) (int, error) {
 	query := `
 		SELECT COUNT(DISTINCT a.created_by)
@@ -780,10 +798,11 @@ func (r *MCPAttestationRepository) GetUniqueAgentOwnerCount(mcpServerID uuid.UUI
 		  AND ma.is_valid = true
 		  AND ma.expires_at > NOW()
 		  AND ma.signature != 'manual-attestation'
+		  AND a.status = ANY($2)
 	`
 
 	var count int
-	err := r.db.QueryRow(query, mcpServerID).Scan(&count)
+	err := r.db.QueryRow(query, mcpServerID, pq.Array(domain.AgentStatusNamesPermittingAuth())).Scan(&count)
 	if err != nil {
 		return 0, fmt.Errorf("failed to count unique agent owners: %w", err)
 	}

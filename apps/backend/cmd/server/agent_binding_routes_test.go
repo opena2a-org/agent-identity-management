@@ -46,13 +46,15 @@ var sdkAPITestNameResolver middleware.AgentNameResolver = func(context.Context, 
 
 const (
 	bindingTestAgentHeader = "X-Test-Agent"
+	bindingTestRoleHeader  = "X-Test-Role"
 	bindingSentinelStatus  = http.StatusTeapot
 )
 
 // bindingTestPrincipal stands in for the group's authenticators. A request
 // carrying bindingTestAgentHeader authenticates as that agent, the way PQC,
 // Ed25519, API-key, ATC and service-principal authentication do; one without
-// it authenticates as a user JWT would (organization and user, no agent).
+// it authenticates as a user JWT would (organization, user and role, no agent):
+// as an admin, or with the role bindingTestRoleHeader names.
 func bindingTestPrincipal(orgID uuid.UUID) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		c.Locals("organization_id", orgID)
@@ -67,6 +69,11 @@ func bindingTestPrincipal(orgID uuid.UUID) fiber.Handler {
 		}
 		c.Locals("user_id", uuid.New())
 		c.Locals("auth_method", "jwt")
+		role := c.Get(bindingTestRoleHeader)
+		if role == "" {
+			role = string(domain.RoleAdmin)
+		}
+		c.Locals("role", role)
 		return c.Next()
 	}
 }
@@ -170,7 +177,13 @@ func TestSDKAPIAgentRoutesBindTheAuthenticatedAgent(t *testing.T) {
 			assert.Equal(t, foreign, unknown, "a sibling's ID and a random UUID must get byte-identical responses")
 
 			user := callAs(t, app, route.Method, pathWith(full, param, sibling.String()), nil)
-			assert.Equal(t, bindingSentinelStatus, user.status, "a user JWT caller must be unchanged")
+			if route.User == sdkAPIUserRefused {
+				assert.Equal(t, http.StatusForbidden, user.status, "a self-report route refuses a user token")
+				assert.Contains(t, user.body, middleware.AgentSelfReportRefusalMessage)
+				assert.NotContains(t, user.body, middleware.AgentPathMismatchReasonCode, "the role gate refused it, not the binding")
+			} else {
+				assert.Equal(t, bindingSentinelStatus, user.status, "the binding leaves a user JWT caller to the route's role gate, which admits an admin")
+			}
 
 			if !route.AgentParamMayBeName {
 				return
@@ -402,7 +415,7 @@ func TestHeldAgentRouteServesEveryCallerAndRecordsTheComparison(t *testing.T) {
 // count is read first from the callers in this repository (the SDKs, the web
 // app and the examples), then from request records where the observation has
 // run for 14 days.
-const agentBindingHeldCount = 51
+const agentBindingHeldCount = 48
 
 const agentBindingHoldReason = "held: binding effect on dashboard, API-key and service-principal callers not yet measured"
 
@@ -418,9 +431,6 @@ var agentBindingHeld = []string{
 	"POST /api/v1/agents/:id/revoke",
 	"POST /api/v1/agents/:id/rotate-credentials",
 	"PUT /api/v1/agents/:id/keys",
-	"POST /api/v1/agents/:id/verify-capability",
-	"POST /api/v1/agents/:id/log-capability/:audit_id",
-	"POST /api/v1/agents/:id/authorize",
 	"POST /api/v1/agents/:id/atc",
 	"GET /api/v1/agents/:id/sdk",
 	"GET /api/v1/agents/:id/credentials",
@@ -470,7 +480,8 @@ var agentBindingHeld = []string{
 var agentBindingExceptions = map[string]string{
 	"PUT /api/v1/a2a/trust/:id": "answers 405 to every caller and reads no agent: the A2A trust score has no write",
 	"POST /api/v1/a2a/trust/:id/interaction": ":id is the peer the calling agent interacted with, which is another agent " +
-		"by design; the caller is read from its credential, and the handler admits only a peer in the caller's organization",
+		"by design; the caller is read from its credential, and the handler admits only a peer in the caller's organization, " +
+		"answers its stored A2A trust score and stores nothing",
 }
 
 // TestAgentParameterRoutesUnderAgentGroupsAreDispositioned walks every non-test

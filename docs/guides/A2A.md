@@ -152,7 +152,7 @@ agent.use_mcp_tool(
 )
 ```
 
-A member of the organization can attest without an agent key from the MCP server's page in the dashboard, or with `POST /api/v1/mcp-servers/{id}/manual-attest`.
+A member of the organization can attest without an agent key from the MCP server's page in the dashboard, or with `POST /api/v1/mcp-servers/{id}/manual-attest`. A manual attestation carries no signature and is listed as not signature verified, and a user's manual attestations count once in the server's confidence score: only the newest takes part.
 
 ### Trust Verification
 
@@ -160,6 +160,26 @@ The SDK has no call that reads an MCP server's trust status. Check it before
 granting an agent access: the dashboard's **MCP Servers** page shows each
 server, and `GET /api/v1/mcp-servers/{id}` returns the server's record to a
 signed-in user.
+
+### Agent Status on the A2A Routes
+
+An agent has one status: `pending`, `verified`, `suspended` or `revoked`. A `pending` or `verified` agent is in good standing. Every A2A decision reads that status, so an agent that was suspended or revoked, for example with `POST /api/v1/agents/{id}/revoke`, is refused wherever the server would sign, attest or vouch for it:
+
+- **Signing.** `POST /api/v1/a2a/agents/{id}/sign` and `POST /api/v1/a2a/sign` make no signature for the agent.
+- **Skill attestation.** `POST /api/v1/a2a/attestations` records no attestation when the attesting agent or the attested agent is suspended or revoked.
+- **Card attestation.** `POST /api/v1/a2a/agents/{id}/card/refresh` and `POST /api/v1/a2a/cards/{id}/attestation` do not renew the card's attestation and leave the card as it is. The routes that register or replace a card (`POST /api/v1/a2a/agents/{id}/card`, `POST /api/v1/a2a/cards`, `PUT /api/v1/a2a/cards/{id}`) store no card. The scheduled refresh of expired attestations skips the card and refreshes the others.
+- **Security check.** `POST /api/v1/a2a/security/check` lists the violation `REVOKED_AGENT` when the requesting agent or the target agent is suspended or revoked, and when the requesting agent cannot be read. Its `reason` says which of the two agents it was.
+
+The signing, attestation and card routes answer `403`:
+
+```json
+{
+  "error": "Agent is not permitted to authenticate (status: suspended)",
+  "reasonCode": "agentStatusDenied"
+}
+```
+
+The status is named to a caller of the agent's own organization. `POST /api/v1/a2a/attestations` can name an attested agent of another organization; for that agent the `error` is `The agent named in the request is not in good standing` and names no status.
 
 ## Multi-Agent Patterns
 

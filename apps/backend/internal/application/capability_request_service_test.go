@@ -234,7 +234,7 @@ func (m *MockAgentRepositoryForCapReq) GetByID(id uuid.UUID) (*domain.Agent, err
 // Implement remaining AgentRepository methods as no-ops
 func (m *MockAgentRepositoryForCapReq) Create(agent *domain.Agent) error { return nil }
 func (m *MockAgentRepositoryForCapReq) Update(agent *domain.Agent) error { return nil }
-func (m *MockAgentRepositoryForCapReq) Delete(id uuid.UUID) error        { return nil }
+func (m *MockAgentRepositoryForCapReq) Delete(id uuid.UUID) (domain.AgentStatus, error)        { return "", nil }
 func (m *MockAgentRepositoryForCapReq) List(limit, offset int) ([]*domain.Agent, error) {
 	return nil, nil
 }

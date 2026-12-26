@@ -22,12 +22,33 @@ import (
 )
 
 // IssuerRevocationEntryLife is how long an entry stays on the issuer's signed
-// revocation list after the agent was revoked: the longest life of a
+// revocation list after the agent was revoked, or was deleted without having
+// been revoked: the longest life of a
 // credential the verifier accepts (atcdomain.MaxTTL) plus the clock allowance
 // it grants (atcdomain.MaxClockSkew). After that no credential signed before
 // the revocation still verifies, and the entry leaves the list. Both values
 // are the verifier's own constants; this sum is typed nowhere else.
 const IssuerRevocationEntryLife = atcdomain.MaxTTL + atcdomain.MaxClockSkew
+
+// DeletedAgentEntrySweepAge is the age at which the hourly cleanup removes a
+// deleted agent's entry from deleted_agent_revocations: two entry lives. The
+// list reads an entry for one entry life, so the sweep leaves a margin of one
+// more and removes no entry the list still reads.
+const DeletedAgentEntrySweepAge = 2 * IssuerRevocationEntryLife
+
+// DeletedAgentEntrySweeper deletes the entries of deleted agents that are
+// older than olderThan by the store's own clock, and returns how many.
+// repository.IssuerRevocationListRepository implements it.
+type DeletedAgentEntrySweeper interface {
+	SweepDeletedAgentEntries(ctx context.Context, olderThan time.Duration) (int64, error)
+}
+
+// SweepDeletedAgentEntries removes from store the entries of deleted agents
+// that are older than DeletedAgentEntrySweepAge, and returns how many it
+// removed.
+func SweepDeletedAgentEntries(ctx context.Context, store DeletedAgentEntrySweeper) (int64, error) {
+	return store.SweepDeletedAgentEntries(ctx, DeletedAgentEntrySweepAge)
+}
 
 // The rhythm of the list, chosen from the limits of the reader in
 // infrastructure/atc/crl_client.go. That reader answers from a held list for

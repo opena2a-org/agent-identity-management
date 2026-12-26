@@ -80,7 +80,7 @@ func newCardReplaceFixture(t *testing.T, principal func(c fiber.Ctx, agentID uui
 	svc := application.NewA2AService(
 		repository.NewA2AAgentCardRepository(db),
 		repository.NewA2ASkillRepository(db),
-		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		nil, nil, nil, nil, nil, nil, nil, nil, nil,
 		repository.NewAgentRepository(db),
 		nil,
 		nil,

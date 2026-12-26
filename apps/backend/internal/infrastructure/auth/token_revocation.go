@@ -17,10 +17,13 @@ const (
 	// revoked on another instance is honored within this window) and the
 	// blast radius of a store outage (cached tokens are served without
 	// touching the store). The instance that writes a revocation drops its
-	// own cached answers for it at once. The cache serves the request
-	// middleware only; the refresh route reads uncached (CheckJTI,
-	// CheckFamily), because every refresh token is presented once and a stale
-	// "not revoked" entry there would serve a replay.
+	// own cached answers for it once the write has returned, and a check
+	// that was reading the store meanwhile caches nothing, so from the
+	// moment a revocation returns this instance refuses the token. The
+	// cache serves the request middleware only; the refresh route reads
+	// uncached (CheckJTI, CheckFamily), because every refresh token is
+	// presented once and a stale "not revoked" entry there would serve a
+	// replay.
 	negCacheTTL    = 30 * time.Second
 	negCacheMaxLen = 50000
 )
@@ -51,10 +54,13 @@ type TokenRevoker struct {
 	now      func() time.Time
 	mu       sync.Mutex
 	negCache map[string]negEntry // jti -> "known not revoked until", and the family checked
-	// familyRevocations counts the family revocations written through this
-	// revoker. A check whose store reads began before one of them does not
-	// cache its answer: the revocation's eviction has already run.
-	familyRevocations uint64
+	// revocations counts every revocation written through this revoker, of
+	// a token id or of a family. It is raised, under mu, after the store
+	// write has returned and together with the removal of the cached
+	// answers the write makes stale. A check whose store reads began before
+	// one of them does not cache its answer: it may have read the store
+	// before the write, and the revocation's removal has already run.
+	revocations uint64
 }
 
 // negEntry is one cached "not revoked" answer: the token family it was
@@ -96,9 +102,10 @@ func (r *TokenRevoker) IsRevoked(ctx context.Context, jti string) bool {
 // the jti only. A cached "not revoked" answer is served when it was checked
 // with the same family, or with any when the caller names none. Otherwise the
 // jti key is read and then, only for a token with a family, the family key,
-// and a "not revoked" answer is cached for negCacheTTL. nil receiver or no
-// store means revocation is disabled (returns false). On a store error on
-// either read the result is !failOpen and nothing is cached.
+// and a "not revoked" answer is cached for negCacheTTL, unless a revocation
+// was written through this revoker while the store was being read. nil
+// receiver or no store means revocation is disabled (returns false). On a
+// store error on either read the result is !failOpen and nothing is cached.
 func (r *TokenRevoker) IsSessionRevoked(ctx context.Context, jti, family string) bool {
 	if r == nil || r.store == nil || jti == "" {
 		return false
@@ -110,7 +117,7 @@ func (r *TokenRevoker) IsSessionRevoked(ctx context.Context, jti, family string)
 		r.mu.Unlock()
 		return false
 	}
-	revocations := r.familyRevocations
+	revocations := r.revocations
 	r.mu.Unlock()
 
 	exists, err := r.store.Exists(ctx, revokedKeyPrefix+jti)
@@ -133,10 +140,15 @@ func (r *TokenRevoker) IsSessionRevoked(ctx context.Context, jti, family string)
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	// A family revocation written here while the store was being read may
-	// have landed after the read, and its eviction has already run: caching
-	// this answer would serve the revoked session until the entry lapses.
-	if family != "" && r.familyRevocations != revocations {
+	// A revocation written here while the store was being read, of this
+	// token id, of its family or of any other, may have landed after the
+	// read, and its removal of the cached answer has already run: caching
+	// this answer would serve a revoked token until the entry lapses. This
+	// covers every revocation written through this revoker, for a check
+	// with a family and for one without. The answer stands for this check,
+	// which began before the revocation returned; the next one reads the
+	// store again.
+	if r.revocations != revocations {
 		return false
 	}
 	if len(r.negCache) >= negCacheMaxLen {
@@ -202,17 +214,29 @@ func (r *TokenRevoker) RevokeFamily(ctx context.Context, family string, ttl time
 	return err
 }
 
-// forgetFamily drops the cached answers checked with family: one pass over
-// the cache, bounded by negCacheMaxLen, under the cache's lock.
+// forgetFamily counts a family revocation whose store write has returned and
+// drops the cached answers checked with family: one pass over the cache,
+// bounded by negCacheMaxLen, under the cache's lock.
 func (r *TokenRevoker) forgetFamily(family string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.familyRevocations++
+	r.revocations++
 	for jti, e := range r.negCache {
 		if e.family == family {
 			delete(r.negCache, jti)
 		}
 	}
+}
+
+// forgetJTI counts a revocation of jti whose store write has returned and
+// drops the cached answer for it, under the cache's lock. Every writer of a
+// jti key calls it after its write, whether or not the store reported an
+// error: a write that failed or lost may still have left a key in the store.
+func (r *TokenRevoker) forgetJTI(jti string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.revocations++
+	delete(r.negCache, jti)
 }
 
 // Retire denylists a jti as Revoke does and says whether this call was the
@@ -241,6 +265,8 @@ func (r *TokenRevoker) retireWith(ctx context.Context, jti string, ttl time.Dura
 	delete(r.negCache, jti)
 	r.mu.Unlock()
 	written, err := nx.SetWithNX(ctx, revokedKeyPrefix+jti, value, ttl)
+	// Also when the write lost: another writer's key is then in the store.
+	r.forgetJTI(jti)
 	if err != nil {
 		return false, false, err
 	}
@@ -251,8 +277,10 @@ func (r *TokenRevoker) retireWith(ctx context.Context, jti string, ttl time.Dura
 }
 
 // Revoke denylists a jti until ttl elapses. Best-effort: a nil receiver/store
-// or non-positive ttl is a no-op. Evicts any local "not revoked" cache entry so
-// the revocation is enforced immediately on this instance.
+// or non-positive ttl is a no-op. Once the store write has returned it drops
+// any local "not revoked" cache entry (whether or not the store reported the
+// write), so the revocation is enforced on this instance from the moment
+// Revoke returns.
 func (r *TokenRevoker) Revoke(ctx context.Context, jti string, ttl time.Duration) error {
 	return r.revokeWith(ctx, jti, ttl, legacyRevokedValue)
 }
@@ -265,7 +293,9 @@ func (r *TokenRevoker) revokeWith(ctx context.Context, jti string, ttl time.Dura
 	r.mu.Lock()
 	delete(r.negCache, jti)
 	r.mu.Unlock()
-	return r.store.Set(ctx, revokedKeyPrefix+jti, value, ttl)
+	err := r.store.Set(ctx, revokedKeyPrefix+jti, value, ttl)
+	r.forgetJTI(jti)
+	return err
 }
 
 // revokeKeepFirst denylists a jti like revokeWith but never replaces a value
@@ -273,7 +303,8 @@ func (r *TokenRevoker) revokeWith(ctx context.Context, jti string, ttl time.Dura
 // presenting an already-rotated token at logout cannot overwrite the mark of
 // the client that rotated it (which would turn a later replay into a false
 // sameClient). On a set-if-absent store the write is atomic; on a plain store
-// an existing key is left as it is. Either way the jti is denylisted.
+// an existing key is left as it is. Either way the jti is denylisted, and
+// the cached answer for it is dropped once the store has answered.
 func (r *TokenRevoker) revokeKeepFirst(ctx context.Context, jti string, ttl time.Duration, value string) error {
 	if r == nil || r.store == nil || jti == "" || ttl <= 0 {
 		return nil
@@ -281,6 +312,13 @@ func (r *TokenRevoker) revokeKeepFirst(ctx context.Context, jti string, ttl time
 	r.mu.Lock()
 	delete(r.negCache, jti)
 	r.mu.Unlock()
+	err := r.writeKeepFirst(ctx, jti, ttl, value)
+	r.forgetJTI(jti)
+	return err
+}
+
+// writeKeepFirst is the store write of revokeKeepFirst.
+func (r *TokenRevoker) writeKeepFirst(ctx context.Context, jti string, ttl time.Duration, value string) error {
 	if nx, ok := r.store.(RevocationStoreNX); ok {
 		_, err := nx.SetWithNX(ctx, revokedKeyPrefix+jti, value, ttl)
 		return err

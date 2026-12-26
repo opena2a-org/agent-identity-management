@@ -150,6 +150,12 @@ func main() {
 	// Report how AIM_PLATFORM_ADMINS was read; a mistyped entry is visible, not silent.
 	application.ReportPlatformAdminAllowlist()
 
+	// Once per database: mark the accounts that were platform administrators
+	// before users.operator_created existed (see markListedSeedOrganizationAdmins).
+	if err := markListedSeedOrganizationAdmins(migrationDB, application.PlatformAdminAddresses()); err != nil {
+		log.Printf("Platform administrator accounts not marked: %v", err)
+	}
+
 	// Seed the first administrator from ADMIN_PASSWORD; an existing account is never changed.
 	if err := seedAdmin(migrationDB, cfg.Admin); err != nil {
 		log.Printf("Failed to seed administrator from ADMIN_PASSWORD: %v", err)
@@ -158,7 +164,10 @@ func main() {
 	// Write the workload enrolment rule the WORKLOAD_ENROLL_RULE_* variables describe.
 	seedWorkloadEnrollmentRule(migrationDB, cfg.WorkloadEnroll)
 
-	// Initialize Redis (optional - used for caching only)
+	// Initialize Redis (optional). It backs the cache, and token revocation
+	// and refresh token rotation need it too: without it logout revokes
+	// nothing, refresh tokens are not rotated, and tokens end at their own
+	// expiry.
 	redisClient, err := initRedis(cfg)
 	switch {
 	case err != nil:
@@ -743,7 +752,6 @@ type Repositories struct {
 	A2ARequestNonce      *repository.A2ARequestNonceRepository
 	A2APolicy            *repository.A2APolicyRepository
 	A2AAttestation       *repository.A2AAgentAttestationRepository
-	A2ARevokedAgent      *repository.A2ARevokedAgentRepository
 	A2ASecuritySettings  *repository.A2ASecuritySettingsRepository
 	A2ASecurityViolation *repository.A2ASecurityViolationRepository
 	A2ADelegation        *repository.A2ADelegationRepository
@@ -811,7 +819,6 @@ func initRepositories(db *sql.DB) (*Repositories, *repository.OAuthRepositoryPos
 		A2ARequestNonce:      repository.NewA2ARequestNonceRepository(db),
 		A2APolicy:            repository.NewA2APolicyRepository(db),
 		A2AAttestation:       repository.NewA2AAgentAttestationRepository(db),
-		A2ARevokedAgent:      repository.NewA2ARevokedAgentRepository(db),
 		A2ASecuritySettings:  repository.NewA2ASecuritySettingsRepository(db),
 		A2ASecurityViolation: repository.NewA2ASecurityViolationRepository(db),
 		A2ADelegation:        repository.NewA2ADelegationRepository(db),
@@ -931,6 +938,8 @@ func initServices(cfg *config.Config, db *sql.DB, repos *Repositories, cacheServ
 	)
 	// A password change marks the user's sdk_tokens rows revoked, so the
 	// user's list of SDK tokens agrees with the change, which refuses them.
+	// An administrator's deactivation of an account revokes them as well, so
+	// an activation brings back no SDK token from before it.
 	authService.SetSDKTokenRepository(repos.SDKToken)
 
 	adminService := application.NewAdminService(
@@ -1098,6 +1107,9 @@ func initServices(cfg *config.Config, db *sql.DB, repos *Repositories, cacheServ
 		repos.MCPCapability, // ✅ For syncing capabilities from attestations
 		repos.Alert,         // ✅ For low-trust attestation alerts
 	)
+	// Revoking an agent invalidates the attestations it made of tool servers,
+	// and the confidence of those servers is calculated again.
+	agentService.SetAttestationRevoker(mcpAttestationService)
 
 	// ✅ Initialize MCP manifest/drift service and wire it into both the capability and attestation
 	// services. It maintains a per-server tool-manifest baseline and records drift when a trusted
@@ -1169,6 +1181,9 @@ func initServices(cfg *config.Config, db *sql.DB, repos *Repositories, cacheServ
 		auditService,
 	)
 	bootstrapTokenService.SetOnboardingEvents(onboardingTelemetryService)
+	// An exchange reads the user who minted the token: a token of a user who
+	// was deactivated or taken below member since the mint registers nothing.
+	bootstrapTokenService.SetMinterReader(repos.User)
 
 	capabilityService := application.NewCapabilityService(
 		repos.Capability,
@@ -1197,7 +1212,6 @@ func initServices(cfg *config.Config, db *sql.DB, repos *Repositories, cacheServ
 		repos.A2ARequestNonce,
 		repos.A2APolicy,
 		repos.A2AAttestation,
-		repos.A2ARevokedAgent,
 		repos.A2ASecuritySettings,
 		repos.A2ASecurityViolation,
 		repos.Agent,
@@ -1670,6 +1684,8 @@ func initHandlers(services *Services, repos *Repositories, jwtService *auth.JWTS
 		BootstrapToken: handlers.NewBootstrapTokenHandler(
 			services.BootstrapToken,
 			cfg.Server.FrontendURL,
+			jwtService, // a mint needs a live sign-in session
+			services.Audit,
 		),
 		Onboarding: handlers.NewOnboardingTelemetryHandler(
 			services.Onboarding,
@@ -1915,7 +1931,7 @@ func mountAPIRoutes(app *fiber.App, h *Handlers, services *Services, jwtService 
 			RegisterCapability:          h.Capability.RegisterCapability,
 			ListAgentCapabilityRequests: h.CapabilityRequest.ListAgentCapabilityRequests,
 			CreateCapabilityRequest:     h.CapabilityRequest.CreateCapabilityRequest,
-			CreateMCPServer:             h.MCP.CreateMCPServer,
+			CreateMCPServerForAgent:     h.MCP.CreateMCPServerForAgent,
 			ListMCPServers:              h.MCP.ListMCPServers,
 			GetMCPServerByName:          h.MCP.GetMCPServerByName,
 			RecordMCPConnection:         h.MCPAttestation.RecordMCPConnection,
@@ -1955,9 +1971,13 @@ func setupRoutes(v1 fiber.Router, h *Handlers, services *Services, jwtService *a
 
 	// Public routes (NO authentication required) - Self-registration API
 	public := v1.Group("/public")
-	public.Use(middleware.StrictRateLimitMiddleware())                                      // SECURITY: Strict rate limiting on public endpoints
-	public.Use(middleware.OptionalAuthMiddleware(jwtService))                               // Try to extract user from JWT if present
-	public.Post("/agents/register", h.PublicAgent.Register)                                 // 🚀 ONE-LINE agent registration
+	public.Use(middleware.StrictRateLimitMiddleware())        // SECURITY: Strict rate limiting on public endpoints
+	public.Use(middleware.OptionalAuthMiddleware(jwtService)) // Try to extract user from JWT if present
+	// 🚀 ONE-LINE agent registration. Member or above, as POST /agents is: the
+	// response carries the new agent's private key, so a viewer's token must
+	// not mint one. A caller with no user token carries no role and is
+	// answered 401 by the handler, as before.
+	public.Post("/agents/register", middleware.MemberUnlessAnonymousMiddleware(), h.PublicAgent.Register)
 	public.Post("/register", h.PublicRegistration.RegisterUser)                             // 🚀 User registration
 	public.Get("/register/:requestId/status", h.PublicRegistration.CheckRegistrationStatus) // Check registration status
 	public.Post("/login", h.PublicRegistration.Login)                                       // 🚀 Public login
@@ -2068,10 +2088,13 @@ func setupRoutes(v1 fiber.Router, h *Handlers, services *Services, jwtService *a
 	// Every caller here that is not a user JWT is a signed agent, and an agent
 	// may only report or read its own detections: :id is bound to it.
 	detectionBound := bindAgentRoutes(detection)
-	detectionBound.Post("/agents/:id/report", h.Detection.ReportDetection)
+	// The detection report is the agent's own: a user token of any role is
+	// refused. The capability report changes what the agent is recorded as
+	// able to do, so a user needs member or above.
+	detectionBound.Post("/agents/:id/report", middleware.AgentOnlyMiddleware(), h.Detection.ReportDetection)
 	detectionBound.Get("/agents/:id/status", h.Detection.GetDetectionStatus) // ✅ Now accessible from web UI with JWT
 	// ⭐ Agent Capability Detection endpoints - Report detected agent capabilities
-	detectionBound.Post("/agents/:id/capabilities/report", h.Detection.ReportCapabilities)
+	detectionBound.Post("/agents/:id/capabilities/report", middleware.MemberOrAgentMiddleware(), h.Detection.ReportCapabilities)
 	detectionBound.Get("/agents/:id/capabilities/latest", h.Detection.GetLatestCapabilityReport) // ✅ Fetch latest capability report
 
 	// Agents routes - All other agent endpoints with quad authentication (ATC, API key, Ed25519, or JWT)
@@ -2089,6 +2112,8 @@ func setupRoutes(v1 fiber.Router, h *Handlers, services *Services, jwtService *a
 	agentsHeld := holdAgentRoutes(agents)
 	// A route added after the hold binds :id to the authenticated agent from
 	// the start: it has no earlier caller whose requests the binding changes.
+	// The runtime routes (verify-capability, log-capability, authorize) are
+	// bound too: what they write counts against the agent the path names.
 	agentsBound := bindAgentRoutes(agents)
 	agents.Get("/", h.Agent.ListAgents)
 	agents.Post("/bulk-status", h.Lifecycle.BulkStatus)                          // Bulk agent status lookup
@@ -2114,11 +2139,14 @@ func setupRoutes(v1 fiber.Router, h *Handlers, services *Services, jwtService *a
 	agentsHeld.Post("/:id/revoke", middleware.ManagerMiddleware(), h.Agent.RevokeAgent)
 	agentsHeld.Post("/:id/rotate-credentials", middleware.MemberMiddleware(), h.Agent.RotateCredentials)
 	agentsHeld.Put("/:id/keys", middleware.MemberMiddleware(), h.Agent.UpdateAgentKeys) // SDK key registration
-	// Runtime verification endpoints - CORE functionality
-	agentsHeld.Post("/:id/verify-capability", h.Agent.VerifyCapability)
-	agentsHeld.Post("/:id/log-capability/:audit_id", h.Agent.LogCapabilityResult)
+	// Runtime verification endpoints - CORE functionality. Bound: a denied
+	// verify-capability writes a violation against the agent the path names
+	// and lowers its trust score, so an agent credential may name only itself,
+	// and a user needs member or above.
+	agentsBound.Post("/:id/verify-capability", middleware.MemberOrAgentMiddleware(), h.Agent.VerifyCapability)
+	agentsBound.Post("/:id/log-capability/:audit_id", middleware.MemberOrAgentMiddleware(), h.Agent.LogCapabilityResult)
 	// Fine-Grained Authorization (5-step decision flow with OTel span tree)
-	agentsHeld.Post("/:id/authorize", h.Authorize.Authorize)
+	agentsBound.Post("/:id/authorize", middleware.MemberOrAgentMiddleware(), h.Authorize.Authorize)
 	// Agent Trust Credential issuance - computes the behavioral score and delegates
 	// signing + transparency-log recording to the Registry (Certificate Authority)
 	agentsHeld.Post("/:id/atc", middleware.ManagerMiddleware(), h.ATCIssuance.IssueATC)
@@ -2174,7 +2202,7 @@ func setupRoutes(v1 fiber.Router, h *Handlers, services *Services, jwtService *a
 	trust.Get("/agents/:id", h.TrustScore.GetTrustScore)
 	trust.Get("/agents/:id/breakdown", h.TrustScore.GetTrustScoreBreakdown) // Detailed breakdown with weights and contributions
 	trust.Get("/agents/:id/history", h.TrustScore.GetTrustScoreHistory)
-	trust.Post("/agents/:id/feedback", h.TrustScore.SubmitUserFeedback) // Submit a 1-5 user rating (feeds the user feedback trust factor)
+	trust.Post("/agents/:id/feedback", middleware.MemberMiddleware(), h.TrustScore.SubmitUserFeedback) // Submit a 1-5 user rating (feeds the user feedback trust factor)
 
 	// Remediation tracking (public, rate-limited, no auth -- receives reports from agentpwn and HMA)
 	remediation := v1.Group("/remediation")
@@ -2221,7 +2249,9 @@ func setupRoutes(v1 fiber.Router, h *Handlers, services *Services, jwtService *a
 	admin.Post("/users/:id/activate", h.Admin.ActivateUser)     // Reactivate - clears deleted_at
 	admin.Delete("/users/:id", h.Admin.PermanentlyDeleteUser)   // Hard delete - removes from database
 
-	// Registration request management (for pending OAuth registrations)
+	// Registration request management. An admin lists and decides the requests
+	// of its own organization; a request with no organization is a platform
+	// admin's, or the only organization's (application.MayReviewUnassignedRequests).
 	admin.Get("/registration-requests", h.Admin.ListRegistrationRequests)
 	admin.Post("/registration-requests/:id/approve", h.Admin.ApproveRegistrationRequest)
 	admin.Post("/registration-requests/:id/reject", h.Admin.RejectRegistrationRequest)
@@ -2341,7 +2371,7 @@ func setupRoutes(v1 fiber.Router, h *Handlers, services *Services, jwtService *a
 	mcpServers.Get("/:id/agents", h.MCP.GetMCPServerAgents)                                                // ✅ Dashboard: Get agents with this MCP in talks_to field
 	mcpServers.Get("/:id/attestations", h.MCPAttestation.GetMCPAttestations)                               // Dashboard: attestations for this MCP server (agents use the route above)
 	// Runtime verification endpoint - CORE functionality
-	mcpServers.Post("/:id/verify-capability", h.MCP.VerifyMCPCapability)
+	mcpServers.Post("/:id/verify-capability", middleware.MemberMiddleware(), h.MCP.VerifyMCPCapability)
 	mcpServers.Get("/:id/connections", h.MCPGraph.GetMCPServerConnections) // ✅ Get connection graph for specific MCP server
 	mcpServers.Get("/:id/audit-logs", h.MCP.GetMCPServerAuditLogs)         // ✅ Get audit logs for specific MCP server
 
@@ -2393,7 +2423,7 @@ func setupRoutes(v1 fiber.Router, h *Handlers, services *Services, jwtService *a
 	webhooks.Put("/:id", middleware.MemberMiddleware(), h.Webhook.UpdateWebhook) // Update webhook
 	webhooks.Delete("/:id", middleware.MemberMiddleware(), h.Webhook.DeleteWebhook)
 	webhooks.Post("/:id/rotate-secret", middleware.MemberMiddleware(), h.Webhook.RotateWebhookSecret)
-	webhooks.Post("/:id/test", h.Webhook.TestWebhook) // Test webhook endpoint
+	webhooks.Post("/:id/test", middleware.MemberMiddleware(), h.Webhook.TestWebhook) // Test webhook endpoint; it sends a request out, so member or above
 
 	// Alert channels: an organization's alerts sent to Slack and PagerDuty.
 	// Any member of the organization reads them; changing one, or sending a
@@ -2520,6 +2550,16 @@ func setupRoutes(v1 fiber.Router, h *Handlers, services *Services, jwtService *a
 	// and recorded until the per-route count decides which are admitted
 	// exceptions for peer discovery and which are bound.
 	a2aHeld := holdAgentRoutes(a2a)
+	// The writes an agent makes for itself and a user makes for an agent of
+	// the organization carry MemberOrAgentMiddleware: a user needs member or
+	// above, and an agent credential, which carries no role, is admitted and
+	// then held to its own ID, by the path binding on /agents/:id/sign and
+	// by the handler (middleware.BindAgentID) where the acting agent comes
+	// from the body or from the row the request names. The three /cards
+	// aliases of the card writes carry it too: they ask a user what the
+	// primary card routes ask, and unlike those, which need a role
+	// (MemberMiddleware) and answer an agent credential 401, they serve an
+	// agent its own card.
 
 	// Agent Card management
 	a2aBound.Post("/agents/:id/card", middleware.MemberMiddleware(), h.A2A.RegisterAgentCard)
@@ -2527,7 +2567,7 @@ func setupRoutes(v1 fiber.Router, h *Handlers, services *Services, jwtService *a
 	a2aBound.Post("/agents/:id/card/refresh", middleware.MemberMiddleware(), h.A2A.RefreshCardAttestation)
 
 	// Request signing (SDK/programmatic)
-	a2aBound.Post("/agents/:id/sign", h.A2A.SignRequest)
+	a2aBound.Post("/agents/:id/sign", middleware.MemberOrAgentMiddleware(), h.A2A.SignRequest)
 
 	// A2A Trust Scores
 	a2aHeld.Get("/agents/:id/trust-score", h.A2A.GetA2ATrustScore)
@@ -2544,14 +2584,14 @@ func setupRoutes(v1 fiber.Router, h *Handlers, services *Services, jwtService *a
 
 	// A2A Tasks (audit trail)
 	a2a.Get("/tasks", h.A2A.ListTasks)
-	a2a.Post("/tasks", h.A2A.LogTask)
-	a2a.Put("/tasks/:id/state", h.A2A.UpdateTaskState)
+	a2a.Post("/tasks", middleware.MemberOrAgentMiddleware(), h.A2A.LogTask)
+	a2a.Put("/tasks/:id/state", middleware.MemberOrAgentMiddleware(), h.A2A.UpdateTaskState)
 
 	// A2A Consent Management (GDPR/PSD2 compliance)
 	a2a.Get("/consents", h.A2A.ListAllConsents)
-	a2a.Post("/consent", h.A2A.RecordConsent)
+	a2a.Post("/consent", middleware.MemberOrAgentMiddleware(), h.A2A.RecordConsent)
 	a2a.Get("/consent/check", h.A2A.CheckConsent)
-	a2a.Post("/consent/:id/revoke", h.A2A.RevokeConsent)
+	a2a.Post("/consent/:id/revoke", middleware.MemberOrAgentMiddleware(), h.A2A.RevokeConsent)
 	a2a.Get("/consent/user/:userId", h.A2A.ListUserConsents)
 
 	// A2A Delegations: a manager grants and revokes a delegation between two of
@@ -2570,35 +2610,35 @@ func setupRoutes(v1 fiber.Router, h *Handlers, services *Services, jwtService *a
 	a2a.Post("/policies/evaluate", h.A2A.EvaluatePolicy)
 
 	// A2A Skill Registration (SDK compatibility)
-	a2a.Post("/skills", h.A2A.RegisterSkill)
+	a2a.Post("/skills", middleware.MemberOrAgentMiddleware(), h.A2A.RegisterSkill)
 
 	// A2A Attestations
-	a2a.Post("/attestations", h.A2A.AttestSkill)
+	a2a.Post("/attestations", middleware.MemberOrAgentMiddleware(), h.A2A.AttestSkill)
 	a2aHeld.Get("/attestations/:agentId/:skillId", h.A2A.GetSkillAttestations)
 	a2aHeld.Get("/consensus/:agentId/:skillId", h.A2A.GetConsensusStatus)
 
 	// A2A Security Policy Enforcement
-	a2a.Post("/security/check", h.A2A.CheckSecurity)
+	a2a.Post("/security/check", middleware.MemberOrAgentMiddleware(), h.A2A.CheckSecurity)
 	a2a.Get("/security/settings", h.A2A.GetSecuritySettings)
 	a2a.Put("/security/settings", middleware.ManagerMiddleware(), h.A2A.UpdateSecuritySettings)
 
 	// SDK Compatibility Routes (alternative paths that SDKs expect)
-	a2a.Post("/sign", h.A2A.SignRequestAlt)
+	a2a.Post("/sign", middleware.MemberOrAgentMiddleware(), h.A2A.SignRequestAlt)
 	a2aHeld.Get("/trust/:id", h.A2A.GetTrustScoreAlt)
-	a2a.Put("/trust/:id", h.A2A.RefuseTrustScoreWrite)          // 405: the composite is measured, not asserted
-	a2a.Post("/trust/:id/interaction", h.A2A.RecordInteraction) // SDK record interaction
+	a2a.Put("/trust/:id", h.A2A.RefuseTrustScoreWrite)          // 405: the server computes the composite from task reports; no route sets it
+	a2a.Post("/trust/:id/interaction", h.A2A.RecordInteraction) // answers the stored score and stores nothing
 	a2a.Post("/discovery/route", h.A2A.RouteByIntentPost)
-	a2a.Post("/discovery/capable", h.A2A.CapableOfPost)                            // Java SDK expects POST
-	a2a.Get("/cards", h.A2A.ListAgentCards)                                        // SDK list agent cards
-	a2a.Post("/cards", h.A2A.RegisterAgentCardAlt)                                 // Java SDK expects POST /cards
-	a2aHeld.Get("/cards/:id", h.A2A.GetAgentCard)                                  // SDK calls /cards/:id instead of /agents/:id/card
-	a2aBound.Put("/cards/:id", h.A2A.UpdateAgentCard)                              // SDK update agent card
-	a2aBound.Post("/cards/:id/attestation", h.A2A.RefreshCardAttestation)          // Java SDK expects /cards/:id/attestation
-	a2a.Get("/peers", h.A2A.ListPeerTrusts)                                        // SDK list peer trusts
-	a2a.Delete("/skills/:id", h.A2A.DeleteSkill)                                   // SDK delete skill
-	a2a.Get("/security/violations", h.A2A.GetSecurityViolations)                   // SDK get security violations
-	a2aHeld.Get("/agents/:id/attestations", h.A2A.GetAgentAttestations)            // SDK path: /agents/:id/attestations
-	a2aHeld.Get("/agents/:id/skills/:skillId/consensus", h.A2A.GetConsensusStatus) // SDK path variation
+	a2a.Post("/discovery/capable", h.A2A.CapableOfPost)                                                         // Java SDK expects POST
+	a2a.Get("/cards", h.A2A.ListAgentCards)                                                                     // SDK list agent cards
+	a2a.Post("/cards", middleware.MemberOrAgentMiddleware(), h.A2A.RegisterAgentCardAlt)                        // Java SDK expects POST /cards
+	a2aHeld.Get("/cards/:id", h.A2A.GetAgentCard)                                                               // SDK calls /cards/:id instead of /agents/:id/card
+	a2aBound.Put("/cards/:id", middleware.MemberOrAgentMiddleware(), h.A2A.UpdateAgentCard)                     // SDK update agent card
+	a2aBound.Post("/cards/:id/attestation", middleware.MemberOrAgentMiddleware(), h.A2A.RefreshCardAttestation) // Java SDK expects /cards/:id/attestation
+	a2a.Get("/peers", h.A2A.ListPeerTrusts)                                                                     // SDK list peer trusts
+	a2a.Delete("/skills/:id", middleware.MemberOrAgentMiddleware(), h.A2A.DeleteSkill)                          // SDK delete skill
+	a2a.Get("/security/violations", h.A2A.GetSecurityViolations)                                                // SDK get security violations
+	a2aHeld.Get("/agents/:id/attestations", h.A2A.GetAgentAttestations)                                         // SDK path: /agents/:id/attestations
+	a2aHeld.Get("/agents/:id/skills/:skillId/consensus", h.A2A.GetConsensusStatus)                              // SDK path variation
 
 	// A2A Maintenance (admin only)
 	a2aAdmin := v1.Group("/a2a/maintenance")
@@ -2949,6 +2989,15 @@ func runExpirationCleanup(db *sql.DB) {
 	} else if swept > 0 {
 		log.Printf("Deleted %d workload enrolment token row(s) past their expiry", swept)
 	}
+
+	// The database's clock decides which entries are old enough, as it
+	// decides which the revocation list reads.
+	gone, err := application.SweepDeletedAgentEntries(context.Background(), repository.NewIssuerRevocationListRepository(db))
+	if err != nil {
+		log.Printf("Deleted agent revocation entry cleanup error: %v", err)
+	} else if gone > 0 {
+		log.Printf("Deleted %d revocation entry(ies) of deleted agents past the list's entry life", gone)
+	}
 }
 
 // clearExpiredPasswordResetTokens removes reset tokens that can no longer be
@@ -2991,40 +3040,59 @@ func startConsensusVerificationRecheck(attestations *application.MCPAttestationS
 	}()
 }
 
-// expireOldVerifications marks old pending and approved verifications as expired
+// expireVerificationsSQL is the statement of the background expiry.
+//
+// It expires two kinds of event. A pending event, stored with status 'pending'
+// and no result, created before $2: its result becomes 'expired' and its status
+// 'timeout', so it is no longer stored as pending and is not counted as a
+// failed verification of its agent. An approved event, stored with the result
+// 'verified', created before $3: its result becomes 'expired' and its status is
+// kept. An event that holds the text 'pending' as its result, which no code
+// writes today, is expired as before. Each expired event gains the metadata keys
+// expiredAt, originalResult and expirationReason; the original result of an
+// event that had none is recorded as 'pending'. Metadata that is not an object
+// is replaced by those keys.
+const expireVerificationsSQL = `
+	UPDATE verification_events
+	SET
+		result = 'expired',
+		status = CASE
+			WHEN result IS NULL THEN 'timeout'
+			ELSE status
+		END,
+		reason = CASE
+			WHEN result IS NULL OR result = 'pending' THEN 'Pending verification expired after 1 hour (automatic)'
+			WHEN result = 'verified' THEN 'Approved access expired after 24 hours (automatic)'
+			ELSE 'Access expired automatically'
+		END,
+		metadata = (CASE WHEN jsonb_typeof(metadata) = 'object' THEN metadata ELSE '{}'::jsonb END) || jsonb_build_object(
+			'expiredAt', $1::text,
+			'originalResult', COALESCE(result, 'pending'),
+			'expirationReason', 'automatic_background_cleanup'
+		),
+		updated_at = NOW()
+	WHERE
+		(status = 'pending' AND result IS NULL AND created_at < $2)
+		OR
+		(result = 'pending' AND created_at < $2)
+		OR
+		(result = 'verified' AND created_at < $3)
+	RETURNING id
+`
+
+// approvedVerificationLifetime is how long an approved verification lasts
+// before the background expiry stores it as expired.
+const approvedVerificationLifetime = 24 * time.Hour
+
+// expireOldVerifications stores as expired every pending verification past
+// domain.PendingVerificationWindow and every approved one past
+// approvedVerificationLifetime.
 func expireOldVerifications(db *sql.DB) error {
 	now := time.Now()
+	query := expireVerificationsSQL
 
-	// SQL query to update expired verifications
-	// - Pending verifications older than 1 hour
-	// - Approved verifications older than 24 hours
-	query := `
-		UPDATE verification_events
-		SET
-			result = 'expired',
-			reason = CASE
-				WHEN result = 'pending' THEN 'Pending verification expired after 1 hour (automatic)'
-				WHEN result = 'verified' THEN 'Approved access expired after 24 hours (automatic)'
-				ELSE 'Access expired automatically'
-			END,
-			metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
-				'expiredAt', $1::text,
-				'originalResult', result,
-				'expirationReason', 'automatic_background_cleanup'
-			),
-			updated_at = NOW()
-		WHERE
-			result NOT IN ('expired', 'denied', 'failed')
-			AND (
-				(result = 'pending' AND created_at < $2)
-				OR
-				(result = 'verified' AND created_at < $3)
-			)
-		RETURNING id
-	`
-
-	pendingExpiry := now.Add(-1 * time.Hour)   // Pending expires after 1 hour
-	approvedExpiry := now.Add(-24 * time.Hour) // Approved expires after 24 hours
+	pendingExpiry := now.Add(-domain.PendingVerificationWindow)
+	approvedExpiry := now.Add(-approvedVerificationLifetime)
 
 	rows, err := db.Query(query, now.Format(time.RFC3339), pendingExpiry, approvedExpiry)
 	if err != nil {

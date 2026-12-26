@@ -42,12 +42,24 @@ func (r *mailLogRegistrationRepo) GetRegistrationRequest(_ context.Context, id u
 	return r.req, nil
 }
 
-func (r *mailLogRegistrationRepo) UpdateRegistrationRequest(context.Context, *domain.UserRegistrationRequest) error {
-	return nil
+func (r *mailLogRegistrationRepo) GetRegistrationRequestInScope(_ context.Context, id uuid.UUID, _ domain.RegistrationReviewScope) (*domain.UserRegistrationRequest, error) {
+	if r.req == nil || r.req.ID != id {
+		return nil, nil
+	}
+	return r.req, nil
+}
+
+func (r *mailLogRegistrationRepo) DecideRegistrationRequestInScope(context.Context, *domain.UserRegistrationRequest, domain.RegistrationReviewScope) (bool, error) {
+	return true, nil
+}
+
+func (r *mailLogRegistrationRepo) CountOrganizationsWithUsers(context.Context) (int, error) {
+	return 1, nil
 }
 
 // mailLogUserRepo has one active administrator, so registration is accepted,
-// and an empty organization, so the approved user is its first member.
+// and every organization has that administrator, so an approval into it is
+// accepted too.
 type mailLogUserRepo struct {
 	domain.UserRepository
 	created *domain.User
@@ -61,7 +73,9 @@ func (r *mailLogUserRepo) CountByRoleAndStatus(domain.UserRole, domain.UserStatu
 	return 1, nil
 }
 
-func (r *mailLogUserRepo) GetByOrganization(uuid.UUID) ([]*domain.User, error) { return nil, nil }
+func (r *mailLogUserRepo) GetByOrganization(orgID uuid.UUID) ([]*domain.User, error) {
+	return []*domain.User{{ID: uuid.New(), OrganizationID: orgID, Role: domain.RoleAdmin, Status: domain.UserStatusActive}}, nil
+}
 
 func (r *mailLogUserRepo) Create(user *domain.User) error {
 	r.created = user
@@ -88,7 +102,7 @@ func TestRegistrationAndApprovalLogsCarryNoAddress(t *testing.T) {
 				_, err := svc.CreateManualRegistrationRequest(context.Background(), mailLogProbeAddress, "Mail", "Probe", "FAKE-not-real-Pw1!", nil)
 				require.NoError(t, err)
 				require.NotNil(t, regRepo.req, "the registration request is stored")
-				_, err = svc.ApproveRegistrationRequest(context.Background(), regRepo.req.ID, uuid.New(), uuid.New())
+				_, err = svc.ApproveRegistrationRequest(context.Background(), regRepo.req.ID, uuid.New(), uuid.New(), false)
 				require.NoError(t, err)
 			})
 
@@ -105,19 +119,25 @@ func TestRegistrationAndApprovalLogsCarryNoAddress(t *testing.T) {
 	}
 }
 
-// The other registration lines name ids too: an address on the
-// AIM_PLATFORM_ADMINS list registering (approved at once, its account and
-// organization created), an approval whose account cannot be created, and a
-// registration refused because no administrator could approve it.
+// The other registration lines name ids too: an approval whose account cannot
+// be created, and a registration refused because no administrator could
+// approve it.
 
-// mailLogOrgRepo has no organization for any domain and stores the one it is given.
+// mailLogOrgRepo counts the organizations read by domain and keeps the one it
+// is given. existing, when set, is the organization every domain has.
 type mailLogOrgRepo struct {
 	domain.OrganizationRepository
-	created *domain.Organization
+	existing *domain.Organization
+	reads    int
+	created  *domain.Organization
 }
 
 func (r *mailLogOrgRepo) GetByDomain(string) (*domain.Organization, error) {
-	return nil, fmt.Errorf("not found")
+	r.reads++
+	if r.existing == nil {
+		return nil, fmt.Errorf("not found")
+	}
+	return r.existing, nil
 }
 
 func (r *mailLogOrgRepo) Create(org *domain.Organization) error {
@@ -125,26 +145,56 @@ func (r *mailLogOrgRepo) Create(org *domain.Organization) error {
 	return nil
 }
 
-func TestPlatformAdminRegistrationLogsCarryNoAddress(t *testing.T) {
-	t.Setenv("AIM_PLATFORM_ADMINS", mailLogProbeAddress)
-	regRepo := &mailLogRegistrationRepo{}
-	userRepo := &mailLogUserRepo{}
-	orgRepo := &mailLogOrgRepo{}
-	svc := NewRegistrationService(regRepo, userRepo, orgRepo, NewAuditService(discardAuditRepo{}), &privacyEmailService{})
+// An address on the AIM_PLATFORM_ADMINS list is refused by registration:
+// nothing is stored, no account and no organization is written, no
+// organization is read, and no line carries the address. A pending request
+// for the address made before the refusal existed is not approved either, by
+// an organization's admin or by a platform admin, and stays pending.
+func TestListedAddressRegistrationIsRefusedAndAnOlderRequestIsNotApproved(t *testing.T) {
+	cases := []struct {
+		name     string
+		existing *domain.Organization
+	}{
+		{"no organization has the domain", nil},
+		{"an organization has the domain", &domain.Organization{ID: uuid.New(), Name: "example.test", Domain: "example.test", IsActive: true}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("AIM_PLATFORM_ADMINS", mailLogProbeAddress)
+			regRepo := &mailLogRegistrationRepo{}
+			userRepo := &mailLogUserRepo{}
+			orgRepo := &mailLogOrgRepo{existing: tc.existing}
+			svc := NewRegistrationService(regRepo, userRepo, orgRepo, NewAuditService(discardAuditRepo{}), &privacyEmailService{})
 
-	out := captureAllOutput(t, func() {
-		_, err := svc.CreateManualRegistrationRequest(context.Background(), mailLogProbeAddress, "Mail", "Probe", "FAKE-not-real-Pw1!", nil)
-		require.NoError(t, err)
-	})
+			out := captureAllOutput(t, func() {
+				_, err := svc.CreateManualRegistrationRequest(context.Background(), mailLogProbeAddress, "Mail", "Probe", "FAKE-not-real-Pw1!", nil)
+				require.ErrorIs(t, err, ErrPlatformAdminAddress)
+			})
 
-	require.NotNil(t, regRepo.req, "the registration request is stored")
-	require.Equal(t, domain.RegistrationStatusApproved, regRepo.req.Status, "control: a listed address is approved at once")
-	require.NotNil(t, userRepo.created, "control: the account is created")
-	require.NotNil(t, orgRepo.created, "control: the organization is created")
-	assert.NotContains(t, out, mailLogProbeAddress, "the user's address is not logged")
-	assert.Contains(t, out, "Auto-approving platform admin for registration request "+regRepo.req.ID.String())
-	assert.Contains(t, out, "Auto-created admin user "+userRepo.created.ID.String()+
-		" for registration request "+regRepo.req.ID.String()+" in organization "+orgRepo.created.ID.String())
+			assert.Nil(t, regRepo.req, "no registration request is stored")
+			assert.Nil(t, userRepo.created, "registration writes no user row")
+			assert.Nil(t, orgRepo.created, "registration creates no organization")
+			assert.Zero(t, orgRepo.reads, "registration reads no organization by the address's domain")
+			assert.NotContains(t, out, mailLogProbeAddress, "the user's address is not logged")
+			assert.Contains(t, out, "registration refused and nothing stored", "the operator's log says why")
+
+			// A request stored before the refusal existed.
+			older := domain.NewUserRegistrationRequestManual(mailLogProbeAddress, "Mail", "Probe", "stored-hash")
+			regRepo.req = older
+			for _, platformAdmin := range []bool{false, true} {
+				out = captureAllOutput(t, func() {
+					user, err := svc.ApproveRegistrationRequest(context.Background(), older.ID, uuid.New(), uuid.New(), platformAdmin)
+					require.ErrorIs(t, err, ErrPlatformAdminAddress)
+					assert.Nil(t, user)
+				})
+				assert.Nil(t, userRepo.created, "the approval writes no user row")
+				assert.Equal(t, domain.RegistrationStatusPending, older.Status, "the request stays pending")
+				assert.Nil(t, older.ReviewedBy)
+				assert.NotContains(t, out, mailLogProbeAddress, "the user's address is not logged")
+				assert.Contains(t, out, older.ID.String(), "the operator's log names the request")
+			}
+		})
+	}
 }
 
 // failingCreateUserRepo refuses to create the account with a database error
@@ -168,7 +218,7 @@ func TestFailedAccountCreationLogCarriesNoAddress(t *testing.T) {
 		_, err := svc.CreateManualRegistrationRequest(context.Background(), mailLogProbeAddress, "Mail", "Probe", "FAKE-not-real-Pw1!", nil)
 		require.NoError(t, err)
 		require.NotNil(t, regRepo.req, "the registration request is stored")
-		_, approveErr = svc.ApproveRegistrationRequest(context.Background(), regRepo.req.ID, uuid.New(), uuid.New())
+		_, approveErr = svc.ApproveRegistrationRequest(context.Background(), regRepo.req.ID, uuid.New(), uuid.New(), false)
 	})
 
 	require.ErrorIs(t, approveErr, dbErr, "control: the account is not created")
@@ -201,5 +251,5 @@ func TestRegistrationRefusedForNoAdministratorLogCarriesNoAddress(t *testing.T) 
 
 	assert.Nil(t, regRepo.req, "control: nothing is stored")
 	assert.NotContains(t, out, mailLogProbeAddress, "the user's address is not logged")
-	assert.Contains(t, out, "registration refused: 0 active administrators, 0 valid AIM_PLATFORM_ADMINS entries, registrant listed=false")
+	assert.Contains(t, out, "registration refused: 0 active administrators, 0 valid AIM_PLATFORM_ADMINS entries")
 }

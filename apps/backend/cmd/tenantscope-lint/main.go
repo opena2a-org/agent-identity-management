@@ -8,6 +8,12 @@
 // catches future handlers that forget to enforce tenant scoping AT LINT TIME,
 // so a regression cannot ship.
 //
+// A handler that takes an id from the path and writes by it through one of its
+// own services is held to a stricter rule: it must call a LoadOwned helper,
+// compare an OrganizationID, or hand the caller's organization to the write.
+// A mention of OrganizationID elsewhere in the body does not pass it. See
+// bodyWritesByIDUnscoped.
+//
 // Allowlist: handlers genuinely operate cross-tenant (system health checks,
 // public agent discovery, etc.) and must be added by name to the allowlist
 // below with a one-line justification.
@@ -63,6 +69,13 @@ var allowlist = map[string]string{
 	"DetectionHandler.GetDetectionStatus":        "org-scoped in SQL: DetectionService.GetDetectionStatus checks agents.id = $1 AND organization_id = $2 before reading, and returns one error for not-found and cross-tenant",
 	"DetectionHandler.ReportCapabilities":        "org-scoped in SQL: DetectionService.ReportCapabilities checks agents.id = $1 AND organization_id = $2 before writing, and returns one error for not-found and cross-tenant",
 	"DetectionHandler.GetLatestCapabilityReport": "org-scoped in SQL: DetectionService.GetLatestCapabilityReport counts agents with id = $1 AND organization_id = $2 before reading reports, and answers 404 \"agent not found\" for both not-found and cross-tenant",
+
+	// The scope of a registration request is not one organization: a request with
+	// no organization belongs to a platform admin, or to the admins of the only
+	// organization that holds a user. LoadOwned compares one organization, so the
+	// scope is in the query instead.
+	"AdminHandler.ApproveRegistrationRequest": "org-scoped in SQL: RegistrationService.ApproveRegistrationRequest takes the caller's organization and reads and writes the request with id = $1 AND (organization_id = $2 OR ($3 AND organization_id IS NULL)); a request outside the scope and one that does not exist both answer ErrRegistrationNotFound, which the handler answers 404",
+	"AdminHandler.RejectRegistrationRequest":  "org-scoped in SQL: RegistrationService.RejectRegistrationRequest takes the caller's organization and reads and writes the request with the same condition as the approval; a request outside the scope and one that does not exist both answer ErrRegistrationNotFound, which the handler answers 404",
 
 	// ---------------------------------------------------------------
 	// AUDIT-BASELINE: pre-existing handlers that read c.Params("id"|
@@ -182,7 +195,24 @@ type violation struct {
 	File    string
 	Line    int
 	Handler string
+	// Write names the service method a handler writes through with no
+	// ownership check; empty for the other kinds of violation.
+	Write string
 }
+
+// writeVerbs are the leading words of a service method that changes or removes
+// a row. A handler method that takes an id from the path and calls one through
+// its own receiver is writing by id.
+var writeVerbs = []string{
+	"Update", "Delete", "Remove", "Revoke", "Approve", "Deny", "Reject", "Decide",
+	"Suspend", "Reactivate", "Activate", "Deactivate", "Acknowledge", "Resolve",
+	"Cancel", "Restore", "Rotate", "Reset", "Mark", "Set",
+}
+
+// writeScopeAllowlist names handlers that write by a path id and are held to
+// the caller by a mechanism the scan cannot see. Each entry says what that
+// mechanism is.
+var writeScopeAllowlist = map[string]string{}
 
 // serviceParamAllowlist names application/service methods that legitimately
 // accept an `orgID` / `organizationID` parameter but do not reference it in
@@ -270,6 +300,10 @@ func main() {
 			})
 			fmt.Fprintf(os.Stderr, "tenantscope-lint: %d handler(s) read a tenant-scoped c.Params(...) key without invoking LoadOwned/LoadOwnedViaAgent:\n\n", len(violations))
 			for _, v := range violations {
+				if v.Write != "" {
+					fmt.Fprintf(os.Stderr, "  %s:%d  %s writes by id through %s with no ownership load and no organization given to the write\n", v.File, v.Line, v.Handler, v.Write)
+					continue
+				}
 				fmt.Fprintf(os.Stderr, "  %s:%d  %s\n", v.File, v.Line, v.Handler)
 			}
 			fmt.Fprintln(os.Stderr, `
@@ -390,6 +424,12 @@ func scanDirectory(dir string) ([]violation, error) {
 		return nil, fmt.Errorf("read dir %s: %w", dir, err)
 	}
 
+	type parsedFile struct {
+		path string
+		file *ast.File
+	}
+	var files []parsedFile
+
 	fset := token.NewFileSet()
 	for _, entry := range entries {
 		name := entry.Name()
@@ -407,7 +447,28 @@ func scanDirectory(dir string) ([]violation, error) {
 		if err != nil {
 			return nil, fmt.Errorf("parse %s: %w", path, err)
 		}
-		violations = append(violations, scanFile(fset, file, path)...)
+		files = append(files, parsedFile{path: path, file: file})
+	}
+
+	// First pass: the package's plain functions that read a tenant-scoped
+	// path parameter for a handler (parseVerificationIDParam and the like). A
+	// handler that calls one has read the parameter, though c.Params is not in
+	// its own body.
+	paramReaders := map[string]bool{}
+	for _, f := range files {
+		for _, decl := range f.file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil || fn.Recv != nil {
+				continue
+			}
+			if reads, _ := bodyReadsTenantParam(fset, fn.Body); reads {
+				paramReaders[fn.Name.Name] = true
+			}
+		}
+	}
+
+	for _, f := range files {
+		violations = append(violations, scanFile(fset, f.file, f.path, paramReaders)...)
 	}
 	return violations, nil
 }
@@ -436,7 +497,7 @@ func checkAllowlistResolves() []string {
 	return unresolved
 }
 
-func scanFile(fset *token.FileSet, file *ast.File, path string) []violation {
+func scanFile(fset *token.FileSet, file *ast.File, path string, paramReaders map[string]bool) []violation {
 	var out []violation
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
@@ -450,10 +511,32 @@ func scanFile(fset *token.FileSet, file *ast.File, path string) []violation {
 		}
 
 		readsParam, paramLine := bodyReadsTenantParam(fset, fn.Body)
+		if bodyInvokesHelper(fn.Body) {
+			continue
+		}
+
+		// A write by id needs more than a mention of OrganizationID. A handler
+		// that takes an id from the path and calls a write through its own
+		// services must load the row and hold it to the caller, compare an
+		// OrganizationID, or hand the caller's organization to that write.
+		if !readsParam {
+			readsParam, paramLine = bodyCallsParamReader(fset, fn.Body, paramReaders)
+		}
 		if !readsParam {
 			continue
 		}
-		if bodyInvokesHelper(fn.Body) {
+		if writeName, writeLine, unscoped := bodyWritesByIDUnscoped(fset, fn); unscoped {
+			out = append(out, violation{
+				File:    path,
+				Line:    writeLine,
+				Handler: handlerName,
+				Write:   writeName,
+			})
+			continue
+		}
+		if direct, _ := bodyReadsTenantParam(fset, fn.Body); !direct {
+			// The read-only check below keeps its first scope: a handler that
+			// reads the parameter in its own body.
 			continue
 		}
 		// Many existing handlers tenant-scope inline rather than through the
@@ -879,6 +962,167 @@ func (v identMatchVisitor) Visit(n ast.Node) ast.Visitor {
 		return nil
 	}
 	return v
+}
+
+// bodyCallsParamReader reports whether the body calls one of the package's plain
+// functions that read a tenant-scoped path parameter, and where.
+func bodyCallsParamReader(fset *token.FileSet, body *ast.BlockStmt, paramReaders map[string]bool) (bool, int) {
+	var (
+		found bool
+		line  int
+	)
+	ast.Inspect(body, func(n ast.Node) bool {
+		if found {
+			return false
+		}
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		if id, ok := call.Fun.(*ast.Ident); ok && paramReaders[id.Name] {
+			found = true
+			line = fset.Position(call.Pos()).Line
+			return false
+		}
+		return true
+	})
+	return found, line
+}
+
+// bodyWritesByIDUnscoped reports a handler that writes through its own services
+// with nothing that holds the row to the caller. It returns the name and line
+// of the first such write.
+//
+// A write is a call whose method name begins with one of writeVerbs and whose
+// receiver chain starts at the handler's own receiver (h.service.UpdateX,
+// h.getService().DeleteX). The handler is taken as scoped when any of these
+// holds:
+//
+//   - it compares an OrganizationID with == or != (the inline form of the check
+//     the LoadOwned helpers make);
+//   - the write call itself is given the caller's organization: an argument
+//     that is a variable named like an organization id (orgID, callerOrgID).
+//
+// Nothing else counts. An OrganizationID that is only read, passed along or
+// set as a field of a value the handler builds, such as an audit row or a
+// response, compares nothing and holds no row to the caller; neither does an
+// organization id given to a call that is not the write.
+//
+// KNOWN LIMITS. The scan does not follow the call: a write given an
+// organization that its statement ignores passes here (the service scan covers
+// an unused orgID parameter, not an unused repository one). A write reached
+// through a method on another receiver, a free function or a closure variable
+// is not seen. A method named with no verb from writeVerbs is not seen.
+func bodyWritesByIDUnscoped(fset *token.FileSet, fn *ast.FuncDecl) (string, int, bool) {
+	if _, allowed := writeScopeAllowlist[receiverTypeName(fn)+"."+fn.Name.Name]; allowed {
+		return "", 0, false
+	}
+	recv := receiverName(fn)
+	if recv == "" {
+		return "", 0, false
+	}
+	if bodyComparesOrganizationID(fn.Body) {
+		return "", 0, false
+	}
+	var (
+		name string
+		line int
+	)
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		if name != "" {
+			return false
+		}
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || sel.Sel == nil || !isWriteName(sel.Sel.Name) {
+			return true
+		}
+		if rootIdent(sel.X) != recv {
+			return true
+		}
+		for _, arg := range call.Args {
+			if isOrganizationArg(arg) {
+				return true
+			}
+		}
+		name = sel.Sel.Name
+		line = fset.Position(call.Pos()).Line
+		return false
+	})
+	return name, line, name != ""
+}
+
+// receiverName returns the name a method gives its receiver, "" when unnamed.
+func receiverName(fn *ast.FuncDecl) string {
+	if fn.Recv == nil || len(fn.Recv.List) == 0 || len(fn.Recv.List[0].Names) == 0 {
+		return ""
+	}
+	return fn.Recv.List[0].Names[0].Name
+}
+
+// rootIdent returns the identifier a selector or call chain starts at:
+// h for h.svc, h.getSvc() and h.a.b.
+func rootIdent(expr ast.Expr) string {
+	for {
+		switch x := expr.(type) {
+		case *ast.Ident:
+			return x.Name
+		case *ast.SelectorExpr:
+			expr = x.X
+		case *ast.CallExpr:
+			expr = x.Fun
+		case *ast.ParenExpr:
+			expr = x.X
+		default:
+			return ""
+		}
+	}
+}
+
+func isWriteName(name string) bool {
+	for _, verb := range writeVerbs {
+		if strings.HasPrefix(name, verb) {
+			return true
+		}
+	}
+	return false
+}
+
+// isOrganizationArg reports an argument that carries the caller's organization:
+// a variable named as in orgParamNames. A field read x.OrganizationID does not
+// count: it is the organization of the row that was loaded, and a write given
+// the row's own organization is held to nothing.
+func isOrganizationArg(arg ast.Expr) bool {
+	id, ok := arg.(*ast.Ident)
+	return ok && orgParamNames[id.Name]
+}
+
+// bodyComparesOrganizationID reports a == or != with an x.OrganizationID on
+// either side.
+func bodyComparesOrganizationID(body *ast.BlockStmt) bool {
+	var found bool
+	isOrgField := func(e ast.Expr) bool {
+		sel, ok := e.(*ast.SelectorExpr)
+		return ok && sel.Sel != nil && sel.Sel.Name == "OrganizationID"
+	}
+	ast.Inspect(body, func(n ast.Node) bool {
+		if found {
+			return false
+		}
+		bin, ok := n.(*ast.BinaryExpr)
+		if !ok || (bin.Op != token.EQL && bin.Op != token.NEQ) {
+			return true
+		}
+		if isOrgField(bin.X) || isOrgField(bin.Y) {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
 }
 
 // bodyInvokesHelper returns true if any call inside the function body has

@@ -24,6 +24,11 @@ var (
 	// permit agent registration.
 	ErrBootstrapTokenScope = errors.New("bootstrap token scope does not permit agent registration")
 
+	// ErrBootstrapTokenMinterCannotAct is returned for a token whose minting
+	// user is no longer active or is below member, or has no user record. The
+	// token is not consumed.
+	ErrBootstrapTokenMinterCannotAct = errors.New("the user who minted the bootstrap token can no longer register an agent")
+
 	// ErrBootstrapInvalidPublicKey is returned when the caller supplies a
 	// public key that is not a base64 Ed25519 public key.
 	ErrBootstrapInvalidPublicKey = errors.New("publicKey must be a base64-encoded 32-byte Ed25519 public key")
@@ -34,6 +39,12 @@ var (
 type BootstrapAgentRegistrar interface {
 	CreateAgent(ctx context.Context, req *CreateAgentRequest, orgID, userID uuid.UUID, sdkTokenID *uuid.UUID, apiKeyID *uuid.UUID, userEmail string) (*domain.Agent, error)
 	GetAgentCredentials(ctx context.Context, agentID uuid.UUID) (string, string, error)
+}
+
+// BootstrapMinterReader reads the user who minted a token.
+// domain.UserRepository implements it.
+type BootstrapMinterReader interface {
+	GetByID(id uuid.UUID) (*domain.User, error)
 }
 
 // BootstrapAuditLogger is the part of AuditService a bootstrap token uses.
@@ -87,7 +98,34 @@ type BootstrapTokenService struct {
 	agents BootstrapAgentRegistrar
 	audit  BootstrapAuditLogger
 	events BootstrapEventSink
+	users  BootstrapMinterReader
 	now    func() time.Time
+}
+
+// SetMinterReader attaches the user records an exchange reads: the token
+// registers an agent as the user who minted it, so the exchange is refused
+// with ErrBootstrapTokenMinterCannotAct unless that user may still act
+// (domain.User.CanActThroughAPIKey, the rule an API key is held to). With
+// none attached, an exchange reads no user.
+func (s *BootstrapTokenService) SetMinterReader(users BootstrapMinterReader) {
+	s.users = users
+}
+
+// minterMayAct reads the user who minted the token and reports whether they
+// may still act. A user with no record may not. A read that fails for another
+// reason is returned, and the exchange registers nothing.
+func (s *BootstrapTokenService) minterMayAct(token *domain.BootstrapToken) (bool, error) {
+	if s.users == nil {
+		return true, nil
+	}
+	user, err := s.users.GetByID(token.CreatedBy)
+	if errors.Is(err, domain.ErrUserNotFound) || (err == nil && user == nil) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("bootstrap token %s: read the minting user: %w", token.ID, err)
+	}
+	return user.CanActThroughAPIKey(), nil
 }
 
 // NewBootstrapTokenService creates a BootstrapTokenService. audit may be nil.
@@ -189,7 +227,9 @@ func (s *BootstrapTokenService) RevokeExposed(ctx context.Context, plaintext str
 
 // Exchange registers one agent in the token's organization, owned by the user
 // who minted it, and consumes the token. Nothing in req can choose the
-// organization or the owner.
+// organization or the owner. A token whose minting user was deactivated or
+// taken below member since the mint is refused and not consumed (see
+// SetMinterReader).
 func (s *BootstrapTokenService) Exchange(ctx context.Context, plaintext string, req BootstrapExchangeRequest, meta BootstrapRequestMeta) (*BootstrapExchangeResult, error) {
 	if err := domain.ValidateBootstrapTokenFormat(plaintext); err != nil {
 		return nil, err
@@ -210,6 +250,13 @@ func (s *BootstrapTokenService) Exchange(ctx context.Context, plaintext string, 
 	}
 	if token.Scope != domain.BootstrapTokenScopeAgentsRegister {
 		return nil, ErrBootstrapTokenScope
+	}
+	mayAct, err := s.minterMayAct(token)
+	if err != nil {
+		return nil, err
+	}
+	if !mayAct {
+		return nil, ErrBootstrapTokenMinterCannotAct
 	}
 
 	claimed, err := s.repo.Claim(ctx, token.ID, now)

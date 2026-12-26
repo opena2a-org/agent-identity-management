@@ -675,7 +675,8 @@ function backendRepliesFrom(sources: Map<string, string>): { repliesOf(handler: 
   const calleeKeys = (call: string, depth: number): Set<string> => {
     const m = call.match(/^((?:[\w]+\s*\.\s*)*)(\w+)\s*\(/);
     if (!m) return fail(`${call.slice(0, 40)} is not a call the reader can follow`);
-    let cands = (byBare.get(m[2]) ?? []).filter((f) => f.results !== '');
+    // A function that returns only an error (the handler of the same name) returns no reply value.
+    let cands = (byBare.get(m[2]) ?? []).filter((f) => f.results !== '' && f.results !== 'error');
     if (cands.length > 1) {
       const owner = m[1].replace(/\s+/g, '').split('.').filter(Boolean).pop()?.toLowerCase();
       const named = owner ? cands.filter((f) => f.receiverType && f.receiverType.toLowerCase().includes(owner.replace(/s$/, '').replace(/^(?:h|svc|s)$/, ''))) : [];
@@ -1508,6 +1509,23 @@ const KNOWN_GAPS: readonly Gap[] = [
   { sdk: 'TypeScript', file: 'sdk/typescript/src/a2a/A2AClient.ts', route: 'POST /api/v1/a2a/consent/:param/revoke', field: 'expiresAt', reason: 'h.A2A.RevokeConsent does not write it in a success reply' },
   { sdk: 'TypeScript', file: 'sdk/typescript/src/a2a/A2AClient.ts', route: 'POST /api/v1/a2a/consent/:param/revoke', field: 'revokedAt', reason: 'h.A2A.RevokeConsent does not write it in a success reply' },
   { sdk: 'TypeScript', file: 'sdk/typescript/src/a2a/A2AClient.ts', route: 'PUT /api/v1/a2a/tasks/:param/state', field: 'updated', reason: 'h.A2A.UpdateTaskState does not write it in a success reply' },
+  { sdk: 'TypeScript', file: 'sdk/typescript/src/a2a/A2AClient.ts', route: 'POST /api/v1/a2a/cards', field: 'id', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { sdk: 'TypeScript', file: 'sdk/typescript/src/a2a/A2AClient.ts', route: 'POST /api/v1/a2a/cards', field: 'name', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { sdk: 'TypeScript', file: 'sdk/typescript/src/a2a/A2AClient.ts', route: 'POST /api/v1/a2a/cards', field: 'displayName', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { sdk: 'TypeScript', file: 'sdk/typescript/src/a2a/A2AClient.ts', route: 'POST /api/v1/a2a/cards', field: 'description', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { sdk: 'TypeScript', file: 'sdk/typescript/src/a2a/A2AClient.ts', route: 'POST /api/v1/a2a/cards', field: 'url', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { sdk: 'TypeScript', file: 'sdk/typescript/src/a2a/A2AClient.ts', route: 'POST /api/v1/a2a/cards', field: 'version', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { sdk: 'TypeScript', file: 'sdk/typescript/src/a2a/A2AClient.ts', route: 'POST /api/v1/a2a/cards', field: 'capabilities', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { sdk: 'TypeScript', file: 'sdk/typescript/src/a2a/A2AClient.ts', route: 'POST /api/v1/a2a/cards', field: 'publicKey', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { sdk: 'TypeScript', file: 'sdk/typescript/src/a2a/A2AClient.ts', route: 'POST /api/v1/a2a/cards', field: 'aimAttestation', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { sdk: 'TypeScript', file: 'sdk/typescript/src/a2a/A2AClient.ts', route: 'POST /api/v1/a2a/cards', field: 'createdAt', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { sdk: 'TypeScript', file: 'sdk/typescript/src/a2a/A2AClient.ts', route: 'POST /api/v1/a2a/cards', field: 'updatedAt', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { sdk: 'TypeScript', file: 'sdk/typescript/src/a2a/A2AClient.ts', route: 'POST /api/v1/a2a/attestations', field: 'attestingAgentName', reason: 'h.A2A.AttestSkill does not write it in a success reply' },
+  { sdk: 'TypeScript', file: 'sdk/typescript/src/a2a/A2AClient.ts', route: 'POST /api/v1/a2a/attestations', field: 'attestationType', reason: 'h.A2A.AttestSkill does not write it in a success reply' },
+  { sdk: 'TypeScript', file: 'sdk/typescript/src/a2a/A2AClient.ts', route: 'POST /api/v1/a2a/attestations', field: 'confidence', reason: 'h.A2A.AttestSkill does not write it in a success reply' },
+  { sdk: 'TypeScript', file: 'sdk/typescript/src/a2a/A2AClient.ts', route: 'POST /api/v1/a2a/attestations', field: 'evidence', reason: 'h.A2A.AttestSkill does not write it in a success reply' },
+  { sdk: 'TypeScript', file: 'sdk/typescript/src/a2a/A2AClient.ts', route: 'POST /api/v1/a2a/attestations', field: 'signature', reason: 'h.A2A.AttestSkill does not write it in a success reply' },
+  { sdk: 'TypeScript', file: 'sdk/typescript/src/a2a/A2AClient.ts', route: 'POST /api/v1/a2a/attestations', field: 'isRevoked', reason: 'h.A2A.AttestSkill does not write it in a success reply' },
 ];
 
 describe('JSON reply fields the Python and TypeScript SDKs read are ones the backend writes', () => {
