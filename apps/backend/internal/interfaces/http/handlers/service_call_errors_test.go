@@ -861,7 +861,6 @@ var knownDroppedErrors = map[droppedErrorSite]int{
 	{"application/a2a_service.go", "A2AService.RegisterAgentCard", "Create"}:                                                                         1,
 	{"application/a2a_service.go", "A2AService.RegisterSkill", "GetByID"}:                                                                            1,
 	{"application/a2a_service.go", "A2AService.RegisterSkill", "GetBySkillID"}:                                                                       1,
-	{"application/a2a_service.go", "A2AService.SignA2ARequest", "Create"}:                                                                            1,
 	{"application/a2a_service.go", "A2AService.SignA2ARequest", "GetByID"}:                                                                           1,
 	{"application/a2a_service.go", "A2AService.UpdateSecuritySettings", "GetByOrganization"}:                                                         1,
 	{"application/a2a_service.go", "A2AService.VerifyA2ARequest", "GetByAgentID"}:                                                                    1,
