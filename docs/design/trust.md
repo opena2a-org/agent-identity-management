@@ -319,7 +319,7 @@ This is the whole result of the search, one row for each file. A line here store
 
 ### 2.6 The behaviours that were listed
 
-Eight behaviours were listed for this note from an earlier reading of the code. Each was looked for at the commit above, and each was found. They stand here in the order they were listed. Three are facts of the design and are written as they are. Five are weaknesses and are written by their class, with nothing else. Where each one is, with its values and its steps, is not on this page (section 6.1).
+Eight behaviours were listed for this note from an earlier reading of the code. Each was looked for at the commit above, and each was found. They stand here in the order they were listed. Three are facts of the design and are written as they are. Five are weaknesses and are written by their class, with nothing else. The lines that show each one, its values and its steps are not on this page (section 6.1).
 
 | behaviour | found |
 | --- | --- |
@@ -480,7 +480,7 @@ Section 2.6 confirms behaviours of these classes:
 - a penalty and the value it is taken from are on different scales;
 - a value a party reports about itself counts toward its own standing.
 
-A way to use one of them against another party, or to raise one's own standing, is a security matter. This note names the class and stops there. Which place in the code shows a class, the values there and the steps that reach it are handled in private, as the [security policy](../../SECURITY.md) describes. They are not written in this note, in an issue or in a pull request. Section 2 is a census of where a trust value is. It ties no class to a place, and a test holds it to that form. The model removes the classes. Mending the weaknesses themselves is separate work that does not wait for the model.
+A way to use one of them against another party, or to raise one's own standing, is a security matter. This note names the class and stops there. No line of the code stands beside a class, and no value and no step is written. Those are handled in private, as the [security policy](../../SECURITY.md) describes, and they are not put in this note, in an issue or in a pull request. Section 2 is a census of where a trust value is. It ties no class to a place, and a test holds it to that form. The build order names the files a row changes, without a line, because a row cannot be built otherwise. The model removes the classes. Mending the weaknesses themselves is separate work that does not wait for the model.
 
 ### 6.2 How each rule of the model could be abused, and what stops it
 
