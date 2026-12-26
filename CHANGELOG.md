@@ -31,6 +31,25 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
   verdict is `clean` it is allowed as evaluated; with `critical` it is denied. The SQL name check and
   `sdk/typescript/tests/backend-sql-read-columns.test.ts` no longer list the table as missing.
 
+### Added: `aim-breakglass chain export` and `chain verify`, a chain written to a file and checked with no database
+
+- `aim-breakglass chain export --organization <id> --out <file>` writes an organization's audit record chain to a new
+  local file, one JSON line per record in sequence order: `seq`, `keyId`, `recordHash` and the stored signed
+  `envelope`. It leaves out the tenant part and the personal part of every record, and their salts: the signed bytes are
+  the retained part alone, which carries a salted commitment to each of the other two. The file is created for its owner
+  alone, and a file that exists is left as it is.
+- `aim-breakglass chain verify --in <file> --public-key <hex>` checks such a file from the chain's first public key. It
+  opens no database and reads no database setting. It hands the records to `record.Verify`, which checks every signature
+  and every link and accepts a later key only through a key rotation record. It prints `verified, N records` with the
+  chain's id and the head of the file and exits 0, or the first position that fails, a line of the file counted from 1,
+  and exits 1.
+- `docs/API.md` describes both next to `GET /api/v1/admin/audit-logs/chain/head`.
+- Tests: `TestChainVerifyChecksAFileWithNoDatabase`, `TestChainVerifyNamesTheFirstPositionThatFails`,
+  `TestChainVerifyAcceptsALaterKeyThroughARotationRecord` and `TestAChainFileLineHoldsTheEnvelopeAndNeitherErasablePart`
+  in `apps/backend/cmd/breakglass/main_test.go`, and
+  `TestChainExportWritesAFileThatChainVerifyChecksWithNoDatabase` in
+  `apps/backend/cmd/breakglass/main_integration_test.go`.
+
 ### Changed: the server and dashboard images build and run on Alpine 3.25
 
 - `infrastructure/docker/Dockerfile.backend` builds on `golang:1.26.12-alpine3.25` and runs on `alpine:3.25`. Before, it

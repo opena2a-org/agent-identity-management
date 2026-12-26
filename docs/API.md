@@ -1173,6 +1173,44 @@ Authorization: Bearer YOUR_JWT_TOKEN
 
 A failed read answers 500 with `{"error": "Failed to read the audit record chain"}`.
 
+#### The chain as a file: `aim-breakglass chain export` and `chain verify`
+
+No route sends the records of a chain. The deployment's operator writes them to a local file with `aim-breakglass`, the command that runs next to the server, and checks that file with the same command and no database.
+
+`aim-breakglass chain export --organization <id> --out <file>` reads the organization's chain from the server's database in sequence order and writes one JSON line per record to a new file. The file is created for its owner alone, a file that exists is left as it is, and nothing is sent anywhere else. An organization with no chain, or a chain with no record, exits 1 and writes no file.
+
+Each line has four members:
+- `seq`: the record's sequence number, 0 at the genesis, as the signed bytes name it
+- `keyId`: the key id of the record's signature
+- `recordHash`: the stored record hash, lowercase hex SHA-256 of the record's canonical bytes
+- `envelope`: the stored DSSE envelope: `payload` (the canonical bytes of the retained part, base64), `payloadType` and `signatures`
+
+```json
+{"seq":0,"keyId":"<64 hex characters>","recordHash":"<64 hex characters>","envelope":{"payload":"<base64>","payloadType":"application/vnd.opena2a.audit-record.v1+json","signatures":[{"keyid":"<64 hex characters>","sig":"<base64>"}]}}
+```
+
+The export leaves out the tenant part and the personal part of every record, and their salts. The signature covers the retained part alone, and the retained part carries a salted SHA-256 commitment to each of the other two, so the file verifies without them.
+
+`aim-breakglass chain verify --in <file> --public-key <hex>` reads the file and the key and nothing else: it opens no database and reads no database setting. `--public-key` is the chain's first public key as the operator holds it, the raw Ed25519 key in hex (64 characters); what the file says about keys is checked against it. The command hands the records to the record verifier, which checks every signature and every link from the genesis, and accepts a later key only through a key rotation record at its place in the chain. A line is read only when it is, byte for byte, the line `chain export` writes for the envelope it holds.
+
+A file that verifies prints the number of records, the chain's id and the head of the file, and exits 0:
+
+```
+verified, 3 records
+chainId           6f1c2a7e-3b9d-4e2f-8a10-5c4d3e2f1a0b
+head              seq 2, hash 9f2c4e6a8b0d1f3e5a7c9b1d3f5e7a9c2b4d6f8e0a1c3e5b7d9f1a3c5e7b9d0f
+```
+
+The head is the last record of the file. `aim-breakglass chain status` reports the head the database stores, to compare with it.
+
+A file that does not verify prints the first position that fails, with the kind of failure and what was found, and exits 1. A position is a line of the file, counted from 1:
+
+```
+failed at position 2: modified_record: the stored record hash is not the hash of the stored canonical bytes
+```
+
+The kinds are the record verifier's, among them `modified_record`, `bad_signature`, `broken_link`, `removed_record`, `reordered_records`, `retired_key` and `key_rotation`, and `not_an_export_line` for a line that is not one `chain export` writes. A file with no record prints `failed: the file holds no record`. A usage error exits 2.
+
 ---
 
 ### Alerts Endpoints

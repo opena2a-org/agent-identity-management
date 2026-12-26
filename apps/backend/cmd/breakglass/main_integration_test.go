@@ -5,14 +5,13 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -53,11 +52,7 @@ func seedOrganization(t *testing.T, db *sql.DB) string {
 	t.Helper()
 	id := uuid.NewString()
 	suffix := id[:8]
-	t.Cleanup(func() {
-		_, _ = db.Exec(`DELETE FROM audit_records WHERE chain_id IN (SELECT id FROM record_chains WHERE organization_id = $1)`, id)
-		_, _ = db.Exec(`DELETE FROM record_chains WHERE organization_id = $1`, id)
-		_, _ = db.Exec(`DELETE FROM organizations WHERE id = $1`, id)
-	})
+	t.Cleanup(func() { removeOrganization(db, id) })
 	_, err := db.Exec(
 		`INSERT INTO organizations (id, name, domain, created_at, updated_at)
 		 VALUES ($1, $2, $3, NOW(), NOW())`,
@@ -66,21 +61,11 @@ func seedOrganization(t *testing.T, db *sql.DB) string {
 	return id
 }
 
-type testKey struct {
-	public  record.PublicKey
-	private ed25519.PrivateKey
-}
-
-func (k testKey) SignPayload(_ context.Context, class record.PayloadClass, payload record.Payload) (string, []byte, error) {
-	message, err := record.SigningInput(class, payload)
-	if err != nil {
-		return "", nil, err
-	}
-	return k.public.KeyID(), ed25519.Sign(k.private, message), nil
-}
-
-func (k testKey) PublicKey(context.Context) (record.PublicKey, error) {
-	return k.public, nil
+// removeOrganization deletes an organization and its chain.
+func removeOrganization(db *sql.DB, id string) {
+	_, _ = db.Exec(`DELETE FROM audit_records WHERE chain_id IN (SELECT id FROM record_chains WHERE organization_id = $1)`, id)
+	_, _ = db.Exec(`DELETE FROM record_chains WHERE organization_id = $1`, id)
+	_, _ = db.Exec(`DELETE FROM organizations WHERE id = $1`, id)
 }
 
 // plantChain writes a signed genesis for the organization with the same two
@@ -89,10 +74,13 @@ func (k testKey) PublicKey(context.Context) (record.PublicKey, error) {
 // rows by cascade.
 func plantChain(t *testing.T, db *sql.DB, organizationID string) (chainID string, head record.Head) {
 	t.Helper()
+	return plantChainWithKey(t, db, organizationID, newTestKey(t))
+}
+
+// plantChainWithKey is plantChain with the key that signs the genesis.
+func plantChainWithKey(t *testing.T, db *sql.DB, organizationID string, key testKey) (chainID string, head record.Head) {
+	t.Helper()
 	ctx := context.Background()
-	public, private, err := ed25519.GenerateKey(rand.Reader)
-	require.NoError(t, err)
-	key := testKey{public: record.PublicKey{Alg: record.AlgEd25519, Key: public}, private: private}
 
 	chainID, eventID := uuid.NewString(), uuid.NewString()
 	timestamp := time.Now().UTC().Truncate(time.Microsecond)
@@ -120,6 +108,35 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
 		head.Hash, rec.Envelope.PayloadType, body.Canonical(), rec.Envelope.Signatures[0].KeyID, signature)
 	require.NoError(t, err)
 	return chainID, head
+}
+
+// plantRecord appends a signed record with a tenant part and a personal part
+// to a planted chain: the record's row, and the chain row's new head.
+func plantRecord(t *testing.T, db *sql.DB, key testKey, prev record.Head) record.Head {
+	t.Helper()
+	ctx := context.Background()
+	draft := testDraft(t)
+	body, err := record.NewRecord(prev, draft)
+	require.NoError(t, err)
+	rec, err := record.Sign(ctx, body, key)
+	require.NoError(t, err)
+	signature, err := base64.StdEncoding.DecodeString(rec.Envelope.Signatures[0].Sig)
+	require.NoError(t, err)
+	head := body.Head()
+
+	_, err = db.ExecContext(ctx, `
+INSERT INTO audit_records (chain_id, seq, event_id, record_type, recorded_at, record_hash,
+                           payload_type, payload, key_id, signature,
+                           tenant_part, tenant_salt, personal_part, personal_salt)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+		head.ChainID, head.Seq, draft.EventID, draft.Type, draft.Timestamp,
+		head.Hash, rec.Envelope.PayloadType, body.Canonical(), rec.Envelope.Signatures[0].KeyID, signature,
+		rec.TenantPart, rec.TenantSalt, rec.PersonalPart, rec.PersonalSalt)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `UPDATE record_chains SET head_seq = $2, head_hash = $3 WHERE id = $1`,
+		head.ChainID, head.Seq, head.Hash)
+	require.NoError(t, err)
+	return head
 }
 
 // routeBody calls the admin route as an admin of organizationID and returns
@@ -236,4 +253,101 @@ func TestChainStatusRefusesAnUnknownOrganization(t *testing.T) {
 	require.Equal(t, exitFailure, code)
 	require.Empty(t, stdout)
 	require.Contains(t, stderr, "no organization has id "+unknown)
+}
+
+// chain export writes a three-record chain to a file, and chain verify checks
+// that file after the database is closed, with no database setting: it prints
+// "verified, 3 records". One changed byte in the second line fails at
+// position 2. The file holds neither the tenant part nor the personal part.
+func TestChainExportWritesAFileThatChainVerifyChecksWithNoDatabase(t *testing.T) {
+	db, dsn := testDatabase(t)
+	organization := seedOrganization(t, db)
+	// The test closes db before it ends, so the rows are removed through a
+	// connection of the cleanup's own.
+	t.Cleanup(func() {
+		cleanup, err := sql.Open("postgres", dsn)
+		if err != nil {
+			return
+		}
+		defer cleanup.Close()
+		removeOrganization(cleanup, organization)
+	})
+
+	key := newTestKey(t)
+	chainID, head := plantChainWithKey(t, db, organization, key)
+	head = plantRecord(t, db, key, head)
+	head = plantRecord(t, db, key, head)
+	require.Equal(t, int64(2), head.Seq)
+
+	path := filepath.Join(t.TempDir(), "chain.jsonl")
+	code, stdout, stderr := breakglass(t, dsn, "chain", "export", "--organization", organization, "--out", path)
+	require.Equal(t, exitOK, code, stderr)
+	require.Equal(t, "exported 3 records of chain "+chainID+" to "+path+"\n", stdout)
+
+	exported, err := os.ReadFile(path)
+	require.NoError(t, err)
+	lines := strings.Split(strings.TrimSuffix(string(exported), "\n"), "\n")
+	require.Len(t, lines, 3)
+	for i, raw := range lines {
+		var members map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal([]byte(raw), &members))
+		require.Len(t, members, 4, raw)
+		var line chainLine
+		require.NoError(t, json.Unmarshal([]byte(raw), &line))
+		require.NotNil(t, line.Seq)
+		require.Equal(t, int64(i), *line.Seq)
+		require.Equal(t, key.public.KeyID(), line.KeyID)
+	}
+	require.NotContains(t, string(exported), "kept-in-the-database")
+	var stored []byte
+	require.NoError(t, db.QueryRow(`SELECT tenant_part FROM audit_records WHERE chain_id = $1 AND seq = 1`, chainID).Scan(&stored))
+	require.Contains(t, string(stored), "kept-in-the-database", "the tenant part stays in the database")
+	require.NotContains(t, string(exported), base64.StdEncoding.EncodeToString(stored))
+
+	t.Run("a file that exists is left as it is", func(t *testing.T) {
+		code, stdout, stderr := breakglass(t, dsn, "chain", "export", "--organization", organization, "--out", path)
+		require.Equal(t, exitFailure, code)
+		require.Empty(t, stdout)
+		require.Contains(t, stderr, "aim-breakglass chain export: ")
+		after, err := os.ReadFile(path)
+		require.NoError(t, err)
+		require.Equal(t, exported, after)
+	})
+
+	t.Run("an organization with no chain writes no file", func(t *testing.T) {
+		notStarted := seedOrganization(t, db)
+		absent := filepath.Join(t.TempDir(), "none.jsonl")
+		code, _, stderr := breakglass(t, dsn, "chain", "export", "--organization", notStarted, "--out", absent)
+		require.Equal(t, exitFailure, code)
+		require.Contains(t, stderr, "has not started")
+		require.NoFileExists(t, absent)
+	})
+
+	t.Run("an unknown organization writes no file", func(t *testing.T) {
+		unknown := uuid.NewString()
+		absent := filepath.Join(t.TempDir(), "none.jsonl")
+		code, _, stderr := breakglass(t, dsn, "chain", "export", "--organization", unknown, "--out", absent)
+		require.Equal(t, exitFailure, code)
+		require.Contains(t, stderr, "aim-breakglass chain export: no organization has id "+unknown)
+		require.NoFileExists(t, absent)
+	})
+
+	require.NoError(t, db.Close())
+
+	code, stdout, stderr = verifyFile(t, path, key.hex())
+	require.Equal(t, exitOK, code, stderr)
+	require.Empty(t, stderr)
+	require.Equal(t, "verified, 3 records\n"+
+		"chainId           "+chainID+"\n"+
+		"head              seq 2, hash "+head.Hash+"\n", stdout)
+
+	changed := append([]byte(nil), exported...)
+	secondLine := len(lines[0]) + 1
+	changed[secondLine+len(lines[1])/2] ^= 0x01
+	changedPath := filepath.Join(t.TempDir(), "changed.jsonl")
+	require.NoError(t, os.WriteFile(changedPath, changed, 0o600))
+	code, stdout, stderr = verifyFile(t, changedPath, key.hex())
+	require.Equal(t, exitFailure, code)
+	require.True(t, strings.HasPrefix(stdout, "failed at position 2: "), stdout)
+	require.Empty(t, stderr)
 }
