@@ -117,6 +117,7 @@ func (f *signThenVerifyFixture) serverKeyAgent(t *testing.T, reads int) uuid.UUI
 				"", "", nil, nil,
 				nil, "", "",
 				int64(0), false, nil,
+				nil, nil, nil,
 			))
 	}
 	return id

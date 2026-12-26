@@ -112,6 +112,7 @@ func (f *a2aStatusFixture) agent(t *testing.T, status domain.AgentStatus) uuid.U
 				"", "", nil, nil,
 				nil, "", "",
 				int64(0), false, nil,
+				nil, nil, nil,
 			))
 	}
 	return id

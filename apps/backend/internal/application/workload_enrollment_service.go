@@ -404,6 +404,13 @@ func (s *WorkloadEnrollmentService) Enroll(ctx context.Context, req *WorkloadEnr
 				"subject": claims.Subject,
 			},
 		}
+		// The same three values, in the agent's typed columns.
+		ruleID := rule.ID
+		create.ExternalIdentity = &domain.AgentExternalIdentity{
+			Issuer:           claims.Issuer,
+			Subject:          claims.Subject,
+			EnrollmentRuleID: &ruleID,
+		}
 		// The one creation that keeps the record: for every other caller
 		// AgentService.CreateAgent stores none.
 		agent, err = s.agents.createEnrolledAgent(ctx, create, rule.OrganizationID, *rule.OwnerUserID)

@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/application"
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/repository"
 )
 
@@ -29,6 +30,7 @@ var agentListColumns = []string{
 	"certificate_url", "repository_url", "documentation_url", "trust_score", "verified_at",
 	"talks_to", "metadata", "created_at", "updated_at", "created_by",
 	"created_by_name", "created_by_email", "capability_violation_count", "is_compromised", "declared_purpose",
+	"external_issuer", "external_subject", "enrollment_rule_id",
 }
 
 // agentListRow is one row of the agent list for an agent of the given status
@@ -40,6 +42,20 @@ func agentListRow(rows *sqlmock.Rows, orgID uuid.UUID, name, agentType, status s
 		nil, nil, nil, 0.5, nil,
 		[]byte("[]"), []byte("{}"), now, now, uuid.New().String(),
 		"", "", 0, false, nil,
+		nil, nil, nil,
+	)
+}
+
+// agentListEnrolledRow is one row of the agent list for an agent a workload
+// enrolment made from a token of issuer and subject under the rule ruleID.
+func agentListEnrolledRow(rows *sqlmock.Rows, orgID uuid.UUID, name, issuer, subject string, ruleID uuid.UUID) *sqlmock.Rows {
+	now := time.Date(2026, 10, 12, 9, 0, 0, 0, time.UTC)
+	return rows.AddRow(
+		uuid.New().String(), orgID.String(), name, name, nil, "custom", "verified", nil, nil,
+		nil, nil, nil, 0.5, nil,
+		[]byte("[]"), []byte("{}"), now, now, uuid.New().String(),
+		"", "", 0, false, nil,
+		issuer, subject, ruleID.String(),
 	)
 }
 
@@ -147,9 +163,17 @@ func TestListAgents_FilterParametersBecomePredicates(t *testing.T) {
 			where: "organization_id = $1 AND status = $2 AND agent_type = $3", args: []string{"suspended", "ai_agent"}},
 		{name: "a value with characters of SQL is a parameter", query: "?status=verified%27%20OR%20%271%27%3D%271",
 			where: "organization_id = $1 AND status = $2", args: []string{"verified' OR '1'='1"}},
+		{name: "externalIssuer", query: "?externalIssuer=https%3A%2F%2Ftokens.example.test",
+			where: "organization_id = $1 AND external_issuer = $2", args: []string{"https://tokens.example.test"}},
+		{name: "externalIssuer and externalSubject", query: "?externalIssuer=https%3A%2F%2Ftokens.example.test&externalSubject=job%3Apipeline-41%3Arun-7",
+			where: "organization_id = $1 AND external_issuer = $2 AND external_subject = $3",
+			args:  []string{"https://tokens.example.test", "job:pipeline-41:run-7"}},
+		{name: "status and the outside identity", query: "?status=verified&externalIssuer=https%3A%2F%2Ftokens.example.test&externalSubject=job%3A1",
+			where: "organization_id = $1 AND status = $2 AND external_issuer = $3 AND external_subject = $4",
+			args:  []string{"verified", "https://tokens.example.test", "job:1"}},
 		{name: "no filter", query: "",
 			where: "organization_id = $1"},
-		{name: "empty filters", query: "?status=&agentType=&agent_type=",
+		{name: "empty filters", query: "?status=&agentType=&agent_type=&externalIssuer=&externalSubject=",
 			where: "organization_id = $1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -274,4 +298,73 @@ func TestListAgents_FilteredTotalCountsTheAgentsThatPass(t *testing.T) {
 	assert.Equal(t, float64(7), body["total"])
 	assert.Equal(t, float64(2), body["limit"])
 	assert.Equal(t, float64(4), body["offset"])
+}
+
+// An agent a workload enrolment made is listed with its outside identity as
+// externalIdentity: the issuer, the subject and the rule's id. An agent no
+// enrolment made is listed without that member.
+func TestListAgents_AnEnrolledAgentIsListedWithItsExternalIdentity(t *testing.T) {
+	orgID, ruleID := uuid.New(), uuid.New()
+	const where = "organization_id = $1"
+
+	status, body := listAgentsOverSQL(t, orgID, "/agents", func(mock sqlmock.Sqlmock) {
+		rows := sqlmock.NewRows(agentListColumns)
+		rows = agentListEnrolledRow(rows, orgID, "enrolled", "https://tokens.example.test", "job:pipeline-41:run-7", ruleID)
+		rows = agentListRow(rows, orgID, "registered", "custom", "verified")
+		mock.ExpectQuery(agentListSQL(where) + `\s*$`).WithArgs(orgID).WillReturnRows(rows)
+	})
+
+	require.Equal(t, fiber.StatusOK, status)
+	agents, ok := body["agents"].([]interface{})
+	require.True(t, ok, "agents is a list")
+	require.Len(t, agents, 2)
+	enrolled, registered := agents[0].(map[string]interface{}), agents[1].(map[string]interface{})
+	assert.Equal(t, map[string]interface{}{
+		"issuer":           "https://tokens.example.test",
+		"subject":          "job:pipeline-41:run-7",
+		"enrollmentRuleId": ruleID.String(),
+	}, enrolled["externalIdentity"])
+	assert.NotContains(t, registered, "externalIdentity")
+}
+
+// A subject names a workload at one issuer, so an externalSubject sent
+// without an externalIssuer is answered 400, and no statement reaches the
+// database.
+func TestListAgents_ExternalSubjectWithoutIssuerIsABadRequest(t *testing.T) {
+	for _, query := range []string{
+		"?externalSubject=job%3A1",
+		"?externalSubject=job%3A1&externalIssuer=",
+		"?status=verified&externalSubject=job%3A1&limit=10",
+	} {
+		t.Run(query, func(t *testing.T) {
+			status, body := listAgentsOverSQL(t, uuid.New(), "/agents"+query, func(sqlmock.Sqlmock) {})
+			assert.Equal(t, fiber.StatusBadRequest, status)
+			assert.Equal(t, "externalSubject needs externalIssuer", body["error"])
+		})
+	}
+}
+
+// The agent read route renders an agent with agentResponse: an enrolled agent
+// has externalIdentity with the issuer, the subject and the rule's id, and an
+// agent no enrolment made has no such member.
+func TestAgentResponse_ExternalIdentityOnlyForAnEnrolledAgent(t *testing.T) {
+	ruleID := uuid.New()
+	enrolled := &domain.Agent{ID: uuid.New(), Name: "enrolled", ExternalIdentity: &domain.AgentExternalIdentity{
+		Issuer: "https://tokens.example.test", Subject: "job:pipeline-41:run-7", EnrollmentRuleID: &ruleID,
+	}}
+	raw, err := json.Marshal(agentResponse(enrolled, []string{}, nil))
+	require.NoError(t, err)
+	answer := map[string]interface{}{}
+	require.NoError(t, json.Unmarshal(raw, &answer))
+	assert.Equal(t, map[string]interface{}{
+		"issuer":           "https://tokens.example.test",
+		"subject":          "job:pipeline-41:run-7",
+		"enrollmentRuleId": ruleID.String(),
+	}, answer["externalIdentity"])
+
+	raw, err = json.Marshal(agentResponse(&domain.Agent{ID: uuid.New(), Name: "registered"}, []string{}, nil))
+	require.NoError(t, err)
+	answer = map[string]interface{}{}
+	require.NoError(t, json.Unmarshal(raw, &answer))
+	assert.NotContains(t, answer, "externalIdentity")
 }

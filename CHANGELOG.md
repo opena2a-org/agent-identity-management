@@ -11,6 +11,25 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Added: an enrolled agent's outside identity is stored in typed columns, answered as `externalIdentity`, and a list filter
+
+- `POST /api/v1/workload/enroll` stores the issuer and the subject of the token that enrolled an agent, and the id of
+  the rule that accepted it, in three columns of `agents`: `external_issuer`, `external_subject` and
+  `enrollment_rule_id`. They are the three values the enrolment already writes to the agent's metadata under
+  `workloadEnrollment`, which it still writes. The token is not stored.
+- `GET /api/v1/agents/{id}` answers them as `externalIdentity`, with `issuer`, `subject` and `enrollmentRuleId`. An
+  agent no enrolment made, for example one the SDK's `secure()` registered, has no such member, and a registration body
+  cannot set one.
+- `GET /api/v1/agents` takes `externalIssuer` and `externalSubject` and returns the agents of the caller's organization
+  with that issuer and that subject. `externalSubject` without `externalIssuer` is answered `400`.
+- Migration `155_agents_external_identity.sql` adds the three nullable columns and two indexes, and fills the columns
+  of the agents enrolled before it from their metadata. It changes no other column and no `updated_at`.
+  It comes after 2.0.0, so `docs/releases/platform-v2.0.0.md` does not count it.
+- The check that a later enrolment makes for an agent of the same rule, subject and name is unchanged.
+  See [API](docs/API.md#get-apiv1agentsid).
+- Tests: `agent_external_identity_integration_test.go`, `agent_external_identity_migration_integration_test.go`,
+  `agent_handler_list_filter_test.go`, `agent_repository_create_id_test.go`, `workload_enrollment_service_test.go`.
+
 ### Changed: the OTel demo's dashboard and backend smoke script read the `gen_ai.agent.*` names beside the earlier ones
 
 - The backend emits nothing new and removes nothing: since 2.0.0 the `fga.authorize` span carries the
