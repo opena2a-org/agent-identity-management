@@ -20,6 +20,7 @@
  */
 
 import type { ARPEvent, EventSeverity, MonitorType } from '../../types';
+import { toWireTechniqueId } from '../../../telemetry/technique-mapping';
 
 // --- Closed enums (the ONLY tokens that may ever be transmitted) -------------
 
@@ -95,13 +96,11 @@ export interface RedactedSignal {
 // rejects a single-character first segment, so the bare canonical "T-1001" is NOT
 // wire-valid. We therefore emit the spec's documented "ATM-T..." form: prefix
 // "ATM-" and strip the canonical internal hyphen ("T-1001" -> "ATM-T1001"). The
-// mapping is deterministic and reversible, so when G4/G5 lands canonical-enum
-// validation it can normalize "ATM-T1001" <-> "T-1001" trivially.
-
-/** Build the wire-form technique id from a canonical matrix id ("T-1001"). */
-function atm(canonical: `T-${string}`): string {
-  return `ATM-${canonical.replace('-', '')}`; // T-1001 -> ATM-T1001
-}
+// mapping is deterministic and reversible. The conversion is
+// `toWireTechniqueId` in telemetry/technique-mapping.ts, with its inverse
+// `fromWireTechniqueId`; this file writes ids in the canonical form and converts
+// each one there. telemetry/technique-mapping.test.ts checks that every id named
+// in this file is in the matrix's published list.
 
 /** Strict wire-format guard (mirrors the registry regex + 32-char ceiling). */
 const RE_WIRE_TECHNIQUE = /^[A-Z][A-Z0-9]{1,9}(-[A-Z0-9]{1,9}){0,3}$/;
@@ -130,7 +129,9 @@ export const TECHNIQUE_ALLOWLIST: ReadonlySet<string> = new Set(
       'T-8002', 'T-8003', 'T-8004',
       'T-9003',
     ] as const
-  ).map(atm),
+  )
+    .map((canonical) => toWireTechniqueId(canonical))
+    .filter((wire): wire is string => wire !== undefined),
 );
 
 // --- Source -> structural shape (the closed mapping) -------------------------
@@ -249,8 +250,10 @@ export function redactEvent(event: ARPEvent, outcome: OutcomeClass): RedactedSig
   const data = event.data ?? {};
   const shape = refineShape(base, event.source, data);
 
-  // Optional precise override from the monitor, allowlisted only.
-  let techniqueId = atm(shape.techniqueCanonical);
+  // Optional precise override from the monitor, allowlisted only. A canonical
+  // id with no wire form is not reported (fail closed).
+  let techniqueId = toWireTechniqueId(shape.techniqueCanonical);
+  if (techniqueId === undefined) return null;
   const override = data['techniqueId'];
   if (typeof override === 'string' && TECHNIQUE_ALLOWLIST.has(override)) {
     techniqueId = override;
