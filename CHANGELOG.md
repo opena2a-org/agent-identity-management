@@ -11,6 +11,59 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Changed: an agent with no verification events is unscored on the trust score routes (AIP-SPEC §6.1, algorithm version 2)
+
+- The trust calculator now has the unscored state of AIP-SPEC §6.1. Verification, uptime and success rate are read
+  from an agent's verification events of the last 30 days; an agent with no such event has no data for the three, the
+  factors that are left weigh less than 0.50, and the agent is unscored. Before, the three fell back to a value taken
+  from the agent's status and every agent was given a number.
+- `GET /api/v1/agents/:id/trust-score` and `GET /api/v1/trust-score/agents/:id` answer `"score": null` for an unscored
+  agent, and `GET /api/v1/trust-score/agents/:id/breakdown` answers `"overall": null`. The answer is still a 200. All
+  three, and the two recalculation routes, now carry `algorithmVersion` (2), `scoreStatus` (`measured` or `unscored`)
+  and `includedWeight` in both states, and `unscoredReason` (`insufficient_data`) while unscored. `excludedFactors`
+  lists `verification`, `uptime` and `success_rate` for an unscored agent, beside any other factor with no data. A
+  measured agent's score is the number it was before. A client that reads `score` or `overall` as a number must
+  expect null.
+- Agents that existed before the upgrade. No migration runs and no stored row is rewritten. The routes decide between
+  measured and unscored from the agent's verification events each time they read the latest stored score, so an
+  existing agent with no events in the last 30 days answers unscored from the first request after the upgrade, without
+  waiting for the re-evaluation job, although its stored row still holds a number. This was chosen over a migration
+  that rewrites rows because a migration decides once, from the events on the day it runs, and the state follows the
+  events as they enter and leave the 30-day window. An existing agent that has events answers the number its stored
+  row holds, as before the upgrade, now with `scoreStatus: "measured"`; as before, that number is the one from the
+  agent's last calculation, and is replaced when the re-evaluation job or a recalculation finds it has moved.
+- The re-evaluation job (hourly by default) records a change of state as well as a moved number. On its first pass
+  after the upgrade it records an unscored row for every existing agent with no events. When an unscored agent gets
+  verification events, the next pass records a row with its score even when the score equals the number the earlier
+  row holds, and the routes answer that score from then on. When a measured agent's events leave the window, the next
+  pass records an unscored row.
+- The number on the agent record (`trustScore` on the agent, which the agent list shows and policy thresholds read) is
+  not null for an unscored agent, and this change does not recalculate it. An existing agent with no events shows the
+  same number on its record after the upgrade as before it, including one an administrator set with
+  `PUT /api/v1/agents/:id/trust-score`. When the job records that an agent is unscored it does not write the agent
+  record and sends no `trust_score.changed`: the row is inserted with the number the agent record holds, read under a
+  row lock in the same transaction, so the trigger of migration 093 that copies a new row's score to the agent finds
+  nothing to change. While an agent is unscored the job no longer moves the number on its record at all; before, a
+  pass that calculated a different number wrote it there. Everything else that set the agent record from a
+  calculation still does, and to the same number as before: registration, verification, suspension, reactivation, a
+  capability grant or revocation, `POST /api/v1/agents/:id/trust-score/recalculate`,
+  `POST /api/v1/trust-score/calculate/:id` and credential issuance. For an unscored agent that number counts the three
+  event factors at their status-based values, as it did before; it is not sent as a score by the three routes above.
+- The dashboard's trust score breakdown says "Unscored" in place of a percentage for such an agent, and the agent
+  page and the alert panel keep the agent record's number when the breakdown has no score.
+- Not done here: the agent record, policy thresholds and credential issuance still use a number for an unscored
+  agent (AIP-SPEC §6.1 says no trust credential is issued from the unscored state), `excludedFactors` still uses this
+  server's factor keys (`success_rate`) and not the specification's (`successRate`), and the SDKs' types still
+  declare the score a number.
+- Tests: `apps/backend/internal/application/trust_score_unscored_test.go` runs the three trust score fixtures of
+  `opena2a-standards/aip-conformance` (copied to `testdata/aip-conformance-trust-score/`) through the composition, and
+  reads a row in the pre-upgrade form for an agent with and without events.
+  `apps/backend/internal/interfaces/http/handlers/trust_score_unscored_read_test.go` asks the three routes for an agent
+  with no events whose stored row is in the pre-upgrade form. `apps/backend/cmd/server/trust_reevaluation_unscored_test.go`
+  covers both changes of state with an unchanged number, and
+  `apps/backend/internal/infrastructure/repository/trust_score_unscored_row_test.go` the insert that leaves the agent
+  record alone.
+
 ### Added: migration 148 creates `agent_security_contexts`, the table the context check reads
 
 - Step 3 of the authorization engine reads one row per agent from `agent_security_contexts` when a policy of the agent
