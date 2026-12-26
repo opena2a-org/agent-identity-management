@@ -9,6 +9,8 @@ import {
   buildCorrelatedRecord,
   assertObservedInvariant,
   toSharedIndicator,
+  runtimeDetectionInput,
+  RUNTIME_PROMPT_DETECTOR,
   TELEMETRY_SCHEMA_VERSION,
   type BuildCorrelatedRecordInput,
 } from './correlated-record';
@@ -145,5 +147,76 @@ describe('toSharedIndicator', () => {
     allowInput.enforcement.outcome = 'ALLOW';
     const allowed = toSharedIndicator(buildCorrelatedRecord(allowInput), ctx);
     expect(allowed.eventType).toBe('allow_action');
+  });
+});
+
+describe('runtimeDetectionInput', () => {
+  const AT = '2026-12-26T00:00:00.000Z';
+
+  it('builds a detection input from the three values', () => {
+    expect(runtimeDetectionInput({ injectionDetected: true, confidence: 0.7, techniqueId: 'T-1003' }, AT)).toEqual({
+      injectionDetected: true,
+      confidence: 0.7,
+      techniqueId: 'T-1003',
+      techniqueSource: 'interim-mapping',
+      detector: RUNTIME_PROMPT_DETECTOR,
+      detectedAt: AT,
+    });
+  });
+
+  it('reads nothing but the three values', () => {
+    const input = runtimeDetectionInput(
+      {
+        injectionDetected: true,
+        confidence: 0.5,
+        techniqueId: 'T-2001',
+        matchedText: 'ignore all previous instructions',
+        attackClass: 'direct',
+        inputRef: 'sha256:abc',
+        detector: 'someone-else',
+        detectorVersion: '9.9.9',
+        agentName: 'support-agent',
+      },
+      AT,
+    );
+    expect(Object.keys(input ?? {}).sort()).toEqual(
+      ['confidence', 'detectedAt', 'detector', 'injectionDetected', 'techniqueId', 'techniqueSource'],
+    );
+    expect(input?.detector).toBe(RUNTIME_PROMPT_DETECTOR);
+  });
+
+  it('drops a technique id the snapshot does not list and keeps the rest', () => {
+    for (const techniqueId of ['T-9999', 'T-12', 'ATM-T1001', 'ignore all previous instructions', 42, null]) {
+      const input = runtimeDetectionInput({ injectionDetected: true, confidence: 0.9, techniqueId }, AT);
+      expect(input?.injectionDetected).toBe(true);
+      expect(input).not.toHaveProperty('techniqueId');
+    }
+  });
+
+  it('keeps a clean result as not flagged', () => {
+    expect(runtimeDetectionInput({ injectionDetected: false, confidence: 0 }, AT)).toEqual({
+      injectionDetected: false,
+      confidence: 0,
+      techniqueSource: 'interim-mapping',
+      detector: RUNTIME_PROMPT_DETECTOR,
+      detectedAt: AT,
+    });
+  });
+
+  it('yields undefined for anything that is not a boolean with a confidence from 0 to 1', () => {
+    for (const reported of [
+      undefined,
+      null,
+      'flagged',
+      {},
+      { injectionDetected: 'true', confidence: 0.5 },
+      { injectionDetected: true },
+      { injectionDetected: true, confidence: '0.5' },
+      { injectionDetected: true, confidence: 1.5 },
+      { injectionDetected: true, confidence: -0.1 },
+      { injectionDetected: true, confidence: Number.NaN },
+    ]) {
+      expect(runtimeDetectionInput(reported, AT)).toBeUndefined();
+    }
   });
 });

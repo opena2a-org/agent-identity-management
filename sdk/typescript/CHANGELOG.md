@@ -7,6 +7,31 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added: an attached runtime module's prompt-source detection is recorded with the verification that shares its correlation ID
+
+- `AIMClient.attachRuntime(runtime)` attaches a runtime module instance, for example `AgentRuntimeProtection` from
+  `@opena2a/aim-sdk/arp`. Attaching sends nothing and switches nothing on. While both `telemetry.enabled` and
+  `telemetry.relay.enabled` are true, each verification asks the module, after the decision is known, for its
+  prompt-source detection under the verification's correlation ID and records it as that verification's detection. Both
+  switches keep their defaults, off, and with either one off the module is not asked.
+- With that detection in the record, the relay reports a denied verification whose prompt source the module flagged as
+  `denied_injection_attempt`, with a technique id and a confidence. The relay's request has the same fields as before.
+- Three values cross from the module to the client: a boolean, a confidence from 0 to 1, and a technique id that
+  `isValidTechniqueId` accepts. `runtimeDetectionInput` reads no other, and leaves out a technique id that is not in
+  the list. No content and no names.
+- `AgentRuntimeProtection.scanPromptSource(content, correlationId)` scans one prompt source with the prompt interceptor
+  (`aiLayer.prompt.enabled`) and keeps the outcome in memory under the correlation ID. `promptDetection(correlationId)`
+  returns it. The confidence is a fixed number for the severity of the pattern that matched (0.5 medium, 0.7 high, 0.9
+  critical), not a measured probability. While the runtime module's master opt-out is active, nothing is kept and
+  `promptDetection` returns undefined.
+- `verifyAction` takes `telemetry.correlationId`: a well-formed ID from `mintCorrelationId()` is used for the
+  verification in place of a minted one, so a prompt scan and a verification can share it. A `telemetry.detection` the
+  caller passes is used in place of the module's.
+- The detection is not part of the verification request, and no allow or deny decision reads it.
+- Tests: `src/client/AIMClient.runtime-detection.test.ts` reads the relay's request bodies with a stub module and with
+  the runtime module itself. `src/telemetry-egress-census.test.ts` fails when either switch or the opt-out is removed
+  from the path.
+
 ### Added: a technique id on each built-in ARP pattern, and `qualifiedPatternId`
 
 - `ThreatPattern` has two optional fields. `techniqueId` is the Threat Matrix technique (`T-NNNN`) that a match of the

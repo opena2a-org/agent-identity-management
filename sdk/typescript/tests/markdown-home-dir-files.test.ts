@@ -123,7 +123,7 @@ const KNOWN_GAPS: Gap[] = [
   { file: 'docs/sdk/authentication.md', line: 424, path: '~/.aim/agents/production-agent.json', reason: 'the page names an agent file by a concrete agent name; no SDK source names that file name' },
   { file: 'docs/sdk/authentication.md', line: 431, path: '~/.aim/agents/production-agent.json', reason: 'the page names an agent file by a concrete agent name; no SDK source names that file name' },
   { file: 'sdk/python/CHANGELOG.md', line: 747, path: '~/.aim/agents/______evil-py.json', reason: 'the page names an agent file by a concrete agent name; no SDK source names that file name' },
-  { file: 'sdk/typescript/CHANGELOG.md', line: 813, path: '~/.aim/agents/______evil.json', reason: 'the page names an agent file by a concrete agent name; no SDK source names that file name' },
+  { file: 'sdk/typescript/CHANGELOG.md', line: 838, path: '~/.aim/agents/______evil.json', reason: 'the page names an agent file by a concrete agent name; no SDK source names that file name' },
 ];
 
 const key = (file: string, line: number, path: string) => `${file}:${line}:${path}`;
