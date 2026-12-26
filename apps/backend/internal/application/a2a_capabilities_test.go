@@ -34,6 +34,7 @@ var agentByIDColumns = []string{
 	"created_by_name", "created_by_email", "created_by_sdk_token_id", "created_by_api_key_id",
 	"updated_by", "updated_by_name", "updated_by_email",
 	"capability_violation_count", "is_compromised", "declared_purpose",
+	"external_issuer", "external_subject", "enrollment_rule_id",
 }
 
 // expectAgentRow answers one AgentRepository.GetByID for a verified agent, with
@@ -54,6 +55,7 @@ func expectAgentRowInStatus(mock sqlmock.Sqlmock, id, orgID uuid.UUID, publicKey
 		"", "", nil, nil,
 		nil, "", "",
 		int64(0), false, nil,
+		nil, nil, nil,
 	)
 	mock.ExpectQuery(`FROM agents\s+WHERE id = \$1`).WithArgs(id).WillReturnRows(row)
 }

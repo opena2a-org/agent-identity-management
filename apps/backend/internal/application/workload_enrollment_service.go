@@ -60,7 +60,8 @@ const (
 	workloadEnrollmentProofContext = "aim-workload-enrollment-v1\n"
 
 	// workloadEnrollmentMetadataKey is the member of an agent's metadata that
-	// says which rule and which subject made it.
+	// says which rule and which subject made it. The same values are in the
+	// agent's ExternalIdentity, which the agent routes answer and filter by.
 	workloadEnrollmentMetadataKey = "workloadEnrollment"
 
 	// workloadEnrollmentAuditEvent names the audit entries of this file.
@@ -365,6 +366,13 @@ func (s *WorkloadEnrollmentService) Enroll(ctx context.Context, req *WorkloadEnr
 				"issuer":  claims.Issuer,
 				"subject": claims.Subject,
 			},
+		}
+		// The same three values, in the agent's typed columns.
+		ruleID := rule.ID
+		create.ExternalIdentity = &domain.AgentExternalIdentity{
+			Issuer:           claims.Issuer,
+			Subject:          claims.Subject,
+			EnrollmentRuleID: &ruleID,
 		}
 		agent, err = s.agents.CreateAgent(ctx, create, rule.OrganizationID, *rule.OwnerUserID, nil, nil, "")
 		if errors.Is(err, ErrAgentNameExists) {

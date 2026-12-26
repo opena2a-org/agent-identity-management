@@ -33,6 +33,7 @@ var a2aAgentByIDColumns = []string{
 	"created_by_name", "created_by_email", "created_by_sdk_token_id", "created_by_api_key_id",
 	"updated_by", "updated_by_name", "updated_by_email",
 	"capability_violation_count", "is_compromised", "declared_purpose",
+	"external_issuer", "external_subject", "enrollment_rule_id",
 }
 
 // postSignedA2AVerify posts to POST /a2a/verify a request for agentID whose
@@ -59,6 +60,7 @@ func postSignedA2AVerify(t *testing.T, pub ed25519.PublicKey, priv ed25519.Priva
 			"", "", nil, nil,
 			nil, "", "",
 			int64(0), false, nil,
+			nil, nil, nil,
 		))
 	nonceMock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM a2a_request_nonces WHERE nonce = \$1\)`).
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))

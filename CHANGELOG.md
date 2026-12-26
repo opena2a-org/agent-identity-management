@@ -50,6 +50,26 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
   `TestChainExportWritesAFileThatChainVerifyChecksWithNoDatabase` in
   `apps/backend/cmd/breakglass/main_integration_test.go`.
 
+### Added: an enrolled agent's outside identity is stored in typed columns, answered as `externalIdentity`, and a list filter
+
+- `POST /api/v1/workload/enroll` stores the issuer and the subject of the token that enrolled an agent, and the id of
+  the rule that accepted it, in three columns of `agents`: `external_issuer`, `external_subject` and
+  `enrollment_rule_id`. They are the three values the enrolment already writes to the agent's metadata under
+  `workloadEnrollment`, which it still writes. The token is not stored.
+- `GET /api/v1/agents/{id}` answers them as `externalIdentity`, with `issuer`, `subject` and `enrollmentRuleId`. An
+  agent no enrolment made, for example one the SDK's `secure()` registered, has no such member, and a registration body
+  cannot set one.
+- `GET /api/v1/agents` takes `externalIssuer` and `externalSubject` and returns the agents of the caller's organization
+  with that issuer and that subject. `externalSubject` without `externalIssuer` is answered `400`.
+- Migration `149_agents_external_identity.sql` adds the three nullable columns and two indexes, and fills the columns
+  of the agents enrolled before it from their metadata. It changes no other column and no `updated_at`.
+  `docs/releases/platform-v1.1.0.md` names the 51 migrations the upgrade from 1.0.0 applies and gives the time measured
+  with them.
+- The check that a later enrolment makes for an agent of the same rule, subject and name is unchanged.
+  See [API](docs/API.md#get-apiv1agentsid).
+- Tests: `agent_external_identity_integration_test.go`, `agent_external_identity_migration_integration_test.go`,
+  `agent_handler_list_filter_test.go`, `agent_repository_create_id_test.go`, `workload_enrollment_service_test.go`.
+
 ### Changed: the server and dashboard images build and run on Alpine 3.25
 
 - `infrastructure/docker/Dockerfile.backend` builds on `golang:1.26.12-alpine3.25` and runs on `alpine:3.25`. Before, it
