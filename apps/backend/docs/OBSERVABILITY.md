@@ -131,6 +131,10 @@ sum(rate(aim_fga_intent_skipped_total[5m]))
   / (sum(rate(aim_fga_intent_skipped_total[5m])) + sum(rate(aim_fga_intent_checks_total[5m])))
 ```
 
+### Step 5 answers in the database
+
+Each check that runs also leaves one row in `intent_check_results` (migration 149): its status, intent class, confidence, agreement and latency, with `attestation_id` naming the decision's row in `access_attestations`. A skipped or dropped check leaves none. The rows stay in the deployment's database: no route serves them and no exporter reads them. A row that cannot be written is logged as `failed to record intent check result`.
+
 ### Logs
 
 `FGAEngine.Authorize` emits one `fga.decision` log line per decision via the OTel slog bridge. Trace context (`trace_id`, `span_id`) auto-attaches when the call happens inside an active span. Level: WARN for denies, INFO for allows.

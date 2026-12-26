@@ -428,22 +428,24 @@ To roll back, restore the backup from step 2 and run the 1.0.0 images.
 
 ### Measured migration time
 
-Upgrading from 1.0.0 applies 50 migrations, `098_mcp_manifest_baselines.sql` to
-`148_agent_security_contexts.sql`. Measured on 2026-12-25 on an Apple M5 Ultra machine with PostgreSQL 18.7: a
+Upgrading from 1.0.0 applies 51 migrations, `098_mcp_manifest_baselines.sql` to
+`149_intent_check_results.sql`. Measured on 2026-12-26 on an Apple M5 Ultra machine with PostgreSQL 18.7: a
 database was migrated with the 97 migration files of `platform-v1.0.0`, each applied in its own transaction with its
 row in `schema_migrations`, recorded by file name as the 1.0.0 server does at start; a 1.0.0 image has no `migrate`
 command, so each file was applied with `psql` and its row inserted in the same transaction. Then `aim-server migrate`,
-built from a tree whose last migration is `148_agent_security_contexts.sql`, was timed against it with
+built from a tree whose last migration is `149_intent_check_results.sql`, was timed against it with
 `/usr/bin/time -p`, three runs on separate copies, each copy followed by a `CHECKPOINT` before its run, while the
-machine ran other work and its one-minute load average read 56.91 before the runs and 55.87 after them; the first run
-was the first run of that binary. Each run logged `Successfully applied 50 pending migration(s)`:
+machine ran other work and its one-minute load average read 25.23 before the runs and after them; the first run
+was the first run of that binary. Each run logged `Successfully applied 51 pending migration(s)`:
 
 | 1.0.0 database | Wall time, three runs |
 |----------------|-----------------------|
-| only the rows the migrations write, 14 MB | 1.05 s, 1.75 s, 1.82 s |
+| only the rows the migrations write, 14 MB | 0.54 s, 0.18 s, 0.19 s |
 
 The machine ran other work during these runs and during the earlier ones, so the times are not compared with them. The
-same database was timed on 2026-12-24 on the same machine, when the upgrade applied 49 migrations and
+same database was timed on 2026-12-25 on the same machine, when the upgrade applied 50 migrations and
+`148_agent_security_contexts.sql` was the last: 1.05 s, 1.75 s and 1.82 s, with a one-minute load average of 56.91
+before and 55.87 after. It was timed on 2026-12-24 on the same machine, when the upgrade applied 49 migrations and
 `147_agent_identity_challenges.sql` was the last: 0.50 s, 0.12 s and 0.14 s, with a one-minute load average of 13.60
 before and after. It was timed on 2026-12-10 on the same machine, when the upgrade applied 48 migrations and
 `146_extension_attachments.sql` was the last: 0.71 s, 0.33 s and 0.32 s, with a one-minute load average of 56.04
@@ -463,8 +465,9 @@ so does `144_workload_enrollment_tokens.sql`. `145_agent_revoked_at.sql` adds a 
 table of one row, and writes the new column, and no other, on each row of a revoked agent. The database timed above
 holds no agent, so in these runs that statement wrote no row; it was not timed on a database that holds revoked
 agents. `146_extension_attachments.sql` only adds a table and reads no existing row,
-`147_agent_identity_challenges.sql` only adds a table and an index and reads none, and
-`148_agent_security_contexts.sql` only adds a table and reads none.
+`147_agent_identity_challenges.sql` only adds a table and an index and reads none,
+`148_agent_security_contexts.sql` only adds a table and reads none, and `149_intent_check_results.sql` only adds a
+table and two indexes and reads none.
 
 The time grows with the size of the tables the migrations alter or index. The third database of the earlier
 measurement was the second with 10,000 of its `audit_logs` rows written as such role changes;

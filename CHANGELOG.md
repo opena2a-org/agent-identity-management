@@ -11,6 +11,27 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Added: the intent check's answer is kept beside the decision it was made for, in `intent_check_results`
+
+- Step 5 of the authorization engine asks a local model for the intent class of an allowed HIGH or MEDIUM risk request,
+  detached from the request. After it counts the answer it now writes one row to `intent_check_results`, a table
+  migration `149_intent_check_results.sql` creates: the id of the decision's row in `access_attestations` (null when that
+  row could not be written), agent, organization, risk tier, mode, status, intent class, confidence, agreement, latency
+  and time. `model_version` stays null, since the model's answer names no version. The row holds no request body, no
+  resource and no prompt.
+- The check is queued once the decision row is written, so it can carry that row's id. It still blocks nothing, and the
+  new write runs in the detached worker, for at most 300 ms. A failed write is logged and changes nothing else. A
+  skipped or dropped check has no row.
+- The table is inserted into and never updated. A row is deleted with its decision row. Nothing deletes
+  `access_attestations` rows by age, so nothing deletes these by age either. No route reads the table and nothing sends
+  it anywhere; the engine's one read of it names one organization.
+- `docs/releases/platform-v1.1.0.md` names the 51 migrations the upgrade from 1.0.0 applies and gives the time measured
+  with them.
+- Tests: `fga_engine_intent_check_results_test.go` in `apps/backend/internal/application` covers an attack class, a
+  benign answer, a model that cannot be reached, a decision row that was not written, a failed insert and a skipped
+  check. `fga_engine_intent_check_results_integration_test.go` beside it runs the same on a migrated Postgres and reads
+  the rows as two organizations.
+
 ### Added: migration 148 creates `agent_security_contexts`, the table the context check reads
 
 - Step 3 of the authorization engine reads one row per agent from `agent_security_contexts` when a policy of the agent
