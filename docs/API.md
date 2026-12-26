@@ -1279,6 +1279,8 @@ Authorization: Bearer YOUR_JWT_TOKEN
 
 The compliance routes need an administrator's session. `GET /api/v1/compliance/status` returns the organization's current compliance status, and `GET /api/v1/compliance/metrics`, `/trending` and `/evidence` return its metrics, score history and collected evidence.
 
+`GET /api/v1/compliance/access-review`, also served at `/api/v1/compliance/audit-log/access-review`, returns the organization's users with `totalUsers`, `totalAgents` and `usersWithAccess`, and two review dates. `lastReviewDate` is the UTC date (`YYYY-MM-DD`) on which the organization's newest access review was collected as compliance evidence, by `POST /api/v1/compliance/evidence/collect` with `checkName` `admin_access_review`; it is `null` when the organization has collected none. That evidence lists the organization's admins as they were when it was collected and holds no reviewer's decision. `nextReviewDate` is always `null`: no setting holds a review interval, so no record says when the next review is due. Both keys are always present, and neither is worked out from the current date.
+
 #### GET /api/v1/compliance/export
 
 Download a compliance report as a file.

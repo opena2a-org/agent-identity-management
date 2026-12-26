@@ -3205,6 +3205,11 @@ class APIClient {
       status: string;
     }>;
     total: number;
+    // The UTC date (YYYY-MM-DD) the organization's newest access review was
+    // collected as compliance evidence; null when none is recorded.
+    lastReviewDate: string | null;
+    // Always null: no review interval is configured, so no record gives it.
+    nextReviewDate: string | null;
   }> {
     return this.request("/api/v1/compliance/access-review");
   }
