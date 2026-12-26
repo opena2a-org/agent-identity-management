@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/auth"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/repository"
 )
@@ -20,7 +21,7 @@ import (
 // every migration applied. AuthMiddleware reads the user record behind a
 // login access token on every request through UserRepository.GetSessionState.
 // The admin's deactivation (POST /api/v1/admin/users/:id/deactivate) writes
-// status 'deactivated' through UserRepository.Update, and sign-in and refresh
+// status 'deactivated' through UserRepository.UpdateStatus, and sign-in and refresh
 // refuse such an account, but its access tokens were admitted until they
 // expired (JWT_ACCESS_TTL, 2h by default).
 //
@@ -36,6 +37,16 @@ func TestAuthMiddleware_DeactivatedAccountsSessionIsRefusedOnItsNextRequest(t *t
 	require.NoError(t, db.QueryRowContext(ctx,
 		`SELECT u.id, u.organization_id, u.email FROM agents a JOIN users u ON u.id = a.created_by WHERE a.id = $1`,
 		agentID).Scan(&userID, &orgID, &email))
+	// The seeded user is an admin, and the organization's only active admin
+	// cannot be deactivated: a second one makes the deactivation.
+	secondAdmin := uuid.New()
+	t.Cleanup(func() { _, _ = db.ExecContext(ctx, `DELETE FROM users WHERE id = $1`, secondAdmin) })
+	_, err := db.ExecContext(ctx,
+		`INSERT INTO users (id, organization_id, email, name, password_hash, role,
+		                    provider, provider_id, created_at, updated_at)
+		 VALUES ($1, $2, $3, 'second-admin', 'x', 'admin', 'local', $4, NOW(), NOW())`,
+		secondAdmin, orgID, "second-admin-"+secondAdmin.String()+"@example.com", "local-"+secondAdmin.String())
+	require.NoError(t, err)
 
 	t.Setenv("JWT_SECRET", "test-secret-key-for-testing-purposes-32chars")
 	svc := auth.NewJWTService()
@@ -58,13 +69,9 @@ func TestAuthMiddleware_DeactivatedAccountsSessionIsRefusedOnItsNextRequest(t *t
 
 	require.Equal(t, fiber.StatusOK, get(), "control: the session acts while the account is active")
 
-	user, err := users.GetByID(userID)
-	require.NoError(t, err)
-	user.Status = "deactivated"
-	require.NoError(t, users.Update(user), "the write the admin's deactivation makes")
+	require.NoError(t, users.UpdateStatus(userID, domain.UserStatusDeactivated, nil), "the write the admin's deactivation makes")
 	assert.Equal(t, fiber.StatusUnauthorized, get(), "a deactivated account's session is refused")
 
-	user.Status = "active"
-	require.NoError(t, users.Update(user), "the write the admin's activation makes")
+	require.NoError(t, users.UpdateStatus(userID, domain.UserStatusActive, nil), "the write the admin's activation makes")
 	assert.Equal(t, fiber.StatusOK, get(), "the session acts again once the account is activated")
 }

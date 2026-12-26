@@ -8,6 +8,7 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/repository"
 	"github.com/stretchr/testify/require"
@@ -56,11 +57,14 @@ func expectServerLookup(mock sqlmock.Sqlmock, serverID uuid.UUID, status domain.
 
 // expectCounts answers the unique-agent and unique-owner counts.
 func expectCounts(mock sqlmock.Sqlmock, serverID uuid.UUID, agents, owners int) {
-	mock.ExpectQuery(`SELECT COUNT\(DISTINCT agent_id\)`).
-		WithArgs(serverID).
+	// Both counts join the attesting agent and take, as their second argument, the statuses an
+	// agent in good standing holds (domain.AgentStatusNamesPermittingAuth).
+	standing := pq.Array(domain.AgentStatusNamesPermittingAuth())
+	mock.ExpectQuery(`SELECT COUNT\(DISTINCT ma\.agent_id\)\s+FROM mcp_attestations ma\s+JOIN agents a ON ma\.agent_id = a\.id\s+WHERE(?s:.*)AND a\.status = ANY\(\$2\)`).
+		WithArgs(serverID, standing).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(agents))
-	mock.ExpectQuery(`SELECT COUNT\(DISTINCT a\.created_by\)`).
-		WithArgs(serverID).
+	mock.ExpectQuery(`SELECT COUNT\(DISTINCT a\.created_by\)\s+FROM mcp_attestations ma\s+JOIN agents a ON ma\.agent_id = a\.id\s+WHERE(?s:.*)AND a\.status = ANY\(\$2\)`).
+		WithArgs(serverID, standing).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(owners))
 }
 
@@ -70,7 +74,7 @@ func expectValidAttestations(t *testing.T, mock sqlmock.Sqlmock, serverID uuid.U
 	rows := sqlmock.NewRows([]string{
 		"id", "mcp_server_id", "agent_id", "attestation_data", "signature",
 		"signature_verified", "verified_at", "expires_at", "is_valid", "created_at",
-		"agent_name", "agent_trust_score",
+		"agent_name", "agent_trust_score", "agent_status",
 	})
 	for _, a := range atts {
 		payload, err := json.Marshal(domain.AttestationPayload{
@@ -86,7 +90,7 @@ func expectValidAttestations(t *testing.T, mock sqlmock.Sqlmock, serverID uuid.U
 		require.NoError(t, err)
 		rows.AddRow(uuid.New(), serverID, a.agentID, payload, "sig",
 			true, a.at, a.at.Add(30*24*time.Hour), true, a.at,
-			"agent", 0.9)
+			"agent", 0.9, string(domain.AgentStatusVerified))
 	}
 	mock.ExpectQuery(`FROM mcp_attestations a\s+LEFT JOIN agents ag`).
 		WithArgs(serverID).

@@ -21,6 +21,12 @@ const (
 // refuses every token minted before it, so the row's family is over.
 const SDKTokenRevokeReasonPasswordChanged = "password_changed"
 
+// SDKTokenRevokeReasonAccountDeactivated is the revoke reason of a row that
+// was not yet revoked when its user's account was deactivated, by an
+// administrator or by the user's own deletion request. The row stays revoked
+// when the account is activated again, so the row's family is over.
+const SDKTokenRevokeReasonAccountDeactivated = "account_deactivated"
+
 // SDKTokenMetadataFamilyCreatedAt is the metadata key under which a row
 // carries its family's birth, the created_at of the row the download wrote,
 // as an RFC 3339 time. A rotation copies it to the successor row, so the

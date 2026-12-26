@@ -16,7 +16,9 @@ import (
 	atcdomain "github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain/atc"
 )
 
-// cacheEntry holds a verified ATCClaims with expiration.
+// realCacheEntry holds a verified ATCClaims, or nil claims for a rejected
+// token, until expiresAt. The expiresAt of verified claims is never after the
+// last moment validAt accepts them.
 type realCacheEntry struct {
 	claims    *atcdomain.ATCClaims
 	expiresAt time.Time
@@ -34,6 +36,9 @@ type RealATCVerifier struct {
 
 	cache    sync.Map
 	cacheTTL time.Duration
+
+	// now is the clock of the expiry checks and of the cache.
+	now func() time.Time
 }
 
 // NewRealATCVerifier creates a verifier with the given trusted issuers and
@@ -49,24 +54,28 @@ func NewRealATCVerifier(issuers []atcdomain.TrustedIssuer, revocation atcdomain.
 		revocation:        revocation,
 		revocationTimeout: revocationReadTimeout,
 		cacheTTL:          5 * time.Minute,
+		now:               time.Now,
 	}
 }
 
 // Verify validates a base64url-encoded ATC token and returns extracted claims.
 // Implements the 10-step verification algorithm from spec v1 Section 4.1.
-// Step 8 reads the revocation state once per call, a call for a cached token
-// included.
+// Step 4 checks the signed validity period and step 8 reads the revocation
+// state on every call, a call for a cached token included.
 func (v *RealATCVerifier) Verify(rawToken string) (*atcdomain.ATCClaims, error) {
 	// Check cache first (CR-007: avoid re-parsing)
 	if entry, ok := v.cache.Load(rawToken); ok {
 		ce := entry.(*realCacheEntry)
-		if time.Now().Before(ce.expiresAt) {
+		if now := v.now(); now.Before(ce.expiresAt) {
 			if ce.claims == nil {
 				// Negative cache entry — previously failed verification
 				return nil, &atcdomain.ATCError{Code: atcdomain.ErrCodeMalformed, Message: "previously rejected ATC"}
 			}
-			// The cache holds the outcome of the other steps; the revocation
-			// state is read again.
+			// The cache holds the outcome of the other steps; the signed
+			// validity period is checked and the revocation state read again.
+			if err := validAt(ce.claims.IssuedAt, ce.claims.ExpiresAt, now); err != nil {
+				return nil, err
+			}
 			if err := v.checkRevocation(ce.claims.AgentID, ce.claims.ATCID); err != nil {
 				return nil, err
 			}
@@ -85,7 +94,7 @@ func (v *RealATCVerifier) Verify(rawToken string) (*atcdomain.ATCClaims, error) 
 	raw, err := base64.RawURLEncoding.DecodeString(rawToken)
 	if err != nil {
 		// Negative cache: prevent CPU DoS from repeated malformed tokens (short TTL for transient errors)
-		v.cache.Store(rawToken, &realCacheEntry{claims: nil, expiresAt: time.Now().Add(5 * time.Second)})
+		v.cache.Store(rawToken, &realCacheEntry{claims: nil, expiresAt: v.now().Add(5 * time.Second)})
 		return nil, &atcdomain.ATCError{Code: atcdomain.ErrCodeMalformed, Message: "base64url decode failed"}
 	}
 
@@ -120,15 +129,11 @@ func (v *RealATCVerifier) Verify(rawToken string) (*atcdomain.ATCClaims, error) 
 	}
 
 	// Step 4: EXPIRY
-	now := time.Now()
 	issuedAt := time.Unix(int64(payload.IssuedAt), 0)
 	expiresAt := time.Unix(int64(payload.ExpiresAt), 0)
 
-	if now.After(expiresAt.Add(atcdomain.MaxClockSkew)) {
-		return nil, &atcdomain.ATCError{Code: atcdomain.ErrCodeExpired, Message: fmt.Sprintf("ATC expired at %s", expiresAt.Format(time.RFC3339))}
-	}
-	if now.Before(issuedAt.Add(-atcdomain.MaxClockSkew)) {
-		return nil, &atcdomain.ATCError{Code: atcdomain.ErrCodeExpired, Message: fmt.Sprintf("ATC not yet valid, issued at %s", issuedAt.Format(time.RFC3339))}
+	if err := validAt(issuedAt, expiresAt, v.now()); err != nil {
+		return nil, err
 	}
 
 	ttl := expiresAt.Sub(issuedAt)
@@ -219,13 +224,26 @@ func (v *RealATCVerifier) Verify(rawToken string) (*atcdomain.ATCClaims, error) 
 		}
 	}
 
-	// Cache verified claims
-	v.cache.Store(rawToken, &realCacheEntry{
-		claims:    claims,
-		expiresAt: time.Now().Add(v.cacheTTL),
-	})
+	// Cache verified claims, for no longer than step 4 accepts them
+	cachedUntil := v.now().Add(v.cacheTTL)
+	if lastValid := expiresAt.Add(atcdomain.MaxClockSkew); lastValid.Before(cachedUntil) {
+		cachedUntil = lastValid
+	}
+	v.cache.Store(rawToken, &realCacheEntry{claims: claims, expiresAt: cachedUntil})
 
 	return claims, nil
+}
+
+// validAt returns nil when now is within the signed validity period of an ATC,
+// widened by MaxClockSkew at both ends, and an atc_expired error otherwise.
+func validAt(issuedAt, expiresAt, now time.Time) *atcdomain.ATCError {
+	if now.After(expiresAt.Add(atcdomain.MaxClockSkew)) {
+		return &atcdomain.ATCError{Code: atcdomain.ErrCodeExpired, Message: fmt.Sprintf("ATC expired at %s", expiresAt.Format(time.RFC3339))}
+	}
+	if now.Before(issuedAt.Add(-atcdomain.MaxClockSkew)) {
+		return &atcdomain.ATCError{Code: atcdomain.ErrCodeExpired, Message: fmt.Sprintf("ATC not yet valid, issued at %s", issuedAt.Format(time.RFC3339))}
+	}
+	return nil
 }
 
 // checkRevocation reads the revocation state of agentID once, within

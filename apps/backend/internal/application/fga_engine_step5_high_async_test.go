@@ -67,9 +67,11 @@ func TestStep5HighRiskIsAsyncAndNeverDenies(t *testing.T) {
 			[]byte(`{}`), []byte(`{}`), []byte(`{}`), []byte(`{}`), "HIGH",
 		),
 	)
+	capabilityRepo := &aim08CapabilityRepo{capability: req.Capability}
 	agentSvc := &AgentService{
-		capabilityRepo: &aim08CapabilityRepo{capability: req.Capability},
-		agentRepo:      &aim08AgentRepo{},
+		capabilityRepo:   capabilityRepo,
+		agentRepo:        &aim08AgentRepo{},
+		verifyReadSource: verifiedAgentReads{capability: capabilityRepo},
 	}
 	engine := NewFGAEngine(db, agentSvc, slog.Default())
 	engine.SetDaemonURL(daemon.URL)

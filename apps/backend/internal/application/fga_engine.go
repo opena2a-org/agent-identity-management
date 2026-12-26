@@ -117,9 +117,11 @@ type FGARequest struct {
 	Action     string    `json:"action,omitempty"`     // read, write, delete, execute
 	DataClass  string    `json:"dataClass,omitempty"`  // general, pii, financial, credential
 	// RiskLevel is the request's risk level (low, medium, high or critical)
-	// when the caller assessed one. It sets the default policy's tier when the
-	// agent has no stored policy for the capability; a stored policy's
-	// risk_level is used over it. Empty means detect it from the capability.
+	// when the caller assessed one. When the agent has no stored policy for
+	// the capability, the default policy's tier is the higher of it and the
+	// level detected from the capability: it can raise the tier and never
+	// lowers it. A stored policy's risk_level is used over both. Empty means
+	// detect it from the capability.
 	RiskLevel string `json:"riskLevel,omitempty"`
 	// CapabilityCheck, when set, is Step 1 of the decision in place of
 	// AgentService.HasCapability. The SDK verification route sets it to
@@ -139,14 +141,14 @@ const capabilityDeniedReason = "Agent does not have the requested capability"
 // defaultPolicy is the policy an agent with no stored fga_policies row for the
 // capability is decided under: no attribute, object or action restriction, no
 // context rules and no chain rules, so steps 2, 3 and 4 run and allow, and the
-// risk level of the request, detected from the capability when the request
-// names none, so step 5 is dispatched for HIGH and MEDIUM and skipped for LOW,
-// as under a stored policy.
+// higher of the risk level detected from the capability and the one the
+// request names, so step 5 is dispatched for HIGH and MEDIUM and skipped for
+// LOW, as under a stored policy.
 func defaultPolicy(req *FGARequest) *FGAPolicy {
 	return &FGAPolicy{
 		AgentID:    req.AgentID,
 		Capability: req.Capability,
-		RiskLevel:  policyRiskLevel(domain.DetectRiskLevel(req.Capability, strings.ToLower(req.RiskLevel))),
+		RiskLevel:  policyRiskLevel(domain.DetectRiskLevel(req.Capability, req.RiskLevel)),
 	}
 }
 
@@ -929,13 +931,20 @@ func (e *FGAEngine) emitDecisionTelemetry(ctx context.Context, req *FGARequest, 
 // ============================================================================
 
 // checkCapability is Step 1: the request's CapabilityCheck when it carries
-// one, otherwise AgentService.HasCapability against the capabilities granted
-// to the agent. A denial that gives no reason gets capabilityDeniedReason.
+// one, which applies the agent's status and the organization's enforcement
+// mode itself. Otherwise it is the status check and then the grant check:
+// AgentService.DecisionPermitted, which refuses an agent whose status does not
+// permit a decision, and then AgentService.HasCapability against the
+// capabilities granted to the agent. A denial that gives no reason gets
+// capabilityDeniedReason.
 func (e *FGAEngine) checkCapability(ctx context.Context, req *FGARequest) (allowed bool, reason string, err error) {
 	if req.CapabilityCheck != nil {
 		allowed, reason, err = req.CapabilityCheck(ctx)
 	} else {
-		allowed, err = e.agentSvc.HasCapability(ctx, req.AgentID, req.Capability, req.Resource)
+		allowed, reason, err = e.agentSvc.DecisionPermitted(ctx, req.AgentID)
+		if err == nil && allowed {
+			allowed, err = e.agentSvc.HasCapability(ctx, req.AgentID, req.Capability, req.Resource)
+		}
 	}
 	if err != nil {
 		return false, reason, err

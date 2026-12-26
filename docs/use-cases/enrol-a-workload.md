@@ -68,7 +68,7 @@ The server makes the agent with the status `verified`, also in an organisation i
 Agent 'report-runner' enrolled by the platform's token: <agent id>, status verified. Its key is in memory only; nothing was saved.
 ```
 
-A later enrolment with the same token `sub` and the same `name` answers the same agent and replaces its key. It grants no capability the agent does not hold.
+A later enrolment with the same token `sub` and the same `name` answers the same agent and replaces its key. It grants no capability the agent does not hold. The record of which rule and `sub` made an agent is kept by the server and cannot be set through the agent create or update routes.
 
 ## 5. What is not stored
 
@@ -77,6 +77,7 @@ The key lives in the client that `secure()` returns, in memory. Nothing is writt
 ## 6. The limits
 
 - **Issuers the tests exercise.** The tests use only made-up issuers, such as `https://tokens.example.test`, with keys they generate. No test uses a real platform's token. The token must be signed with an RSA or ECDSA algorithm. Whether a given platform's tokens fit a rule is for you to check.
+- **A token enrols once, whatever text it is sent in.** The server knows a token by the text its signature covers, which is the same in every spelling of the token that verifies. A second enrolment is refused with the reason `replayed`. A `jti` is not required, and nothing is asked of the platform for this.
 - **A refusal** answers `403` with a body of this shape, and says which check failed and nothing about the token:
 
   ```json

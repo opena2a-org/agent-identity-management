@@ -146,8 +146,8 @@ describe('LocalVerifier.verifyCredential', () => {
   // anchor set, a credential claiming issuer A but signed by trusted issuer B's
   // key is REJECTED, because B's key (keyId controller = issuer-B) is not
   // controlled by the credential's issuer (A). One trusted issuer cannot
-  // impersonate another. (Engaging binding requires the key to carry a DID-URL
-  // keyId; a key with no keyId stays unbound for back-compat.)
+  // impersonate another. (Binding needs the key to carry a DID-URL keyId; with
+  // more than one trusted issuer the constructor refuses a key without one.)
   it('rejects a cross-issuer signature in a multi-issuer anchor set', async () => {
     const ISSUER_B = 'did:opena2a:issuer-B';
     const issuerB = genKey();
@@ -528,7 +528,7 @@ describe('LocalVerifier with ML-DSA-65 signatures', () => {
     const config = anchors(ed.rawHex, {
       trustedIssuers: [ISSUER_DID, 'did:opena2a:issuer-B'],
       publicKeys: [
-        { algorithm: 'Ed25519', publicKeyHex: ed.rawHex },
+        { algorithm: 'Ed25519', publicKeyHex: ed.rawHex, keyId: `${ISSUER_DID}#key-1` },
         { algorithm: 'ML-DSA-65', publicKeyHex: pqHex, keyId: 'did:opena2a:issuer-B#key-1-pqc' },
       ],
     });

@@ -37,16 +37,16 @@ type RegistryATCRevoker interface {
 	RevokeATC(ctx context.Context, agentID, reason string) error
 }
 
-// SetRegistryATCRevoker wires the Registry client RevokeAgent asks to revoke the
-// credentials the Registry issued for the agent. When unset, RevokeAgent revokes
-// the agent in AIM only.
+// SetRegistryATCRevoker wires the Registry client RevokeAgent and DeleteAgent
+// ask to revoke the credentials the Registry issued for the agent. When unset,
+// RevokeAgent revokes the agent, and DeleteAgent deletes it, in AIM only.
 func (s *AgentService) SetRegistryATCRevoker(revoker RegistryATCRevoker) {
 	s.atcRevoker = revoker
 }
 
 // SetRegistryATCRevocations wires the server's store of revocation requests.
-// When set, RevokeAgent stores its request there and the store's sender sends
-// it, so a server stop before the Registry has answered does not end it; the
+// When set, RevokeAgent and DeleteAgent store their request there and the
+// store's sender sends it, so a server stop before the Registry has answered does not end it; the
 // revoker set by SetRegistryATCRevoker is then not used.
 func (s *AgentService) SetRegistryATCRevocations(q *RegistryATCRevocations) {
 	s.atcRevocations = q
@@ -54,9 +54,9 @@ func (s *AgentService) SetRegistryATCRevocations(q *RegistryATCRevocations) {
 
 // requestRegistryATCRevocation asks the Registry to revoke the credentials it
 // issued for the agent, and returns without waiting for the Registry's answer:
-// the revocation AIM stored stands whatever the Registry answers, and a
-// Registry that is slow or unreachable does not hold the request that revoked
-// the agent. The request goes through the store SetRegistryATCRevocations
+// the revocation or deletion AIM stored stands whatever the Registry answers,
+// and a Registry that is slow or unreachable does not hold the request that
+// revoked or deleted the agent. The request goes through the store SetRegistryATCRevocations
 // wired, or is sent from memory when none is wired.
 func (s *AgentService) requestRegistryATCRevocation(ctx context.Context, agentID uuid.UUID) {
 	if s.atcRevocations != nil {

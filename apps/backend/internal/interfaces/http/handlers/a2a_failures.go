@@ -7,7 +7,9 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/agentauth"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/application"
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
 )
 
 // a2aFailure names one way an A2A request fails. An A2A handler answers a
@@ -66,9 +68,14 @@ const (
 	a2aOrganizationRequired
 	a2aAgentIDRequired
 
-	// 403.
+	// 403. The two status answers refuse a request that would make the
+	// server sign, attest or vouch for an agent whose status does not permit
+	// it: the first names the status of an agent of the caller's
+	// organization, the second names none.
 	a2aAccessDenied
 	a2aPolicyOtherOrganization
+	a2aAgentStatusDenied
+	a2aOtherAgentStatusDenied
 
 	// 404.
 	a2aAgentNotFound
@@ -80,12 +87,18 @@ const (
 	// 405.
 	a2aTrustScoreNotWritable
 
+	// 409: the agent to sign as has no private key on the server; a state
+	// report for a task that already reached another final state, or whose
+	// stored state has no move to the reported one.
+	a2aNoServerSigningKey
+	a2aTaskStateFinal
+	a2aTaskStateMoveNotAllowed
+
 	// The server failed: 500. Each body is a fixed line; the cause goes to
 	// the server log.
 	a2aServerError
 	a2aTaskNotLogged
 	a2aCardNotSerialized
-	a2aTrustScoreNotComputed
 	a2aCapableAgentsNotFound
 	a2aViolationsNotRead
 
@@ -113,6 +126,27 @@ const agentCardURLRefusedMessage = "cardUrl must be a public http or https URL"
 // evaluatePolicyOtherOrganizationMessage answers a policy evaluation whose body
 // names an organization other than the caller's. It names neither organization.
 const evaluatePolicyOtherOrganizationMessage = "organizationId must be your own organization; leave it out to evaluate your organization's policies"
+
+// A2ATaskStateFinalMessage answers a state report for a task that has already
+// reached a final state other than the one reported. The stored state is kept.
+const A2ATaskStateFinalMessage = "The task has already reached a final state (COMPLETED, FAILED or CANCELLED) and its state cannot be changed"
+
+// A2ATaskStateMoveNotAllowedMessage answers a state report for a task that is
+// not final and whose stored state has no move to the reported one.
+const A2ATaskStateMoveNotAllowedMessage = "The task cannot move from its stored state to the reported state: a task that has left SUBMITTED does not return to it"
+
+// A2ANoServerSigningKeyMessage answers a request to sign as an agent whose
+// private key the server does not hold. The sign routes make no key.
+const A2ANoServerSigningKeyMessage = "The agent has no server-held signing key: an agent that registered its own public key signs with the private key it holds"
+
+// A2AOtherAgentStatusDeniedMessage answers a request refused for the status of
+// an agent that is not of the caller's organization. It does not name the
+// status.
+const A2AOtherAgentStatusDeniedMessage = "The agent named in the request is not in good standing"
+
+// a2aStatusDeniedReasonCode is the reasonCode of both status answers, the one
+// the agent authenticators give a verified agent whose status does not permit.
+const a2aStatusDeniedReasonCode = agentauth.StatusDeniedReason
 
 var a2aAnswers = map[a2aFailure]a2aAnswer{
 	a2aInvalidAgentID:             {status: fiber.StatusBadRequest, reason: "Invalid agent ID"},
@@ -158,6 +192,10 @@ var a2aAnswers = map[a2aFailure]a2aAnswer{
 
 	a2aAccessDenied:            {status: fiber.StatusForbidden, reason: "Access denied"},
 	a2aPolicyOtherOrganization: {status: fiber.StatusForbidden, reason: evaluatePolicyOtherOrganizationMessage},
+	// a2aAgentStatusDenied states domain.AgentStatusDeniedMessage of the
+	// agent's status; respondA2AStatusDenied supplies it.
+	a2aAgentStatusDenied:      {status: fiber.StatusForbidden, members: fiber.Map{"reasonCode": a2aStatusDeniedReasonCode}},
+	a2aOtherAgentStatusDenied: {status: fiber.StatusForbidden, reason: A2AOtherAgentStatusDeniedMessage, members: fiber.Map{"reasonCode": a2aStatusDeniedReasonCode}},
 
 	a2aAgentNotFound:     {status: fiber.StatusNotFound, reason: "Agent not found"},
 	a2aAgentCardNotFound: {status: fiber.StatusNotFound, reason: "Agent card not found"},
@@ -175,10 +213,13 @@ var a2aAnswers = map[a2aFailure]a2aAnswer{
 		},
 	},
 
+	a2aNoServerSigningKey:      {status: fiber.StatusConflict, reason: A2ANoServerSigningKeyMessage},
+	a2aTaskStateFinal:          {status: fiber.StatusConflict, reason: A2ATaskStateFinalMessage},
+	a2aTaskStateMoveNotAllowed: {status: fiber.StatusConflict, reason: A2ATaskStateMoveNotAllowedMessage},
+
 	a2aServerError:           {status: fiber.StatusInternalServerError, reason: ServerErrorMessage},
 	a2aTaskNotLogged:         {status: fiber.StatusInternalServerError, reason: "Failed to log task"},
 	a2aCardNotSerialized:     {status: fiber.StatusInternalServerError, reason: "Failed to serialize agent card"},
-	a2aTrustScoreNotComputed: {status: fiber.StatusInternalServerError, reason: "Failed to compute trust score"},
 	a2aCapableAgentsNotFound: {status: fiber.StatusInternalServerError, reason: "Failed to find capable agents"},
 	a2aViolationsNotRead:     {status: fiber.StatusInternalServerError, reason: "Failed to get security violations"},
 }
@@ -214,13 +255,35 @@ func respondA2ANoAgentForIntent(c fiber.Ctx, intent string) error {
 	return writeA2AFailure(c, a2aNoAgentForIntent, "", fiber.Map{"intent": intent, "alternatives": 0})
 }
 
-// respondAgentCardError answers a card registration error. A body that carries
+// respondA2AStatusDenied answers an error that is
+// application.ErrAgentStatusNotPermitted, and reports false for any other.
+// The answer is 403 with the words of domain.AgentStatusDeniedMessage when the
+// refused agent is of callerOrgID, the organization the handler authenticated:
+// a member of the agent's organization is told the status. For an agent of
+// another organization the answer is the fixed line that names no status.
+func respondA2AStatusDenied(c fiber.Ctx, callerOrgID uuid.UUID, err error) (bool, error) {
+	var denied *application.AgentStatusNotPermittedError
+	if !errors.As(err, &denied) {
+		return false, nil
+	}
+	if callerOrgID == uuid.Nil || denied.OrganizationID != callerOrgID {
+		return true, respondA2AFailure(c, a2aOtherAgentStatusDenied)
+	}
+	return true, writeA2AFailure(c, a2aAgentStatusDenied, domain.AgentStatusDeniedMessage(denied.Status), nil)
+}
+
+// respondAgentCardError answers a card registration error. An agent whose
+// status does not permit a card attestation is answered as
+// respondA2AStatusDenied answers it. A body that carries
 // no card document, and a card URL the server refuses by policy, are problems
 // with the caller's input, so each is answered with 400: the first names the
 // members the body carried in place of a document, the second states a fixed
 // reason. Fetch, parse and storage failures are answered with the fixed 5xx
 // line. The card service's reason stays in the server log only.
-func respondAgentCardError(c fiber.Ctx, agentID uuid.UUID, err error) error {
+func respondAgentCardError(c fiber.Ctx, orgID, agentID uuid.UUID, err error) error {
+	if answered, out := respondA2AStatusDenied(c, orgID, err); answered {
+		return out
+	}
 	var noDocument *cardDocumentRequiredError
 	if errors.As(err, &noDocument) {
 		var members fiber.Map

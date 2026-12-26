@@ -1,6 +1,10 @@
 package domain
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/google/uuid"
+)
 
 // AgentStatusPermitsAuth is the single rule deciding whether an agent in a given status may
 // authenticate. It lives in domain because two packages enforce it at two different moments
@@ -65,4 +69,71 @@ func contains(haystack, needle string) bool {
 		}
 	}
 	return false
+}
+
+// The statuses the consensus count queries take as a parameter are the statuses
+// AgentStatusPermitsAuth admits: every listed status is admitted, and every
+// declared status that is admitted is listed. A status added to one and not to
+// the other fails here.
+func TestAgentStatusesPermittingAuthAgreesWithTheRule(t *testing.T) {
+	listed := map[AgentStatus]bool{}
+	for _, status := range AgentStatusesPermittingAuth() {
+		if listed[status] {
+			t.Errorf("%q is listed twice", status)
+		}
+		listed[status] = true
+		if !AgentStatusPermitsAuth(status) {
+			t.Errorf("%q is listed and AgentStatusPermitsAuth refuses it", status)
+		}
+	}
+	declared := []AgentStatus{
+		AgentStatusPending, AgentStatusVerified, AgentStatusSuspended, AgentStatusRevoked,
+		"", "active", "VERIFIED", "deleted",
+	}
+	for _, status := range declared {
+		if AgentStatusPermitsAuth(status) != listed[status] {
+			t.Errorf("%q: AgentStatusPermitsAuth = %v, listed = %v", status, AgentStatusPermitsAuth(status), listed[status])
+		}
+	}
+
+	names := AgentStatusNamesPermittingAuth()
+	if len(names) != len(listed) {
+		t.Fatalf("names %v do not match the %d listed statuses", names, len(listed))
+	}
+	for _, name := range names {
+		if !listed[AgentStatus(name)] {
+			t.Errorf("name %q is not a listed status", name)
+		}
+	}
+
+	// A caller that changes the slice it was given changes nothing for the next.
+	AgentStatusesPermittingAuth()[0] = AgentStatusRevoked
+	if AgentStatusesPermittingAuth()[0] == AgentStatusRevoked {
+		t.Error("AgentStatusesPermittingAuth returns a shared slice")
+	}
+}
+
+// An attestation is weighed by the consensus checks when it has no agent (a
+// manual one) or its agent's status permits authentication.
+func TestMCPAttestationCountsTowardConsensus(t *testing.T) {
+	agent := uuid.New()
+	cases := []struct {
+		name   string
+		att    MCPAttestation
+		counts bool
+	}{
+		{"a manual attestation", MCPAttestation{}, true},
+		{"a verified agent", MCPAttestation{AgentID: &agent, AgentStatus: AgentStatusVerified}, true},
+		{"a pending agent", MCPAttestation{AgentID: &agent, AgentStatus: AgentStatusPending}, true},
+		{"a suspended agent", MCPAttestation{AgentID: &agent, AgentStatus: AgentStatusSuspended}, false},
+		{"a revoked agent", MCPAttestation{AgentID: &agent, AgentStatus: AgentStatusRevoked}, false},
+		{"an agent whose status was not read", MCPAttestation{AgentID: &agent}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.att.CountsTowardConsensus(); got != tc.counts {
+				t.Errorf("CountsTowardConsensus = %v, want %v", got, tc.counts)
+			}
+		})
+	}
 }

@@ -39,9 +39,26 @@ const AgentRevokedCode = "agentRevoked"
 // agentRevokedATCMessage is the line IssueATC refuses a revoked agent with.
 const agentRevokedATCMessage = "This agent is revoked, and no Agent Trust Credential is issued for a revoked agent: register a new agent to replace it"
 
-// IssueATC handles POST /agents/:id/atc. A revoked agent, including one revoked
-// while the Registry was issuing, is answered 409 with reasonCode agentRevoked
-// and no credential.
+// AgentStatusDeniedATCCode is the machine-readable reason IssueATC refuses an
+// agent with whose status does not permit authentication and is not revoked.
+// It is the reason the routes that authenticate an agent refuse such a status
+// with.
+const AgentStatusDeniedATCCode = "agentStatusDenied"
+
+// agentStatusDeniedATCMessage is the line IssueATC refuses such an agent with.
+// It names the status in the words of domain.AgentStatusDeniedMessage, to a
+// caller IssueATC has first checked to be of the agent's own organization.
+func agentStatusDeniedATCMessage(status domain.AgentStatus) string {
+	return domain.AgentStatusDeniedMessage(status) + ", and no Agent Trust Credential is issued for it"
+}
+
+// IssueATC handles POST /agents/:id/atc. A credential is issued only for an
+// agent whose status permits authentication (pending or verified). A revoked
+// agent, including one revoked while the Registry was issuing, is answered 409
+// with reasonCode agentRevoked and no credential. A suspended agent, and an
+// agent whose stored status is none of the known ones, is answered 409 with
+// reasonCode agentStatusDenied and no credential, when it has that status
+// before the request and when it has it once the Registry has answered.
 func (h *ATCIssuanceHandler) IssueATC(c fiber.Ctx) error {
 	orgID, ok := c.Locals("organization_id").(uuid.UUID)
 	// Reject a missing or zero organization. A Nil orgID would otherwise compare
@@ -74,6 +91,18 @@ func (h *ATCIssuanceHandler) IssueATC(c fiber.Ctx) error {
 			return c.Status(fiber.StatusConflict).JSON(withReasonCode(fiber.Map{
 				"error": agentRevokedATCMessage,
 			}, AgentRevokedCode))
+		}
+		if errors.Is(err, application.ErrATCAgentStatusNotPermitted) {
+			// The status named is the one the issuance service read. The
+			// organization check above has already passed.
+			status := agent.Status
+			var denied *application.ATCAgentStatusError
+			if errors.As(err, &denied) {
+				status = denied.Status
+			}
+			return c.Status(fiber.StatusConflict).JSON(withReasonCode(fiber.Map{
+				"error": agentStatusDeniedATCMessage(status),
+			}, AgentStatusDeniedATCCode))
 		}
 		// A missing service-account token is a server configuration problem, not a
 		// client error — surface it distinctly so operators can spot an unprovisioned

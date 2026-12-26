@@ -2,8 +2,11 @@ package domain
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"net"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -24,6 +27,46 @@ const (
 	A2ATaskStateFailed      A2ATaskState = "FAILED"
 	A2ATaskStateCancelled   A2ATaskState = "CANCELLED"
 )
+
+// a2aTaskStateMoves is the A2A task state machine: for each state, the states
+// a task may move to from it. A state with no move is final. SUBMITTED is
+// where a task starts, and no task returns to it.
+var a2aTaskStateMoves = map[A2ATaskState][]A2ATaskState{
+	A2ATaskStateSubmitted: {
+		A2ATaskStateWorking, A2ATaskStateInputNeeded,
+		A2ATaskStateCompleted, A2ATaskStateFailed, A2ATaskStateCancelled,
+	},
+	A2ATaskStateWorking: {
+		A2ATaskStateInputNeeded,
+		A2ATaskStateCompleted, A2ATaskStateFailed, A2ATaskStateCancelled,
+	},
+	A2ATaskStateInputNeeded: {
+		A2ATaskStateWorking,
+		A2ATaskStateCompleted, A2ATaskStateFailed, A2ATaskStateCancelled,
+	},
+	A2ATaskStateCompleted: {},
+	A2ATaskStateFailed:    {},
+	A2ATaskStateCancelled: {},
+}
+
+// IsKnown reports whether s is one of the six task states.
+func (s A2ATaskState) IsKnown() bool {
+	_, known := a2aTaskStateMoves[s]
+	return known
+}
+
+// IsFinal reports whether s ends a task: COMPLETED, FAILED and CANCELLED. A
+// task that has reached one of them keeps it.
+func (s A2ATaskState) IsFinal() bool {
+	moves, known := a2aTaskStateMoves[s]
+	return known && len(moves) == 0
+}
+
+// CanMoveTo reports whether a task in s may move to next. The same state again
+// is not a move.
+func (s A2ATaskState) CanMoveTo(next A2ATaskState) bool {
+	return slices.Contains(a2aTaskStateMoves[s], next)
+}
 
 // A2AMessageRole represents who sent a message in an A2A task
 type A2AMessageRole string
@@ -287,6 +330,28 @@ type A2APeerTrust struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+// CountInitiatedTask adds one finished task to the figures the agent keeps of
+// its peer as the client of the task. The peer score is the share of completed
+// tasks.
+func (t *A2APeerTrust) CountInitiatedTask(completed bool, at time.Time) {
+	if t.FirstInteractionAt == nil {
+		t.FirstInteractionAt = &at
+	}
+	t.LastInteractionAt = &at
+	t.TrustDataPoints++
+	t.TasksInitiated++
+	if completed {
+		t.TasksInitiatedCompleted++
+	} else {
+		t.TasksInitiatedFailed++
+	}
+
+	rate := float64(t.TasksInitiatedCompleted) / float64(t.TasksInitiatedCompleted+t.TasksInitiatedFailed)
+	t.SuccessRate = &rate
+	t.PeerTrustScore = &rate
+	t.TrustComputedAt = &at
+}
+
 // ============================================================================
 // A2A Consent Record
 // ============================================================================
@@ -380,6 +445,23 @@ type A2ATrustScore struct {
 // ============================================================================
 // A2A Request Nonce
 // ============================================================================
+
+// A2AVerifiedRequestMarkPrefix starts the nonce column of the row that marks
+// a request hash as verified for an agent. A request's own nonce must not
+// start with it, so no caller can write or collide with a mark.
+const A2AVerifiedRequestMarkPrefix = "verified:"
+
+// A2AVerifiedRequestMark is the value a verified request is marked by in
+// a2a_request_nonces: the prefix and the base64url SHA-256 over the agent's
+// id and the request hash, 52 characters. requestHash is the lowercase hex of
+// the hash the agent signed.
+func A2AVerifiedRequestMark(agentID uuid.UUID, requestHash string) string {
+	h := sha256.New()
+	h.Write([]byte("aim-a2a-verified-request-v1\n"))
+	h.Write(agentID[:])
+	h.Write([]byte(requestHash))
+	return A2AVerifiedRequestMarkPrefix + base64.RawURLEncoding.EncodeToString(h.Sum(nil))
+}
 
 // A2ARequestNonce represents a nonce for anti-replay protection
 type A2ARequestNonce struct {
@@ -528,14 +610,6 @@ type A2AAgentAttestation struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
-// A2ARevokedAgent represents a revoked/banned agent
-type A2ARevokedAgent struct {
-	AgentID   uuid.UUID  `json:"agentId"`
-	RevokedAt time.Time  `json:"revokedAt"`
-	Reason    string     `json:"reason,omitempty"`
-	RevokedBy *uuid.UUID `json:"revokedBy,omitempty"`
-}
-
 // A2AConsensusResult represents the consensus status for a skill
 type A2AConsensusResult struct {
 	SkillID          string    `json:"skillId"`
@@ -585,7 +659,10 @@ type A2ATaskRepository interface {
 	Create(ctx context.Context, task *A2ATask) error
 	GetByID(ctx context.Context, id uuid.UUID) (*A2ATask, error)
 	GetByExternalID(ctx context.Context, externalID string) (*A2ATask, error)
-	Update(ctx context.Context, task *A2ATask) error
+	// MoveState moves the task from the state from to task.State, in one
+	// statement that names the stored state, and reports whether it changed
+	// a row. A move into a final state is counted in the same transaction.
+	MoveState(ctx context.Context, task *A2ATask, from A2ATaskState) (bool, error)
 	ListByClientAgent(ctx context.Context, agentID uuid.UUID, limit, offset int) ([]*A2ATask, error)
 	ListByRemoteAgent(ctx context.Context, agentID uuid.UUID, limit, offset int) ([]*A2ATask, error)
 	CountByState(ctx context.Context, agentID uuid.UUID, state A2ATaskState) (int, error)
@@ -628,13 +705,17 @@ type A2ATrustScoreRepository interface {
 	// ListAll is org-scoped despite the name; it reaches the tenant boundary
 	// by joining agents, since a2a_trust_scores has no organization_id.
 	ListAll(ctx context.Context, orgID uuid.UUID, limit, offset int) ([]*A2ATrustScore, int, error)
-	IncrementTaskStats(ctx context.Context, agentID uuid.UUID, asClient bool, completed bool) error
 	UpdatePerformanceMetrics(ctx context.Context, agentID uuid.UUID, responseTimeMs, durationMs int) error
 }
 
 // A2ARequestNonceRepository defines operations for A2A request nonces
 type A2ARequestNonceRepository interface {
 	Create(ctx context.Context, nonce *A2ARequestNonce) error
+	// CreateVerified records, in one step, that the nonce's request hash
+	// verified for its agent, and the nonce. A request hash verifies once for
+	// an agent, whatever nonce it is sent with. The mark is kept for as long
+	// as the agent is: DeleteExpired does not delete it.
+	CreateVerified(ctx context.Context, nonce *A2ARequestNonce) error
 	Exists(ctx context.Context, nonce string) (bool, error)
 	DeleteExpired(ctx context.Context, skew time.Duration) (int, error)
 }
@@ -658,15 +739,6 @@ type A2AAgentAttestationRepository interface {
 	CountUniqueOwners(ctx context.Context, agentID uuid.UUID, skillID string) (int, error)
 	Revoke(ctx context.Context, id uuid.UUID, reason string) error
 	DeleteExpired(ctx context.Context) (int, error)
-}
-
-// A2ARevokedAgentRepository defines operations for revoked agents
-type A2ARevokedAgentRepository interface {
-	Revoke(ctx context.Context, agentID uuid.UUID, reason string, revokedBy *uuid.UUID) error
-	IsRevoked(ctx context.Context, agentID uuid.UUID) (bool, error)
-	GetByAgentID(ctx context.Context, agentID uuid.UUID) (*A2ARevokedAgent, error)
-	List(ctx context.Context, limit, offset int) ([]*A2ARevokedAgent, error)
-	Reinstate(ctx context.Context, agentID uuid.UUID) error
 }
 
 // ============================================================================

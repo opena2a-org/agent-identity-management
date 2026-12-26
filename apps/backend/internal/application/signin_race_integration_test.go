@@ -103,8 +103,10 @@ func newSignInRaceFixture(t *testing.T, db *sql.DB) *signInRaceFixture {
 
 	hash, err := auth.NewPasswordHasher().HashPassword(signInRaceOldPassword)
 	require.NoError(t, err)
+	// The user is a manager, not an admin: the organization has no other
+	// user, and its only active admin is neither demoted nor deactivated.
 	_, err = db.ExecContext(ctx,
-		`UPDATE users SET password_hash = $1, status = 'active', role = 'admin', last_login_at = NULL
+		`UPDATE users SET password_hash = $1, status = 'active', role = 'manager', last_login_at = NULL
 		 WHERE id = $2`, hash, userID)
 	require.NoError(t, err)
 

@@ -32,7 +32,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
-import { api } from "@/lib/api";
+import { api, type ApiRequestError } from "@/lib/api";
 import { eventEmitter, Events } from "@/lib/events";
 import { formatDateTime } from "@/lib/date-utils";
 import { AuthGuard } from "@/components/auth-guard";
@@ -103,6 +103,63 @@ const statusLabels: Record<string, string> = {
   "auto-approved": "Auto-approved",
   denied: "Denied",
   expired: "Expired",
+};
+
+// A request can be approved or denied only while the list reports it as
+// "pending". The server works that status out with its own clock: a pending
+// request past its one-hour window is listed as "expired", and a decided one
+// as "approved" or "denied". The page offers the two buttons on a "pending"
+// row and on no other.
+const canDecide = (verification: PendingVerification) =>
+  verification.status === "pending";
+
+const namedIn = (value: unknown) =>
+  typeof value === "string" && value.trim() ? value.trim() : null;
+
+// The line a row shows in place of the buttons once it can no longer be
+// decided: its state, and who decided it when the request records that.
+const decisionSummary = (verification: PendingVerification): string => {
+  const details = (verification.context || {}) as Record<string, unknown>;
+  const approver = namedIn(details.approvedBy);
+  const denier = namedIn(details.deniedBy);
+  const at = (value: unknown) => {
+    const when = namedIn(value);
+    return when ? ` on ${formatDateTime(when)}` : "";
+  };
+  switch (verification.status) {
+    case "approved":
+      return approver
+        ? `Approved by ${approver}${at(details.approvedAt)}`
+        : "Approved automatically";
+    case "auto-approved":
+      return "Approved automatically";
+    case "denied":
+      return denier
+        ? `Denied by ${denier}${at(details.deniedAt)}`
+        : "Denied automatically";
+    case "expired":
+      if (details.originalResult === "verified") {
+        return approver
+          ? `Approved by ${approver}; the approval has expired`
+          : "Approved; the approval has expired";
+      }
+      return "Expired before it was decided. The agent must ask again.";
+    default:
+      return `${statusLabels[verification.status] || verification.status}. This request can no longer be decided.`;
+  }
+};
+
+// The title of the toast for a decision the server refused with 409, by the
+// reason code it gave. The toast's description is the server's own sentence.
+const refusedDecisionTitle = (code?: string) => {
+  switch (code) {
+    case "verification_expired":
+      return "Request expired";
+    case "verification_already_decided":
+      return "Request already decided";
+    default:
+      return "Request can no longer be decided";
+  }
 };
 
 const normalizeRisk = (risk?: string) =>
@@ -306,12 +363,23 @@ export default function PendingVerificationsPage() {
       await fetchPending({ skipLoading: true });
     } catch (error) {
       console.error("Failed to update verification:", error);
-      toast.error("Unable to update request", {
-        description:
-          error instanceof Error
-            ? error.message
-            : "Please try again or refresh the page.",
-      });
+      const refusal = error as ApiRequestError;
+      if (refusal?.status === 409) {
+        // The request was decided or expired since the list was loaded. Say
+        // which, in the server's words, and load the list again so the row
+        // shows its state and no buttons.
+        toast.error(refusedDecisionTitle(refusal.code), {
+          description: refusal.message || "Nothing was changed.",
+        });
+        await fetchPending({ skipLoading: true });
+      } else {
+        toast.error("Unable to update request", {
+          description:
+            error instanceof Error
+              ? error.message
+              : "Please try again or refresh the page.",
+        });
+      }
     } finally {
     setActionLoading(false);
       closeDialog();
@@ -786,23 +854,32 @@ export default function PendingVerificationsPage() {
                       </div>
                     )}
 
-                    <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-                      <Button
-                        variant="outline"
-                        className="sm:w-auto"
-                        onClick={() => openDialog(verification, "deny")}
+                    {canDecide(verification) ? (
+                      <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+                        <Button
+                          variant="outline"
+                          className="sm:w-auto"
+                          onClick={() => openDialog(verification, "deny")}
+                        >
+                          <ShieldOff className="h-4 w-4 mr-2" />
+                          Deny
+                        </Button>
+                        <Button
+                          className="sm:w-auto"
+                          onClick={() => openDialog(verification, "approve")}
+                        >
+                          <ShieldCheck className="h-4 w-4 mr-2" />
+                          Approve
+                        </Button>
+                      </div>
+                    ) : (
+                      <p
+                        className="text-sm text-muted-foreground sm:text-right"
+                        data-testid={`decision-state-${verification.id}`}
                       >
-                        <ShieldOff className="h-4 w-4 mr-2" />
-                        Deny
-                      </Button>
-                      <Button
-                        className="sm:w-auto"
-                        onClick={() => openDialog(verification, "approve")}
-                      >
-                        <ShieldCheck className="h-4 w-4 mr-2" />
-                        Approve
-                      </Button>
-                    </div>
+                        {decisionSummary(verification)}
+                      </p>
+                    )}
                   </div>
                 );
               })

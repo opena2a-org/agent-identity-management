@@ -3,6 +3,7 @@ package repository
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -826,9 +827,12 @@ func (r *VerificationEventRepositorySimple) GetStatistics(orgID uuid.UUID, start
 	}, nil
 }
 
-// UpdateResult updates the result of a verification event
+// UpdateResult writes a result on the event with this id, whatever its
+// organization and status. It is the write of the automatic expiry: the caller
+// has loaded the event and checked its owner. An administrator's approval or
+// denial goes through DecidePending, which checks both in its own statement.
 func (r *VerificationEventRepositorySimple) UpdateResult(id uuid.UUID, result domain.VerificationResult, reason *string, metadata map[string]interface{}) error {
-	// Merge new metadata with existing metadata
+	// The metadata given replaces the event's metadata; nothing is merged.
 	metadataJSON, err := json.Marshal(metadata)
 	if err != nil {
 		return fmt.Errorf("failed to marshal metadata: %w", err)
@@ -870,6 +874,88 @@ func (r *VerificationEventRepositorySimple) UpdateResult(id uuid.UUID, result do
 	}
 
 	return nil
+}
+
+// DecidePending writes an administrator's approval or denial on a pending event
+// of one organization, inside the event's pending window.
+//
+// The statement names the organization, the pending state and the window
+// itself, so it changes nothing on an event of another organization, nothing on
+// an event that was approved, denied, expired or completed before, and nothing
+// on a pending event created domain.PendingVerificationWindow or longer ago by
+// the database's own clock. Of two decisions sent at once only the first finds
+// the row pending. The metadata given is merged into the event's own metadata:
+// a key the event already had stays unless the decision sets it again.
+//
+// When no row was written, a second read tells the three reasons apart: no
+// event of this organization with this id is
+// domain.ErrVerificationEventNotFound, an event that is no longer pending is
+// domain.ErrVerificationEventNotPending, and an event that is still pending,
+// which only the window can have held back, is
+// domain.ErrVerificationEventExpired.
+func (r *VerificationEventRepositorySimple) DecidePending(id, orgID uuid.UUID, result domain.VerificationResult, reason *string, metadata map[string]interface{}) error {
+	var status domain.VerificationEventStatus
+	switch result {
+	case domain.VerificationResultVerified:
+		status = domain.VerificationEventStatusSuccess
+	case domain.VerificationResultDenied:
+		status = domain.VerificationEventStatusFailed
+	default:
+		return fmt.Errorf("decide verification event %s: %q is not an approval or a denial", id, result)
+	}
+	if orgID == uuid.Nil {
+		return fmt.Errorf("decide verification event %s: %w", id, domain.ErrVerificationEventNotFound)
+	}
+	if metadata == nil {
+		metadata = map[string]interface{}{}
+	}
+	metadataJSON, err := json.Marshal(metadata)
+	if err != nil {
+		return fmt.Errorf("failed to marshal metadata: %w", err)
+	}
+
+	query := `
+    UPDATE verification_events
+    SET
+        result = $1,
+        status = $2,
+        error_reason = COALESCE($3, error_reason),
+        metadata = (CASE WHEN jsonb_typeof(metadata) = 'object' THEN metadata ELSE '{}'::jsonb END) || $4::jsonb,
+        completed_at = CASE
+            WHEN completed_at IS NULL THEN NOW()
+            ELSE completed_at
+        END
+    WHERE id = $5 AND organization_id = $6 AND status = 'pending' AND result IS NULL
+      AND created_at > NOW() - make_interval(secs => $7::double precision)`
+
+	execResult, err := r.db.Exec(query, string(result), string(status), reason, string(metadataJSON), id, orgID,
+		domain.PendingVerificationWindow.Seconds())
+	if err != nil {
+		return err
+	}
+	rowsAffected, err := execResult.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rowsAffected > 0 {
+		return nil
+	}
+
+	var stillPending bool
+	err = r.db.QueryRow(
+		`SELECT status = 'pending' AND result IS NULL FROM verification_events WHERE id = $1 AND organization_id = $2`,
+		id, orgID,
+	).Scan(&stillPending)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("decide verification event %s: %w", id, domain.ErrVerificationEventNotFound)
+	}
+	if err != nil {
+		return err
+	}
+	if stillPending {
+		return fmt.Errorf("decide verification event %s: %w", id, domain.ErrVerificationEventExpired)
+	}
+	return fmt.Errorf("decide verification event %s: %w", id, domain.ErrVerificationEventNotPending)
 }
 
 // UpdateExecutionStatus records the SDK's execution report. Append-once.

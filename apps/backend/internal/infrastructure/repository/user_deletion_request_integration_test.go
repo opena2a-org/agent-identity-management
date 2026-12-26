@@ -239,16 +239,12 @@ func TestUserDeletionRequestIsWithdrawnWhenTheAccountIsActivated(t *testing.T) {
 	_, err := repo.RequestDeletion(ctx, member, at)
 	require.NoError(t, err)
 
-	user, err := repo.GetByID(member)
-	require.NoError(t, err)
-	user.Status = domain.UserStatusActive
-	require.NoError(t, repo.Update(user))
+	require.NoError(t, repo.UpdateStatus(member, domain.UserStatusActive, nil))
 	status, requestedAt := userDeletionState(t, db, ctx, member)
 	assert.Equal(t, "active", status)
 	assert.False(t, requestedAt.Valid, "activating the account withdraws the request")
 
-	user.Status = domain.UserStatusDeactivated
-	require.NoError(t, repo.Update(user))
+	require.NoError(t, repo.UpdateStatus(member, domain.UserStatusDeactivated, nil))
 	status, requestedAt = userDeletionState(t, db, ctx, member)
 	assert.Equal(t, "deactivated", status)
 	assert.False(t, requestedAt.Valid, "a later deactivation does not bring the request back")
@@ -279,11 +275,8 @@ func TestUserDeletionPurgeKeepsAnAccountAnAdminDeactivated(t *testing.T) {
 
 	f := seedTenant(t, db, ctx, "deletion-admin-deactivated")
 	member := userDeletionSeedUser(t, db, ctx, f.orgID, "member", "active")
-	user, err := repo.GetByID(member)
-	require.NoError(t, err)
-	user.Status = domain.UserStatusDeactivated
-	require.NoError(t, repo.Update(user))
-	_, err = db.ExecContext(ctx, `UPDATE users SET deleted_at = NOW() - INTERVAL '400 days' WHERE id = $1`, member)
+	require.NoError(t, repo.UpdateStatus(member, domain.UserStatusDeactivated, nil))
+	_, err := db.ExecContext(ctx, `UPDATE users SET deleted_at = NOW() - INTERVAL '400 days' WHERE id = $1`, member)
 	require.NoError(t, err)
 
 	deleted, err := repo.PurgeDeletionRequests(ctx, time.Now().UTC(), domain.AccountDeletionPurgeBatch)

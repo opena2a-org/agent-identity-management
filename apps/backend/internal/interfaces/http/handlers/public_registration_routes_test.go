@@ -37,9 +37,9 @@ func (refusalRegistrationRepo) GetRegistrationRequestByEmailAnyStatus(context.Co
 }
 
 // Both public creators must map the bare sentinel to 503 with the code and the message that
-// names the variable. A helper-level test cannot see a route that stops calling the helper.
+// names the server-side step. A helper-level test cannot see a route that stops calling the helper.
 func TestPublicRegistrationRoutes_RefuseWith503AndCodeWhenNoAdministratorExists(t *testing.T) {
-	t.Setenv("AIM_PLATFORM_ADMINS", "ops@example.com") // set but unclaimed: predicate B, not A
+	t.Setenv("AIM_PLATFORM_ADMINS", "ops@example.com") // set, with no account for the address
 	service := application.NewRegistrationService(refusalRegistrationRepo{}, refusalUserRepo{}, nil, nil, nil)
 	// The access-request route asks the auth service for the user first; it only forwards to the repo.
 	authService := application.NewAuthService(refusalUserRepo{}, nil, nil, nil, nil, nil)
@@ -77,8 +77,8 @@ func TestPublicRegistrationRoutes_RefuseWith503AndCodeWhenNoAdministratorExists(
 				t.Fatalf("code = %v, want %q", body["code"], NoAdministratorsCode)
 			}
 			msg, _ := body["error"].(string)
-			if !strings.Contains(msg, "AIM_PLATFORM_ADMINS") {
-				t.Fatalf("message does not name the variable: %q", msg)
+			if !strings.Contains(msg, "ADMIN_PASSWORD") {
+				t.Fatalf("message does not name the server-side step: %q", msg)
 			}
 		})
 	}

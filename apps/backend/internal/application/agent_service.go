@@ -89,6 +89,7 @@ type AgentService struct {
 	mcpServerRepo            domain.MCPServerRepository    // Optional: resolves talks_to entries to MCP servers in AddMCPServers; injected via SetMCPServerLookup
 	atcRevoker               RegistryATCRevoker            // Optional: revokes the agent's Registry-issued credentials in RevokeAgent; set by SetRegistryATCRevoker
 	atcRevocationRetryDelays []time.Duration               // Waits between those revocation requests; nil means defaultRegistryATCRevocationRetryDelays
+	attestationRevoker       AgentAttestationRevoker       // Optional: invalidates the tool server attestations of an agent RevokeAgent revoked; set by SetAttestationRevoker
 	atcRevocations           *RegistryATCRevocations       // Optional: stores RevokeAgent's revocation request before it is sent, in place of atcRevoker; set by SetRegistryATCRevocations
 	verifyReadSource         VerifyReadSource              // Optional: where VerifyCapability reads from, a read replica when one is current; set by SetVerifyReads
 	registrationChallenges   *RegistrationChallengeService // Optional: issues and uses up the challenges of registration possession proofs; set by SetRegistrationChallenges
@@ -356,6 +357,33 @@ type CreateAgentRequest struct {
 	// of PublicKey: its signature over a challenge issued by
 	// POST /api/v1/agents/registration-challenges. See RegistrationProofMessage.
 	PossessionProof *PossessionProof `json:"possessionProof,omitempty"`
+	// keepWorkloadEnrollmentRecord makes CreateAgent store the member
+	// workloadEnrollmentMetadataKey of Metadata. No request body and no other
+	// package can set it; workload enrolment is the one caller that does.
+	keepWorkloadEnrollmentRecord bool
+}
+
+// workloadEnrollmentMetadataKey is the member of an agent's metadata that
+// says which rule and which subject made it. Workload enrolment alone writes
+// it: the ordinary create and update routes never write it.
+const workloadEnrollmentMetadataKey = "workloadEnrollment"
+
+// withoutWorkloadEnrollmentRecord returns metadata without the member
+// workloadEnrollmentMetadataKey, whatever its value is. Nil stays nil, and
+// metadata without the member is returned as it is. Otherwise the answer is a
+// copy, so the caller's map is not changed; it is the empty object when the
+// member was the only one.
+func withoutWorkloadEnrollmentRecord(metadata map[string]interface{}) map[string]interface{} {
+	if _, held := metadata[workloadEnrollmentMetadataKey]; !held {
+		return metadata
+	}
+	kept := make(map[string]interface{}, len(metadata)-1)
+	for name, value := range metadata {
+		if name != workloadEnrollmentMetadataKey {
+			kept[name] = value
+		}
+	}
+	return kept
 }
 
 // CreateAgent creates a new agent
@@ -363,7 +391,17 @@ type CreateAgentRequest struct {
 // apiKeyID is optional - if provided, it tracks which API key was used to create this agent
 // userEmail is optional - used as fallback for audit trail if user lookup fails
 // This enables admins to easily revoke compromised SDK tokens or API keys
+//
+// The member workloadEnrollmentMetadataKey of the request's metadata is not
+// stored: the agent is made without it, and the request's map is not changed.
+// Workload enrolment alone makes an agent that keeps it, through
+// createEnrolledAgent.
 func (s *AgentService) CreateAgent(ctx context.Context, req *CreateAgentRequest, orgID, userID uuid.UUID, sdkTokenID *uuid.UUID, apiKeyID *uuid.UUID, userEmail string) (*domain.Agent, error) {
+	metadata := req.Metadata
+	if !req.keepWorkloadEnrollmentRecord {
+		metadata = withoutWorkloadEnrollmentRecord(metadata)
+	}
+
 	// Validate inputs. A refusal names the members the caller has to change.
 	missing := make([]string, 0, 3)
 	if req.Name == "" {
@@ -473,7 +511,7 @@ func (s *AgentService) CreateAgent(ctx context.Context, req *CreateAgentRequest,
 		DocumentationURL:    req.DocumentationURL,
 		TalksTo:             req.TalksTo,      // MCP servers this agent communicates with
 		Capabilities:        req.Capabilities, // ✅ Store detected capabilities from SDK
-		Metadata:            req.Metadata,     // ✅ Custom metadata (model, department, owner, etc.)
+		Metadata:            metadata,         // ✅ Custom metadata (model, department, owner, etc.)
 		DeclaredPurpose:     req.DeclaredPurpose,
 		Status:              domain.AgentStatusPending, // Agents start as pending, verification is earned
 		CreatedBy:           userID,
@@ -893,9 +931,21 @@ func (s *AgentService) UpdateAgent(ctx context.Context, id uuid.UUID, req *Creat
 	if req.TalksTo != nil && s.transitions == nil {
 		agent.TalksTo = req.TalksTo
 	}
-	// Update metadata
+	// Update metadata. The new metadata is the request's, except the member
+	// workloadEnrollmentMetadataKey: the request's is left out, and the one the
+	// stored row holds, if any, is kept as it is. So an update neither sets,
+	// changes nor removes it. Both stores below write this result.
 	if req.Metadata != nil {
-		agent.Metadata = req.Metadata
+		metadata := make(map[string]interface{}, len(req.Metadata)+1)
+		for name, value := range req.Metadata {
+			if name != workloadEnrollmentMetadataKey {
+				metadata[name] = value
+			}
+		}
+		if record, held := agent.Metadata[workloadEnrollmentMetadataKey]; held {
+			metadata[workloadEnrollmentMetadataKey] = record
+		}
+		agent.Metadata = metadata
 	}
 	// Update the optional declared purpose (atx-spec core.md §1.5). Validate
 	// against the effective granted capabilities (the incoming set if the request
@@ -1107,18 +1157,32 @@ func (s *AgentService) revokeOnReregistration(
 // an agent_deleted record, whose new_state is null; when the record cannot be
 // written, the deletion is refused and nothing is deleted.
 //
+// A deletion is at least a revocation for a reader outside this server. The
+// statement that deletes the row writes the agent's entry in
+// deleted_agent_revocations, which the issuer's signed revocation list and
+// GET /api/v1/revocations read for the entry's life, counted from the delete,
+// or from the revocation when the agent was already revoked. Once the row is
+// deleted, the Registry is asked to revoke the credentials it issued for the
+// agent, as RevokeAgent asks it and without waiting for its answer
+// (requestRegistryATCRevocation). An agent that was already revoked had that
+// request made at its revocation, and no second one is made. A deletion that
+// failed, or that found no row, lists nothing and asks nothing.
+//
 // A deletion sends agent.deleted with the agent as it stood before it. Without
 // a recorder the agent is read before the deletion only when a webhook service
-// is set, to name its organization and the agent in the event.
+// is set, to name its organization and the agent in the event; the status the
+// Registry request depends on is the one the delete itself returns.
 func (s *AgentService) DeleteAgent(ctx context.Context, id uuid.UUID) error {
 	if s.transitions == nil {
 		var agent *domain.Agent
 		if s.webhooks != nil {
 			agent, _ = s.agentRepo.GetByID(id)
 		}
-		if err := s.agentRepo.Delete(id); err != nil {
+		was, err := s.agentRepo.Delete(id)
+		if err != nil {
 			return err
 		}
+		s.requestRegistryATCRevocationOfDeleted(ctx, id, was)
 		if agent != nil {
 			s.sendAgentEvent(agent, domain.WebhookEventAgentDeleted)
 		}
@@ -1128,15 +1192,31 @@ func (s *AgentService) DeleteAgent(ctx context.Context, id uuid.UUID) error {
 	if err != nil {
 		return fmt.Errorf("agent not found: %w", err)
 	}
+	var was domain.AgentStatus
 	err = recordAgentChange(ctx, s.transitions, agent, transition.TriggerAgentDeleted, transition.System(),
 		func(ctx context.Context, tx *sql.Tx) error {
-			return repository.DeleteAgentTx(ctx, tx, agent.ID)
+			status, err := repository.DeleteAgentTx(ctx, tx, agent.ID)
+			was = status
+			return err
 		})
 	if err != nil {
 		return err
 	}
+	s.requestRegistryATCRevocationOfDeleted(ctx, agent.ID, was)
 	s.sendAgentEvent(agent, domain.WebhookEventAgentDeleted)
 	return nil
+}
+
+// requestRegistryATCRevocationOfDeleted asks the Registry to revoke the
+// credentials it issued for an agent whose row a delete just removed. was is
+// the status the row had: the empty status means no row was removed, and
+// nothing is asked; a revoked agent had its request made when it was revoked,
+// and no second one is made.
+func (s *AgentService) requestRegistryATCRevocationOfDeleted(ctx context.Context, agentID uuid.UUID, was domain.AgentStatus) {
+	if was == "" || was == domain.AgentStatusRevoked {
+		return
+	}
+	s.requestRegistryATCRevocation(ctx, agentID)
 }
 
 // VerifyAgent moves a pending agent to verified. A verified agent is left as it is; any
@@ -1467,77 +1547,78 @@ func (s *AgentService) VerifyCapability(
 		s.detectHoneytoken(agent, activeCapabilities, capability, resource, sourceIP)
 	}
 
-	// 2. Check agent status - MUST be verified (unless MONITORING mode)
+	// 2. Check agent status - MUST be verified (unless MONITORING mode).
+	// A status that does not permit authentication (suspended, revoked, an
+	// unrecognised value) is denied in both modes; a pending agent is denied
+	// unless the organization's mode is monitoring.
 	if agent.Status != domain.AgentStatusVerified {
-		// Check enforcement mode before blocking
-		enforcementMode, modeErr := s.verificationEnforcementMode(reads.Organization, agent.OrganizationID)
-		if modeErr != nil {
-			return false, enforcementModeUnreadableReason, auditID, modeErr
+		permitted, statusReason, statusErr := s.decisionPermittedFor(reads.Organization, agent)
+		if statusErr != nil {
+			return false, enforcementModeUnreadableReason, auditID, statusErr
+		}
+		if !permitted {
+			return false, statusReason, auditID, nil
 		}
 
-		if enforcementMode == domain.EnforcementModeMonitoring {
-			fmt.Printf("MONITORING MODE: Allowing action '%s' for unverified agent %s (status: %s) - logged for review\n",
-				capability, agent.Name, agent.Status)
+		// Permitted and not verified: a pending agent in monitoring mode.
+		fmt.Printf("MONITORING MODE: Allowing action '%s' for unverified agent %s (status: %s) - logged for review\n",
+			capability, agent.Name, agent.Status)
 
-			// Log violation for visibility
-			violation := &domain.CapabilityViolation{
-				AgentID:             agentID,
-				AttemptedCapability: capability,
-				RegisteredCapabilities: map[string]interface{}{
-					"attemptedCapability": capability,
-					"resource":            resource,
-					"enforcementMode":     "monitoring",
-					"agentStatus":         string(agent.Status),
-					"reason":              "agent not verified - allowed by monitoring mode",
-				},
-				Severity:         "medium",
-				TrustScoreImpact: -2,
-				IsBlocked:        false,
-				SourceIP: func() *string {
-					if sourceIP != "" {
-						return &sourceIP
-					}
-					return nil
-				}(),
-				RequestMetadata: metadata,
-			}
-			if err := s.capabilityRepo.CreateViolation(violation); err != nil {
-				fmt.Printf("Warning: failed to create monitoring violation record: %v\n", err)
-			}
-
-			// Create alert so admin sees unverified agent activity
-			alertTitle := fmt.Sprintf("Unverified Agent Action (Monitoring Mode): %s", agent.DisplayName)
-			alertDescription := fmt.Sprintf(
-				"Agent '%s' (status: %s) used capability '%s' without being verified. "+
-					"Enforcement mode: MONITORING. Action was ALLOWED but logged. Audit ID: %s",
-				agent.DisplayName, agent.Status, capability, auditID.String(),
-			)
-			alert := &domain.Alert{
-				ID:             uuid.New(),
-				OrganizationID: agent.OrganizationID,
-				AlertType:      domain.AlertSecurityBreach,
-				Severity:       domain.AlertSeverityWarning,
-				Title:          alertTitle,
-				Description:    alertDescription,
-				ResourceType:   "agent",
-				ResourceID:     agentID,
-				AgentName:      agent.DisplayName,
-				SourceIP:       sourceIP,
-				IsAcknowledged: false,
-				CreatedAt:      time.Now(),
-			}
-			if err := s.alertRepo.Create(alert); err != nil {
-				fmt.Printf("Warning: failed to create monitoring alert: %v\n", err)
-			}
-
-			return true, fmt.Sprintf(
-				"Action allowed by MONITORING mode (agent status: %s, not yet verified) - logged for review",
-				agent.Status,
-			), auditID, nil
+		// Log violation for visibility
+		violation := &domain.CapabilityViolation{
+			AgentID:             agentID,
+			AttemptedCapability: capability,
+			RegisteredCapabilities: map[string]interface{}{
+				"attemptedCapability": capability,
+				"resource":            resource,
+				"enforcementMode":     "monitoring",
+				"agentStatus":         string(agent.Status),
+				"reason":              "agent not verified - allowed by monitoring mode",
+			},
+			Severity:         "medium",
+			TrustScoreImpact: -2,
+			IsBlocked:        false,
+			SourceIP: func() *string {
+				if sourceIP != "" {
+					return &sourceIP
+				}
+				return nil
+			}(),
+			RequestMetadata: metadata,
+		}
+		if err := s.capabilityRepo.CreateViolation(violation); err != nil {
+			fmt.Printf("Warning: failed to create monitoring violation record: %v\n", err)
 		}
 
-		// STRICT mode: deny unverified agents
-		return false, "Agent not verified - all actions denied", auditID, nil
+		// Create alert so admin sees unverified agent activity
+		alertTitle := fmt.Sprintf("Unverified Agent Action (Monitoring Mode): %s", agent.DisplayName)
+		alertDescription := fmt.Sprintf(
+			"Agent '%s' (status: %s) used capability '%s' without being verified. "+
+				"Enforcement mode: MONITORING. Action was ALLOWED but logged. Audit ID: %s",
+			agent.DisplayName, agent.Status, capability, auditID.String(),
+		)
+		alert := &domain.Alert{
+			ID:             uuid.New(),
+			OrganizationID: agent.OrganizationID,
+			AlertType:      domain.AlertSecurityBreach,
+			Severity:       domain.AlertSeverityWarning,
+			Title:          alertTitle,
+			Description:    alertDescription,
+			ResourceType:   "agent",
+			ResourceID:     agentID,
+			AgentName:      agent.DisplayName,
+			SourceIP:       sourceIP,
+			IsAcknowledged: false,
+			CreatedAt:      time.Now(),
+		}
+		if err := s.alertRepo.Create(alert); err != nil {
+			fmt.Printf("Warning: failed to create monitoring alert: %v\n", err)
+		}
+
+		return true, fmt.Sprintf(
+			"Action allowed by MONITORING mode (agent status: %s, not yet verified) - logged for review",
+			agent.Status,
+		), auditID, nil
 	}
 
 	// 3. Check if agent is compromised
@@ -2581,8 +2662,9 @@ func (s *AgentService) DetectMCPServersFromConfig(
 				URL:         fmt.Sprintf("mcp://%s", detected.Name), // Placeholder URL for local MCP servers
 			}
 
-			// Note: agentID, sdkTokenID, and apiKeyID are nil for auto-detected MCP servers during agent registration
-			_, err := mcpService.CreateMCPServer(ctx, registerReq, orgID, userID, nil, nil, nil)
+			// Note: agentID, sdkTokenID, and apiKeyID are nil for auto-detected MCP servers during agent registration.
+			// No agent proved its identity here, so the server is stored pending.
+			_, err := mcpService.CreateMCPServer(ctx, registerReq, orgID, userID, nil, false, nil, nil)
 			if err != nil {
 				// If already exists, that's fine - we'll use existing
 				errorsEncountered = append(errorsEncountered,
@@ -2811,6 +2893,9 @@ func (s *AgentService) RevokeAgent(ctx context.Context, id uuid.UUID) error {
 	// so the revocation is sent to it as well, to be listed there as it is here.
 	s.requestRegistryATCRevocation(ctx, agent.ID)
 
+	// The agent's attestations of tool servers no longer stand either.
+	s.invalidateAttestationsOfRevokedAgent(ctx, agent.ID)
+
 	// Recalculate trust score (revocation drops trust to 0)
 	trustScore, err := s.trustCalc.Calculate(agent)
 	if err == nil {
@@ -2862,7 +2947,8 @@ func (s *AgentService) RotateCredentials(ctx context.Context, id uuid.UUID) (pub
 		return "", "", fmt.Errorf("failed to encrypt private key: %w", err)
 	}
 
-	// 5. Store previous public key for grace period (allows existing SDKs to work temporarily)
+	// 5. Keep the previous public key for display and the transition record. No verifier
+	// accepts it: a request signed with the old key is refused once the new one is stored.
 	if agent.PublicKey != nil {
 		agent.PreviousPublicKey = agent.PublicKey
 	}
@@ -2925,7 +3011,8 @@ func (s *AgentService) UpdateAgentPublicKey(ctx context.Context, agentID uuid.UU
 		}
 	}
 
-	// 4. Store previous public key for grace period
+	// 4. Keep the previous public key for display and the transition record; no verifier
+	// accepts it
 	if agent.PublicKey != nil {
 		agent.PreviousPublicKey = agent.PublicKey
 	}
@@ -2993,7 +3080,8 @@ func (s *AgentService) UpdateAgentPQCKey(ctx context.Context, agentID uuid.UUID,
 	return nil
 }
 
-// RotateAgentPQCKey rotates an agent's PQC key, storing the previous key for grace period
+// RotateAgentPQCKey rotates an agent's PQC key. The previous key is kept for display and
+// the transition record; no verifier accepts it.
 func (s *AgentService) RotateAgentPQCKey(ctx context.Context, agentID uuid.UUID, newPQCPublicKey string, algorithm string) error {
 	agent, err := s.agentRepo.GetByID(agentID)
 	if err != nil {
@@ -3001,7 +3089,7 @@ func (s *AgentService) RotateAgentPQCKey(ctx context.Context, agentID uuid.UUID,
 	}
 
 	now := time.Now()
-	// Store previous key for grace period verification
+	// Keep the previous key for display and the transition record; no verifier accepts it
 	agent.PreviousPQCPublicKey = agent.PQCPublicKey
 	agent.PQCPublicKey = &newPQCPublicKey
 	agent.PQCKeyAlgorithm = &algorithm

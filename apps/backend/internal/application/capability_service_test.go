@@ -778,9 +778,10 @@ func (m *MockAgentRepoForCapability) Update(agent *domain.Agent) error {
 	return args.Error(0)
 }
 
-func (m *MockAgentRepoForCapability) Delete(id uuid.UUID) error {
+func (m *MockAgentRepoForCapability) Delete(id uuid.UUID) (domain.AgentStatus, error) {
 	args := m.Called(id)
-	return args.Error(0)
+	status, _ := args.Get(0).(domain.AgentStatus)
+	return status, args.Error(1)
 }
 
 func (m *MockAgentRepoForCapability) List(limit, offset int) ([]*domain.Agent, error) {

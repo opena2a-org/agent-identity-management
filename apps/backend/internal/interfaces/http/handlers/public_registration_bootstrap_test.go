@@ -7,17 +7,22 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/application"
-	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
 )
 
 // The sign-up page shows the error string verbatim, so the message itself is the contract.
-func TestRegistrationErrorResponse_NoAdministratorsNamesTheVariable(t *testing.T) {
+func TestRegistrationErrorResponse_NoAdministratorsNamesTheServerSideStep(t *testing.T) {
 	status, message := registrationErrorResponse(application.ErrNoAdministrators)
 	if status != fiber.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want %d", status, fiber.StatusServiceUnavailable)
 	}
-	if !strings.Contains(message, "AIM_PLATFORM_ADMINS") {
-		t.Fatalf("message does not name AIM_PLATFORM_ADMINS: %q", message)
+	for _, name := range []string{"ADMIN_EMAIL", "ADMIN_PASSWORD", "aim-bootstrap"} {
+		if !strings.Contains(message, name) {
+			t.Fatalf("message does not name %s: %q", name, message)
+		}
+	}
+	// A listed address is approved by no registration, so the message sends nobody to the list.
+	if strings.Contains(message, "AIM_PLATFORM_ADMINS") || strings.Contains(message, "approved automatically") {
+		t.Fatalf("message still sends the operator to the platform admin list: %q", message)
 	}
 	if message != NoAdministratorsMessage {
 		t.Fatalf("message is not the verbatim copy: %q", message)
@@ -45,14 +50,13 @@ func TestRegistrationErrorResponse_ExistingMappingsUnchanged(t *testing.T) {
 	}
 }
 
-func TestRegistrationSuccessMessage_StatesTheOutcome(t *testing.T) {
-	approved := registrationSuccessMessage(domain.RegistrationStatusApproved)
-	pending := registrationSuccessMessage(domain.RegistrationStatusPending)
-	if !strings.Contains(approved, "approved") || strings.Contains(approved, "wait") {
-		t.Fatalf("approved message must say approved and not ask to wait: %q", approved)
+// Every accepted sign-up is answered with the one message, which asks to wait.
+func TestRegistrationSubmittedMessage_AsksToWait(t *testing.T) {
+	if !strings.Contains(RegistrationSubmittedMessage, "wait for admin approval") {
+		t.Fatalf("message must ask to wait for approval: %q", RegistrationSubmittedMessage)
 	}
-	if !strings.Contains(pending, "wait for admin approval") {
-		t.Fatalf("pending message must ask to wait for approval: %q", pending)
+	if strings.Contains(RegistrationSubmittedMessage, "sign in now") {
+		t.Fatalf("message must not say the account is ready: %q", RegistrationSubmittedMessage)
 	}
 }
 
@@ -68,9 +72,9 @@ func TestRegistrationErrorBody_CarriesTheCodeOnlyForTheOperatorRefusal(t *testin
 	}
 }
 
-// One message serves every refusal state (variable unset, set but nobody listed has registered,
-// sole administrator deactivated), so it must not claim the variable is unset.
-func TestNoAdministratorsMessage_IsTrueWhenTheAllowlistIsSet(t *testing.T) {
+// One message serves every refusal state (no administrator yet, sole administrator
+// deactivated), so it must not claim a variable is unset.
+func TestNoAdministratorsMessage_IsTrueInEveryRefusalState(t *testing.T) {
 	lower := strings.ToLower(NoAdministratorsMessage)
 	if strings.Contains(lower, "no administrators configured") || strings.Contains(lower, "not set") {
 		t.Fatalf("message asserts an unset variable, which is false when it is set: %q", NoAdministratorsMessage)

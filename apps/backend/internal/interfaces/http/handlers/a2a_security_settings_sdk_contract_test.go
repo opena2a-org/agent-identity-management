@@ -88,7 +88,7 @@ func TestSDKSecuritySettingsRequestIsStoredByUpdateSecuritySettings(t *testing.T
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	svc := application.NewA2AService(
-		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		nil, nil, nil, nil, nil, nil, nil, nil, nil,
 		repository.NewA2ASecuritySettingsRepository(db),
 		nil, nil, nil, nil, nil,
 	)

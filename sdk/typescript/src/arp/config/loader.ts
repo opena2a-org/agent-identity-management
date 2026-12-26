@@ -10,6 +10,7 @@ import { nodeRequire } from '../node-require';
 export function loadConfig(configPath?: string): ARPConfig {
   const config = loadConfigFromDisk(configPath);
   resolveGuardPublicKey(config);
+  resolveManifestTrustedKeys(config);
   return config;
 }
 
@@ -53,6 +54,23 @@ function resolveGuardPublicKey(config: ARPConfig): void {
     config.intelligence.guardPublicKey ??
     process.env.ARP_GUARD_PUBLIC_KEY ??
     undefined;
+}
+
+/**
+ * Resolve the trusted capability-manifest signer keys for the proxy: an
+ * explicit `proxy.manifestTrustedKeys` wins, then the
+ * `ARP_MANIFEST_TRUSTED_KEYS` environment variable, otherwise unset. The
+ * value is passed on as it is; the proxy parses and checks it at start.
+ *
+ * Only a config that has a `proxy` section is touched. There is no default:
+ * with `proxy.manifestPath` set and no key here, the proxy refuses to start.
+ */
+function resolveManifestTrustedKeys(config: ARPConfig): void {
+  if (!config.proxy) return;
+  const fromEnv = process.env.ARP_MANIFEST_TRUSTED_KEYS;
+  if (config.proxy.manifestTrustedKeys === undefined && fromEnv !== undefined && fromEnv !== '') {
+    config.proxy.manifestTrustedKeys = fromEnv;
+  }
 }
 
 function parseConfigFile(filePath: string): ARPConfig {

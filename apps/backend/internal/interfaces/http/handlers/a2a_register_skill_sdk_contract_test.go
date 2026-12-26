@@ -35,7 +35,7 @@ func TestSDKRegisterSkillRequestWithOneExampleIsAccepted(t *testing.T) {
 
 	site := bodyChannelSites[0]
 	require.Equal(t, "RegisterSkill", site.name)
-	f := newBodyChannelFixture(true)
+	f := newBodyChannelFixture()
 	status, raw := postBodyChannel(t, site, f.handler, func(c fiber.Ctx) {
 		c.Locals("organization_id", f.callerOrg)
 		c.Locals("agent_id", f.ownedAgent)
@@ -57,7 +57,7 @@ func TestSDKRegisterSkillRequestWithOneExampleIsAccepted(t *testing.T) {
 
 func TestRegisterSkillRefusesAnExampleObject(t *testing.T) {
 	site := bodyChannelSites[0]
-	f := newBodyChannelFixture(true)
+	f := newBodyChannelFixture()
 	status, raw := postBodyChannel(t, site, f.handler, func(c fiber.Ctx) {
 		c.Locals("organization_id", f.callerOrg)
 		c.Locals("agent_id", f.ownedAgent)

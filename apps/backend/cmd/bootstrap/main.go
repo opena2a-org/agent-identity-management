@@ -471,6 +471,12 @@ func runBootstrap(ctx context.Context, w io.Writer, db *sql.DB, config *Bootstra
 	//     running `aim-bootstrap --admin-email=X --admin-password=Y` again
 	//     mean it; rotate the stored password to the new value.
 	//
+	// operator_created is TRUE on the row either way: this command needs the
+	// database, so the row it writes is the operator's. The platform
+	// administrator test requires the mark of an account whose address is on
+	// AIM_PLATFORM_ADMINS, and running this command for an account made
+	// another way (the non-default ON CONFLICT DO UPDATE) is how it gets it.
+	//
 	// status='active' is set explicitly here. The users table default is
 	// 'pending' (apps/backend/migrations/001_initial_schema.sql:49) which
 	// blocks downstream approval flows that expect the seeded admin to be
@@ -485,9 +491,9 @@ func runBootstrap(ctx context.Context, w io.Writer, db *sql.DB, config *Bootstra
 		insertQuery = `
 			INSERT INTO users (
 				id, organization_id, email, name, role, provider, provider_id,
-				password_hash, status, email_verified, force_password_change, created_at, updated_at
+				password_hash, status, email_verified, force_password_change, operator_created, created_at, updated_at
 			) VALUES (
-				$1, $2, $3, $4, $5, $6, $7, $8, 'active', $9, $10, NOW(), NOW()
+				$1, $2, $3, $4, $5, $6, $7, $8, 'active', $9, $10, TRUE, NOW(), NOW()
 			)
 			ON CONFLICT (organization_id, email) DO NOTHING
 		`
@@ -495,12 +501,12 @@ func runBootstrap(ctx context.Context, w io.Writer, db *sql.DB, config *Bootstra
 		insertQuery = `
 			INSERT INTO users (
 				id, organization_id, email, name, role, provider, provider_id,
-				password_hash, status, email_verified, force_password_change, created_at, updated_at
+				password_hash, status, email_verified, force_password_change, operator_created, created_at, updated_at
 			) VALUES (
-				$1, $2, $3, $4, $5, $6, $7, $8, 'active', $9, $10, NOW(), NOW()
+				$1, $2, $3, $4, $5, $6, $7, $8, 'active', $9, $10, TRUE, NOW(), NOW()
 			)
 			ON CONFLICT (organization_id, email) DO UPDATE
-			SET role = $5, password_hash = $8, status = 'active', email_verified = $9, force_password_change = $10, updated_at = NOW()
+			SET role = $5, password_hash = $8, status = 'active', email_verified = $9, force_password_change = $10, operator_created = TRUE, updated_at = NOW()
 		`
 	}
 

@@ -30,9 +30,11 @@ func (r *observerAgentRepo) GetByID(id uuid.UUID) (*domain.Agent, error) {
 func observerEngine(t *testing.T) (*FGAEngine, *domain.Agent) {
 	t.Helper()
 	agent := &domain.Agent{ID: uuid.New(), OrganizationID: uuid.New()}
+	capabilityRepo := &aim08CapabilityRepo{capability: "files:read"}
 	agentSvc := &AgentService{
-		capabilityRepo: &aim08CapabilityRepo{capability: "files:read"},
-		agentRepo:      &observerAgentRepo{agent: agent},
+		capabilityRepo:   capabilityRepo,
+		agentRepo:        &observerAgentRepo{agent: agent},
+		verifyReadSource: verifiedAgentReads{capability: capabilityRepo},
 	}
 	return NewFGAEngine(nil, agentSvc, slog.Default()), agent
 }

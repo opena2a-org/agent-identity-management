@@ -465,7 +465,7 @@ func TestAdminHandler_ListUsers_Success(t *testing.T) {
 	}
 
 	mockRegService := &MockRegistrationServiceImpl{
-		ListPendingRegistrationRequestsFunc: func(ctx context.Context, oID uuid.UUID, limit, offset int) ([]*domain.UserRegistrationRequest, int, error) {
+		ListPendingRegistrationRequestsFunc: func(ctx context.Context, oID uuid.UUID, platformAdmin bool, limit, offset int) ([]*domain.UserRegistrationRequest, int, error) {
 			return []*domain.UserRegistrationRequest{
 				{ID: uuid.New(), Email: "pending@test.com", FirstName: "Pending", LastName: "User"},
 			}, 1, nil
@@ -710,6 +710,37 @@ func TestAdminHandler_DeactivateUser_Success(t *testing.T) {
 	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, fiber.StatusOK, resp.StatusCode)
+}
+
+// A deactivation that was written while the account's SDK tokens could not be
+// ended is answered as a failure that says so, so the administrator sends it
+// again.
+func TestAdminHandler_DeactivateUser_SaysWhenTheSDKTokensWereNotEnded(t *testing.T) {
+	orgID, adminID, targetUserID := uuid.New(), uuid.New(), uuid.New()
+	mockAuthService := &MockAuthServiceImpl{
+		GetUsersByOrganizationFunc: func(ctx context.Context, oID uuid.UUID) ([]*domain.User, error) {
+			return []*domain.User{
+				{ID: adminID, Role: "admin", Status: "active", CreatedAt: time.Now().Add(-time.Hour)},
+			}, nil
+		},
+		DeactivateUserFunc: func(ctx context.Context, uID, oID, aID uuid.UUID) error {
+			return application.RevokeSDKTokenRowsAtDeactivation(unrevokableRows{}, uID)
+		},
+	}
+	handler := createAdminHandlerWithMocks(mockAuthService, nil, nil, nil, &MockAuditServiceImpl{}, nil, nil, nil)
+	handler.userRepo = &adminTestUserRepo{getByID: sameOrgUserStub(targetUserID, orgID)}
+
+	app := fiber.New()
+	app.Post("/admin/users/:id/deactivate", func(c fiber.Ctx) error {
+		c.Locals("organization_id", orgID)
+		c.Locals("user_id", adminID)
+		return handler.DeactivateUser(c)
+	})
+
+	status, body := doRequest(t, app, "POST", "/admin/users/"+targetUserID.String()+"/deactivate", "")
+	assert.Equal(t, fiber.StatusInternalServerError, status)
+	assert.JSONEq(t, `{"error":"`+SDKTokensNotEndedMessage+`"}`, body)
+	assert.NotContains(t, body, "connection refused", "the cause is logged, not answered")
 }
 
 func TestAdminHandler_DeactivateUser_CannotDeactivateSelf(t *testing.T) {
@@ -1602,11 +1633,7 @@ func TestAdminHandler_RejectRegistrationRequest_Success(t *testing.T) {
 	requestID := uuid.New()
 
 	mockRegistrationService := &MockRegistrationServiceImpl{
-		GetRegistrationRequestFunc: func(ctx context.Context, reqID uuid.UUID) (*domain.UserRegistrationRequest, error) {
-			oID := orgID
-			return &domain.UserRegistrationRequest{ID: reqID, OrganizationID: &oID, Status: domain.RegistrationStatusPending}, nil
-		},
-		RejectRegistrationRequestFunc: func(ctx context.Context, reqID, adminID uuid.UUID, reason string) error {
+		RejectRegistrationRequestFunc: func(ctx context.Context, reqID, adminID, oID uuid.UUID, platformAdmin bool, reason string) error {
 			return nil
 		},
 	}
@@ -1641,11 +1668,7 @@ func TestAdminHandler_RejectRegistrationRequest_ServiceError(t *testing.T) {
 	requestID := uuid.New()
 
 	mockRegistrationService := &MockRegistrationServiceImpl{
-		GetRegistrationRequestFunc: func(ctx context.Context, reqID uuid.UUID) (*domain.UserRegistrationRequest, error) {
-			oID := orgID
-			return &domain.UserRegistrationRequest{ID: reqID, OrganizationID: &oID, Status: domain.RegistrationStatusPending}, nil
-		},
-		RejectRegistrationRequestFunc: func(ctx context.Context, reqID, adminID uuid.UUID, reason string) error {
+		RejectRegistrationRequestFunc: func(ctx context.Context, reqID, adminID, oID uuid.UUID, platformAdmin bool, reason string) error {
 			return errors.New("request not found")
 		},
 	}
@@ -1675,11 +1698,7 @@ func TestAdminHandler_ApproveRegistrationRequest_Success(t *testing.T) {
 	requestID := uuid.New()
 
 	mockRegistrationService := &MockRegistrationServiceImpl{
-		GetRegistrationRequestFunc: func(ctx context.Context, reqID uuid.UUID) (*domain.UserRegistrationRequest, error) {
-			oID := orgID
-			return &domain.UserRegistrationRequest{ID: reqID, OrganizationID: &oID, Status: domain.RegistrationStatusPending}, nil
-		},
-		ApproveRegistrationRequestFunc: func(ctx context.Context, reqID, adminID, oID uuid.UUID) (*domain.User, error) {
+		ApproveRegistrationRequestFunc: func(ctx context.Context, reqID, adminID, oID uuid.UUID, platformAdmin bool) (*domain.User, error) {
 			return &domain.User{ID: uuid.New(), OrganizationID: oID, Email: "newuser@example.com", Name: "New User"}, nil
 		},
 	}
@@ -1712,11 +1731,7 @@ func TestAdminHandler_ApproveRegistrationRequest_ServiceError(t *testing.T) {
 	requestID := uuid.New()
 
 	mockRegistrationService := &MockRegistrationServiceImpl{
-		GetRegistrationRequestFunc: func(ctx context.Context, reqID uuid.UUID) (*domain.UserRegistrationRequest, error) {
-			oID := orgID
-			return &domain.UserRegistrationRequest{ID: reqID, OrganizationID: &oID, Status: domain.RegistrationStatusPending}, nil
-		},
-		ApproveRegistrationRequestFunc: func(ctx context.Context, reqID, adminID, oID uuid.UUID) (*domain.User, error) {
+		ApproveRegistrationRequestFunc: func(ctx context.Context, reqID, adminID, oID uuid.UUID, platformAdmin bool) (*domain.User, error) {
 			return nil, errors.New("request not found")
 		},
 	}

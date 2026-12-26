@@ -33,7 +33,7 @@ type AgentHandler struct {
 	attestationService       MCPAttestationServicer        // ✅ For getting MCP connections via attestations
 	mcpServiceConcrete       *application.MCPService       // Needed for DetectMCPServersFromConfig
 	// jwtService reads the acting session's revocation before an agent's key
-	// is read, rotated or replaced.
+	// is read, rotated or replaced, and before a default API key is created.
 	jwtService *auth.JWTService
 }
 
@@ -312,8 +312,6 @@ func (h *AgentHandler) ListAgents(c fiber.Ctx) error {
 	return c.JSON(response)
 }
 
-// CreateAgent creates a new agent and automatically generates an API key for it
-// This is a streamlined 1-step process: create agent + create API key in one operation
 // registrationErrorStatus maps an error returned by AgentService.CreateAgent to
 // the HTTP status code the registration handlers should return. Known,
 // client-correctable conditions become 4xx so callers (SDKs, CI) can tell a bad
@@ -384,6 +382,10 @@ func respondAgentStatusActError(c fiber.Ctx, err error) error {
 	return respondServerError(c, fiber.StatusInternalServerError, err)
 }
 
+// CreateAgent creates an agent. For a caller whose access token records a live
+// sign-in it also creates the agent's default API key, which expires after
+// apiKeyLifetimeDays, and returns it once in the answer. Any other caller gets
+// the agent and no key.
 func (h *AgentHandler) CreateAgent(c fiber.Ctx) error {
 	orgID, userID, err := RequireOrgAndUserID(c)
 	if err != nil {
@@ -425,28 +427,17 @@ func (h *AgentHandler) CreateAgent(c fiber.Ctx) error {
 		return respondRegistrationError(c, err)
 	}
 
-	// ✅ AUTO-CREATE API KEY: Only for non-SDK registrations
-	// SDK-registered agents authenticate via SDK token, so they don't need per-agent API keys
-	// For dashboard/API registrations, auto-generate a key for immediate use
+	// The agent's default API key is created only for a live sign-in, as
+	// POST /api-keys creates one: the acting access token records a sign-in
+	// whose session is not revoked. An access token minted from an SDK
+	// credential and an API key record none, so neither turns into another
+	// credential here. What the request's headers say about the client is not
+	// read.
 	var fullAPIKey string
 	var apiKeyRecord *domain.APIKey
 	var apiKeyErr error
 	apiKeyCreated := false
-
-	// Check if this is an SDK registration (set by SDKTokenTrackingMiddleware)
-	isSDKRegistration, _ := c.Locals("is_sdk_registration").(bool)
-
-	// A machine API-key caller already holds a durable credential. Do NOT auto-mint
-	// another long-lived (1-year) key for it: that would turn every registration into
-	// a persistence vector where a short-lived key bootstraps a long-lived one. Such
-	// callers can mint keys explicitly via the JWT-gated /api-keys route if needed.
-	isAPIKeyAuth := false
-	if m, _ := c.Locals("auth_method").(string); m == "api_key" {
-		isAPIKeyAuth = true
-	}
-
-	if !isSDKRegistration && sdkTokenID == nil && !isAPIKeyAuth {
-		// Non-SDK, non-machine-key registration: auto-create API key for convenience
+	if recordsLiveSignIn(c, h.jwtService) {
 		apiKeyName := fmt.Sprintf("%s-default-key", agent.Name)
 		fullAPIKey, apiKeyRecord, apiKeyErr = h.apiKeyService.GenerateAPIKey(
 			c.Context(),
@@ -454,7 +445,7 @@ func (h *AgentHandler) CreateAgent(c fiber.Ctx) error {
 			orgID,
 			userID,
 			apiKeyName,
-			365, // Default: 1 year expiration
+			apiKeyLifetimeDays,
 		)
 		apiKeyCreated = apiKeyErr == nil
 	}
@@ -488,23 +479,21 @@ func (h *AgentHandler) CreateAgent(c fiber.Ctx) error {
 		response["pendingReason"] = agent.RegistrationPendingReason
 	}
 
-	// ✅ Include API key in response (only shown once!) - only for non-SDK registrations
-	if sdkTokenID == nil {
-		if apiKeyErr == nil && fullAPIKey != "" {
-			response["apiKey"] = fiber.Map{
-				"key":       fullAPIKey, // ⚠️ SENSITIVE: Only shown once, never stored in plaintext
-				"id":        apiKeyRecord.ID,
-				"name":      apiKeyRecord.Name,
-				"prefix":    apiKeyRecord.Prefix,
-				"expiresAt": apiKeyRecord.ExpiresAt,
-				"createdAt": apiKeyRecord.CreatedAt,
-			}
-			response["apiKeyWarning"] = "Store this API key securely. It will never be shown again!"
-		} else if apiKeyErr != nil {
-			// API key creation failed, but agent was created successfully
-			// User can create API key manually from the dashboard
-			response["apiKeyError"] = "API key generation failed. You can create one manually from Developers → Credentials."
+	// The default key, when one was created, is in this answer only.
+	if apiKeyCreated {
+		response["apiKey"] = fiber.Map{
+			"key":       fullAPIKey, // ⚠️ SENSITIVE: Only shown once, never stored in plaintext
+			"id":        apiKeyRecord.ID,
+			"name":      apiKeyRecord.Name,
+			"prefix":    apiKeyRecord.Prefix,
+			"expiresAt": apiKeyRecord.ExpiresAt,
+			"createdAt": apiKeyRecord.CreatedAt,
 		}
+		response["apiKeyWarning"] = "Store this API key securely. It will never be shown again!"
+	} else if apiKeyErr != nil {
+		// API key creation failed, but agent was created successfully
+		// User can create API key manually from the dashboard
+		response["apiKeyError"] = "API key generation failed. You can create one manually from Developers → Credentials."
 	}
 
 	return c.Status(fiber.StatusCreated).JSON(response)
@@ -721,7 +710,7 @@ func (h *AgentHandler) VerifyAgent(c fiber.Ctx) error {
 // VerifyCapability verifies if an agent can perform the requested capability
 // This is the CORE endpoint that agents call before performing sensitive operations
 // @Summary Verify agent capability authorization
-// @Description Verify if an agent is authorized to use a specific capability based on its registered capabilities
+// @Description Verify if an agent is authorized to use a specific capability based on its registered capabilities. The risk level recorded and answered is the higher of the level the server detects from the capability and the riskLevel the request names: the named level can raise the detected one and cannot lower it. A named level that is empty or not low, medium, high or critical is ignored.
 // @Tags agents
 // @Accept json
 // @Produce json
@@ -743,7 +732,7 @@ func (h *AgentHandler) VerifyCapability(c fiber.Ctx) error {
 		Resource   string                 `json:"resource"`            // e.g., "/data/file.csv" or "SELECT * FROM users"
 		Metadata   map[string]interface{} `json:"metadata"`            // Additional context
 		Protocol   *string                `json:"protocol,omitempty"`  // Optional: "mcp", "a2a", "acp", "did", "oauth", "saml" - SDK auto-detects or user declares
-		RiskLevel  *string                `json:"riskLevel,omitempty"` // Optional: "low", "medium", "high", "critical" - auto-detected if not provided
+		RiskLevel  *string                `json:"riskLevel,omitempty"` // Optional: "low", "medium", "high", "critical" - can raise the level detected from the capability, never lower it
 	}
 
 	if err := c.Bind().JSON(&req); err != nil {
@@ -752,13 +741,15 @@ func (h *AgentHandler) VerifyCapability(c fiber.Ctx) error {
 		})
 	}
 
-	// Auto-detect risk level from capability if not explicitly provided
-	var riskOverride string
+	// The risk level is the server's: the higher of the level detected from the
+	// capability and the level the request named. The named level can raise the
+	// detected one and never lowers it. riskAutoDetected is false only when the
+	// named level is the result.
+	var namedRiskLevel string
 	if req.RiskLevel != nil {
-		riskOverride = *req.RiskLevel
+		namedRiskLevel = *req.RiskLevel
 	}
-	detectedRiskLevel := domain.DetectRiskLevel(req.Capability, riskOverride)
-	riskAutoDetected := req.RiskLevel == nil || *req.RiskLevel == ""
+	detectedRiskLevel, riskAutoDetected := domain.DetectRiskLevelWithHint(req.Capability, namedRiskLevel)
 
 	// SECURITY (HIGH cross-tenant IDOR): the pre-fix code derived
 	// orgID from the LOADED agent (`orgID := agent.OrganizationID`),
@@ -1822,7 +1813,7 @@ func (h *AgentHandler) GetAgentByIdentifier(c fiber.Ctx) error {
 // GetAgentTrustScore returns current trust score for an agent
 // Wrapper that delegates to TrustScoreHandler for RESTful endpoint consistency
 // @Summary Get agent trust score
-// @Description Get current trust score for an agent
+// @Description Get the latest stored trust score of an agent, or one calculated for this answer when none is stored. The read stores nothing.
 // @Tags agents
 // @Produce json
 // @Param id path string true "Agent ID"
@@ -2258,7 +2249,7 @@ func (h *AgentHandler) RevokeAgent(c fiber.Ctx) error {
 
 // RotateCredentials rotates an agent's cryptographic credentials by generating new Ed25519 keypair
 // @Summary Rotate agent credentials
-// @Description Generate new Ed25519 keypair for agent. Previous public key is stored for grace period.
+// @Description Generate new Ed25519 keypair for agent. The new key replaces the old one at once: a request signed with the old key is refused. The previous public key is kept for display and the transition record.
 // @Tags agents
 // @Produce json
 // @Param id path string true "Agent ID"

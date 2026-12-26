@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -331,10 +332,33 @@ type sdkPathSite struct {
 	how string
 }
 
+// sdkPathSitesRead is what readSDKPathSites read, kept for the test binary:
+// the client files do not change while it runs, and lexing every one of them
+// again for each test that asks is most of what such a test costs.
+var sdkPathSitesRead struct {
+	once  sync.Once
+	sites []sdkPathSite
+	// failed names the tree whose walk failed with err.
+	failed string
+	err    error
+}
+
 // readSDKPathSites reads every request path from every shipped client file.
+// The files are read once; each caller gets its own copy of the list.
 func readSDKPathSites(t *testing.T) []sdkPathSite {
 	t.Helper()
 	root := aim03RepoRoot(t)
+	read := &sdkPathSitesRead
+	read.once.Do(func() {
+		read.sites, read.failed, read.err = walkSDKPathSites(root)
+	})
+	require.NoError(t, read.err, "walk %s", read.failed)
+	return append([]sdkPathSite(nil), read.sites...)
+}
+
+// walkSDKPathSites reads the request paths of every tree in sdkPathTrees
+// under root. On a failed walk it returns the tree's directory and the error.
+func walkSDKPathSites(root string) ([]sdkPathSite, string, error) {
 	var sites []sdkPathSite
 	for _, tree := range sdkPathTrees {
 		sources := map[string]*sdkSource{}
@@ -362,13 +386,15 @@ func readSDKPathSites(t *testing.T) []sdkPathSite {
 			order = append(order, rel)
 			return nil
 		})
-		require.NoError(t, err, "walk %s", tree.dir)
+		if err != nil {
+			return nil, tree.dir, err
+		}
 		sort.Strings(order)
 		for _, rel := range order {
 			sites = append(sites, sdkPathSitesIn(sources[rel], sources)...)
 		}
 	}
-	return sites
+	return sites, "", nil
 }
 
 // sdkSource is one client file in two views of the same length, so an offset
@@ -382,6 +408,8 @@ type sdkSource struct {
 	text, code    []byte
 	depth         []int
 	lineStarts    []int
+	// constants is what pathConstants read, nil until it is first asked.
+	constants map[string]string
 }
 
 func newSDKSource(language, rel string, src []byte) *sdkSource {
@@ -616,21 +644,36 @@ func sdkPathSitesIn(src *sdkSource, sources map[string]*sdkSource) []sdkPathSite
 	return sites
 }
 
+// pathConstants maps each path constant name s defines to its path, the last
+// definition of a name standing. The file is searched once: every file of a
+// client asks every other file of it for these, and a search for each asking
+// was nine tenths of what reading the clients cost.
+func (s *sdkSource) pathConstants() map[string]string {
+	if s.constants != nil {
+		return s.constants
+	}
+	s.constants = map[string]string{}
+	for _, m := range sdkPathConstant[s.language].FindAllSubmatchIndex(s.text, -1) {
+		name := string(s.text[m[2]:m[3]])
+		// Untrimmed: "/api/v1/sdk-api/verifications/" + id needs its slash.
+		var value strings.Builder
+		s.readPathInto(&value, m[5], s.text[m[4]])
+		s.constants[name] = value.String()
+	}
+	return s.constants
+}
+
 // sdkConstantsVisibleFrom maps each path constant name src can use to its
 // path: the file's own definitions first, then a name exactly one other file
 // of the client defines.
 func sdkConstantsVisibleFrom(src *sdkSource, sources map[string]*sdkSource) map[string]string {
 	definedBy := map[string]map[string]string{}
 	for rel, other := range sources {
-		for _, m := range sdkPathConstant[other.language].FindAllSubmatchIndex(other.text, -1) {
-			name := string(other.text[m[2]:m[3]])
-			// Untrimmed: "/api/v1/sdk-api/verifications/" + id needs its slash.
-			var value strings.Builder
-			other.readPathInto(&value, m[5], other.text[m[4]])
+		for name, value := range other.pathConstants() {
 			if definedBy[name] == nil {
 				definedBy[name] = map[string]string{}
 			}
-			definedBy[name][rel] = value.String()
+			definedBy[name][rel] = value
 		}
 	}
 	visible := map[string]string{}

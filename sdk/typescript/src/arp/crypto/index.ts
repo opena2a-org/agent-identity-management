@@ -35,12 +35,18 @@ export {
 
 export {
   CapabilityManifestError,
+  DEFAULT_MANIFEST_CLOCK_SKEW_MS,
+  MANIFEST_OPTION_ERROR_CODES,
   MANIFEST_SIGNATURE_ALGORITHM,
   MANIFEST_VERSION,
   MAX_MANIFEST_SIZE_BYTES,
   canonicalizeManifestPayload,
   loadCapabilityManifest,
   parseCapabilityManifest,
+  parseTrustedManifestKeys,
 } from './manifest-loader';
 
-export type { CapabilityManifestErrorCode } from './manifest-loader';
+export type {
+  CapabilityManifestErrorCode,
+  CapabilityManifestVerifyOptions,
+} from './manifest-loader';

@@ -86,7 +86,7 @@ Each step either continues or ends with the result named.
 4. Decode the key's `x` member (base64url, no padding) to the 32-byte public key.
 5. Build the payload from the values of steps 1 and 2, then the signing input, then its SHA-256 digest (section 3).
 6. Verify the Ed25519 signature over the digest with the public key. If it fails: **signature-invalid**. Otherwise: **verified**.
-7. Compare `expiresAt` with your own clock. A verified attestation is **expired** from its `expiresAt` on; the owner refreshes it with `POST /api/v1/a2a/agents/<agent-id>/card/refresh`.
+7. Compare `expiresAt` with your own clock. A verified attestation is **expired** from its `expiresAt` on; the owner refreshes it with `POST /api/v1/a2a/agents/<agent-id>/card/refresh`. A card attestation is not renewed for an agent whose status is suspended or revoked: the refresh is answered `403` and the card keeps the attestation it had.
 
 ## 5. Conformance Vector
 

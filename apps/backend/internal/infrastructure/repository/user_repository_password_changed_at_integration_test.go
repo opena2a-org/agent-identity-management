@@ -90,15 +90,19 @@ func TestUserRepository_UpdatePasswordChangedAtOnlyMovesForward(t *testing.T) {
 		require.NoError(t, err)
 		return state.PasswordChangedAt
 	}
-	// writeCopy writes the row back through Update from a copy that carries
-	// the given change: nil is a copy read without the column or before the
-	// change.
+	// writeCopy writes the row from a copy that carries the given change. A
+	// copy that carries none (nil) is written through Update, which sets the
+	// name and the avatar only; a copy that carries one is a password write,
+	// through UpdatePassword.
 	writeCopy := func(t *testing.T, carried *time.Time) {
 		t.Helper()
 		row, err := repo.GetByID(userID)
 		require.NoError(t, err)
-		row.PasswordChangedAt = carried
-		require.NoError(t, repo.Update(row))
+		if carried == nil {
+			require.NoError(t, repo.Update(row))
+			return
+		}
+		require.NoError(t, repo.UpdatePassword(userID, "hash", *carried))
 	}
 
 	for _, tc := range []struct {

@@ -57,7 +57,8 @@ func TestSDKVerifyRequestIsReadAndVerifiedByVerifyRequest(t *testing.T) {
 	nonceMock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM a2a_request_nonces WHERE nonce = \$1\)`).WithArgs(pinned.Nonce).
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
 	nonceMock.ExpectExec(`INSERT INTO a2a_request_nonces`).
-		WithArgs(pinned.Nonce, pinned.AgentID, sqlmock.AnyArg(), sqlmock.AnyArg(), pinned.RequestHash).
+		WithArgs(pinned.Nonce, pinned.AgentID, sqlmock.AnyArg(), sqlmock.AnyArg(), pinned.RequestHash,
+			domain.A2AVerifiedRequestMark(pinned.AgentID, pinned.RequestHash)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	cardMock.ExpectQuery(`FROM a2a_agent_cards`).WithArgs(pinned.AgentID).WillReturnRows(sqlmock.NewRows(nil))
 
@@ -65,7 +66,7 @@ func TestSDKVerifyRequestIsReadAndVerifiedByVerifyRequest(t *testing.T) {
 		repository.NewA2AAgentCardRepository(cardDB),
 		nil, nil, nil, nil, nil,
 		repository.NewA2ARequestNonceRepository(nonceDB),
-		nil, nil, nil, nil, nil,
+		nil, nil, nil, nil,
 		repository.NewAgentRepository(agentDB),
 		noCapabilityGrants{},
 		nil, nil,

@@ -89,7 +89,8 @@ FIELD_MEMBERS = ["name", "description", "version", "endpoint", "skills"]
 
 def test_the_route_reads_the_card_document_and_names_the_field_members():
     routes = ROUTES_SOURCE.read_text(encoding="utf-8")
-    assert 'a2aBound.Put("/cards/:id", h.A2A.UpdateAgentCard)' in routes
+    # Bound to the agent's own ID, and for a user to member or above.
+    assert 'a2aBound.Put("/cards/:id", middleware.MemberOrAgentMiddleware(), h.A2A.UpdateAgentCard)' in routes
     assert BOUND_MEMBERS.get("cardUrl") == "string", BOUND_MEMBERS
     assert BOUND_MEMBERS.get("cardData") == "json.RawMessage", BOUND_MEMBERS
     assert sorted(BOUND_MEMBERS) == sorted(["cardUrl", "cardData", *FIELD_MEMBERS]), BOUND_MEMBERS

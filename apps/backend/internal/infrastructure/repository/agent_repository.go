@@ -641,14 +641,19 @@ func (r *AgentRepository) Update(agent *domain.Agent) error {
 	return err
 }
 
-// Delete deletes an agent
-func (r *AgentRepository) Delete(id uuid.UUID) error {
-	query := `DELETE FROM agents WHERE id = $1`
-	_, err := r.db.Exec(query, id)
-	return err
+// Delete deletes an agent's row, and with it the rows that cascade from it,
+// and writes in the same statement the entry that keeps the agent on the
+// revocation lists (deleteAgentListedQuery). It returns the status the row
+// had. When no agent has the id it deletes nothing, writes no entry and
+// returns the empty status and no error.
+func (r *AgentRepository) Delete(id uuid.UUID) (domain.AgentStatus, error) {
+	status, _, err := deleteAgentListed(context.Background(), r.db, id)
+	return status, err
 }
 
-// ListRevokedIDs returns one page of revoked agent ids, newest first.
+// ListRevokedIDs returns one page of the ids GET /api/v1/revocations lists: the revoked
+// agents, and the agents that were deleted, whose row is gone and whose entry the delete
+// wrote in deleted_agent_revocations. Newest first.
 //
 // The revocation list is served on an unauthenticated route, so the `status = 'revoked'`
 // predicate has to run in SQL. Filtering List's results in Go instead means every request
@@ -661,18 +666,31 @@ func (r *AgentRepository) Delete(id uuid.UUID) error {
 //
 // Only the id is selected. Nothing else on the row belongs on a public CRL, and selecting
 // less also means this method cannot be broken by a nullable column it does not read.
+//
+// A deleted agent's entry is listed for as long as its row is kept, which is longer than
+// the signed list reads it (IssuerRevocationListRepository.SweepDeletedAgentEntries), so
+// the signed list shows no agent this list does not show.
 func (r *AgentRepository) ListRevokedIDs(limit, offset int) ([]uuid.UUID, error) {
 	if limit <= 0 {
 		return nil, ErrNonPositiveLimit
 	}
 
-	// (created_at, id) is a total order, so an offset walk cannot skip or repeat rows
-	// that share a timestamp.
+	// A revoked agent is ordered by its created_at and a deleted one by the time its
+	// entry counts from. An id is selected once: an entry whose id a revoked row holds
+	// is left out. So (listed_from, id) is a total order, and an offset walk cannot
+	// skip or repeat rows that share a timestamp.
 	const query = `
 		SELECT id
-		FROM agents
-		WHERE status = $1
-		ORDER BY created_at DESC, id
+		FROM (
+			SELECT id, created_at AS listed_from
+			FROM agents
+			WHERE status = $1
+			UNION ALL
+			SELECT d.agent_id, d.revoked_at
+			FROM deleted_agent_revocations d
+			WHERE NOT EXISTS (SELECT 1 FROM agents a WHERE a.id = d.agent_id AND a.status = $1)
+		) listed
+		ORDER BY listed_from DESC, id
 		LIMIT $2 OFFSET $3
 	`
 

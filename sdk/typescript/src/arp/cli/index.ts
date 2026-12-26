@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { AgentRuntimeProtection, VERSION, loadConfig } from '../index';
 import { ARPProxy } from '../proxy/server';
+import { CapabilityManifestError } from '../crypto/manifest-loader';
 import { PromptInterceptor } from '../interceptors/prompt';
 import { MCPProtocolInterceptor } from '../interceptors/mcp-protocol';
 import { A2AProtocolInterceptor } from '../interceptors/a2a-protocol';
@@ -215,6 +216,9 @@ async function startProxy(): Promise<void> {
 
   const proxy = new ARPProxy(config.proxy, {
     engine,
+    // The capability manifest, when one is configured, must be signed for
+    // this agent; the trusted signer keys are on config.proxy.
+    agentName: config.agentName,
     promptInterceptor,
     mcpInterceptor,
     a2aInterceptor,
@@ -247,7 +251,17 @@ async function startProxy(): Promise<void> {
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 
-  await proxy.start();
+  try {
+    await proxy.start();
+  } catch (err) {
+    // A manifest path with no trusted signer key (or no agent name) is a
+    // configuration the proxy refuses to run with: say which setting and stop.
+    if (err instanceof CapabilityManifestError) {
+      console.error(`  Error: ${err.message}`);
+      process.exit(1);
+    }
+    throw err;
+  }
 
   console.log(`\n  ARP Proxy v${VERSION}`);
   console.log(`  Listening on port ${config.proxy.port}`);

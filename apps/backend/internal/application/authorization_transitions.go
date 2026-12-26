@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/repository"
@@ -69,13 +68,6 @@ func (s *DetectionService) SetTransitionRecorder(r *transition.Recorder) {
 	s.transitions = r
 }
 
-// SetTransitionRecorder makes the key SignA2ARequest generates for an agent
-// that holds no server key commit together with its authorization_transition
-// record. When unset, the key is stored as before and no record is written.
-func (s *A2AService) SetTransitionRecorder(r *transition.Recorder) {
-	s.transitions = r
-}
-
 // saveRecalculatedAgent saves agent's whole row after its trust score was
 // recalculated, as the services did before a transition recorder existed.
 // With a recorder set it writes nothing: the trust_scores row the caller
@@ -130,40 +122,6 @@ func (s *CapabilityService) markAsCompromised(ctx context.Context, agent *domain
 		return nil
 	}
 	return err
-}
-
-// errServerKeyHeld is returned by the statement that stores a generated key
-// for an agent that came to hold a server key after it was read.
-var errServerKeyHeld = errors.New("the agent already holds a server key")
-
-// storeServerKey stores the Ed25519 key the service generated for an agent
-// that signs through it, in one transaction with a key_updated record. The
-// key replaces the agent's public key, and no previous key is kept. When
-// another request stored a server key for the agent first, nothing is written
-// and the agent is read again, so the caller signs with the stored key. It
-// returns that agent, or nil when it stored the pair, which the caller then
-// sets on the agent it holds.
-func (s *A2AService) storeServerKey(ctx context.Context, agent *domain.Agent, publicKey, encryptedPrivateKey string) (*domain.Agent, error) {
-	err := recordAgentChange(ctx, s.transitions, agent, transition.TriggerKeyUpdated, transition.System(),
-		func(ctx context.Context, tx *sql.Tx) error {
-			done, err := repository.SetAgentServerKeyTx(ctx, tx, agent.ID, publicKey, encryptedPrivateKey)
-			if err == nil && !done {
-				err = errServerKeyHeld
-			}
-			return err
-		})
-	switch {
-	case errors.Is(err, errServerKeyHeld):
-		stored, err := s.agentRepo.GetByID(agent.ID)
-		if err != nil || stored == nil || stored.EncryptedPrivateKey == nil || *stored.EncryptedPrivateKey == "" {
-			return nil, fmt.Errorf("failed to read the agent's server key: %w", errors.Join(errServerKeyHeld, err))
-		}
-		return stored, nil
-	case err != nil:
-		return nil, fmt.Errorf("failed to update agent keys: %w", err)
-	}
-	// The pair was stored; the caller sets it on the agent it holds.
-	return nil, nil
 }
 
 // recordTalksToChange changes agent's talks_to list through r. edit returns

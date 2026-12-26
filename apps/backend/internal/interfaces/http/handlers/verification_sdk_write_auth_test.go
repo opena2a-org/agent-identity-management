@@ -506,9 +506,12 @@ func TestUpdateExecutionStatusRequest_HasNoStrictModeField(t *testing.T) {
 // thought to review.
 //
 // Permitted writers:
-// the lazy-expiry path, ApproveVerification, DenyVerification. Deliberately
-// enumerated by ENCLOSING FUNCTION rather than by line number, so the guard
-// survives edits above it and names what it is protecting.
+// the lazy-expiry path for UpdateVerificationResult, which writes by id alone
+// on an event the caller has loaded and checked; ApproveVerification and
+// DenyVerification for DecideVerification, which writes only a pending event of
+// the organization it is given. Deliberately enumerated by ENCLOSING FUNCTION
+// rather than by line number, so the guard survives edits above it and names
+// what it is protecting.
 //
 // KNOWN LIMITS of this guard, stated so nobody mistakes it for the whole class:
 // it parses verification_handler.go only, and matches the selector name
@@ -519,10 +522,14 @@ func TestUpdateExecutionStatusRequest_HasNoStrictModeField(t *testing.T) {
 // now refuses every caller (verification_event_create_refused_test.go); do not
 // read a green run of this test as "result/status have exactly three writers".
 func TestUpdateVerificationResultHasOnlyPermittedCallSites(t *testing.T) {
-	permitted := map[string]bool{
-		"writeVerificationResponse": true, // lazy expiry of an elapsed event
-		"ApproveVerification":       true, // the human approval path
-		"DenyVerification":          true, // the human denial path
+	permitted := map[string]map[string]bool{
+		"UpdateVerificationResult": {
+			"writeVerificationResponse": true, // lazy expiry of an elapsed event
+		},
+		"DecideVerification": {
+			"ApproveVerification": true, // the human approval path
+			"DenyVerification":    true, // the human denial path
+		},
 	}
 
 	_, thisFile, _, ok := runtime.Caller(0)
@@ -545,12 +552,16 @@ func TestUpdateVerificationResultHasOnlyPermittedCallSites(t *testing.T) {
 				return true
 			}
 			sel, isSel := call.Fun.(*ast.SelectorExpr)
-			if !isSel || sel.Sel.Name != "UpdateVerificationResult" {
+			if !isSel {
 				return true
 			}
-			if !permitted[fn.Name.Name] {
-				offenders = append(offenders, fmt.Sprintf("%s (%s)",
-					fn.Name.Name, fset.Position(call.Pos())))
+			callers, isWriter := permitted[sel.Sel.Name]
+			if !isWriter {
+				return true
+			}
+			if !callers[fn.Name.Name] {
+				offenders = append(offenders, fmt.Sprintf("%s calls %s (%s)",
+					fn.Name.Name, sel.Sel.Name, fset.Position(call.Pos())))
 			}
 			return true
 		})
@@ -560,7 +571,8 @@ func TestUpdateVerificationResultHasOnlyPermittedCallSites(t *testing.T) {
 		"result/status are the authorization-decision channel. Only the approval, denial and "+
 			"expiry paths may write them. A new writer here is the Stage 1 defect reopening: an "+
 			"agent-reported outcome reaching UpdateVerificationResult sets result='verified', which "+
-			"the SDK reads back as approved. If a new writer is genuinely correct, change this "+
+			"the SDK reads back as approved. UpdateVerificationResult writes by id alone, so an "+
+			"approval or a denial goes through DecideVerification. If a new writer is genuinely correct, change this "+
 			"guard deliberately and say why in the commit that does it.")
 }
 

@@ -428,26 +428,43 @@ To roll back, restore the backup from step 2 and run the 1.0.0 images.
 
 ### Measured migration time
 
-Upgrading from 1.0.0 applies 50 migrations, `098_mcp_manifest_baselines.sql` to
-`148_agent_security_contexts.sql`. Measured on 2026-12-25 on an Apple M5 Ultra machine with PostgreSQL 18.7: a
+Upgrading from 1.0.0 applies 53 migrations, `098_mcp_manifest_baselines.sql` to
+`151_deleted_agent_revocations.sql`. Measured on 2026-12-25 on an Apple M5 Ultra machine with PostgreSQL 18.7: a
 database was migrated with the 97 migration files of `platform-v1.0.0`, each applied in its own transaction with its
 row in `schema_migrations`, recorded by file name as the 1.0.0 server does at start; a 1.0.0 image has no `migrate`
 command, so each file was applied with `psql` and its row inserted in the same transaction. Then `aim-server migrate`,
-built from a tree whose last migration is `148_agent_security_contexts.sql`, was timed against it with
+built from a tree whose last migration is `151_deleted_agent_revocations.sql`, was timed against it with
 `/usr/bin/time -p`, three runs on separate copies, each copy followed by a `CHECKPOINT` before its run, while the
-machine ran other work and its one-minute load average read 56.91 before the runs and 55.87 after them; the first run
-was the first run of that binary. Each run logged `Successfully applied 50 pending migration(s)`:
+machine ran other work and its one-minute load average read 49.58 before the runs and 50.02 after them; the first run
+was the first run of that binary. Each run logged `Successfully applied 53 pending migration(s)`:
 
 | 1.0.0 database | Wall time, three runs |
 |----------------|-----------------------|
-| only the rows the migrations write, 14 MB | 1.05 s, 1.75 s, 1.82 s |
+| only the rows the migrations write, 14 MB | 0.83 s, 0.40 s, 0.51 s |
 
-The machine ran other work during these runs and during the earlier ones, so the times are not compared with them. The
-same database was timed on 2026-12-24 on the same machine, when the upgrade applied 49 migrations and
-`147_agent_identity_challenges.sql` was the last: 0.50 s, 0.12 s and 0.14 s, with a one-minute load average of 13.60
-before and after. It was timed on 2026-12-10 on the same machine, when the upgrade applied 48 migrations and
-`146_extension_attachments.sql` was the last: 0.71 s, 0.33 s and 0.32 s, with a one-minute load average of 56.04
-before and 55.48 after. It was timed three times on 2026-12-04 on the same machine. When the upgrade applied 47
+The machine ran a different amount of other work during each set of runs, so the times of one set are not compared
+with another's. The same database was timed three times earlier on 2026-12-25 on the same machine, each time before
+the upgrade applied `148_agent_security_contexts.sql` together with the three files numbered after it. When it applied
+52 migrations, `149_a2a_cross_org_task_reports.sql`, `150_users_operator_created.sql` and
+`151_deleted_agent_revocations.sql`, then numbered 148, 149 and 150, and not `148_agent_security_contexts.sql`:
+0.68 s, 0.19 s and 0.19 s, with a one-minute load average of 44.74 before and after. When it applied 50 migrations and
+`148_agent_security_contexts.sql` was the last, without those three: 1.05 s, 1.75 s and 1.82 s, with a one-minute load
+average of 56.91 before the runs and 55.87 after them. When it applied 51 migrations and
+`150_users_operator_created.sql`, then numbered 149, was the last, without `148_agent_security_contexts.sql` and
+`151_deleted_agent_revocations.sql`: 0.50 s, 0.13 s and 0.13 s, with a one-minute load average of 32.71 before and
+after. It was timed four times on 2026-12-24 on the same machine, each time before the
+upgrade applied all three of `147_agent_identity_challenges.sql`, `149_a2a_cross_org_task_reports.sql` and
+`150_users_operator_created.sql`. When it applied 50 migrations, the last two of the three, then numbered 147 and 148,
+and not the first: 0.48 s, 0.10 s and 0.11 s, with a one-minute load average of 13.92 before and after. When it
+applied 49 migrations and `147_agent_identity_challenges.sql` was the last, without the other two: 0.50 s, 0.12 s and
+0.14 s, with a one-minute load average of 13.60 before and after. When it applied 49 migrations and
+`149_a2a_cross_org_task_reports.sql`, then numbered 147, was the last, without the other two: 0.56 s, 0.16 s and
+0.18 s, with a one-minute load average of 27.26 before and after. When it applied 49 migrations and
+`150_users_operator_created.sql`, then numbered 147, was the last, without the other two: 0.51 s, 0.13 s and 0.15 s,
+with a one-minute load average of 17.37 before and after. It was timed three times on 2026-12-10 on the same
+machine, when the upgrade applied 48 migrations and `146_extension_attachments.sql` was the last: 0.71 s, 0.33 s and
+0.32 s, with a one-minute load average of 56.04 before and 55.48 after. It was timed three times on 2026-12-04 on the
+same machine. When the upgrade applied 47
 migrations and `145_agent_revoked_at.sql` was the last: 0.49 s, 0.13 s and 0.12 s, with a one-minute load average of
 10.24 before and after. When it applied 46 migrations
 and `144_workload_enrollment_tokens.sql` was the last: 0.51 s, 0.13 s and 0.12 s, with a one-minute load average of
@@ -462,9 +479,11 @@ the same with 10,000 of the `audit_logs` rows role changes that hold a `user_ema
 so does `144_workload_enrollment_tokens.sql`. `145_agent_revoked_at.sql` adds a column and an index to `agents` and a
 table of one row, and writes the new column, and no other, on each row of a revoked agent. The database timed above
 holds no agent, so in these runs that statement wrote no row; it was not timed on a database that holds revoked
-agents. `146_extension_attachments.sql` only adds a table and reads no existing row,
-`147_agent_identity_challenges.sql` only adds a table and an index and reads none, and
-`148_agent_security_contexts.sql` only adds a table and reads none.
+agents. `146_extension_attachments.sql` only adds a table and reads no existing row, and so do
+`148_agent_security_contexts.sql` and `149_a2a_cross_org_task_reports.sql`. `147_agent_identity_challenges.sql` only
+adds a table and an index and reads none. `150_users_operator_created.sql` adds a boolean column with a constant
+default to `users`, which PostgreSQL records without rewriting the table, and writes no row.
+`151_deleted_agent_revocations.sql` only adds a table and an index and reads no existing row.
 
 The time grows with the size of the tables the migrations alter or index. The third database of the earlier
 measurement was the second with 10,000 of its `audit_logs` rows written as such role changes;

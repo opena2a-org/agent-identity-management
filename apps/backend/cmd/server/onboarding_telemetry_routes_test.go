@@ -56,7 +56,8 @@ func (f *onboardingFakeRepo) CountEventsSince(_ context.Context, _ time.Time) ([
 // onboardingRouteApp mounts the real route table, the real platform admin
 // gate and the real handler. Authentication is a stand-in that admits a
 // request carrying X-Test-Role as X-Test-Email in org X-Test-Org, and refuses
-// any other.
+// any other. The account is one the start seed or aim-bootstrap made unless
+// the request carries X-Test-Account-Made-Another-Way.
 func onboardingRouteApp(t *testing.T) (*fiber.App, *onboardingFakeRepo) {
 	t.Helper()
 	t.Setenv("ENVIRONMENT", "production")
@@ -68,6 +69,7 @@ func onboardingRouteApp(t *testing.T) (*fiber.App, *onboardingFakeRepo) {
 		}
 		c.Locals("role", role)
 		c.Locals("email", c.Get("X-Test-Email"))
+		c.Locals(middleware.OperatorCreatedLocal, c.Get("X-Test-Account-Made-Another-Way") == "")
 		c.Locals("user_id", uuid.New())
 		org, err := uuid.Parse(c.Get("X-Test-Org"))
 		if err != nil {
@@ -95,6 +97,9 @@ func onboardingRouteApp(t *testing.T) (*fiber.App, *onboardingFakeRepo) {
 
 type onboardingRequest struct {
 	method, path, role, email, org, body string
+	// madeAnotherWay: the account was not made by the start seed or by
+	// aim-bootstrap.
+	madeAnotherWay bool
 }
 
 func onboardingRouteDo(t *testing.T, app *fiber.App, r onboardingRequest) (int, []byte) {
@@ -109,6 +114,9 @@ func onboardingRouteDo(t *testing.T, app *fiber.App, r onboardingRequest) (int, 
 	}
 	if r.org != "" {
 		req.Header.Set("X-Test-Org", r.org)
+	}
+	if r.madeAnotherWay {
+		req.Header.Set("X-Test-Account-Made-Another-Way", "1")
 	}
 	resp, err := app.Test(req)
 	require.NoError(t, err)
@@ -133,6 +141,13 @@ func TestOnboardingRoutes_MetricsNeedAnAllowlistedAdmin(t *testing.T) {
 	assert.Equal(t, fiber.StatusForbidden, get("service", onboardingTestPlatformAdmin))
 	assert.Equal(t, fiber.StatusForbidden, get("admin", ""))
 	assert.Equal(t, fiber.StatusOK, get("admin", onboardingTestPlatformAdmin))
+
+	// A listed admin whose account neither the start seed nor aim-bootstrap
+	// made is refused, with the message that names the two ways.
+	status, body := onboardingRouteDo(t, app, onboardingRequest{method: http.MethodGet, path: onboardingMetricsPath, role: "admin", email: onboardingTestPlatformAdmin, madeAnotherWay: true})
+	assert.Equal(t, fiber.StatusForbidden, status)
+	assert.Contains(t, string(body), "ADMIN_EMAIL and ADMIN_PASSWORD")
+	assert.Contains(t, string(body), "aim-bootstrap")
 }
 
 func TestOnboardingRoutes_MetricsResponseShape(t *testing.T) {

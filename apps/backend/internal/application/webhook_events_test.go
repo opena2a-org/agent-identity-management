@@ -159,7 +159,7 @@ func lifecycleAgentService(agent *domain.Agent) (*AgentService, *MockAgentReposi
 	scores := new(AgentServiceMockTrustScoreRepository)
 	agents.On("GetByID", agent.ID).Return(agent, nil)
 	agents.On("Update", mock.AnythingOfType("*domain.Agent")).Return(nil).Maybe()
-	agents.On("Delete", agent.ID).Return(nil).Maybe()
+	agents.On("Delete", agent.ID).Return(domain.AgentStatusVerified, nil).Maybe()
 	calc.On("Calculate", mock.AnythingOfType("*domain.Agent")).Return(&domain.TrustScore{ID: uuid.New(), Score: 0.9}, nil).Maybe()
 	scores.On("Create", mock.AnythingOfType("*domain.TrustScore")).Return(nil).Maybe()
 
@@ -256,7 +256,7 @@ func TestAgentService_RefusedOrFailedActsSendNothing(t *testing.T) {
 		agent := createTestAgentForService()
 		agents := new(MockAgentRepository)
 		agents.On("GetByID", agent.ID).Return(agent, nil)
-		agents.On("Delete", agent.ID).Return(errors.New("connection reset"))
+		agents.On("Delete", agent.ID).Return(domain.AgentStatus(""), errors.New("connection reset"))
 		dispatcher := newRecordingDispatcher()
 		s := &AgentService{agentRepo: agents, webhooks: dispatcher}
 		require.Error(t, s.DeleteAgent(context.Background(), agent.ID))

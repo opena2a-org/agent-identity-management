@@ -33,6 +33,27 @@ var testJWTOrgID = uuid.MustParse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
 // the calling agent does not own.
 var testSDKAgentID = uuid.MustParse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
 
+// testAdminOrgID is the organization_id injected by setupVerificationTestApp on
+// the admin routes. ApproveVerification and DenyVerification load the event and
+// hold it to this organization, so a test that expects a decision to go through
+// gives its mock event this OrganizationID.
+var testAdminOrgID = uuid.MustParse("11111111-1111-1111-1111-111111111111")
+
+// pendingEventOfAdminOrg is the loader of a pending event that belongs to the
+// organization of the admin routes.
+func pendingEventOfAdminOrg(verificationID uuid.UUID) func(ctx context.Context, id uuid.UUID) (*domain.VerificationEvent, error) {
+	return func(ctx context.Context, id uuid.UUID) (*domain.VerificationEvent, error) {
+		if id != verificationID {
+			return nil, fmt.Errorf("not found")
+		}
+		return &domain.VerificationEvent{
+			ID:             verificationID,
+			OrganizationID: testAdminOrgID,
+			Status:         domain.VerificationEventStatusPending,
+		}, nil
+	}
+}
+
 // ===========================
 // VerificationHandler Integration Tests
 // ===========================
@@ -74,7 +95,7 @@ func setupVerificationTestApp(handler *VerificationHandler) *fiber.App {
 	// Admin routes - require organization context
 	adminGroup := app.Group("/api/v1/admin")
 	adminGroup.Use(func(c fiber.Ctx) error {
-		orgID := uuid.MustParse("11111111-1111-1111-1111-111111111111")
+		orgID := testAdminOrgID
 		userID := uuid.MustParse("22222222-2222-2222-2222-222222222222")
 		c.Locals("organization_id", orgID)
 		c.Locals("user_id", userID)
@@ -933,8 +954,10 @@ func TestVerificationHandler_ApproveVerification_Success(t *testing.T) {
 	verificationID := uuid.New()
 
 	mockVerifEventService := &MockVerificationEventServiceForVerificationImpl{
-		UpdateVerificationResultFunc: func(ctx context.Context, id uuid.UUID, result domain.VerificationResult, reason *string, metadata map[string]interface{}) error {
+		GetVerificationEventFunc: pendingEventOfAdminOrg(verificationID),
+		DecideVerificationFunc: func(ctx context.Context, id uuid.UUID, orgID uuid.UUID, result domain.VerificationResult, reason *string, metadata map[string]interface{}) error {
 			assert.Equal(t, verificationID, id)
+			assert.Equal(t, testAdminOrgID, orgID)
 			assert.Equal(t, domain.VerificationResultVerified, result)
 			assert.Contains(t, metadata, "approvedBy")
 			assert.Contains(t, metadata, "manualApproval")
@@ -987,8 +1010,12 @@ func TestVerificationHandler_ApproveVerification_NotFound(t *testing.T) {
 	verificationID := uuid.New()
 
 	mockVerifEventService := &MockVerificationEventServiceForVerificationImpl{
-		UpdateVerificationResultFunc: func(ctx context.Context, id uuid.UUID, result domain.VerificationResult, reason *string, metadata map[string]interface{}) error {
-			return fmt.Errorf("not found")
+		GetVerificationEventFunc: func(ctx context.Context, id uuid.UUID) (*domain.VerificationEvent, error) {
+			return nil, fmt.Errorf("not found")
+		},
+		DecideVerificationFunc: func(ctx context.Context, id uuid.UUID, orgID uuid.UUID, result domain.VerificationResult, reason *string, metadata map[string]interface{}) error {
+			t.Error("a decision was written on an event that was not found")
+			return nil
 		},
 	}
 
@@ -1041,8 +1068,10 @@ func TestVerificationHandler_DenyVerification_Success(t *testing.T) {
 	verificationID := uuid.New()
 
 	mockVerifEventService := &MockVerificationEventServiceForVerificationImpl{
-		UpdateVerificationResultFunc: func(ctx context.Context, id uuid.UUID, result domain.VerificationResult, reason *string, metadata map[string]interface{}) error {
+		GetVerificationEventFunc: pendingEventOfAdminOrg(verificationID),
+		DecideVerificationFunc: func(ctx context.Context, id uuid.UUID, orgID uuid.UUID, result domain.VerificationResult, reason *string, metadata map[string]interface{}) error {
 			assert.Equal(t, verificationID, id)
+			assert.Equal(t, testAdminOrgID, orgID)
 			assert.Equal(t, domain.VerificationResultDenied, result)
 			assert.NotNil(t, reason)
 			assert.Equal(t, "Security risk detected", *reason)
@@ -1127,8 +1156,12 @@ func TestVerificationHandler_DenyVerification_NotFound(t *testing.T) {
 	verificationID := uuid.New()
 
 	mockVerifEventService := &MockVerificationEventServiceForVerificationImpl{
-		UpdateVerificationResultFunc: func(ctx context.Context, id uuid.UUID, result domain.VerificationResult, reason *string, metadata map[string]interface{}) error {
-			return fmt.Errorf("not found")
+		GetVerificationEventFunc: func(ctx context.Context, id uuid.UUID) (*domain.VerificationEvent, error) {
+			return nil, fmt.Errorf("not found")
+		},
+		DecideVerificationFunc: func(ctx context.Context, id uuid.UUID, orgID uuid.UUID, result domain.VerificationResult, reason *string, metadata map[string]interface{}) error {
+			t.Error("a decision was written on an event that was not found")
+			return nil
 		},
 	}
 

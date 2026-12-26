@@ -176,7 +176,8 @@ function stableStringify(value: unknown): string {
 }
 
 /**
- * Verify a NanoMind-Guard classification result and clear it against the
+ * Verify a NanoMind-Guard classification result, for the content the caller
+ * names in `options.expectedContentHash`, and clear it against the
  * capability manifest's tier. Never throws; every failure path returns a
  * typed `{valid: false, code, reason}` the caller routes on.
  *
@@ -284,7 +285,29 @@ export async function verifyClassification(
     );
   }
 
-  // 5. Freshness check. Runs AFTER signature verification so that an
+  // 5. Subject binding. The Guard signs the hash of the content it
+  // classified; the caller says which content it is asking about. A valid,
+  // fresh result for other content is not a classification of this content
+  // (a replay inside the freshness window, or a confused deputy). A caller
+  // that names no content gets a rejection, never an unbound acceptance.
+  const expectedContentHash: unknown = options.expectedContentHash;
+  if (
+    typeof expectedContentHash !== 'string' ||
+    !/^[0-9a-fA-F]{64}$/.test(expectedContentHash)
+  ) {
+    return invalid(
+      'CONTENT_MISMATCH',
+      'expectedContentHash must be the SHA-256 (64 hex characters) of the content being classified',
+    );
+  }
+  if (result.contentHash.toLowerCase() !== expectedContentHash.toLowerCase()) {
+    return invalid(
+      'CONTENT_MISMATCH',
+      'result contentHash is not the hash of the content being classified',
+    );
+  }
+
+  // 6. Freshness check. Runs AFTER signature verification so that an
   // attacker who manipulates the timestamp cannot distinguish "signature
   // broken" from "timestamp too old" via timing or error code. A valid
   // signature over a stale timestamp is still STALE.
@@ -305,7 +328,7 @@ export async function verifyClassification(
     );
   }
 
-  // 6. Tier rejection matrix. The absolute deny list is checked first and
+  // 7. Tier rejection matrix. The absolute deny list is checked first and
   // applies at every tier. Unknown classifications are parse-to-deny.
   if (ABSOLUTE_DENY_CLASSES.has(result.classification)) {
     return invalid(
@@ -408,6 +431,8 @@ function invalid(
  * result regardless of outcome so callers can route on the reason without
  * re-running verification. On rejection, `event.data.classification` is
  * LEFT UNCHANGED -- a failed verification must never plant a classification.
+ * `options.expectedContentHash` must be the hash of the text classified for
+ * THIS event; a result signed for other content is rejected.
  *
  * The `event.data` argument is typed as `Record<string, unknown>` because
  * that matches `ARPEvent.data`; the caller passes `event.data` directly.

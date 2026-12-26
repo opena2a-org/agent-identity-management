@@ -23,6 +23,7 @@ import {
   eventToClassifyText,
   classifyTextHash,
   toSignedResult,
+  type ClassificationAnnotatorVerifyOptions,
   type ClassificationProvider,
 } from '../../../src/arp/intelligence/classification-annotator';
 import {
@@ -33,7 +34,6 @@ import type {
   ARPEvent,
   CapabilityManifest,
   NanoMindGuardResult,
-  NanoMindGuardVerifyOptions,
 } from '../../../src/arp/types';
 import type {
   EncodedHybridPublicKey,
@@ -96,7 +96,8 @@ function makeManifest(): CapabilityManifest {
   };
 }
 
-function makeOptions(): NanoMindGuardVerifyOptions {
+/** No expected content hash: the annotator computes it for each event. */
+function makeOptions(): ClassificationAnnotatorVerifyOptions {
   return {
     guardPublicKey,
     manifest: makeManifest(),

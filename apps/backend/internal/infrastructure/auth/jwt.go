@@ -2,9 +2,12 @@ package auth
 
 import (
 	"context"
+	"encoding/base64"
+	"errors"
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -43,6 +46,11 @@ const (
 	TokenTypeSDK     = "sdk"
 )
 
+// CredentialSDK is the `credential` claim of an access token minted by
+// refreshing an SDK credential (the refresh token a downloaded SDK carries).
+// The middleware holds such a token to the routes the SDKs call.
+const CredentialSDK = "sdk"
+
 // JWTClaims represents JWT token claims
 type JWTClaims struct {
 	UserID         string `json:"user_id"`
@@ -65,6 +73,10 @@ type JWTClaims struct {
 	// minted from an SDK-download token or standalone, and on SDK-download and
 	// service tokens.
 	AuthTime *jwt.NumericDate `json:"auth_time,omitempty"`
+	// Credential is CredentialSDK on an access token minted by refreshing an
+	// SDK credential, and absent on every other token. Only RefreshTokenPair
+	// sets it. Read it through FromSDKCredential.
+	Credential string `json:"credential,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -82,6 +94,12 @@ func (c *JWTClaims) SignedInAt() time.Time {
 		return c.IssuedAt.Time
 	}
 	return time.Time{}
+}
+
+// FromSDKCredential reports whether the token is an access token minted by
+// refreshing an SDK credential.
+func (c *JWTClaims) FromSDKCredential() bool {
+	return c != nil && c.TokenType == TokenTypeAccess && c.Credential == CredentialSDK
 }
 
 // defaultSessionMaxAge bounds a sign-in when JWT_SESSION_MAX_AGE is unset or unreadable.
@@ -544,6 +562,12 @@ func (s *JWTService) GenerateAccessToken(userID, orgID, email, role string) (str
 // sign-in the token belongs to, carried as auth_time; the zero time leaves
 // the claim out (an SDK-download family or a standalone token).
 func (s *JWTService) generateAccessToken(userID, orgID, email, role, family string, signedIn time.Time) (string, error) {
+	return s.mintAccessToken(userID, orgID, email, role, family, signedIn, "")
+}
+
+// mintAccessToken is generateAccessToken with the token's credential claim:
+// CredentialSDK for a token minted from an SDK credential, "" for any other.
+func (s *JWTService) mintAccessToken(userID, orgID, email, role, family string, signedIn time.Time, credential string) (string, error) {
 	now := time.Now()
 	var authTime *jwt.NumericDate
 	if !signedIn.IsZero() {
@@ -557,6 +581,7 @@ func (s *JWTService) generateAccessToken(userID, orgID, email, role, family stri
 		TokenType:      TokenTypeAccess,
 		SessionID:      family,
 		AuthTime:       authTime,
+		Credential:     credential,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(now.Add(s.accessExpiry)),
 			IssuedAt:  jwt.NewNumericDate(now),
@@ -646,9 +671,49 @@ func (s *JWTService) generateRefreshToken(userID, orgID, family string, signedIn
 	return token.SignedString(s.secret)
 }
 
-// ValidateToken validates and parses a JWT token
+// ErrTokenTextNotCanonical is returned for a token whose signature verifies
+// but whose text is not the one spelling of it. See canonicalTokenText.
+var ErrTokenTextNotCanonical = errors.New("token text is not in its one spelling")
+
+// tokenParser is the parser of every token this service reads. It decodes
+// each part strictly, so stray bits in the last character of a part are
+// refused.
+var tokenParser = jwt.NewParser(jwt.WithStrictDecoding())
+
+const base64URLAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+// canonicalTokenText reports whether raw is the one spelling of a compact
+// signed token whose signature bytes are signature: three parts, the first
+// two made only of base64url characters, and the third the base64url text of
+// signature without padding. The signature covers the text of the first two
+// parts, and an HMAC has one value, so a token has exactly one text that
+// passes this. The parser alone does not give that: without strict decoding
+// it takes stray bits in the last character, and with it the decoder still
+// skips a line break inside a part.
+//
+// The sdk_tokens row of a refresh token is found by the SHA-256 of the
+// token's text (token_hash), and that row is where its use, its revocation
+// and its family are read. With one accepted text per token, the hash of the
+// text is fixed by the signed token, and no second text of a token can miss
+// its row.
+func canonicalTokenText(raw string, signature []byte) bool {
+	parts := strings.Split(raw, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	for _, part := range parts[:2] {
+		if part == "" || strings.Trim(part, base64URLAlphabet) != "" {
+			return false
+		}
+	}
+	return len(signature) > 0 && parts[2] == base64.RawURLEncoding.EncodeToString(signature)
+}
+
+// ValidateToken validates and parses a JWT token. The token is decoded
+// strictly and must be in its one spelling (canonicalTokenText): any other
+// text of the same token is refused with ErrTokenTextNotCanonical.
 func (s *JWTService) ValidateToken(tokenString string) (*JWTClaims, error) {
-	token, err := jwt.ParseWithClaims(tokenString, &JWTClaims{}, func(token *jwt.Token) (interface{}, error) {
+	token, err := tokenParser.ParseWithClaims(tokenString, &JWTClaims{}, func(token *jwt.Token) (interface{}, error) {
 		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
 		}
@@ -657,6 +722,9 @@ func (s *JWTService) ValidateToken(tokenString string) (*JWTClaims, error) {
 
 	if err != nil {
 		return nil, err
+	}
+	if !canonicalTokenText(tokenString, token.Signature) {
+		return nil, ErrTokenTextNotCanonical
 	}
 
 	if claims, ok := token.Claims.(*JWTClaims); ok && token.Valid {
@@ -706,12 +774,13 @@ func (s *JWTService) RefreshTokenPair(refreshToken, email, role string) (string,
 
 	// Generate new access token from the supplied principal, in the presented
 	// token's family; a login family's sign-in time comes with it, an
-	// SDK-download family has none.
-	signedIn := time.Time{}
-	if !isSDKToken {
-		signedIn = claims.SignedInAt()
+	// SDK-download family has none. The access token of an SDK-download
+	// family carries the credential claim that marks it.
+	signedIn, credential := claims.SignedInAt(), ""
+	if isSDKToken {
+		signedIn, credential = time.Time{}, CredentialSDK
 	}
-	newAccessToken, err = s.generateAccessToken(claims.UserID, claims.OrganizationID, email, role, claims.FamilyID(), signedIn)
+	newAccessToken, err = s.mintAccessToken(claims.UserID, claims.OrganizationID, email, role, claims.FamilyID(), signedIn, credential)
 	if err != nil {
 		return "", "", err
 	}
@@ -729,10 +798,11 @@ func (s *JWTService) RefreshTokenPair(refreshToken, email, role string) (string,
 	return newAccessToken, newRefreshToken, nil
 }
 
-// GetTokenID extracts the JTI (token ID) from a JWT without full validation
-// Useful for token revocation checks before full validation
+// GetTokenID returns the JTI (token ID) of a token whose signature verifies
+// and whose text is in its one spelling. It is ValidateToken's parse; the
+// caller gets the id alone.
 func (s *JWTService) GetTokenID(tokenString string) (string, error) {
-	token, err := jwt.ParseWithClaims(tokenString, &JWTClaims{}, func(token *jwt.Token) (interface{}, error) {
+	token, err := tokenParser.ParseWithClaims(tokenString, &JWTClaims{}, func(token *jwt.Token) (interface{}, error) {
 		// SECURITY: Enforce HMAC signing method to prevent algorithm confusion attacks
 		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
@@ -742,6 +812,11 @@ func (s *JWTService) GetTokenID(tokenString string) (string, error) {
 
 	if err != nil {
 		return "", err
+	}
+	// The id is used to find and to mark the token, so it is read only from
+	// the one spelling of the token, as ValidateToken reads it.
+	if !canonicalTokenText(tokenString, token.Signature) {
+		return "", ErrTokenTextNotCanonical
 	}
 
 	if claims, ok := token.Claims.(*JWTClaims); ok {

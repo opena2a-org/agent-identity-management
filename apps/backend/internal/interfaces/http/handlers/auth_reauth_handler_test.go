@@ -381,8 +381,8 @@ func TestReauth_RefreshTokenOfAnotherSessionIsRefused(t *testing.T) {
 }
 
 // RA5: an access token minted from an SDK-download token cannot
-// re-authenticate: its session is the download's, which no login refresh
-// token belongs to.
+// re-authenticate: the auth middleware refuses it before the route runs,
+// since no SDK calls the route.
 func TestReauth_SDKDerivedAccessTokenIsRefused(t *testing.T) {
 	store := &rotationStore{}
 	f := newReauthFixture(t, store, nil)
@@ -394,8 +394,8 @@ func TestReauth_SDKDerivedAccessTokenIsRefused(t *testing.T) {
 
 	for name, presented := range map[string]string{"the user's login refresh token": f.refresh, "the SDK-download token": sdk} {
 		status, body := postReauth(t, f.app, sdkAccess, issuancePassword, presented)
-		assert.Equal(t, fiber.StatusUnauthorized, status, name)
-		assert.Equal(t, map[string]any{"error": "Invalid or expired refresh token"}, body, name)
+		assert.Equal(t, fiber.StatusForbidden, status, name)
+		assert.Equal(t, map[string]any{"error": middleware.SDKTokenRefusalMessage}, body, name)
 	}
 	assert.Empty(t, f.failures.failures, "the password was not read")
 	assert.Zero(t, store.writes, "nothing retired")

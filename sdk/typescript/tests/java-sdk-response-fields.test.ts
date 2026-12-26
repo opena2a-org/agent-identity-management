@@ -1139,7 +1139,8 @@ function backendRepliesFrom(sources: Map<string, string>): { repliesOf(handler: 
   const calleeKeys = (call: string, depth: number): Set<string> => {
     const m = call.match(/^((?:[\w]+\s*\.\s*)*)(\w+)\s*\(/);
     if (!m) return fail(`${call.slice(0, 40)} is not a call the reader can follow`);
-    let cands = (byBare.get(m[2]) ?? []).filter((f) => f.results !== '');
+    // A function that returns only an error (the handler of the same name) returns no reply value.
+    let cands = (byBare.get(m[2]) ?? []).filter((f) => f.results !== '' && f.results !== 'error');
     if (cands.length > 1) {
       const owner = m[1].replace(/\s+/g, '').split('.').filter(Boolean).pop()?.toLowerCase();
       const named = owner ? cands.filter((f) => f.receiverType && f.receiverType.toLowerCase().includes(owner.replace(/s$/, '').replace(/^(?:h|svc|s)$/, ''))) : [];
@@ -1416,6 +1417,23 @@ const KNOWN_GAPS: readonly Gap[] = [
   { file: 'sdk/java/src/main/java/org/opena2a/aim/a2a/A2ASecurityCheckResult.java', line: 39, route: 'POST /api/v1/a2a/security/check', field: 'requesterTrustScore', reason: 'h.A2A.CheckSecurity does not write it in a success reply' },
   { file: 'sdk/java/src/main/java/org/opena2a/aim/client/AIMClient.java', line: 582, route: 'GET /api/v1/sdk-api/agents/:param', field: 'apiKey', reason: 'h.Agent.GetAgentByIdentifier does not write it in a success reply' },
   { file: 'sdk/java/src/main/java/org/opena2a/aim/client/AIMClient.java', line: 1029, route: 'POST /api/v1/auth/refresh', field: 'access_token', reason: 'h.AuthRefresh.RefreshToken does not write it in a success reply' },
+  { file: 'sdk/java/src/main/java/org/opena2a/aim/a2a/A2AAgentCard.java', line: 25, route: 'POST /api/v1/a2a/cards', field: 'id', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { file: 'sdk/java/src/main/java/org/opena2a/aim/a2a/A2AAgentCard.java', line: 31, route: 'POST /api/v1/a2a/cards', field: 'name', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { file: 'sdk/java/src/main/java/org/opena2a/aim/a2a/A2AAgentCard.java', line: 34, route: 'POST /api/v1/a2a/cards', field: 'description', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { file: 'sdk/java/src/main/java/org/opena2a/aim/a2a/A2AAgentCard.java', line: 37, route: 'POST /api/v1/a2a/cards', field: 'url', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { file: 'sdk/java/src/main/java/org/opena2a/aim/a2a/A2AAgentCard.java', line: 40, route: 'POST /api/v1/a2a/cards', field: 'version', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { file: 'sdk/java/src/main/java/org/opena2a/aim/a2a/A2AAgentCard.java', line: 43, route: 'POST /api/v1/a2a/cards', field: 'provider', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { file: 'sdk/java/src/main/java/org/opena2a/aim/a2a/A2AAgentCard.java', line: 46, route: 'POST /api/v1/a2a/cards', field: 'capabilities', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { file: 'sdk/java/src/main/java/org/opena2a/aim/a2a/A2AAgentCard.java', line: 52, route: 'POST /api/v1/a2a/cards', field: 'authentication', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { file: 'sdk/java/src/main/java/org/opena2a/aim/a2a/A2AAgentCard.java', line: 55, route: 'POST /api/v1/a2a/cards', field: 'defaultInputModes', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { file: 'sdk/java/src/main/java/org/opena2a/aim/a2a/A2AAgentCard.java', line: 58, route: 'POST /api/v1/a2a/cards', field: 'defaultOutputModes', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { file: 'sdk/java/src/main/java/org/opena2a/aim/a2a/A2AAgentCard.java', line: 61, route: 'POST /api/v1/a2a/cards', field: 'supportsAuthenticatedExtendedCard', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { file: 'sdk/java/src/main/java/org/opena2a/aim/a2a/A2AAgentCard.java', line: 64, route: 'POST /api/v1/a2a/cards', field: 'aimAttestation', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { file: 'sdk/java/src/main/java/org/opena2a/aim/a2a/A2AAgentCard.java', line: 68, route: 'POST /api/v1/a2a/cards', field: 'aimAttestationExpiresAt', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { file: 'sdk/java/src/main/java/org/opena2a/aim/a2a/A2AAgentCard.java', line: 71, route: 'POST /api/v1/a2a/cards', field: 'publicKey', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { file: 'sdk/java/src/main/java/org/opena2a/aim/a2a/A2AAgentCard.java', line: 74, route: 'POST /api/v1/a2a/cards', field: 'verified', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { file: 'sdk/java/src/main/java/org/opena2a/aim/a2a/A2AAgentCard.java', line: 77, route: 'POST /api/v1/a2a/cards', field: 'createdAt', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
+  { file: 'sdk/java/src/main/java/org/opena2a/aim/a2a/A2AAgentCard.java', line: 80, route: 'POST /api/v1/a2a/cards', field: 'updatedAt', reason: 'h.A2A.RegisterAgentCardAlt does not write it in a success reply' },
 ];
 
 describe('JSON reply fields the Java SDK reads are ones the backend writes', () => {

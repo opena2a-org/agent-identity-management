@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
@@ -77,6 +78,30 @@ func routeSegments(path string) []string {
 // $AGENT_ID, <agent-id>, :id, {{id}}, AGENT_ID, YOUR_AGENT_ID.
 var docPlaceholder = regexp.MustCompile(`^(?:\{.*\}|\$\{?[A-Za-z_]+\}?|<[^>]+>|:[A-Za-z_]+|[A-Z][A-Z0-9_]*)$`)
 
+// docPlaceholderAnswers holds what docPlaceholder answered for each segment
+// asked so far.
+var docPlaceholderAnswers = struct {
+	sync.RWMutex
+	of map[string]bool
+}{of: map[string]bool{}}
+
+// isDocPlaceholder is docPlaceholder.MatchString, run once for each segment:
+// a walk of the route table asks about the same few segments for every route
+// it compares, and the answer for a segment never changes.
+func isDocPlaceholder(segment string) bool {
+	docPlaceholderAnswers.RLock()
+	answer, known := docPlaceholderAnswers.of[segment]
+	docPlaceholderAnswers.RUnlock()
+	if known {
+		return answer
+	}
+	answer = docPlaceholder.MatchString(segment)
+	docPlaceholderAnswers.Lock()
+	docPlaceholderAnswers.of[segment] = answer
+	docPlaceholderAnswers.Unlock()
+	return answer
+}
+
 // answers reports whether the server registers a route that a request for
 // docPath would reach, and, when method is not empty, with that method. A
 // placeholder segment reaches only a parameter segment; a literal segment
@@ -105,7 +130,7 @@ func segmentsMatch(have, want []string) bool {
 		w := want[i]
 		param := strings.HasPrefix(h, ":")
 		switch {
-		case docPlaceholder.MatchString(w):
+		case isDocPlaceholder(w):
 			if !param {
 				return false
 			}

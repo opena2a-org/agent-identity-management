@@ -39,7 +39,7 @@ import {
   type SDKVerificationResponse,
 } from './sdk-verification';
 import { LocalVerifier } from '../local';
-import type { Atx } from '../local';
+import type { Atx, ExpectedCredentialSubject } from '../local';
 import {
   SandboxType,
   NetworkIsolation,
@@ -517,7 +517,9 @@ export class AIMClient {
    * passed to the constructor) AND a resolved ATX credential is available (via
    * {@link setLocalCredential} or the `atx` argument), the signed credential is
    * verified offline and authorization is decided from its signed claims — no
-   * call to the central PDP. Otherwise AIM decides it: the action is sent to
+   * call to the central PDP. The credential must be this client's own agent's;
+   * to check another agent's, call {@link verifyActionLocally} with the expected
+   * subject. Otherwise AIM decides it: the action is sent to
    * `POST /api/v1/sdk-api/verifications`, signed with the agent's Ed25519 key
    * in the body (see `sdk-verification.ts`), with no token exchange.
    *
@@ -682,13 +684,25 @@ export class AIMClient {
    * local broker policy authorizes the action from the credential's *signed*
    * capabilities (v1.0 capabilities are forgeable and are refused by default).
    *
+   * The credential must have been issued to this client's own agent: its
+   * `agentId` is compared with the one in the client's credentials. Pass
+   * `expectedSubject` to accept another agent's credential instead. A client
+   * with no agent credentials and no `expectedSubject` has nothing to compare
+   * with and throws {@link AuthenticationError}.
+   *
    * Mirrors {@link verifyAction}'s contract: returns a {@link VerificationResult}
    * on allow and throws {@link ActionDeniedError} on deny.
    *
    * @param atx The ATX to verify. Falls back to the credential set via
    *   {@link setLocalCredential}.
+   * @param expectedSubject The agent the credential must name, in place of the
+   *   client's own. With neither field set the client's own agent is expected.
    */
-  async verifyActionLocally(options: VerifyActionOptions, atx?: Atx): Promise<VerificationResult> {
+  async verifyActionLocally(
+    options: VerifyActionOptions,
+    atx?: Atx,
+    expectedSubject?: ExpectedCredentialSubject,
+  ): Promise<VerificationResult> {
     if (!this.localVerifier) {
       throw new ConfigurationError(
         'Local verification is not configured. Pass `localVerification` (trust anchors) to the AIMClient constructor.',
@@ -701,13 +715,19 @@ export class AIMClient {
       );
     }
 
+    const subject = this.expectedLocalSubject(expectedSubject);
+
     this.log('Verifying action locally:', options.action);
 
     // Mint the correlation ID at the earliest ingestion point (telemetry off
     // unless enabled), exactly as the remote path does.
     const correlationId = this.telemetryEnabled ? mintCorrelationId() : undefined;
 
-    const auth = await this.localVerifier.authorize(credential, { action: options.action });
+    const auth = await this.localVerifier.authorize(credential, {
+      action: options.action,
+      expectedAgentId: subject.expectedAgentId,
+      expectedAgentDid: subject.expectedAgentDid,
+    });
 
     const result: VerificationResult = {
       verified: auth.verified,
@@ -738,6 +758,24 @@ export class AIMClient {
     }
 
     return result;
+  }
+
+  /**
+   * The subject a local credential must name: the caller's explicit one, or this
+   * client's own agent. AIM issues a credential under the agent's ID, the one the
+   * client's credentials carry; they hold no DID to compare.
+   */
+  private expectedLocalSubject(explicit?: ExpectedCredentialSubject): ExpectedCredentialSubject {
+    if (explicit?.expectedAgentId !== undefined || explicit?.expectedAgentDid !== undefined) {
+      return explicit;
+    }
+    if (!this.credentials?.agentId) {
+      throw new AuthenticationError(
+        `${this.noCredentialsError().message} A local ATX credential is accepted only for the agent it was issued to: ` +
+          'set the credentials of this client, or pass the expected subject to verifyActionLocally().',
+      );
+    }
+    return { expectedAgentId: this.credentials.agentId };
   }
 
   /**

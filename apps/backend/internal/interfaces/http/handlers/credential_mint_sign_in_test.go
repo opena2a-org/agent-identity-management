@@ -28,7 +28,10 @@ import (
 // device sign-in approval and an SDK credential recovery with the routes'
 // existing 401, recorded once as credential_mint_refused with the cause, so a
 // downloaded SDK's credential cannot start a new family. These cells run the
-// real auth middleware, so what the routes read is what a bearer yields.
+// real auth middleware at the paths the server mounts: the middleware knows the
+// token by its credential claim and refuses it there. The route's own check,
+// which reads the missing sign-in time, is sent the same session without the
+// middleware (unsigned).
 
 type signInMintFixture struct {
 	svc          *auth.JWTService
@@ -46,6 +49,7 @@ func newSignInMintFixture(t *testing.T) *signInMintFixture {
 	svc := auth.NewJWTService()
 	svc.SetRevoker(auth.NewTokenRevoker(&rotationStore{}, false))
 	f := &signInMintFixture{svc: svc, audit: &familyAuditRepo{}, userID: uuid.New(), orgID: uuid.New()}
+	svc.SetAuditLogger(application.NewAuditService(f.audit))
 	sdk, err := svc.GenerateSDKRefreshToken(f.userID.String(), f.orgID.String(), "signin@example.com", "admin")
 	require.NoError(t, err)
 	f.sdkFamily = jtiOfToken(t, svc, sdk)
@@ -71,6 +75,24 @@ func (f *signInMintFixture) behind(method, path string, h fiber.Handler) *fiber.
 	} else {
 		app.Post(path, h)
 	}
+	return app
+}
+
+// unsigned builds an app whose session is what the auth middleware sets for an
+// access token with the SDK download's family and no sign-in time, with nothing
+// in front of the route's own check.
+func (f *signInMintFixture) unsigned(method, path string, h fiber.Handler) *fiber.App {
+	app := fiber.New()
+	app.Add([]string{method}, path, func(c fiber.Ctx) error {
+		c.Locals("user_id", f.userID)
+		c.Locals("organization_id", f.orgID)
+		c.Locals("email", "signin@example.com")
+		c.Locals("role", "admin")
+		c.Locals("sid", f.sdkFamily)
+		c.Locals("jti", uuid.NewString())
+		c.Locals("auth_time", time.Time{})
+		return h(c)
+	})
 	return app
 }
 
@@ -113,50 +135,59 @@ func TestCredentialMint_RefusesAnAccessTokenMintedFromAnSDKDownloadToken(t *test
 	sdkTreeFixture(t)
 
 	downloadRepo := &rotationSDKRepo{}
-	download := f.behind("GET", "/sdk/download", NewSDKHandler(f.svc, downloadRepo, auditSvc).DownloadSDK)
+	downloadSDK := NewSDKHandler(f.svc, downloadRepo, auditSvc).DownloadSDK
 
 	deviceRepo := &mintDeviceRepo{code: &domain.DeviceCode{ID: uuid.New(), DeviceCode: "dev", UserCode: "ABCDEFGH", ClientID: "aim-sdk", ExpiresAt: time.Now().Add(10 * time.Minute), Status: domain.DeviceCodeStatusPending, CreatedAt: time.Now()}}
-	approve := f.behind("POST", "/oauth/device/approve", NewDeviceAuthHandler(application.NewDeviceAuthService(deviceRepo, f.svc, nil, "http://localhost:3000"), f.svc, auditSvc).ApproveDevice)
+	approveDevice := NewDeviceAuthHandler(application.NewDeviceAuthService(deviceRepo, f.svc, nil, "http://localhost:3000"), f.svc, auditSvc).ApproveDevice
 
 	recoverRepo := &rotationSDKRepo{token: revokedSDKToken(f.userID, f.orgID)}
-	recover := f.behind("POST", "/auth/sdk/recover", NewSDKTokenRecoveryHandler(application.NewSDKTokenService(recoverRepo), f.svc, f.users(), auditSvc).RecoverRevokedToken)
+	recoverToken := NewSDKTokenRecoveryHandler(application.NewSDKTokenService(recoverRepo), f.svc, f.users(), auditSvc).RecoverRevokedToken
 	old, err := f.svc.GenerateSDKRefreshToken(f.userID.String(), f.orgID.String(), "signin@example.com", "admin")
 	require.NoError(t, err)
 
 	routes := []struct {
-		route, method, path, body string
-		app                       *fiber.App
-		minted                    func() int
+		route, method, path, query, body string
+		handler                          fiber.Handler
+		minted                           func() int
 	}{
-		{"sdk_download", "GET", "/sdk/download?sdk=python", "", download, func() int { return len(downloadRepo.created) }},
-		{"device_approve", "POST", "/oauth/device/approve", `{"userCode":"ABCD-EFGH"}`, approve, func() int { return len(deviceRepo.approved) }},
-		{"sdk_recover", "POST", "/auth/sdk/recover", recoverBody(old), recover, func() int { return len(recoverRepo.created) }},
+		{"sdk_download", "GET", "/api/v1/sdk/download", "?sdk=python", "", downloadSDK, func() int { return len(downloadRepo.created) }},
+		{"device_approve", "POST", "/api/v1/oauth/device/approve", "", `{"userCode":"ABCD-EFGH"}`, approveDevice, func() int { return len(deviceRepo.approved) }},
+		{"sdk_recover", "POST", "/api/v1/auth/sdk/recover", "", recoverBody(old), recoverToken, func() int { return len(recoverRepo.created) }},
 	}
 	for _, r := range routes {
 		t.Run(r.route, func(t *testing.T) {
-			logs.Reset()
-			f.audit.rows = nil
-			status, body := bearerRequest(t, r.app, r.method, r.path, f.sdkAccess, r.body)
-			assert.Equal(t, fiber.StatusUnauthorized, status)
-			assert.Contains(t, body, mintRefusal)
-			assert.Equal(t, 0, r.minted(), "nothing is minted or approved")
-			refused := refusedRows(f.audit.rows)
-			require.Len(t, refused, 1, "one credential_mint_refused row")
-			assert.Equal(t, "noSignIn", refused[0].Metadata["cause"])
-			assert.Equal(t, f.sdkFamily, refused[0].Metadata["familyId"], "the row names the download's family")
-			assert.Equal(t, r.route, refused[0].Metadata["route"])
-			require.NotNil(t, refused[0].UserID)
-			assert.Equal(t, f.userID, *refused[0].UserID)
-			assert.NotContains(t, marshalled(t, refused[0].Metadata), "eyJ", "no token in the row")
-			logged := logs.String()
-			assert.Equal(t, 1, strings.Count(logged, "SECURITY credential_mint_refused"))
-			assert.Contains(t, logged, "cause=noSignIn")
-			assert.Contains(t, logged, "family="+f.sdkFamily)
-			assert.NotContains(t, logged, "eyJ", "no token in the log")
+			app := f.behind(r.method, r.path, r.handler)
+			for _, refusing := range []struct {
+				name string
+				app  *fiber.App
+			}{
+				{"the auth middleware", app},
+				{"the route's own check", f.unsigned(r.method, r.path, r.handler)},
+			} {
+				logs.Reset()
+				f.audit.rows = nil
+				status, body := bearerRequest(t, refusing.app, r.method, r.path+r.query, f.sdkAccess, r.body)
+				assert.Equal(t, fiber.StatusUnauthorized, status, refusing.name)
+				assert.Contains(t, body, mintRefusal, refusing.name)
+				assert.Equal(t, 0, r.minted(), "%s: nothing is minted or approved", refusing.name)
+				refused := refusedRows(f.audit.rows)
+				require.Len(t, refused, 1, "%s: one credential_mint_refused row", refusing.name)
+				assert.Equal(t, "noSignIn", refused[0].Metadata["cause"], refusing.name)
+				assert.Equal(t, f.sdkFamily, refused[0].Metadata["familyId"], "%s: the row names the download's family", refusing.name)
+				assert.Equal(t, r.route, refused[0].Metadata["route"], refusing.name)
+				require.NotNil(t, refused[0].UserID, refusing.name)
+				assert.Equal(t, f.userID, *refused[0].UserID, refusing.name)
+				assert.NotContains(t, marshalled(t, refused[0].Metadata), "eyJ", "%s: no token in the row", refusing.name)
+				logged := logs.String()
+				assert.Equal(t, 1, strings.Count(logged, "SECURITY credential_mint_refused"), refusing.name)
+				assert.Contains(t, logged, "cause=noSignIn", refusing.name)
+				assert.Contains(t, logged, "family="+f.sdkFamily, refusing.name)
+				assert.NotContains(t, logged, "eyJ", "%s: no token in the log", refusing.name)
+			}
 
 			// Control: a sign-in's access token mints at the same route.
 			f.audit.rows = nil
-			status, body = bearerRequest(t, r.app, r.method, r.path, f.signInAccess, r.body)
+			status, body := bearerRequest(t, app, r.method, r.path+r.query, f.signInAccess, r.body)
 			assert.Equal(t, fiber.StatusOK, status, body)
 			assert.Equal(t, 1, r.minted())
 			assert.Empty(t, refusedRows(f.audit.rows), "no refusal is recorded")
@@ -174,11 +205,12 @@ func TestCredentialMint_RefreshThenDownloadFailsAtTheDownload(t *testing.T) {
 	require.Equal(t, fiber.StatusOK, status, "the refresh itself succeeds")
 	require.Len(t, f.repo.rows, 2, "the download's row and its successor")
 
+	f.svc.SetAuditLogger(application.NewAuditService(f.audit))
 	download := fiber.New()
 	download.Use(middleware.AuthMiddleware(f.svc))
-	download.Get("/sdk/download", NewSDKHandler(f.svc, f.repo, application.NewAuditService(f.audit)).DownloadSDK)
+	download.Get("/api/v1/sdk/download", NewSDKHandler(f.svc, f.repo, application.NewAuditService(f.audit)).DownloadSDK)
 
-	status, body := bearerRequest(t, download, "GET", "/sdk/download?sdk=python", out.AccessToken, "")
+	status, body := bearerRequest(t, download, "GET", "/api/v1/sdk/download?sdk=python", out.AccessToken, "")
 	assert.Equal(t, fiber.StatusUnauthorized, status)
 	assert.Contains(t, body, mintRefusal)
 	assert.Len(t, f.repo.rows, 2, "no new family: no third row")
@@ -188,7 +220,7 @@ func TestCredentialMint_RefreshThenDownloadFailsAtTheDownload(t *testing.T) {
 	// Control: a sign-in's access token downloads a new SDK, a new family.
 	signIn, _, err := f.svc.GenerateTokenPair(f.userID.String(), f.orgID.String(), "sdkfam@example.com", "admin")
 	require.NoError(t, err)
-	status, _ = bearerRequest(t, download, "GET", "/sdk/download?sdk=python", signIn, "")
+	status, _ = bearerRequest(t, download, "GET", "/api/v1/sdk/download?sdk=python", signIn, "")
 	assert.Equal(t, fiber.StatusOK, status)
 	assert.Len(t, f.repo.rows, 3)
 }
@@ -220,13 +252,13 @@ func TestCredentialMint_APIKeyCreationNeedsASignIn(t *testing.T) {
 	h := NewAPIKeyHandler(application.NewAPIKeyService(keys, agents), application.NewAuditService(f.audit), keys, f.svc)
 	app := fiber.New()
 	app.Use(middleware.AuthMiddleware(f.svc))
-	app.Post("/api-keys", middleware.MemberMiddleware(), h.CreateAPIKey)
+	app.Post("/api/v1/api-keys", middleware.MemberMiddleware(), h.CreateAPIKey)
 	body := fmt.Sprintf(`{"agentId":%q,"name":"sign-in-key"}`, uuid.NewString())
 
 	t.Run("C1 an SDK-download token's access token is refused", func(t *testing.T) {
 		calls, f.audit.rows = nil, nil
 		logs.Reset()
-		status, resp := bearerRequest(t, app, "POST", "/api-keys", f.sdkAccess, body)
+		status, resp := bearerRequest(t, app, "POST", "/api/v1/api-keys", f.sdkAccess, body)
 		assert.Equal(t, fiber.StatusUnauthorized, status)
 		// the body is not printed: a route that was not refused answers with the key
 		assert.True(t, strings.Contains(resp, mintRefusal), "the body is the refresh route's refusal")
@@ -245,7 +277,7 @@ func TestCredentialMint_APIKeyCreationNeedsASignIn(t *testing.T) {
 
 	t.Run("C3 a sign-in's access token creates the key", func(t *testing.T) {
 		calls, f.audit.rows = nil, nil
-		status, _ := bearerRequest(t, app, "POST", "/api-keys", f.signInAccess, body)
+		status, _ := bearerRequest(t, app, "POST", "/api/v1/api-keys", f.signInAccess, body)
 		assert.Equal(t, fiber.StatusCreated, status)
 		assert.Equal(t, 1, countOf(calls, "APIKeyRepository.Create"), "calls: %v", calls)
 		assert.Empty(t, refusedRows(f.audit.rows), "no refusal is recorded")
@@ -257,7 +289,7 @@ func TestCredentialMint_APIKeyCreationNeedsASignIn(t *testing.T) {
 		refreshed, _, err := f.svc.RefreshTokenPair(refresh, "signin@example.com", "admin")
 		require.NoError(t, err)
 		calls, f.audit.rows = nil, nil
-		status, _ := bearerRequest(t, app, "POST", "/api-keys", refreshed, body)
+		status, _ := bearerRequest(t, app, "POST", "/api/v1/api-keys", refreshed, body)
 		assert.Equal(t, fiber.StatusCreated, status)
 		assert.Equal(t, 1, countOf(calls, "APIKeyRepository.Create"), "calls: %v", calls)
 		assert.Empty(t, refusedRows(f.audit.rows), "no refusal is recorded")

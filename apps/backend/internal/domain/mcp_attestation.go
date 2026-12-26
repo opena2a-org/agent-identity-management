@@ -194,6 +194,22 @@ type MCPAttestation struct {
 	// Populated via JOIN queries
 	AgentName       string  `json:"agentName,omitempty"`
 	AgentTrustScore float64 `json:"agentTrustScore,omitempty"`
+	// AgentStatus is the attesting agent's status when the row was read by
+	// GetValidAttestationsByMCP, and empty from every other read and for a
+	// manual attestation. The consensus checks use it to leave out the
+	// attestations of an agent that is not in good standing. It is not part of
+	// any response.
+	AgentStatus AgentStatus `json:"-"`
+}
+
+// CountsTowardConsensus reports whether a valid attestation read by
+// GetValidAttestationsByMCP is weighed by the consensus checks: the agreement
+// of the attestations and the confidence score. An attestation with no agent
+// (a manual one) is; an agent's attestation is only while the agent's status
+// permits authentication (AgentStatusPermitsAuth), the rule the counts of
+// attesting agents and owners apply in SQL.
+func (a *MCPAttestation) CountsTowardConsensus() bool {
+	return a.AgentID == nil || AgentStatusPermitsAuth(a.AgentStatus)
 }
 
 // AttestationWithAgentDetails is returned from API endpoints that need agent info

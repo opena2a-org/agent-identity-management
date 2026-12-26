@@ -204,9 +204,11 @@ func aim08AuthorizeEngine(t *testing.T, contextRules string, ascRows *sqlmock.Ro
 	// second ASC read) is best-effort in the engine; sqlmock's "unexpected
 	// call" errors exercise exactly those fail-silent paths.
 
+	capabilityRepo := &aim08CapabilityRepo{capability: req.Capability}
 	agentSvc := &AgentService{
-		capabilityRepo: &aim08CapabilityRepo{capability: req.Capability},
-		agentRepo:      &aim08AgentRepo{},
+		capabilityRepo:   capabilityRepo,
+		agentRepo:        &aim08AgentRepo{},
+		verifyReadSource: verifiedAgentReads{capability: capabilityRepo},
 	}
 	engine := NewFGAEngine(db, agentSvc, slog.Default())
 	t.Cleanup(func() { _ = engine.Shutdown(context.Background()) })

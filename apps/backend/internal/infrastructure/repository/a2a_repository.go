@@ -730,6 +730,8 @@ type A2ATaskRepository struct {
 	db *sql.DB
 }
 
+var _ domain.A2ATaskRepository = (*A2ATaskRepository)(nil)
+
 // NewA2ATaskRepository creates a new A2ATaskRepository
 func NewA2ATaskRepository(db *sql.DB) *A2ATaskRepository {
 	return &A2ATaskRepository{db: db}
@@ -810,38 +812,153 @@ func (r *A2ATaskRepository) GetByExternalID(ctx context.Context, externalID stri
 	return r.scanTask(r.db.QueryRowContext(ctx, query, externalID))
 }
 
-func (r *A2ATaskRepository) Update(ctx context.Context, task *domain.A2ATask) error {
-	query := `
+// moveTaskStateSQL is the one statement that moves a task's state. It names
+// the state the move starts from, so of two moves from one state sent at the
+// same moment one changes the row and the other changes none.
+const moveTaskStateSQL = `
 		UPDATE a2a_tasks SET
 			state = $1,
 			started_at = $2,
 			completed_at = $3,
 			duration_ms = $4,
-			policy_decision = $5,
-			policy_evaluated_at = $6,
-			message_count = $7,
-			error_code = $8,
-			error_message = $9
-		WHERE id = $10
+			error_code = $5,
+			error_message = $6
+		WHERE id = $7
+		  AND state = $8
 	`
 
-	_, err := r.db.ExecContext(ctx, query,
+// MoveState writes the task's state, times, duration and error fields while
+// the stored state is from, and reports whether it changed a row. False with
+// no error means the stored state is another one by now, or the task is not
+// stored.
+//
+// A move into a final state is counted in the same transaction: the state and
+// the counts are stored together or not at all. Whether the move is allowed is
+// the caller's to ask, with domain.A2ATaskState.CanMoveTo.
+func (r *A2ATaskRepository) MoveState(ctx context.Context, task *domain.A2ATask, from domain.A2ATaskState) (bool, error) {
+	// READ COMMITTED: countFinishedTask reads the peer row after it has waited
+	// for the client's counter row, and must see what was committed meanwhile.
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return false, fmt.Errorf("failed to begin the A2A task state update: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	result, err := tx.ExecContext(ctx, moveTaskStateSQL,
 		task.State,
 		nullTime(task.StartedAt),
 		nullTime(task.CompletedAt),
 		nullInt(task.DurationMs),
-		nullJSON(task.PolicyDecision),
-		nullTime(task.PolicyEvaluatedAt),
-		task.MessageCount,
 		nullString(task.ErrorCode),
 		nullString(task.ErrorMessage),
 		task.ID,
+		from,
 	)
-
 	if err != nil {
-		return fmt.Errorf("failed to update A2A task: %w", err)
+		return false, fmt.Errorf("failed to update A2A task state: %w", err)
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("failed to read the A2A task state update: %w", err)
+	}
+	if changed == 0 {
+		return false, nil
 	}
 
+	if task.State.IsFinal() {
+		if err := countFinishedTask(ctx, tx, task); err != nil {
+			return false, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("failed to commit the A2A task state update: %w", err)
+	}
+	return true, nil
+}
+
+// countFinishedTask counts a task its client reported as final: on the client
+// agent's task counters, on the client agent's peer row for the remote agent,
+// and, when the remote agent belongs to another organization, on the remote
+// agent's row in a2a_cross_org_task_reports. It writes no row of the remote
+// agent in a2a_trust_scores or a2a_peer_trust. The peer row is one of them
+// because the trigger on a2a_peer_trust writes the a2a_trust_scores row of the
+// peer row's agent.
+//
+// The counters come first. Their row is the client agent's, so two tasks of
+// one client that end at the same moment wait for each other there, and the
+// second reads the peer row the first one wrote.
+func countFinishedTask(ctx context.Context, tx *sql.Tx, task *domain.A2ATask) error {
+	completed := task.State == domain.A2ATaskStateCompleted
+	now := time.Now().UTC()
+
+	if err := countClientTask(ctx, tx, task.ClientAgentID, completed, now); err != nil {
+		return err
+	}
+
+	peer, err := getPeerTrust(ctx, tx, task.ClientAgentID, task.RemoteAgentID)
+	if err != nil {
+		return err
+	}
+	if peer == nil {
+		peer = &domain.A2APeerTrust{AgentID: task.ClientAgentID, PeerAgentID: task.RemoteAgentID}
+	}
+	peer.CountInitiatedTask(completed, now)
+	if err := upsertPeerTrust(ctx, tx, peer); err != nil {
+		return err
+	}
+
+	return countCrossOrgTaskReport(ctx, tx, task, completed, now)
+}
+
+// taskCountColumns is what one finished task adds to a completed and to a
+// failed count.
+func taskCountColumns(completed bool) (completedCount, failedCount int) {
+	if completed {
+		return 1, 0
+	}
+	return 0, 1
+}
+
+// countClientTask adds one finished task to the client agent's counters.
+func countClientTask(ctx context.Context, db execer, agentID uuid.UUID, completed bool, now time.Time) error {
+	completedCount, failedCount := taskCountColumns(completed)
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO a2a_trust_scores (agent_id, total_tasks_as_client, tasks_completed, tasks_failed, data_points, created_at, updated_at)
+		VALUES ($1, 1, $2, $3, 1, $4, $4)
+		ON CONFLICT (agent_id) DO UPDATE SET
+			total_tasks_as_client = a2a_trust_scores.total_tasks_as_client + 1,
+			tasks_completed = a2a_trust_scores.tasks_completed + EXCLUDED.tasks_completed,
+			tasks_failed = a2a_trust_scores.tasks_failed + EXCLUDED.tasks_failed,
+			data_points = a2a_trust_scores.data_points + 1,
+			updated_at = EXCLUDED.updated_at
+	`, agentID, completedCount, failedCount, now)
+	if err != nil {
+		return fmt.Errorf("failed to count the task for its client agent: %w", err)
+	}
+	return nil
+}
+
+// countCrossOrgTaskReport adds one finished task to the remote agent's row in
+// a2a_cross_org_task_reports when the two agents belong to different
+// organizations, and writes nothing when they belong to one. The statement
+// reads both organizations itself. No score and no agent card reads the table.
+func countCrossOrgTaskReport(ctx context.Context, db execer, task *domain.A2ATask, completed bool, now time.Time) error {
+	completedCount, failedCount := taskCountColumns(completed)
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO a2a_cross_org_task_reports (agent_id, tasks_completed, tasks_failed, created_at, updated_at)
+		SELECT remote.id, $3::int, $4::int, $5::timestamptz, $5::timestamptz
+		FROM agents remote
+		JOIN agents client ON client.id = $2
+		WHERE remote.id = $1
+		  AND remote.organization_id <> client.organization_id
+		ON CONFLICT (agent_id) DO UPDATE SET
+			tasks_completed = a2a_cross_org_task_reports.tasks_completed + EXCLUDED.tasks_completed,
+			tasks_failed = a2a_cross_org_task_reports.tasks_failed + EXCLUDED.tasks_failed,
+			updated_at = EXCLUDED.updated_at
+	`, task.RemoteAgentID, task.ClientAgentID, completedCount, failedCount, now)
+	if err != nil {
+		return fmt.Errorf("failed to count the task reported from another organization: %w", err)
+	}
 	return nil
 }
 
@@ -1107,7 +1224,16 @@ func NewA2APeerTrustRepository(db *sql.DB) *A2APeerTrustRepository {
 	return &A2APeerTrustRepository{db: db}
 }
 
+// rowQuerier reads one row. *sql.DB and *sql.Tx satisfy it.
+type rowQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
 func (r *A2APeerTrustRepository) Upsert(ctx context.Context, trust *domain.A2APeerTrust) error {
+	return upsertPeerTrust(ctx, r.db, trust)
+}
+
+func upsertPeerTrust(ctx context.Context, db rowQuerier, trust *domain.A2APeerTrust) error {
 	query := `
 		INSERT INTO a2a_peer_trust (
 			id, agent_id, peer_agent_id,
@@ -1140,7 +1266,7 @@ func (r *A2APeerTrustRepository) Upsert(ctx context.Context, trust *domain.A2APe
 	}
 	now := time.Now().UTC()
 
-	err := r.db.QueryRowContext(ctx, query,
+	err := db.QueryRowContext(ctx, query,
 		trust.ID,
 		trust.AgentID,
 		trust.PeerAgentID,
@@ -1170,6 +1296,10 @@ func (r *A2APeerTrustRepository) Upsert(ctx context.Context, trust *domain.A2APe
 }
 
 func (r *A2APeerTrustRepository) GetByPeer(ctx context.Context, agentID, peerAgentID uuid.UUID) (*domain.A2APeerTrust, error) {
+	return getPeerTrust(ctx, r.db, agentID, peerAgentID)
+}
+
+func getPeerTrust(ctx context.Context, db rowQuerier, agentID, peerAgentID uuid.UUID) (*domain.A2APeerTrust, error) {
 	query := `
 		SELECT
 			id, agent_id, peer_agent_id,
@@ -1181,7 +1311,7 @@ func (r *A2APeerTrustRepository) GetByPeer(ctx context.Context, agentID, peerAge
 		FROM a2a_peer_trust
 		WHERE agent_id = $1 AND peer_agent_id = $2
 	`
-	return r.scanPeerTrust(r.db.QueryRowContext(ctx, query, agentID, peerAgentID))
+	return scanPeerTrust(db.QueryRowContext(ctx, query, agentID, peerAgentID))
 }
 
 func (r *A2APeerTrustRepository) GetByAgentID(ctx context.Context, agentID uuid.UUID) ([]*domain.A2APeerTrust, error) {
@@ -1231,7 +1361,7 @@ func (r *A2APeerTrustRepository) ComputeAveragePeerTrust(ctx context.Context, ag
 	return avg, nil
 }
 
-func (r *A2APeerTrustRepository) scanPeerTrust(row *sql.Row) (*domain.A2APeerTrust, error) {
+func scanPeerTrust(row *sql.Row) (*domain.A2APeerTrust, error) {
 	trust := &domain.A2APeerTrust{}
 	var successRate, peerTrust sql.NullFloat64
 	var avgResp, p95Resp sql.NullInt32
@@ -1764,6 +1894,71 @@ func (r *A2ARequestNonceRepository) Create(ctx context.Context, nonce *domain.A2
 	return nil
 }
 
+// ErrA2ARequestHashVerified is returned by CreateVerified for a request hash
+// that already verified for the agent.
+var ErrA2ARequestHashVerified = errors.New("request hash already verified for the agent")
+
+// CreateVerified records that the request hash of nonce verified for its
+// agent, and the nonce with it, in one statement. The agent's signature
+// fixes the agent and the request hash and nothing else of the request, so
+// the nonce and the timestamp a caller sends with a signature can be
+// anything, and the mark of a verified request is keyed on the agent and the
+// hash. The mark is a second row of a2a_request_nonces whose nonce column
+// holds domain.A2AVerifiedRequestMark, a value no caller's nonce can be; the
+// table's primary key then lets one mark in for an agent and a hash, with no
+// change to the table. The first call inserts the mark and the nonce. A later
+// call with the same hash inserts neither and is answered with
+// ErrA2ARequestHashVerified, whatever nonce it carries. A nonce that is
+// already recorded fails the statement, which then leaves no mark either,
+// and is answered with ErrA2ANonceExists.
+//
+// The timestamp of a request is not under the signature, so no age makes a
+// mark safe to delete: its expires_at is a2aVerifiedMarkExpiry, which
+// DeleteExpired never reaches, and the row goes only with its agent.
+//
+// nonce.RequestHash must be in one spelling; the service passes the lowercase
+// hex of the decoded bytes.
+func (r *A2ARequestNonceRepository) CreateVerified(ctx context.Context, nonce *domain.A2ARequestNonce) error {
+	query := `
+		WITH mark AS (
+			INSERT INTO a2a_request_nonces (nonce, agent_id, used_at, expires_at, request_hash)
+			VALUES ($6::varchar, $2::uuid, $3::timestamptz, '` + a2aVerifiedMarkExpiry + `'::timestamptz, $5::varchar)
+			ON CONFLICT (nonce) DO NOTHING
+			RETURNING 1
+		)
+		INSERT INTO a2a_request_nonces (nonce, agent_id, used_at, expires_at, request_hash)
+		SELECT $1::varchar, $2::uuid, $3::timestamptz, $4::timestamptz, $5::varchar
+		WHERE EXISTS (SELECT 1 FROM mark)
+	`
+	result, err := r.db.ExecContext(ctx, query,
+		nonce.Nonce,
+		nonce.AgentID,
+		nonce.UsedAt,
+		nonce.ExpiresAt,
+		nonce.RequestHash,
+		domain.A2AVerifiedRequestMark(nonce.AgentID, nonce.RequestHash),
+	)
+	if err != nil {
+		var pqErr *pq.Error
+		if errors.As(err, &pqErr) && pqErr.Code == "23505" {
+			return ErrA2ANonceExists
+		}
+		return fmt.Errorf("failed to record the verified request: %w", err)
+	}
+	inserted, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("failed to record the verified request: %w", err)
+	}
+	if inserted == 0 {
+		return ErrA2ARequestHashVerified
+	}
+	return nil
+}
+
+// a2aVerifiedMarkExpiry is the expires_at of the mark of a verified request:
+// a time the cleanup never reaches.
+const a2aVerifiedMarkExpiry = "9999-12-31 00:00:00+00"
+
 func (r *A2ARequestNonceRepository) Exists(ctx context.Context, nonce string) (bool, error) {
 	query := `SELECT EXISTS(SELECT 1 FROM a2a_request_nonces WHERE nonce = $1)`
 	var exists bool
@@ -2108,61 +2303,6 @@ func (r *A2ATrustScoreRepository) ListAll(ctx context.Context, orgID uuid.UUID, 
 	}
 
 	return scores, total, nil
-}
-
-func (r *A2ATrustScoreRepository) IncrementTaskStats(ctx context.Context, agentID uuid.UUID, asClient bool, completed bool) error {
-	var query string
-	if asClient {
-		if completed {
-			query = `
-				INSERT INTO a2a_trust_scores (agent_id, total_tasks_as_client, tasks_completed, data_points, created_at, updated_at)
-				VALUES ($1, 1, 1, 1, $2, $2)
-				ON CONFLICT (agent_id) DO UPDATE SET
-					total_tasks_as_client = a2a_trust_scores.total_tasks_as_client + 1,
-					tasks_completed = a2a_trust_scores.tasks_completed + 1,
-					data_points = a2a_trust_scores.data_points + 1,
-					updated_at = $2
-			`
-		} else {
-			query = `
-				INSERT INTO a2a_trust_scores (agent_id, total_tasks_as_client, tasks_failed, data_points, created_at, updated_at)
-				VALUES ($1, 1, 1, 1, $2, $2)
-				ON CONFLICT (agent_id) DO UPDATE SET
-					total_tasks_as_client = a2a_trust_scores.total_tasks_as_client + 1,
-					tasks_failed = a2a_trust_scores.tasks_failed + 1,
-					data_points = a2a_trust_scores.data_points + 1,
-					updated_at = $2
-			`
-		}
-	} else {
-		if completed {
-			query = `
-				INSERT INTO a2a_trust_scores (agent_id, total_tasks_as_remote, tasks_completed, data_points, created_at, updated_at)
-				VALUES ($1, 1, 1, 1, $2, $2)
-				ON CONFLICT (agent_id) DO UPDATE SET
-					total_tasks_as_remote = a2a_trust_scores.total_tasks_as_remote + 1,
-					tasks_completed = a2a_trust_scores.tasks_completed + 1,
-					data_points = a2a_trust_scores.data_points + 1,
-					updated_at = $2
-			`
-		} else {
-			query = `
-				INSERT INTO a2a_trust_scores (agent_id, total_tasks_as_remote, tasks_failed, data_points, created_at, updated_at)
-				VALUES ($1, 1, 1, 1, $2, $2)
-				ON CONFLICT (agent_id) DO UPDATE SET
-					total_tasks_as_remote = a2a_trust_scores.total_tasks_as_remote + 1,
-					tasks_failed = a2a_trust_scores.tasks_failed + 1,
-					data_points = a2a_trust_scores.data_points + 1,
-					updated_at = $2
-			`
-		}
-	}
-
-	_, err := r.db.ExecContext(ctx, query, agentID, time.Now().UTC())
-	if err != nil {
-		return fmt.Errorf("failed to increment task stats: %w", err)
-	}
-	return nil
 }
 
 func (r *A2ATrustScoreRepository) UpdatePerformanceMetrics(ctx context.Context, agentID uuid.UUID, responseTimeMs, durationMs int) error {
@@ -2631,15 +2771,21 @@ func (r *A2AAgentAttestationRepository) GetByAttestedAgent(ctx context.Context, 
 	return attestations, nil
 }
 
+// CountUniqueAttesters counts the agents whose valid attestations of the agent (or of one
+// of its skills) count toward skill consensus. Only an attesting agent in good standing is
+// counted: one whose status permits authentication (domain.AgentStatusPermitsAuth). The
+// statuses are passed as a parameter from domain.AgentStatusNamesPermittingAuth.
 func (r *A2AAgentAttestationRepository) CountUniqueAttesters(ctx context.Context, agentID uuid.UUID, skillID string) (int, error) {
 	query := `
-		SELECT COUNT(DISTINCT attesting_agent_id)
-		FROM a2a_agent_attestations
-		WHERE attested_agent_id = $1 AND is_valid = TRUE AND expires_at > NOW()
+		SELECT COUNT(DISTINCT att.attesting_agent_id)
+		FROM a2a_agent_attestations att
+		JOIN agents a ON a.id = att.attesting_agent_id
+		WHERE att.attested_agent_id = $1 AND att.is_valid = TRUE AND att.expires_at > NOW()
+			AND a.status = ANY($2)
 	`
-	args := []interface{}{agentID}
+	args := []interface{}{agentID, pq.Array(domain.AgentStatusNamesPermittingAuth())}
 	if skillID != "" {
-		query += " AND skill_id = $2"
+		query += " AND att.skill_id = $3"
 		args = append(args, skillID)
 	}
 
@@ -2651,16 +2797,18 @@ func (r *A2AAgentAttestationRepository) CountUniqueAttesters(ctx context.Context
 	return count, nil
 }
 
+// CountUniqueOwners counts the organizations of the agents CountUniqueAttesters counts.
 func (r *A2AAgentAttestationRepository) CountUniqueOwners(ctx context.Context, agentID uuid.UUID, skillID string) (int, error) {
 	query := `
 		SELECT COUNT(DISTINCT a.organization_id)
 		FROM a2a_agent_attestations att
 		JOIN agents a ON a.id = att.attesting_agent_id
 		WHERE att.attested_agent_id = $1 AND att.is_valid = TRUE AND att.expires_at > NOW()
+			AND a.status = ANY($2)
 	`
-	args := []interface{}{agentID}
+	args := []interface{}{agentID, pq.Array(domain.AgentStatusNamesPermittingAuth())}
 	if skillID != "" {
-		query += " AND att.skill_id = $2"
+		query += " AND att.skill_id = $3"
 		args = append(args, skillID)
 	}
 
@@ -2685,88 +2833,6 @@ func (r *A2AAgentAttestationRepository) DeleteExpired(ctx context.Context) (int,
 	}
 	count, _ := result.RowsAffected()
 	return int(count), nil
-}
-
-// ============================================================================
-// A2A Revoked Agent Repository
-// ============================================================================
-
-// A2ARevokedAgentRepository handles revoked agent storage
-type A2ARevokedAgentRepository struct {
-	db *sql.DB
-}
-
-// NewA2ARevokedAgentRepository creates a new revoked agent repository
-func NewA2ARevokedAgentRepository(db *sql.DB) *A2ARevokedAgentRepository {
-	return &A2ARevokedAgentRepository{db: db}
-}
-
-func (r *A2ARevokedAgentRepository) Revoke(ctx context.Context, agentID uuid.UUID, reason string, revokedBy *uuid.UUID) error {
-	query := `INSERT INTO a2a_revoked_agents (agent_id, reason, revoked_by) VALUES ($1, $2, $3) ON CONFLICT (agent_id) DO NOTHING`
-	_, err := r.db.ExecContext(ctx, query, agentID, nullString(reason), nullUUID(revokedBy))
-	return err
-}
-
-func (r *A2ARevokedAgentRepository) IsRevoked(ctx context.Context, agentID uuid.UUID) (bool, error) {
-	query := `SELECT EXISTS(SELECT 1 FROM a2a_revoked_agents WHERE agent_id = $1)`
-	var exists bool
-	err := r.db.QueryRowContext(ctx, query, agentID).Scan(&exists)
-	return exists, err
-}
-
-func (r *A2ARevokedAgentRepository) GetByAgentID(ctx context.Context, agentID uuid.UUID) (*domain.A2ARevokedAgent, error) {
-	query := `SELECT agent_id, revoked_at, reason, revoked_by FROM a2a_revoked_agents WHERE agent_id = $1`
-	ra := &domain.A2ARevokedAgent{}
-	var reason sql.NullString
-	var revokedBy sql.NullString
-
-	err := r.db.QueryRowContext(ctx, query, agentID).Scan(&ra.AgentID, &ra.RevokedAt, &reason, &revokedBy)
-	if err == sql.ErrNoRows {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if reason.Valid {
-		ra.Reason = reason.String
-	}
-	if revokedBy.Valid {
-		id, _ := uuid.Parse(revokedBy.String)
-		ra.RevokedBy = &id
-	}
-	return ra, nil
-}
-
-func (r *A2ARevokedAgentRepository) List(ctx context.Context, limit, offset int) ([]*domain.A2ARevokedAgent, error) {
-	query := `SELECT agent_id, revoked_at, reason, revoked_by FROM a2a_revoked_agents ORDER BY revoked_at DESC LIMIT $1 OFFSET $2`
-	rows, err := r.db.QueryContext(ctx, query, limit, offset)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	list := make([]*domain.A2ARevokedAgent, 0)
-	for rows.Next() {
-		ra := &domain.A2ARevokedAgent{}
-		var reason, revokedBy sql.NullString
-		if err := rows.Scan(&ra.AgentID, &ra.RevokedAt, &reason, &revokedBy); err != nil {
-			return nil, err
-		}
-		if reason.Valid {
-			ra.Reason = reason.String
-		}
-		if revokedBy.Valid {
-			id, _ := uuid.Parse(revokedBy.String)
-			ra.RevokedBy = &id
-		}
-		list = append(list, ra)
-	}
-	return list, nil
-}
-
-func (r *A2ARevokedAgentRepository) Reinstate(ctx context.Context, agentID uuid.UUID) error {
-	_, err := r.db.ExecContext(ctx, `DELETE FROM a2a_revoked_agents WHERE agent_id = $1`, agentID)
-	return err
 }
 
 // ============================================================================

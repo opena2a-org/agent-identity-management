@@ -5,6 +5,7 @@ export {
   LocalVerifier,
   CrlCache,
   type LocalVerificationConfig,
+  type ExpectedCredentialSubject,
   type LocalAuthorizationOptions,
   type LocalAuthorizationResult,
   type CrlData,

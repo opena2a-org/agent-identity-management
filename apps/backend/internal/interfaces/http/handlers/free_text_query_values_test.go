@@ -72,7 +72,7 @@ func assertNotTextRefused(t *testing.T, param string, status int, body map[strin
 func skillSearchHandler(db *sql.DB) fiber.Handler {
 	svc := application.NewA2AService(
 		nil, repository.NewA2ASkillRepository(db),
-		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 	)
 	return NewA2AHandler(svc, nil, nil).SearchSkills
 }

@@ -83,13 +83,12 @@ func newCardURLFixture(t *testing.T) *cardURLFixture {
 		repository.NewA2ARequestNonceRepository(db),
 		repository.NewA2APolicyRepository(db),
 		repository.NewA2AAgentAttestationRepository(db),
-		repository.NewA2ARevokedAgentRepository(db),
 		repository.NewA2ASecuritySettingsRepository(db),
 		repository.NewA2ASecurityViolationRepository(db),
 		agentRepo,
 		nil,
 		nil,
-		nil,
+		cardAttestationTestKey(t),
 	)
 	auditService := application.NewAuditService(cardURLAuditSink{})
 

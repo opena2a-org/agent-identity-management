@@ -176,6 +176,12 @@ needs both keys there), a signature algorithm other than `Ed25519` and `ML-DSA-6
 rejects the credential, and a v1.1 `issuerChain` DID lends its keys only when it
 is also in `trustedIssuers`.
 
+A credential must also carry an ML-DSA-65 signature whenever `publicKeys` holds an
+`ML-DSA-65` key eligible for its issuer, so removing that signature from a hybrid
+credential rejects it. `requireMldsa: true` in `localVerification` requires one from
+every issuer; `requireMldsa: false` accepts Ed25519 alone, for an issuer that has an
+ML-DSA-65 key but still issues Ed25519-only credentials.
+
 ```typescript
 import { AIMClient } from '@opena2a/aim-sdk';
 
@@ -202,6 +208,21 @@ const result = await client.verifyActionLocally({ action: 'file:read' });
 // credential is cached, and falls back to the remote POST otherwise.
 ```
 
+The credential must have been issued to this client's own agent: its `agentId` is
+compared with the one in the client's credentials (`registerAgent()`,
+`setCredentials()` or the `AIM_*` environment variables), and another agent's
+credential is denied. A client with no credentials throws `AuthenticationError`. To
+check a credential of another agent, name that agent:
+
+```typescript
+await client.verifyActionLocally({ action: 'file:read' }, peerAtx, { expectedAgentId: peerAgentId });
+```
+
+`LocalVerifier.authorize` takes the same `expectedAgentId` and `expectedAgentDid`
+among its options and does not compare the subject when neither is set: a valid
+credential of any agent of a trusted issuer is then authorized. `verifyCredential`
+never compares it; read `context.agentId`.
+
 Authorization is gated on *signed* capabilities. ATX v1.1 credentials carry
 capabilities under the signature, so they are trusted; v1.0 capabilities are
 forgeable by the holder and are refused by default. Passing
@@ -213,8 +234,9 @@ closed, trusted v1.0 deployment, never across a trust boundary.
 > `did:opena2a:authority:opena2a.org#key-1`). `@opena2a/atx-verify` binds a key
 > to its controller DID, so a key may only verify credentials issued by that DID
 > (or, for v1.1, a signed `issuerChain` authority): one trusted issuer cannot
-> impersonate another. A key with no `keyId` fragment is unbound and eligible for
-> any issuer: fine for a single-issuer anchor set, unsafe for a multi-issuer one.
+> impersonate another. A key whose `keyId` names no controller is eligible for any
+> issuer, so with more than one trusted issuer the constructor throws
+> `ConfigurationError` for it.
 
 For credential verification without the action-authorization adaptation, use the
 verifier directly:
@@ -249,6 +271,7 @@ canonical signing form for cross-engine interop.
 import {
   generateKeyPair,
   createDelegation,
+  publicKeyToDidKey,
   verifyDelegation,
   verifyDelegationChain,
 } from '@opena2a/aim-sdk';
@@ -273,10 +296,19 @@ const d2 = await createDelegation({
   parentExpiresAt: d1.expiresAt,     // a child must not outlive its parent
 });
 
-const { valid, results } = await verifyDelegationChain([d1, d2]);
+const { valid, results } = await verifyDelegationChain([d1, d2], {
+  trustedRoots: [publicKeyToDidKey(root.publicKey)],       // the delegators you trust
+  expectedDelegate: publicKeyToDidKey(worker.publicKey),   // the party presenting the chain
+});
 // valid === true only if every hop passes: signature, delegator identity,
-// scope narrowing, chain linkage, trust attenuation, AND temporal validity.
+// scope narrowing, chain linkage, trust attenuation, AND temporal validity,
+// the root is one you trust, and the chain ends in the expected delegate.
 ```
+
+Without `trustedRoots` a valid result proves consistency, not authority: anyone can
+generate a key and sign a consistent chain from it. The result then carries
+`rootChecked: false`. `rootTrustScore` defaults to 1.0 for an unknown root too, so
+`effectiveTrust` says nothing about who the root is.
 
 `verifyDelegation` and `verifyDelegationChain` enforce BOTH bounds of the
 delegation's signed `createdAt`/`expiresAt` window. An expired delegation is
@@ -298,7 +330,13 @@ await verifyDelegation(d1, { verifyAt: '2026-07-15T00:00:00.000Z' });
 await verifyDelegationChain([d1, d2], { verifyAt: new Date('2026-07-15T00:00:00Z') });
 ```
 
-For the raw signature check without temporal evaluation (archival or audit
+`verifyDelegation`, `verifyDelegationSignature` and `verifyDelegationChain` accept
+a delegation only when the `publicKey` it carries is the key of the did:key it
+names as `delegator`, and only when the object carries no key beyond the fields
+of `Delegation`: an object with an extra key, or with a second spelling of a
+signed field such as `expires_at`, is refused.
+
+For the signature check without temporal evaluation (archival or audit
 inspection where authenticity matters independent of time), use
 `verifyDelegationSignature`; for the standalone temporal check and its reason
 string, use `checkDelegationTemporalValidity`:
@@ -306,7 +344,7 @@ string, use `checkDelegationTemporalValidity`:
 ```typescript
 import { verifyDelegationSignature, checkDelegationTemporalValidity } from '@opena2a/aim-sdk';
 
-await verifyDelegationSignature(d1);                       // true if the signature is authentic
+await verifyDelegationSignature(d1);                       // true if the delegator's key signed it
 checkDelegationTemporalValidity(d1);                       // { valid, error? } at the current time
 checkDelegationTemporalValidity(d1, '2026-07-15T00:00:00.000Z');
 ```
@@ -621,6 +659,60 @@ object or has no string `role`; and, in a message the table says is scanned,
 a `content` that is not a string, an array or null, a content part that is not
 an object with a string `type`, or a `text` part whose `text` is not a string.
 
+**The proxy's capability manifest.** `proxy.manifestPath` names a signed
+capability manifest, a YAML file. The manifest sets the agent's tier ceiling
+and its comply envelope, so `ARPProxy` loads it only when all of these hold:
+
+- It is signed (Ed25519+ML-DSA-65) by a key listed in
+  `proxy.manifestTrustedKeys`. The `ed25519PublicKey` and `mldsa65PublicKey`
+  fields inside the manifest say which key signed it. They are compared with
+  the trusted keys and are never what the signature is checked under, so a
+  manifest signed with any other key is refused however well it verifies
+  under the key it names.
+- Its `agentId` equals the agent's name: `agentName` in the config, passed to
+  the proxy as `ARPProxyDeps.agentName`.
+- Its `issuedAt` is not more than five minutes in the future.
+- It has an `expiresAt` that has not passed, or `proxy.manifestMaxAgeMs` is
+  set. A manifest with no `expiresAt` is refused unless `manifestMaxAgeMs` is
+  set, and is then valid for that long after its `issuedAt`. When both are
+  present the manifest ends at the earlier of the two.
+
+| Setting | Meaning |
+|---|---|
+| `proxy.manifestPath` | Path of the manifest file. Unset: the proxy runs without a manifest |
+| `proxy.manifestTrustedKeys` | The signer keys the proxy accepts: one key or a list, each an object with `algorithm: Ed25519+ML-DSA-65`, `ed25519PublicKey` (base64), `mldsaPublicKey` (base64) and `mldsaVariant: ML-DSA-65`. It may also be the JSON text of the key or list, optionally base64-encoded. No default |
+| `ARP_MANIFEST_TRUSTED_KEYS` | Environment variable `loadConfig()` reads into `proxy.manifestTrustedKeys` when the config has a `proxy` section that does not set it: the JSON text of one key or a list, optionally base64-encoded |
+| `proxy.manifestMaxAgeMs` | Longest time, in milliseconds, a manifest stays valid after its `issuedAt`. No default |
+
+```yaml
+agentName: my-agent
+proxy:
+  manifestPath: capability-manifest.yaml
+  manifestTrustedKeys:
+    - algorithm: Ed25519+ML-DSA-65
+      ed25519PublicKey: "<base64 of the signer's 32-byte Ed25519 public key>"
+      mldsaPublicKey: "<base64 of the signer's 1952-byte ML-DSA-65 public key>"
+      mldsaVariant: ML-DSA-65
+```
+
+With `manifestPath` set and no trusted key configured, `ARPProxy.start()`
+rejects with a `CapabilityManifestError` whose `code` is
+`TRUSTED_KEY_MISSING` and whose message names the setting, and nothing
+listens. The same goes for a trusted key that is not an Ed25519+ML-DSA-65 key
+(`TRUSTED_KEY_INVALID`), a missing agent name (`EXPECTED_AGENT_MISSING`) and a
+`manifestMaxAgeMs` that is not a positive number (`OPTIONS_INVALID`). A
+manifest that fails a check is different: the proxy starts, answers every
+request with 403, and reports the reason to `ARPProxyDeps.onManifestRejection`
+(to stderr when that is not set) as `SIGNER_UNTRUSTED`, `SIGNATURE_INVALID`,
+`AGENT_MISMATCH`, `NOT_YET_VALID`, `EXPIRY_MISSING`, `EXPIRED` or one of the
+parse and schema codes.
+
+`loadCapabilityManifest(filePath, options)` and
+`parseCapabilityManifest(yamlText, options)` make the same checks for a caller
+that loads a manifest itself: `options.trustedKeys` and
+`options.expectedAgentId` are required, `options.maxAgeMs` and
+`options.clockSkewMs` are optional.
+
 Classification of runtime events is supplied through the injectable
 `ClassificationProvider` seam. The default `NanoMindGuardClassificationProvider`
 sends each event's text to the local NanoMind-Guard daemon over a Unix socket
@@ -783,7 +875,7 @@ client.setCredentials(saved);
 
 - `registerAgent(options)` - Register a new agent
 - `verifyAction(options, atx?)` - Verify an action (local path when a credential is cached, remote POST fallback otherwise)
-- `verifyActionLocally(options, atx?)` - Verify an action against a locally-held ATX credential, fully offline
+- `verifyActionLocally(options, atx?, expectedSubject?)` - Verify an action against a locally-held ATX credential, fully offline. The credential must be the client's own agent's, or the `expectedSubject`'s
 - `setLocalCredential(atx)` - Cache the resolved ATX credential for offline verification (pass `null` to clear)
 - `getLocalVerifier()` - The configured `LocalVerifier`, or `null` when local verification is not enabled
 - `getAgent()` - Get current agent info. Returns `null` (without making any

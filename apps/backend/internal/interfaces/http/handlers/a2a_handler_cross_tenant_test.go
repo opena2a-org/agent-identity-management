@@ -466,6 +466,10 @@ func TestA2AHandler_AgentScoped_CrossOrgReturns404(t *testing.T) {
 // in the victim org. RemoteAgentID is intentionally NOT scoped (A2A
 // tasks are cross-org by protocol design). a2aService is nil — any
 // bypass would 500-panic rather than returning the asserted 404.
+//
+// The caller is a user. An agent credential naming any agent but itself as
+// the client is refused earlier, before the lookup, with the path binding's
+// 403 (TestA2ABodyChannel_CrossOrgActorInTheBodyIsRefused).
 func TestA2AHandler_LogTask_CrossOrgClientAgentReturns404(t *testing.T) {
 	callerOrgID := uuid.New()
 	victimOrgID := uuid.New()
@@ -485,7 +489,7 @@ func TestA2AHandler_LogTask_CrossOrgClientAgentReturns404(t *testing.T) {
 	app := fiber.New()
 	app.Post("/a2a/tasks", func(c fiber.Ctx) error {
 		c.Locals("organization_id", callerOrgID)
-		c.Locals("agent_id", uuid.New()) // attacker's own agent in Locals
+		c.Locals("user_id", uuid.New()) // a user of the attacker's organization
 		return handler.LogTask(c)
 	})
 

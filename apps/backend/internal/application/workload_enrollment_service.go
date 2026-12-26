@@ -59,9 +59,8 @@ const (
 	// purpose is not a proof of possession.
 	workloadEnrollmentProofContext = "aim-workload-enrollment-v1\n"
 
-	// workloadEnrollmentMetadataKey is the member of an agent's metadata that
-	// says which rule and which subject made it.
-	workloadEnrollmentMetadataKey = "workloadEnrollment"
+	// workloadTokenUseContext starts the bytes WorkloadTokenUseKey hashes.
+	workloadTokenUseContext = "aim-workload-token-signed-text-v1\n"
 
 	// workloadEnrollmentAuditEvent names the audit entries of this file.
 	workloadEnrollmentAuditEvent = "workload_enrollment"
@@ -128,12 +127,16 @@ type WorkloadEnrollmentRuleSource interface {
 	RulesForIssuer(ctx context.Context, issuer string) ([]*domain.WorkloadEnrollmentRule, error)
 }
 
-// WorkloadEnrollmentTokenStore remembers the tokens that enrolled, by the
-// SHA-256 of their text.
+// WorkloadEnrollmentTokenStore remembers the tokens that enrolled, by
+// WorkloadTokenUseKey: a SHA-256 made from the text the token's signature
+// covers.
 type WorkloadEnrollmentTokenStore interface {
-	// MarkUsed stores the hash of a token and reports whether this call was
-	// the first to store it. Two calls with one hash cannot both be first.
-	MarkUsed(ctx context.Context, tokenHash [sha256.Size]byte, ruleID uuid.UUID, expiresAt, usedAt time.Time) (bool, error)
+	// MarkUsed stores the key of a token and reports whether this call was
+	// the first to store it. Two calls with one key cannot both be first.
+	// textHash is the SHA-256 of the token's whole text: a store that holds
+	// rows the released version wrote, which are keyed on that hash, also
+	// answers not first when one of those rows has it.
+	MarkUsed(ctx context.Context, tokenKey, textHash [sha256.Size]byte, ruleID uuid.UUID, expiresAt, usedAt time.Time) (bool, error)
 	// DeleteExpiredBefore deletes the rows whose expires_at is before cutoff
 	// and returns how many it deleted.
 	DeleteExpiredBefore(ctx context.Context, cutoff time.Time) (int64, error)
@@ -203,6 +206,16 @@ func verifyWorkloadEnrollmentProof(audience, token, publicKey, proof string) boo
 	return ed25519.Verify(key, WorkloadEnrollmentProofMessage(audience, token, publicKey), signature)
 }
 
+// WorkloadTokenUseKey is what the single use of a workload token is keyed
+// on: the SHA-256 over a fixed prefix and signedTextHash, the SignedTextHash
+// of the verified token. The key is the same whatever text the token is sent
+// in, and needs no claim of the token. With the prefix, it is never the
+// SHA-256 of a whole token text, which is what a row the released version
+// wrote holds: no signed token starts with the prefix.
+func WorkloadTokenUseKey(signedTextHash [sha256.Size]byte) [sha256.Size]byte {
+	return sha256.Sum256(append([]byte(workloadTokenUseContext), signedTextHash[:]...))
+}
+
 // workloadRefusalRecord is what the audit entry of a refusal names.
 type workloadRefusalRecord struct {
 	req     *WorkloadEnrollmentRequest
@@ -222,6 +235,7 @@ type workloadRefusalRecord struct {
 // token's hash is stored:
 //
 //  1. An audience is configured, and the token is at most 16 KiB and readable.
+//     Its parts are base64url without padding, decoded strictly.
 //  2. At least one stored rule names the token's issuer.
 //  3. The token is signed by a key of the rule, names the configured audience,
 //     has not expired and is not from the future.
@@ -230,8 +244,13 @@ type workloadRefusalRecord struct {
 //  5. The proof is the signature of the public key over
 //     WorkloadEnrollmentProofMessage.
 //  6. The name is free in the rule's organisation, or belongs to an agent this
-//     rule and this subject made, which is neither revoked nor suspended.
-//  7. The token has not enrolled before.
+//     rule and this subject made, which is neither revoked nor suspended. The
+//     record of which rule and subject made an agent is written here, when
+//     the agent is made, and by nothing else: an agent registered or updated
+//     through the agent routes holds none it did not hold before.
+//  7. The token has not enrolled before. A token is known by the text its
+//     signature covers, its first two parts, and not by the whole text it is
+//     sent in: the third part can be spelt in more than one way.
 //
 // Then the agent is made, or its key replaced, under the rule's organisation
 // and owner; the capabilities asked that the rule lists are granted; and the
@@ -334,18 +353,32 @@ func (s *WorkloadEnrollmentService) Enroll(ctx context.Context, req *WorkloadEnr
 	case err != nil:
 		return nil, errors.New("read the agent of that name")
 	}
+	// heldCapabilities are the capabilities the agent of that name holds a
+	// grant for. They are read only when the enrolment asks for some.
+	heldCapabilities := make([]string, 0)
 	if existing != nil {
 		if !workloadAgentMadeBy(existing, rule, claims.Subject) {
 			return nil, s.refuse(ctx, record, WorkloadEnrollReasonNameTaken)
 		}
 		record.agent = existing
-		if existing.Status == domain.AgentStatusRevoked || existing.Status == domain.AgentStatusSuspended {
+		// Only an agent whose status permits authentication enrols again:
+		// a revoked or suspended one is refused, and so is one whose stored
+		// status is none of the known ones.
+		if !domain.AgentStatusPermitsAuth(existing.Status) {
 			return nil, s.refuse(ctx, record, WorkloadEnrollReasonAgentNotActive)
+		}
+		if len(req.Capabilities) > 0 {
+			if heldCapabilities, err = s.agents.heldCapabilityTypes(existing.ID); err != nil {
+				return nil, fmt.Errorf("read the capability grants of the agent of that name: %w", err)
+			}
 		}
 	}
 
 	// 7. Single use. This is the first write.
-	first, err := s.tokens.MarkUsed(ctx, sha256.Sum256([]byte(req.Token)), rule.ID, claims.ExpiresAt, now)
+	// The mark is keyed on the text the signature covers. The hash of the
+	// whole text goes with it only so a row the released version wrote still
+	// counts.
+	first, err := s.tokens.MarkUsed(ctx, WorkloadTokenUseKey(claims.SignedTextHash), sha256.Sum256([]byte(req.Token)), rule.ID, claims.ExpiresAt, now)
 	if err != nil {
 		return nil, errors.New("record the use of the workload token")
 	}
@@ -366,7 +399,9 @@ func (s *WorkloadEnrollmentService) Enroll(ctx context.Context, req *WorkloadEnr
 				"subject": claims.Subject,
 			},
 		}
-		agent, err = s.agents.CreateAgent(ctx, create, rule.OrganizationID, *rule.OwnerUserID, nil, nil, "")
+		// The one creation that keeps the record: for every other caller
+		// AgentService.CreateAgent stores none.
+		agent, err = s.agents.createEnrolledAgent(ctx, create, rule.OrganizationID, *rule.OwnerUserID)
 		if errors.Is(err, ErrAgentNameExists) {
 			// Another registration took the name after the check above.
 			return nil, s.refuse(ctx, record, WorkloadEnrollReasonNameTaken)
@@ -376,8 +411,9 @@ func (s *WorkloadEnrollmentService) Enroll(ctx context.Context, req *WorkloadEnr
 		}
 	} else {
 		// A later enrolment replaces the key and grants nothing new: of the
-		// capabilities asked, those the rule lists and the agent holds stay.
-		granted, dropped = splitWorkloadCapabilities(req.Capabilities, intersectWorkloadCapabilities(rule.Capabilities, existing.Capabilities))
+		// capabilities asked, the answer names those the rule lists and the
+		// agent holds a grant for. The list the agent declared is not read.
+		granted, dropped = splitWorkloadCapabilities(req.Capabilities, intersectWorkloadCapabilities(rule.Capabilities, heldCapabilities))
 		if existing.PublicKey == nil || *existing.PublicKey != req.PublicKey {
 			if err := s.agents.UpdateAgentPublicKey(ctx, existing.ID, req.PublicKey, workloadEnrollmentAuditEvent); err != nil {
 				return nil, fmt.Errorf("replace the enrolled agent's key: %w", err)
@@ -475,7 +511,8 @@ func workloadReasonRank(reason string) int {
 }
 
 // workloadAgentMadeBy reports whether the agent's metadata says this rule and
-// this subject made it.
+// this subject made it. It reads the member workloadEnrollmentMetadataKey,
+// which Enroll writes when it makes an agent and no agent route writes.
 func workloadAgentMadeBy(agent *domain.Agent, rule *domain.WorkloadEnrollmentRule, subject string) bool {
 	var ruleID, madeFor string
 	switch made := agent.Metadata[workloadEnrollmentMetadataKey].(type) {
@@ -526,6 +563,35 @@ func intersectWorkloadCapabilities(a, b []string) []string {
 		}
 	}
 	return both
+}
+
+// createEnrolledAgent makes the agent of a workload enrolment: CreateAgent
+// with the member workloadEnrollmentMetadataKey of the request's metadata
+// kept. Enroll is its one caller; no handler and no other service reaches it.
+func (s *AgentService) createEnrolledAgent(ctx context.Context, req *CreateAgentRequest, orgID, ownerID uuid.UUID) (*domain.Agent, error) {
+	enrolled := *req
+	enrolled.keepWorkloadEnrollmentRecord = true
+	return s.CreateAgent(ctx, &enrolled, orgID, ownerID, nil, nil, "")
+}
+
+// heldCapabilityTypes returns the capability types the agent holds a grant
+// for that is not revoked: the rows of agent_capabilities, not the list the
+// agent declared when it registered.
+func (s *AgentService) heldCapabilityTypes(agentID uuid.UUID) ([]string, error) {
+	if s.capabilityRepo == nil {
+		return nil, errCapabilityReaderNotConfigured
+	}
+	grants, err := s.capabilityRepo.GetActiveCapabilitiesByAgentID(agentID)
+	if err != nil {
+		return nil, err
+	}
+	held := make([]string, 0, len(grants))
+	for _, grant := range grants {
+		if grant != nil && grant.RevokedAt == nil && !grant.Honeytoken {
+			held = append(held, grant.CapabilityType)
+		}
+	}
+	return held, nil
 }
 
 // refuse returns the refusal with this reason, logs one line with the reason

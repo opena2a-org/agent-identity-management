@@ -102,7 +102,8 @@ func newDashboardRevokeApps(t *testing.T, f *sdkFamilyFixture) *dashboardRevokeA
 
 	session := fiber.New()
 	session.Use(middleware.AuthMiddleware(f.svc))
-	session.Get("/session-checked", func(c fiber.Ctx) error {
+	// The path of a route the SDKs call, so the family's access token reaches it.
+	session.Get("/api/v1/agents", func(c fiber.Ctx) error {
 		if !refuseIfFamilyRevoked(c, f.svc, nil, "session_checked") {
 			return nil
 		}
@@ -115,7 +116,7 @@ func newDashboardRevokeApps(t *testing.T, f *sdkFamilyFixture) *dashboardRevokeA
 // token and returns the status and the body.
 func (a *dashboardRevokeApps) sessionCheckedWith(t *testing.T, accessToken string) (int, string) {
 	t.Helper()
-	req := httptest.NewRequest("GET", "/session-checked", nil)
+	req := httptest.NewRequest("GET", "/api/v1/agents", nil)
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	resp, err := a.session.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
 	require.NoError(t, err)

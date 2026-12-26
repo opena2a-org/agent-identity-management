@@ -105,9 +105,11 @@ func TestAuthorize_NoStoredPolicyRunsEveryStepUnderTheDefaultPolicy(t *testing.T
 		{name: "an unknown risk level on the request is detected from the capability", capability: "db:read", riskLevel: "bogus", wantSteps: fourFGASteps},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			capabilityRepo := &aim08CapabilityRepo{capability: tc.capability}
 			agentSvc := &AgentService{
-				capabilityRepo: &aim08CapabilityRepo{capability: tc.capability},
-				agentRepo:      &aim08AgentRepo{},
+				capabilityRepo:   capabilityRepo,
+				agentRepo:        &aim08AgentRepo{},
+				verifyReadSource: verifiedAgentReads{capability: capabilityRepo},
 			}
 			engine, rec := defaultPolicyEngine(t, agentSvc)
 			req := &FGARequest{AgentID: uuid.New(), Capability: tc.capability, Resource: "customers", RiskLevel: tc.riskLevel}
@@ -217,5 +219,25 @@ func TestDefaultPolicyRiskLevel(t *testing.T) {
 		assert.Empty(t, policy.AllowedActions)
 		assert.Empty(t, policy.ContextRules)
 		assert.Empty(t, policy.ChainRules)
+	}
+}
+
+// The default policy's tier is the higher of the level detected from the
+// capability and the level the request names: the named level can raise the
+// tier and never lowers it, in any letter case.
+func TestDefaultPolicyRiskLevel_NamedLevelRaisesNeverLowers(t *testing.T) {
+	for _, tc := range []struct {
+		capability, riskLevel, want string
+	}{
+		{"payment:refund", "low", "HIGH"},
+		{"payment:refund", "LOW", "HIGH"},
+		{"payment:refund", "medium", "HIGH"},
+		{"db:write", "low", "MEDIUM"},
+		{"db:write", " Low ", "MEDIUM"},
+		{"db:write", "critical", "HIGH"},
+		{"db:read", " Critical ", "HIGH"},
+	} {
+		policy := defaultPolicy(&FGARequest{AgentID: uuid.New(), Capability: tc.capability, RiskLevel: tc.riskLevel})
+		assert.Equal(t, tc.want, policy.RiskLevel, "%s with risk level %q", tc.capability, tc.riskLevel)
 	}
 }

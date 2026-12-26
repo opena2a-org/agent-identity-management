@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -41,7 +42,7 @@ func (r *privacyUserRepo) GetByEmail(email string) (*domain.User, error) {
 	return nil, fmt.Errorf("not found")
 }
 
-func (r *privacyUserRepo) Update(user *domain.User) error { return nil }
+func (r *privacyUserRepo) SetPasswordResetToken(uuid.UUID, string, time.Time) error { return nil }
 
 // privacyEmailService records every templated mail and can fail the send.
 type privacyEmailService struct {

@@ -56,6 +56,21 @@ func (r *issuanceUserRepo) Update(u *domain.User) error {
 	return nil
 }
 
+// UpdatePassword writes what the repository's statement writes: the hash,
+// the change's instant, the end of a required change and a cleared reset
+// link.
+func (r *issuanceUserRepo) UpdatePassword(id uuid.UUID, passwordHash string, changedAt time.Time) error {
+	if r.user == nil || r.user.ID != id {
+		return http.ErrNoCookie
+	}
+	r.user.PasswordHash = &passwordHash
+	r.user.PasswordChangedAt = &changedAt
+	r.user.ForcePasswordChange = false
+	r.user.PasswordResetToken = nil
+	r.user.PasswordResetExpiresAt = nil
+	return nil
+}
+
 func (r *issuanceUserRepo) UpdateLastLogin(id uuid.UUID, at time.Time) error {
 	if r.user != nil && r.user.ID == id {
 		r.user.LastLoginAt = &at

@@ -1,9 +1,11 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import * as http from 'http';
 import * as path from 'path';
 import { ARPProxy, type ARPProxyDeps } from '../../../src/arp/proxy/server';
 import { EventEngine } from '../../../src/arp/engine/event-engine';
 import type { ProxyConfig, ManifestRejectionLog } from '../../../src/arp/types';
+import type { EncodedHybridPublicKey } from '../../../src/arp/crypto/types';
+import { FIXTURE_AGENT_ID, fixtureSigner } from '../helpers/manifest-signing';
 
 /**
  * Integration test for the capability manifest gate on ARPProxy.start().
@@ -16,6 +18,10 @@ import type { ProxyConfig, ManifestRejectionLog } from '../../../src/arp/types';
  *
  * A manifestPath that points at a valid, signed, unexpired fixture must let
  * traffic through unchanged.
+ *
+ * The proxy is given the fixture signer's public key as its trusted key and
+ * the fixtures' agent as its agent name; what happens without them is in
+ * manifest-trusted-key.test.ts.
  */
 
 const FIXTURE_DIR = path.join(
@@ -33,6 +39,11 @@ describe('ARPProxy capability manifest gate', () => {
   let upstreamPort = 0;
   let proxy: ARPProxy | undefined;
   let engine: EventEngine;
+  let fixtureKey: EncodedHybridPublicKey;
+
+  beforeAll(async () => {
+    fixtureKey = (await fixtureSigner()).publicKey;
+  });
 
   beforeEach(() => {
     engine = new EventEngine({ agentName: 'test-agent', rules: [] });
@@ -77,10 +88,11 @@ describe('ARPProxy capability manifest gate', () => {
           protocol: 'passthrough',
         },
       ],
-      ...(manifestPath ? { manifestPath } : {}),
+      ...(manifestPath ? { manifestPath, manifestTrustedKeys: [fixtureKey] } : {}),
     };
     const deps: ARPProxyDeps = {
       engine,
+      agentName: FIXTURE_AGENT_ID,
       ...(onRejection ? { onManifestRejection: onRejection } : {}),
     };
     return new ARPProxy(config, deps);

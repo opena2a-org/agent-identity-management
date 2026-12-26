@@ -115,9 +115,11 @@ func authorizeSpanAttrs(t *testing.T, repo domain.AgentRepository, req *FGAReque
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))
 	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
 
+	capabilityRepo := &aim08CapabilityRepo{capability: req.Capability}
 	agentSvc := &AgentService{
-		capabilityRepo: &aim08CapabilityRepo{capability: req.Capability},
-		agentRepo:      repo,
+		capabilityRepo:   capabilityRepo,
+		agentRepo:        repo,
+		verifyReadSource: verifiedAgentReads{capability: capabilityRepo},
 	}
 	engine := NewFGAEngine(nil, agentSvc, slog.Default())
 	engine.tracer = tp.Tracer("test")

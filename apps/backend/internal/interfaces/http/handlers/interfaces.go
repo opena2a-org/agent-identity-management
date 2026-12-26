@@ -50,7 +50,7 @@ type AgentServicer interface {
 
 // MCPServicer defines the methods from MCPService that handlers use
 type MCPServicer interface {
-	CreateMCPServer(ctx context.Context, req *application.CreateMCPServerRequest, orgID, userID uuid.UUID, agentID *uuid.UUID, sdkTokenID *uuid.UUID, apiKeyID *uuid.UUID) (*domain.MCPServer, error)
+	CreateMCPServer(ctx context.Context, req *application.CreateMCPServerRequest, orgID, userID uuid.UUID, agentID *uuid.UUID, agentProvedIdentity bool, sdkTokenID *uuid.UUID, apiKeyID *uuid.UUID) (*domain.MCPServer, error)
 	GetMCPServer(ctx context.Context, id uuid.UUID) (*domain.MCPServer, error)
 	GetMCPServerByName(ctx context.Context, orgID uuid.UUID, name string) (*domain.MCPServer, error)
 	ListMCPServers(ctx context.Context, orgID uuid.UUID) ([]*domain.MCPServer, error)
@@ -145,9 +145,10 @@ type A2AReader interface {
 	GetA2ATask(ctx context.Context, taskID uuid.UUID) (*domain.A2ATask, error)
 }
 
-// A2ABodyWriter is the write-side sibling of A2AReader: the five A2AService
-// mutations reached by the request-body handlers whose acting agent is
-// scoped to the caller's organization before the call.
+// A2ABodyWriter is the write-side sibling of A2AReader: the A2AService
+// calls reached by the handlers whose acting agent comes from the request
+// body, or from the row the request names, and is bound to an agent
+// credential and scoped to the caller's organization before the call.
 // *application.A2AService satisfies it implicitly.
 type A2ABodyWriter interface {
 	RegisterSkill(ctx context.Context, skill *domain.A2ASkill) error
@@ -155,6 +156,10 @@ type A2ABodyWriter interface {
 	CheckA2ASecurity(ctx context.Context, req *domain.A2ASecurityCheckRequest) (*domain.A2ASecurityCheckResult, error)
 	SignA2ARequest(ctx context.Context, agentID uuid.UUID, method, path string, body []byte) (*domain.A2ARequestSignature, error)
 	RegisterAgentCard(ctx context.Context, req application.RegisterAgentCardRequest) (*application.RegisterAgentCardResponse, error)
+	LogA2ATask(ctx context.Context, req application.LogA2ATaskRequest) (*domain.A2ATask, error)
+	UpdateA2ATaskState(ctx context.Context, taskID uuid.UUID, state domain.A2ATaskState, errorCode, errorMessage string) error
+	RecordConsent(ctx context.Context, req application.RecordConsentRequest) (*domain.A2AConsentRecord, error)
+	RevokeConsent(ctx context.Context, consentID uuid.UUID, reason string) error
 }
 
 // AuthServicer defines the methods from AuthService that handlers use
@@ -192,10 +197,14 @@ type AlertServicerExtended interface {
 
 // RegistrationServicer defines the methods from RegistrationService that handlers use
 type RegistrationServicer interface {
-	ListPendingRegistrationRequests(ctx context.Context, orgID uuid.UUID, limit, offset int) ([]*domain.UserRegistrationRequest, int, error)
-	GetRegistrationRequest(ctx context.Context, requestID uuid.UUID) (*domain.UserRegistrationRequest, error)
-	ApproveRegistrationRequest(ctx context.Context, requestID, adminID, orgID uuid.UUID) (*domain.User, error)
-	RejectRegistrationRequest(ctx context.Context, requestID, adminID uuid.UUID, reason string) error
+	// platformAdmin says whether the caller passed the platform-admin test.
+	// The service reads and writes only inside the caller's scope: the requests
+	// of orgID, and the requests with no organization when
+	// application.MayReviewUnassignedRequests allows. A request outside the
+	// scope answers application.ErrRegistrationNotFound.
+	ListPendingRegistrationRequests(ctx context.Context, orgID uuid.UUID, platformAdmin bool, limit, offset int) ([]*domain.UserRegistrationRequest, int, error)
+	ApproveRegistrationRequest(ctx context.Context, requestID, adminID, orgID uuid.UUID, platformAdmin bool) (*domain.User, error)
+	RejectRegistrationRequest(ctx context.Context, requestID, adminID, orgID uuid.UUID, platformAdmin bool, reason string) error
 }
 
 // SecurityServicer defines the methods from SecurityService that handlers use
@@ -311,6 +320,7 @@ type VerificationEventServicerForVerification interface {
 	CreateVerificationEvent(ctx context.Context, source domain.VerificationEventSource, req *application.CreateVerificationEventRequest) (*domain.VerificationEvent, error)
 	GetVerificationEvent(ctx context.Context, id uuid.UUID) (*domain.VerificationEvent, error)
 	UpdateVerificationResult(ctx context.Context, id uuid.UUID, result domain.VerificationResult, reason *string, metadata map[string]interface{}) error
+	DecideVerification(ctx context.Context, id uuid.UUID, orgID uuid.UUID, result domain.VerificationResult, reason *string, fields map[string]interface{}) error
 	SearchVerifications(ctx context.Context, orgID uuid.UUID, params domain.VerificationQueryParams) ([]*domain.VerificationEvent, int, *domain.VerificationStatusCounts, error)
 	UpdateExecutionStatus(ctx context.Context, id uuid.UUID, executed bool, strictMode bool, executedAt time.Time, executionError *string) error
 }
@@ -333,6 +343,9 @@ type OrganizationRepositoryer interface {
 
 // TrustCalculatorServicer defines the methods from TrustCalculator that handlers use
 type TrustCalculatorServicer interface {
+	// Calculate returns the agent's score and stores nothing;
+	// CalculateTrustScore stores the score it returns.
+	Calculate(agent *domain.Agent) (*domain.TrustScore, error)
 	CalculateTrustScore(ctx context.Context, agentID uuid.UUID) (*domain.TrustScore, error)
 	GetLatestTrustScore(ctx context.Context, agentID uuid.UUID) (*domain.TrustScore, error)
 	GetTrustScoreHistoryAuditTrail(ctx context.Context, agentID uuid.UUID, limit int) ([]*domain.TrustScoreHistoryEntry, error)

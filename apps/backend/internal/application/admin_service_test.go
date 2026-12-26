@@ -14,10 +14,10 @@ import (
 
 // MockUserRepoForAdmin implements UserRepository for admin service tests
 type MockUserRepoForAdmin struct {
-	users       map[uuid.UUID]*domain.User
-	getByIDErr  error
-	updateErr   error
-	deleteErr   error
+	users         map[uuid.UUID]*domain.User
+	getByIDErr    error
+	updateErr     error
+	deleteErr     error
 	updateRoleErr error
 }
 
@@ -104,7 +104,73 @@ func (m *MockUserRepoForAdmin) UpdateRole(id uuid.UUID, role domain.UserRole) er
 	if !ok {
 		return errors.New("user not found")
 	}
+	activeAdmin := user.Role == domain.RoleAdmin && user.Status == domain.UserStatusActive && user.DeletedAt == nil
+	if activeAdmin && role != domain.RoleAdmin && !m.anotherActiveAdmin(user) {
+		return domain.ErrOnlyActiveAdmin
+	}
 	user.Role = role
+	return nil
+}
+
+// anotherActiveAdmin reports whether the user's organization has an active
+// admin other than the user, as the repository's own test reads it.
+func (m *MockUserRepoForAdmin) anotherActiveAdmin(user *domain.User) bool {
+	for _, other := range m.users {
+		if other.ID != user.ID && other.OrganizationID == user.OrganizationID &&
+			other.Role == domain.RoleAdmin && other.Status == domain.UserStatusActive && other.DeletedAt == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// UpdateStatus writes the status, and the approver when the row has none,
+// and clears the reset link on a deactivation, as the repository does.
+func (m *MockUserRepoForAdmin) UpdateStatus(id uuid.UUID, status domain.UserStatus, approvedBy *uuid.UUID) error {
+	if m.updateErr != nil {
+		return m.updateErr
+	}
+	user, ok := m.users[id]
+	if !ok {
+		return domain.ErrUserNotFound
+	}
+	activeAdmin := user.Role == domain.RoleAdmin && user.Status == domain.UserStatusActive && user.DeletedAt == nil
+	if activeAdmin && status != domain.UserStatusActive && !m.anotherActiveAdmin(user) {
+		return domain.ErrOnlyActiveAdmin
+	}
+	user.Status = status
+	if user.ApprovedBy == nil && approvedBy != nil {
+		now := time.Now()
+		user.ApprovedBy = approvedBy
+		user.ApprovedAt = &now
+	}
+	if status == domain.UserStatusDeactivated {
+		user.PasswordResetToken = nil
+		user.PasswordResetExpiresAt = nil
+	}
+	return nil
+}
+
+func (m *MockUserRepoForAdmin) UpdatePassword(id uuid.UUID, passwordHash string, changedAt time.Time) error {
+	user, ok := m.users[id]
+	if !ok {
+		return domain.ErrUserNotFound
+	}
+	user.PasswordHash = &passwordHash
+	user.PasswordChangedAt = &changedAt
+	user.ForcePasswordChange = false
+	user.PasswordResetToken = nil
+	user.PasswordResetExpiresAt = nil
+	return nil
+}
+
+func (m *MockUserRepoForAdmin) SetPasswordResetToken(id uuid.UUID, tokenDigest string, expiresAt time.Time) error {
+	user, ok := m.users[id]
+	if !ok {
+		return domain.ErrUserNotFound
+	}
+	user.PasswordResetToken = &tokenDigest
+	user.PasswordResetExpiresAt = &expiresAt
 	return nil
 }
 
@@ -488,7 +554,7 @@ func TestAdminService_DeactivateUser(t *testing.T) {
 
 	updated, _ := userRepo.GetByID(user.ID)
 	assert.Equal(t, domain.UserStatusDeactivated, updated.Status)
-	assert.NotNil(t, updated.DeletedAt)
+	assert.Nil(t, updated.DeletedAt, "the status write sets the status only; deleted_at is not its column")
 }
 
 func TestAdminService_DeactivateUser_AlreadyDeactivated(t *testing.T) {

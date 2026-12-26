@@ -83,14 +83,14 @@ interface Gap {
 const KNOWN_GAPS: readonly Gap[] = [
   {
     file: 'CHANGELOG.md',
-    line: 2357,
+    line: 2401,
     path: '201 → 200',
     name: '201',
     reason: 'two HTTP status codes joined by "then" on a line that names the dashboard, not a menu path',
   },
   {
     file: 'CHANGELOG.md',
-    line: 7197,
+    line: 7241,
     path: 'Developers → Credentials at',
     name: 'Credentials at',
     reason: 'the sentence goes on with "at" and its address on the next line; Developers and Credentials themselves are shown',

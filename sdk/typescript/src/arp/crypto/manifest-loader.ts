@@ -3,11 +3,22 @@
  * verification.
  *
  * The loader implements parse-to-deny (CR-001): any failure at any step --
- * I/O, oversized file, YAML parse error, schema mismatch, missing signature,
- * wrong algorithm, malformed public key, signature rejection, or expiry --
+ * no trusted signer key, I/O, oversized file, YAML parse error, schema
+ * mismatch, missing signature, wrong algorithm, malformed public key, a
+ * signer the caller does not trust, signature rejection, another agent's
+ * manifest, an issue time in the future, no stated lifetime, or expiry --
  * raises a `CapabilityManifestError`. Callers must treat the thrown error as
  * an authoritative signal to refuse loading the manifest. There is no
  * partial-success path.
+ *
+ * Trust comes from the caller, never from the file. The manifest decides the
+ * agent's tier ceiling and comply envelope, so whoever can write the file
+ * could otherwise sign it with a key of their own and name that key in it.
+ * The caller passes the signer keys it trusts (`trustedKeys`), the agent the
+ * manifest must be for (`expectedAgentId`) and, for a manifest with no
+ * `expiresAt`, a maximum age (`maxAgeMs`). The `ed25519PublicKey` and
+ * `mldsa65PublicKey` fields inside the file are only compared for equality
+ * with a trusted key; the signature is checked under the trusted key.
  *
  * Wire format (YAML on disk):
  *
@@ -36,10 +47,11 @@
  * object) is simple enough that full RFC 8785 JCS is unnecessary; the
  * `stableStringify` helper below is deterministic for the shapes we accept.
  *
- * Integration points (deferred to follow-up sessions, not wired yet):
- *   - `src/arp/proxy/server.ts`: load manifest on agent registration, fail
- *     closed if verification raises.
- *   - `src/arp/intelligence/coordinator.ts`: consult the `comply` envelope
+ * Integration points:
+ *   - `src/arp/proxy/server.ts`: loads the manifest at `start()` with the
+ *     trusted keys and agent name it was configured with, and fails closed
+ *     if verification raises.
+ *   - `src/arp/intelligence/coordinator.ts`: consults the `comply` envelope
  *     when an event's classification lands outside permitted classes.
  */
 
@@ -62,6 +74,7 @@ import type {
   EncodedHybridPublicKey,
   EncodedHybridSignature,
   HybridAlgorithm,
+  HybridPublicKey,
 } from './types.js';
 
 /** Only wire format version currently accepted. */
@@ -83,6 +96,45 @@ export const MANIFEST_SIGNATURE_ALGORITHM: HybridAlgorithm =
  * and base64 public keys sits well under 8 KiB.
  */
 export const MAX_MANIFEST_SIZE_BYTES = 64 * 1024;
+
+/**
+ * How far in the future a manifest's `issuedAt` may lie before the loader
+ * refuses it, when the caller states no `clockSkewMs`. Five minutes covers
+ * the clock difference between the signing host and this one.
+ */
+export const DEFAULT_MANIFEST_CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+/**
+ * What the caller trusts and expects. The loader has no defaults for
+ * `trustedKeys` or `expectedAgentId`: without them it refuses.
+ */
+export interface CapabilityManifestVerifyOptions {
+  /**
+   * The signer keys the caller trusts (Ed25519+ML-DSA-65, base64 halves).
+   * A manifest loads only when the key pair it names equals one of these,
+   * and its signature is checked under that trusted key. An empty or absent
+   * list is refused with `TRUSTED_KEY_MISSING`; the loader never falls back
+   * to the keys inside the file.
+   */
+  trustedKeys: readonly EncodedHybridPublicKey[];
+  /**
+   * The identifier of the running agent. A manifest whose signed `agentId`
+   * differs is refused with `AGENT_MISMATCH`.
+   */
+  expectedAgentId: string;
+  /**
+   * Longest time a manifest stays valid after its signed `issuedAt`, in
+   * milliseconds. Required for a manifest that has no `expiresAt`; when
+   * stated it also bounds a manifest that has one, so the manifest ends at
+   * the earlier of the two.
+   */
+  maxAgeMs?: number;
+  /**
+   * How far in the future `issuedAt` may lie. Default:
+   * `DEFAULT_MANIFEST_CLOCK_SKEW_MS`.
+   */
+  clockSkewMs?: number;
+}
 
 /** Allowed capability tiers (kept in sync with `CapabilityTier` in ../types). */
 const ALLOWED_TIERS: ReadonlySet<CapabilityTier> = new Set<CapabilityTier>([
@@ -111,7 +163,37 @@ export type CapabilityManifestErrorCode =
   | 'ALGORITHM_UNSUPPORTED'
   | 'KEY_FORMAT_ERROR'
   | 'SIGNATURE_INVALID'
-  | 'EXPIRED';
+  | 'EXPIRED'
+  /** The caller passed no trusted signer key. */
+  | 'TRUSTED_KEY_MISSING'
+  /** A trusted signer key the caller passed is not an Ed25519+ML-DSA-65 key. */
+  | 'TRUSTED_KEY_INVALID'
+  /** The caller passed no expected agent identifier. */
+  | 'EXPECTED_AGENT_MISSING'
+  /** `maxAgeMs` or `clockSkewMs` is not a usable number. */
+  | 'OPTIONS_INVALID'
+  /** The key pair the manifest names is not one the caller trusts. */
+  | 'SIGNER_UNTRUSTED'
+  /** The manifest is signed for another agent. */
+  | 'AGENT_MISMATCH'
+  /** `issuedAt` is in the future beyond the clock skew. */
+  | 'NOT_YET_VALID'
+  /** The manifest has no `expiresAt` and the caller stated no `maxAgeMs`. */
+  | 'EXPIRY_MISSING';
+
+/**
+ * The codes that mean the caller's own options are unusable, as opposed to a
+ * manifest that fails them. A caller that keeps running on a refused manifest
+ * (the proxy's deny-all state) should stop on these instead: nothing a
+ * manifest could contain would make it load.
+ */
+export const MANIFEST_OPTION_ERROR_CODES: ReadonlySet<CapabilityManifestErrorCode> =
+  new Set<CapabilityManifestErrorCode>([
+    'TRUSTED_KEY_MISSING',
+    'TRUSTED_KEY_INVALID',
+    'EXPECTED_AGENT_MISSING',
+    'OPTIONS_INVALID',
+  ]);
 
 /**
  * Error raised on any loader failure. Callers MUST treat a thrown
@@ -119,6 +201,9 @@ export type CapabilityManifestErrorCode =
  * fall through to a "load without verification" path under any circumstance.
  */
 export class CapabilityManifestError extends Error {
+  /** The message as given, without the `[arp/crypto/manifest] CODE:` prefix. */
+  public readonly summary: string;
+
   constructor(
     public readonly code: CapabilityManifestErrorCode,
     message: string,
@@ -126,6 +211,7 @@ export class CapabilityManifestError extends Error {
   ) {
     super(`[arp/crypto/manifest] ${code}: ${message}`);
     this.name = 'CapabilityManifestError';
+    this.summary = message;
   }
 }
 
@@ -178,13 +264,21 @@ function stableStringify(value: unknown): string {
  * signature block, which is not part of the runtime type). On any failure
  * throws a `CapabilityManifestError` -- the caller fails closed.
  *
+ * `options` says which signer keys are trusted, which agent the manifest
+ * must be for, and how old it may be; see `CapabilityManifestVerifyOptions`.
+ * With no trusted key the loader refuses without reading the file.
+ *
  * The file is read once, size-checked, then parsed and verified. I/O errors
  * are reported with `code: 'IO_ERROR'` and the underlying error exposed via
  * `details.cause` so callers can log the root cause without re-throwing.
  */
 export async function loadCapabilityManifest(
   filePath: string,
+  options: CapabilityManifestVerifyOptions,
 ): Promise<CapabilityManifest> {
+  // Options first: with no trusted key nothing in the file can be believed,
+  // so the file is not read.
+  resolveVerifyOptions(options);
   let raw: string;
   try {
     const stat = await fs.stat(filePath);
@@ -204,7 +298,7 @@ export async function loadCapabilityManifest(
       { reason: (err as Error).message, cause: err },
     );
   }
-  return parseCapabilityManifest(raw);
+  return parseCapabilityManifest(raw, options);
 }
 
 /**
@@ -212,11 +306,17 @@ export async function loadCapabilityManifest(
  *
  * Separated from `loadCapabilityManifest` so callers that already have the
  * text in memory (pulled from a database, stdin, IPC channel) can verify
- * without a filesystem round trip.
+ * without a filesystem round trip. Takes the same `options` and makes the
+ * same checks.
  */
 export async function parseCapabilityManifest(
   yamlText: string,
+  options: CapabilityManifestVerifyOptions,
 ): Promise<CapabilityManifest> {
+  // What the caller trusts is settled before the text is looked at. A
+  // missing or malformed trusted key is refused here, whatever the text says.
+  const trust = resolveVerifyOptions(options);
+
   if (typeof yamlText !== 'string') {
     throw new CapabilityManifestError(
       'PARSE_ERROR',
@@ -323,7 +423,7 @@ export async function parseCapabilityManifest(
   // wrong size after decode) becomes a KEY_FORMAT_ERROR so callers can
   // distinguish "signature cryptographically wrong" from "signature bytes
   // structurally invalid".
-  let publicKeyBytes;
+  let namedKeyBytes;
   let signatureBytes;
   try {
     const encodedPk: EncodedHybridPublicKey = {
@@ -332,7 +432,7 @@ export async function parseCapabilityManifest(
       mldsaPublicKey: obj.mldsa65PublicKey as string,
       mldsaVariant: 'ML-DSA-65',
     };
-    publicKeyBytes = decodeHybridPublicKey(encodedPk);
+    namedKeyBytes = decodeHybridPublicKey(encodedPk);
 
     const encodedSig: EncodedHybridSignature = {
       alg: MANIFEST_SIGNATURE_ALGORITHM,
@@ -353,18 +453,18 @@ export async function parseCapabilityManifest(
   // silently dropped and the result is whatever byte length falls out. Catch
   // size mismatches here so the caller sees KEY_FORMAT_ERROR rather than a
   // downstream SIGNATURE_INVALID that hides a structurally malformed key.
-  if (!validateKeySize('Ed25519', 'publicKey', publicKeyBytes.ed25519PublicKey)) {
+  if (!validateKeySize('Ed25519', 'publicKey', namedKeyBytes.ed25519PublicKey)) {
     throw new CapabilityManifestError(
       'KEY_FORMAT_ERROR',
       'ed25519 public key has wrong length after base64 decode',
-      { reason: `length=${publicKeyBytes.ed25519PublicKey.length}` },
+      { reason: `length=${namedKeyBytes.ed25519PublicKey.length}` },
     );
   }
-  if (!validateKeySize('ML-DSA-65', 'publicKey', publicKeyBytes.mldsaPublicKey)) {
+  if (!validateKeySize('ML-DSA-65', 'publicKey', namedKeyBytes.mldsaPublicKey)) {
     throw new CapabilityManifestError(
       'KEY_FORMAT_ERROR',
       'ml-dsa-65 public key has wrong length after base64 decode',
-      { reason: `length=${publicKeyBytes.mldsaPublicKey.length}` },
+      { reason: `length=${namedKeyBytes.mldsaPublicKey.length}` },
     );
   }
   if (!validateKeySize('Ed25519', 'signature', signatureBytes.ed25519Sig)) {
@@ -382,12 +482,31 @@ export async function parseCapabilityManifest(
     );
   }
 
+  // The keys the file names say who claims to have signed it, nothing more.
+  // They are compared, byte for byte and as a pair, with the keys the caller
+  // trusts. A manifest that names any other pair is refused before any
+  // signature is checked: a signature that verifies under a key the file
+  // brought with it proves only that the file's author holds that key.
+  const trustedKey = trust.trustedKeys.find(
+    (k) =>
+      bytesEqual(k.ed25519PublicKey, namedKeyBytes.ed25519PublicKey) &&
+      bytesEqual(k.mldsaPublicKey, namedKeyBytes.mldsaPublicKey),
+  );
+  if (trustedKey === undefined) {
+    throw new CapabilityManifestError(
+      'SIGNER_UNTRUSTED',
+      'manifest names a signer key that is not a trusted key',
+      { reason: `trustedKeys=${trust.trustedKeys.length}` },
+    );
+  }
+
   // Canonicalize the signed payload (the original parsed object minus the
-  // signature block) and run the non-short-circuit hybrid verifier. Both
-  // halves are evaluated on every call; a structured `{valid: false, reason}`
-  // result comes back on any mismatch and becomes SIGNATURE_INVALID here.
+  // signature block) and run the non-short-circuit hybrid verifier under the
+  // TRUSTED key. Both halves are evaluated on every call; a structured
+  // `{valid: false, reason}` result comes back on any mismatch and becomes
+  // SIGNATURE_INVALID here.
   const canonical = canonicalizeManifestPayload(obj);
-  const result = await hybridVerify(canonical, signatureBytes, publicKeyBytes);
+  const result = await hybridVerify(canonical, signatureBytes, trustedKey);
   if (!result.valid) {
     throw new CapabilityManifestError(
       'SIGNATURE_INVALID',
@@ -396,10 +515,35 @@ export async function parseCapabilityManifest(
     );
   }
 
-  // Expiry check runs LAST, after signature verification, so an attacker who
-  // manipulates expiresAt cannot force a cheap rejection path that reveals
-  // anything about the signature state. Even a valid signature over an
-  // expired manifest is denied.
+  // Everything below reads fields the trusted signer signed.
+
+  // Subject: the manifest must be the running agent's. A manifest a trusted
+  // signer issued to another agent (a higher tier, a wider comply envelope)
+  // is not this agent's to load.
+  if (obj.agentId !== trust.expectedAgentId) {
+    throw new CapabilityManifestError(
+      'AGENT_MISMATCH',
+      'manifest agentId is not the expected agent',
+      {
+        reason: `got=${JSON.stringify(obj.agentId)} expected=${JSON.stringify(trust.expectedAgentId)}`,
+      },
+    );
+  }
+
+  // Lifetime checks run LAST, after signature verification, so an attacker
+  // who manipulates issuedAt or expiresAt cannot force a cheap rejection path
+  // that reveals anything about the signature state. Even a valid signature
+  // over an expired manifest is denied.
+  const now = Date.now();
+  const issuedAtMs = Date.parse(obj.issuedAt as string);
+  if (issuedAtMs - now > trust.clockSkewMs) {
+    throw new CapabilityManifestError(
+      'NOT_YET_VALID',
+      'manifest issuedAt is in the future',
+      { reason: `issuedAt=${obj.issuedAt as string} clockSkewMs=${trust.clockSkewMs}` },
+    );
+  }
+
   if (typeof obj.expiresAt === 'string') {
     const expiresAtMs = Date.parse(obj.expiresAt);
     if (!Number.isFinite(expiresAtMs)) {
@@ -409,13 +553,32 @@ export async function parseCapabilityManifest(
         { reason: `got=${obj.expiresAt}` },
       );
     }
-    if (expiresAtMs <= Date.now()) {
+    if (expiresAtMs <= now) {
       throw new CapabilityManifestError(
         'EXPIRED',
         'manifest expiresAt has passed',
         { reason: `expiresAt=${obj.expiresAt}` },
       );
     }
+  } else if (trust.maxAgeMs === undefined) {
+    // No end in the manifest and none from the caller: it would be valid
+    // for ever, so a manifest that leaked or was superseded could never be
+    // retired short of rotating the signer key.
+    throw new CapabilityManifestError(
+      'EXPIRY_MISSING',
+      'manifest has no expiresAt and no maximum age was stated',
+      { reason: `issuedAt=${obj.issuedAt as string}` },
+    );
+  }
+
+  // The caller's maximum age counts from the signed issuedAt and applies
+  // with or without an expiresAt.
+  if (trust.maxAgeMs !== undefined && issuedAtMs + trust.maxAgeMs <= now) {
+    throw new CapabilityManifestError(
+      'EXPIRED',
+      'manifest is older than the maximum age',
+      { reason: `issuedAt=${obj.issuedAt as string} maxAgeMs=${trust.maxAgeMs}` },
+    );
   }
 
   // The runtime shape: everything except the signature block.
@@ -442,6 +605,153 @@ export async function parseCapabilityManifest(
     mldsa65PublicKey: obj.mldsa65PublicKey as string,
   };
   return manifest;
+}
+
+/** The caller's options after checking: trusted keys as raw bytes. */
+interface ResolvedVerifyOptions {
+  trustedKeys: HybridPublicKey[];
+  expectedAgentId: string;
+  maxAgeMs: number | undefined;
+  clockSkewMs: number;
+}
+
+/**
+ * Check the caller's options and decode the trusted keys. Throws a
+ * `CapabilityManifestError` whose code is in `MANIFEST_OPTION_ERROR_CODES`
+ * when they cannot be used. Total over `unknown`: a JavaScript caller that
+ * passes nothing gets `TRUSTED_KEY_MISSING`, not a TypeError.
+ */
+function resolveVerifyOptions(
+  options: CapabilityManifestVerifyOptions,
+): ResolvedVerifyOptions {
+  const raw = (options ?? {}) as Partial<Record<keyof CapabilityManifestVerifyOptions, unknown>>;
+
+  const keys = raw.trustedKeys;
+  if (!Array.isArray(keys) || keys.length === 0) {
+    throw new CapabilityManifestError(
+      'TRUSTED_KEY_MISSING',
+      'no trusted manifest signer key was given; a manifest is never verified with the keys it carries',
+    );
+  }
+  const trustedKeys = keys.map((key, index) => decodeTrustedKey(key, index));
+
+  const expectedAgentId = raw.expectedAgentId;
+  if (typeof expectedAgentId !== 'string' || expectedAgentId.length === 0) {
+    throw new CapabilityManifestError(
+      'EXPECTED_AGENT_MISSING',
+      'no expected agent identifier was given; a manifest is accepted only for a named agent',
+    );
+  }
+
+  const maxAgeMs = raw.maxAgeMs;
+  if (
+    maxAgeMs !== undefined &&
+    (typeof maxAgeMs !== 'number' || !Number.isFinite(maxAgeMs) || maxAgeMs <= 0)
+  ) {
+    throw new CapabilityManifestError(
+      'OPTIONS_INVALID',
+      'maxAgeMs must be a positive number of milliseconds',
+      { reason: `got=${JSON.stringify(maxAgeMs)}` },
+    );
+  }
+
+  const clockSkewMs = raw.clockSkewMs ?? DEFAULT_MANIFEST_CLOCK_SKEW_MS;
+  if (typeof clockSkewMs !== 'number' || !Number.isFinite(clockSkewMs) || clockSkewMs < 0) {
+    throw new CapabilityManifestError(
+      'OPTIONS_INVALID',
+      'clockSkewMs must be a number of milliseconds, zero or more',
+      { reason: `got=${JSON.stringify(clockSkewMs)}` },
+    );
+  }
+
+  return { trustedKeys, expectedAgentId, maxAgeMs, clockSkewMs };
+}
+
+/**
+ * Decode one trusted key to raw bytes, refusing anything that is not an
+ * Ed25519+ML-DSA-65 key of the right sizes. No key material goes into the
+ * error.
+ */
+function decodeTrustedKey(key: unknown, index: number): HybridPublicKey {
+  const refuse = (why: string): never => {
+    throw new CapabilityManifestError(
+      'TRUSTED_KEY_INVALID',
+      `trusted manifest signer key ${index} ${why}`,
+    );
+  };
+  if (key === null || typeof key !== 'object' || Array.isArray(key)) {
+    return refuse('must be an object with algorithm, ed25519PublicKey, mldsaPublicKey and mldsaVariant');
+  }
+  const k = key as Partial<Record<keyof EncodedHybridPublicKey, unknown>>;
+  if (k.algorithm !== MANIFEST_SIGNATURE_ALGORITHM || k.mldsaVariant !== 'ML-DSA-65') {
+    return refuse(`must have algorithm ${MANIFEST_SIGNATURE_ALGORITHM} and mldsaVariant ML-DSA-65`);
+  }
+  if (typeof k.ed25519PublicKey !== 'string' || typeof k.mldsaPublicKey !== 'string') {
+    return refuse('must carry ed25519PublicKey and mldsaPublicKey as base64 strings');
+  }
+  const decoded = decodeHybridPublicKey({
+    algorithm: MANIFEST_SIGNATURE_ALGORITHM,
+    ed25519PublicKey: k.ed25519PublicKey,
+    mldsaPublicKey: k.mldsaPublicKey,
+    mldsaVariant: 'ML-DSA-65',
+  });
+  if (
+    !validateKeySize('Ed25519', 'publicKey', decoded.ed25519PublicKey) ||
+    !validateKeySize('ML-DSA-65', 'publicKey', decoded.mldsaPublicKey)
+  ) {
+    return refuse('has the wrong length after base64 decode');
+  }
+  return decoded;
+}
+
+/**
+ * Read trusted signer keys from a setting: a list of keys, one key, or the
+ * JSON text of either (optionally base64-wrapped, for an environment
+ * variable). Absent or empty gives an empty list, which the loader refuses
+ * with `TRUSTED_KEY_MISSING`. Text that is neither form throws
+ * `TRUSTED_KEY_INVALID`. The keys themselves are checked by the loader.
+ */
+export function parseTrustedManifestKeys(setting: unknown): EncodedHybridPublicKey[] {
+  if (setting === undefined || setting === null) return [];
+  let value: unknown = setting;
+  if (typeof setting === 'string') {
+    if (setting.trim().length === 0) return [];
+    value = parseJsonSetting(setting);
+    if (value === undefined) {
+      throw new CapabilityManifestError(
+        'TRUSTED_KEY_INVALID',
+        'trusted manifest signer keys are not JSON, nor base64 of JSON',
+      );
+    }
+  }
+  if (Array.isArray(value)) return value as EncodedHybridPublicKey[];
+  if (typeof value === 'object' && value !== null) {
+    return [value as EncodedHybridPublicKey];
+  }
+  throw new CapabilityManifestError(
+    'TRUSTED_KEY_INVALID',
+    'trusted manifest signer keys must be a key object or a list of them',
+  );
+}
+
+/** JSON first, then base64 of JSON; `undefined` when the text is neither. */
+function parseJsonSetting(text: string): unknown {
+  for (const candidate of [text, Buffer.from(text, 'base64').toString('utf8')]) {
+    try {
+      const parsed: unknown = JSON.parse(candidate);
+      if (parsed !== null && typeof parsed === 'object') return parsed;
+    } catch {
+      // not JSON in this form
+    }
+  }
+  return undefined;
+}
+
+function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
 }
 
 /**

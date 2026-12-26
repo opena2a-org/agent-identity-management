@@ -193,13 +193,49 @@ type workloadCapabilityStore struct {
 	domain.CapabilityRepository
 	mu      sync.Mutex
 	granted []string
+	// rows are the grants, by agent; a revoked one has its RevokedAt set.
+	rows []*domain.AgentCapability
+	// reads counts the reads of an agent's grants, and readErr fails them.
+	reads   int
+	readErr error
 }
 
 func (s *workloadCapabilityStore) CreateCapability(capability *domain.AgentCapability) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.granted = append(s.granted, capability.CapabilityType)
+	row := *capability
+	s.rows = append(s.rows, &row)
 	return nil
+}
+
+func (s *workloadCapabilityStore) GetActiveCapabilitiesByAgentID(agentID uuid.UUID) ([]*domain.AgentCapability, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reads++
+	if s.readErr != nil {
+		return nil, s.readErr
+	}
+	active := make([]*domain.AgentCapability, 0, len(s.rows))
+	for _, row := range s.rows {
+		if row.AgentID == agentID && row.RevokedAt == nil {
+			copied := *row
+			active = append(active, &copied)
+		}
+	}
+	return active, nil
+}
+
+// revoke revokes the agent's grant of this capability type.
+func (s *workloadCapabilityStore) revoke(agentID uuid.UUID, capabilityType string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	for _, row := range s.rows {
+		if row.AgentID == agentID && row.CapabilityType == capabilityType {
+			row.RevokedAt = &now
+		}
+	}
 }
 
 // workloadRuleStore answers the rules of an issuer from memory.
@@ -222,15 +258,24 @@ func (s *workloadRuleStore) ListEnabledByIssuer(_ context.Context, issuer string
 type workloadTokenRows struct {
 	mu   sync.Mutex
 	rows map[[sha256.Size]byte]time.Time
+	// legacy holds rows the released version wrote: the hash of the token's
+	// whole text.
+	legacy map[[sha256.Size]byte]time.Time
 }
 
-func (s *workloadTokenRows) MarkUsed(_ context.Context, hash [sha256.Size]byte, _ uuid.UUID, expiresAt, _ time.Time) (bool, error) {
+// MarkUsed is the INSERT of the repository: the call is not the first when a
+// row holds the same token key, or when a row of the released version
+// (legacy) holds the hash of the same whole text.
+func (s *workloadTokenRows) MarkUsed(_ context.Context, key, textHash [sha256.Size]byte, _ uuid.UUID, expiresAt, _ time.Time) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.rows[hash]; ok {
+	if _, ok := s.rows[key]; ok {
 		return false, nil
 	}
-	s.rows[hash] = expiresAt
+	if _, ok := s.legacy[textHash]; ok {
+		return false, nil
+	}
+	s.rows[key] = expiresAt
 	return true, nil
 }
 
@@ -238,10 +283,12 @@ func (s *workloadTokenRows) DeleteExpiredBefore(_ context.Context, cutoff time.T
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var n int64
-	for hash, expiresAt := range s.rows {
-		if expiresAt.Before(cutoff) {
-			delete(s.rows, hash)
-			n++
+	for _, rows := range []map[[sha256.Size]byte]time.Time{s.rows, s.legacy} {
+		for hash, expiresAt := range rows {
+			if expiresAt.Before(cutoff) {
+				delete(rows, hash)
+				n++
+			}
 		}
 	}
 	return n, nil
@@ -283,17 +330,20 @@ type workloadFixture struct {
 	t        *testing.T
 	recorder *workloadRecorder
 	service  *WorkloadEnrollmentService
-	agents   *workloadAgentStore
-	granted  *workloadCapabilityStore
-	rules    *workloadRuleStore
-	tokens   *workloadTokenRows
-	audit    *workloadAuditRows
-	org      *domain.Organization
-	orgs     *proofOrgRepo
-	rule     *domain.WorkloadEnrollmentRule
-	key      *rsa.PrivateKey
-	otherKey *rsa.PrivateKey
-	clock    time.Time
+	// agentService is the agent service the enrolment uses, the one the agent
+	// routes use as well.
+	agentService *AgentService
+	agents       *workloadAgentStore
+	granted      *workloadCapabilityStore
+	rules        *workloadRuleStore
+	tokens       *workloadTokenRows
+	audit        *workloadAuditRows
+	org          *domain.Organization
+	orgs         *proofOrgRepo
+	rule         *domain.WorkloadEnrollmentRule
+	key          *rsa.PrivateKey
+	otherKey     *rsa.PrivateKey
+	clock        time.Time
 }
 
 func newWorkloadFixtureFor(t *testing.T, recorder *workloadRecorder, audience string) *workloadFixture {
@@ -306,7 +356,7 @@ func newWorkloadFixtureFor(t *testing.T, recorder *workloadRecorder, audience st
 		recorder: recorder,
 		agents:   &workloadAgentStore{agents: map[uuid.UUID]*domain.Agent{}},
 		granted:  &workloadCapabilityStore{},
-		tokens:   &workloadTokenRows{rows: map[[sha256.Size]byte]time.Time{}},
+		tokens:   &workloadTokenRows{rows: map[[sha256.Size]byte]time.Time{}, legacy: map[[sha256.Size]byte]time.Time{}},
 		audit:    &workloadAuditRows{recorder: recorder},
 		org:      org,
 		orgs:     &proofOrgRepo{orgs: map[uuid.UUID]*domain.Organization{org.ID: org}},
@@ -331,6 +381,7 @@ func newWorkloadFixtureFor(t *testing.T, recorder *workloadRecorder, audience st
 	f.rules = &workloadRuleStore{rules: []*domain.WorkloadEnrollmentRule{f.rule}}
 	agentService := NewAgentService(f.agents, proofTrustCalculator{score: 0.9}, proofTrustScoreRepo{}, nil, nil, nil,
 		f.granted, nil, nil, nil, f.orgs, nil)
+	f.agentService = agentService
 	f.service = NewWorkloadEnrollmentService(audience, NewWorkloadEnrollmentRuleService(f.rules, nil), f.tokens,
 		agentService, NewAuditService(f.audit))
 	f.service.now = func() time.Time { return f.clock }
@@ -510,13 +561,22 @@ var workloadScenarios = []struct {
 	{"h_proof", workloadScenarioProof},
 	{"i_same_subject_and_name_again", workloadScenarioAgain},
 	{"j_name_taken", workloadScenarioNameTaken},
+	{"j_name_of_an_agent_registered_with_the_record", workloadScenarioRegisteredWithTheRecord},
+	{"j_name_of_an_agent_updated_with_the_record", workloadScenarioUpdatedWithTheRecord},
+	{"i_same_subject_and_name_after_an_ordinary_update", workloadScenarioAgainAfterAnUpdate},
 	{"k_revoked_agent", workloadScenarioNotActive},
 	{"l_capabilities_beyond_the_rule", workloadScenarioCapabilities},
+	{"l_capabilities_of_a_later_enrolment", workloadScenarioCapabilitiesAgain},
 	{"m_strict_mode", workloadScenarioStrictMode},
 	{"n_no_audience_configured", workloadScenarioNotConfigured},
 	{"ambiguous_rule_of_two_organisations", workloadScenarioAmbiguous},
 	{"token_too_long_or_unreadable", workloadScenarioTokenInvalid},
 	{"q_cleanup_after_the_allowance", workloadScenarioCleanup},
+	{"r_replayed_in_another_text", workloadScenarioReplayedRespelled},
+	{"r_every_accepted_spelling_once", workloadScenarioEverySpellingOnce},
+	{"s_no_jti", workloadScenarioNoTokenID},
+	{"t_same_token_at_once", workloadScenarioAtOnce},
+	{"u_row_from_before_the_key", workloadScenarioRowFromBefore},
 }
 
 func TestWorkloadEnroll(t *testing.T) {
@@ -830,9 +890,184 @@ func workloadScenarioNameTaken(t *testing.T, recorder *workloadRecorder) {
 	require.Equal(t, 1, f.tokens.count(), "a refused enrolment used up its token")
 }
 
-// k. A revoked agent enrols again, and a suspended one.
+// workloadRecordOf is the record an enrolment by the fixture's rule for the
+// test subject writes, as a request to an agent route would spell it.
+func (f *workloadFixture) workloadRecordOf() map[string]interface{} {
+	return map[string]interface{}{
+		"ruleId":  f.rule.ID.String(),
+		"issuer":  workloadTestIssuer,
+		"subject": workloadTestSubject,
+	}
+}
+
+// refusedAsNameTaken enrols under the agent's name with a good token of the
+// test subject, and requires the refusal name_taken, the agent's status and
+// key as they were, no capability granted and the token not used up.
+func (f *workloadFixture) refusedAsNameTaken(agentID uuid.UUID) {
+	f.t.Helper()
+	before, err := f.agents.GetByID(agentID)
+	require.NoError(f.t, err)
+	grantedBefore := append([]string(nil), f.granted.granted...)
+	tokensBefore := f.tokens.count()
+
+	req := f.request(f.mint(nil), newWorkloadTestAgentKey(f.t), before.Name)
+	req.Capabilities = []string{"read:files", "write:reports"}
+	f.refused(req, WorkloadEnrollReasonNameTaken)
+
+	after, err := f.agents.GetByID(agentID)
+	require.NoError(f.t, err)
+	require.Equal(f.t, before.Status, after.Status, "a refused enrolment changed the agent's status")
+	require.Nil(f.t, after.VerifiedAt, "a refused enrolment verified the agent")
+	require.NotNil(f.t, after.PublicKey)
+	require.True(f.t, *after.PublicKey == *before.PublicKey, "a refused enrolment replaced the agent's key")
+	require.Equal(f.t, grantedBefore, f.granted.granted, "a refused enrolment granted a capability")
+	require.Equal(f.t, tokensBefore, f.tokens.count(), "a refused enrolment used up its token")
+	require.Len(f.t, f.refusalRows(WorkloadEnrollReasonNameTaken), 1)
+}
+
+// j. A name a person registered through AgentService.CreateAgent, the form
+// the agent routes use, with metadata that names the rule and the subject:
+// the registration stores no record, so the agent is not the rule's.
+func workloadScenarioRegisteredWithTheRecord(t *testing.T, recorder *workloadRecorder) {
+	f := newWorkloadFixture(t, recorder)
+	f.org.EnforcementMode = domain.EnforcementModeStrict
+	personsKey := newWorkloadTestAgentKey(t)
+	metadata := map[string]interface{}{
+		workloadEnrollmentMetadataKey: f.workloadRecordOf(),
+		"department":                  "reports",
+	}
+
+	registered, err := f.agentService.CreateAgent(context.Background(), &CreateAgentRequest{
+		Name: "report-runner", DisplayName: "Report Runner", AgentType: domain.AgentTypeCustom,
+		PublicKey: personsKey.public, Metadata: metadata,
+	}, f.org.ID, uuid.New(), nil, nil, "")
+	require.NoError(t, err)
+
+	stored, err := f.agents.GetByID(registered.ID)
+	require.NoError(t, err)
+	require.Equal(t, domain.AgentStatusPending, stored.Status)
+	require.Equal(t, map[string]interface{}{"department": "reports"}, stored.Metadata)
+	require.Contains(t, metadata, workloadEnrollmentMetadataKey, "the registration changed the request's own map")
+
+	f.refusedAsNameTaken(registered.ID)
+	require.Equal(t, 1, f.agents.count())
+}
+
+// j. The same, with the metadata put on by AgentService.UpdateAgent after an
+// ordinary registration.
+func workloadScenarioUpdatedWithTheRecord(t *testing.T, recorder *workloadRecorder) {
+	f := newWorkloadFixture(t, recorder)
+	f.org.EnforcementMode = domain.EnforcementModeStrict
+	personsKey := newWorkloadTestAgentKey(t)
+	registered, err := f.agentService.CreateAgent(context.Background(), &CreateAgentRequest{
+		Name: "report-runner", DisplayName: "Report Runner", AgentType: domain.AgentTypeCustom,
+		PublicKey: personsKey.public,
+	}, f.org.ID, uuid.New(), nil, nil, "")
+	require.NoError(t, err)
+
+	_, err = f.agentService.UpdateAgent(context.Background(), registered.ID, &CreateAgentRequest{
+		Metadata: map[string]interface{}{
+			workloadEnrollmentMetadataKey: f.workloadRecordOf(),
+			"department":                  "reports",
+		},
+	}, uuid.New())
+	require.NoError(t, err)
+
+	stored, err := f.agents.GetByID(registered.ID)
+	require.NoError(t, err)
+	require.Equal(t, domain.AgentStatusPending, stored.Status)
+	require.Equal(t, map[string]interface{}{"department": "reports"}, stored.Metadata)
+
+	f.refusedAsNameTaken(registered.ID)
+	require.Equal(t, 1, f.agents.count())
+}
+
+// i. An agent the enrolment made stays the rule's after an ordinary update
+// replaced its other metadata, with or without a record of its own in the
+// request: a later enrolment answers the same agent with the new key.
+func workloadScenarioAgainAfterAnUpdate(t *testing.T, recorder *workloadRecorder) {
+	for name, sent := range map[string]map[string]interface{}{
+		"other members":    {"department": "reports"},
+		"an empty object":  {},
+		"another record":   {workloadEnrollmentMetadataKey: map[string]interface{}{"ruleId": uuid.NewString(), "subject": "job:other"}},
+		"a record of null": {workloadEnrollmentMetadataKey: nil, "department": "reports"},
+	} {
+		f := newWorkloadFixture(t, recorder)
+		first, second := newWorkloadTestAgentKey(t), newWorkloadTestAgentKey(t)
+		before := f.enroll(f.mint(nil), first, "report-runner")
+		made, err := f.agents.GetByID(before.AgentID)
+		require.NoError(t, err)
+		record := made.Metadata[workloadEnrollmentMetadataKey]
+		require.NotNil(t, record, "the enrolment wrote no record")
+
+		_, err = f.agentService.UpdateAgent(context.Background(), before.AgentID, &CreateAgentRequest{Metadata: sent}, uuid.New())
+		require.NoError(t, err, name)
+
+		updated, err := f.agents.GetByID(before.AgentID)
+		require.NoError(t, err)
+		want := map[string]interface{}{workloadEnrollmentMetadataKey: record}
+		for member, value := range sent {
+			if member != workloadEnrollmentMetadataKey {
+				want[member] = value
+			}
+		}
+		require.Equal(t, want, updated.Metadata, name)
+
+		after := f.enroll(f.mint(nil), second, "report-runner")
+		require.Equal(t, before.AgentID, after.AgentID, name)
+		stored, err := f.agents.GetByID(after.AgentID)
+		require.NoError(t, err)
+		require.True(t, *stored.PublicKey == second.public, "the agent's key is not the new key")
+		require.Equal(t, 1, f.agents.count())
+	}
+}
+
+// AgentService.CreateAgent stores the request's metadata without the record,
+// whatever the record's value is, and leaves the request's map as it was.
+func TestCreateAgentStoresNoWorkloadEnrollmentRecord(t *testing.T) {
+	cases := []struct {
+		name     string
+		metadata map[string]interface{}
+		want     map[string]interface{}
+	}{
+		{"no metadata", nil, nil},
+		{"metadata without the record", map[string]interface{}{"model": "m-1"}, map[string]interface{}{"model": "m-1"}},
+		{"an object", map[string]interface{}{workloadEnrollmentMetadataKey: map[string]interface{}{"ruleId": "r"}, "model": "m-1"}, map[string]interface{}{"model": "m-1"}},
+		{"a typed object", map[string]interface{}{workloadEnrollmentMetadataKey: map[string]string{"ruleId": "r"}, "model": "m-1"}, map[string]interface{}{"model": "m-1"}},
+		{"a string", map[string]interface{}{workloadEnrollmentMetadataKey: "r", "model": "m-1"}, map[string]interface{}{"model": "m-1"}},
+		{"a number", map[string]interface{}{workloadEnrollmentMetadataKey: 7.0, "model": "m-1"}, map[string]interface{}{"model": "m-1"}},
+		{"null", map[string]interface{}{workloadEnrollmentMetadataKey: nil, "model": "m-1"}, map[string]interface{}{"model": "m-1"}},
+		{"a list", map[string]interface{}{workloadEnrollmentMetadataKey: []interface{}{"r"}, "model": "m-1"}, map[string]interface{}{"model": "m-1"}},
+		{"the only member", map[string]interface{}{workloadEnrollmentMetadataKey: map[string]interface{}{"ruleId": "r"}}, map[string]interface{}{}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newWorkloadFixture(t, newWorkloadRecorder())
+			key := newWorkloadTestAgentKey(t)
+			members := len(tc.metadata)
+			_, sentRecord := tc.metadata[workloadEnrollmentMetadataKey]
+
+			registered, err := f.agentService.CreateAgent(context.Background(), &CreateAgentRequest{
+				Name: "report-runner", DisplayName: "Report Runner", AgentType: domain.AgentTypeCustom,
+				PublicKey: key.public, Metadata: tc.metadata,
+			}, f.org.ID, uuid.New(), nil, nil, "")
+			require.NoError(t, err)
+
+			stored, err := f.agents.GetByID(registered.ID)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, stored.Metadata)
+			require.Len(t, tc.metadata, members, "the registration changed the request's own map")
+			_, stillSent := tc.metadata[workloadEnrollmentMetadataKey]
+			require.Equal(t, sentRecord, stillSent, "the registration changed the request's own map")
+		})
+	}
+}
+
+// k. A revoked agent enrols again, a suspended one, and one whose stored status
+// is none of the known ones or empty: only a status that permits
+// authentication enrols again.
 func workloadScenarioNotActive(t *testing.T, recorder *workloadRecorder) {
-	for _, status := range []domain.AgentStatus{domain.AgentStatusRevoked, domain.AgentStatusSuspended} {
+	for _, status := range []domain.AgentStatus{domain.AgentStatusRevoked, domain.AgentStatusSuspended, domain.AgentStatus("quarantined"), domain.AgentStatus("")} {
 		f := newWorkloadFixture(t, recorder)
 		first, second := newWorkloadTestAgentKey(t), newWorkloadTestAgentKey(t)
 		enrolled := f.enroll(f.mint(nil), first, "report-runner")
@@ -869,6 +1104,55 @@ func workloadScenarioCapabilities(t *testing.T, recorder *workloadRecorder) {
 	require.Len(t, rows, 1)
 	require.Equal(t, []string{"read:files", "write:reports"}, rows[0].Metadata["grantedCapabilities"])
 	require.Equal(t, []string{"delete:everything", "admin:users"}, rows[0].Metadata["droppedCapabilities"])
+}
+
+// l. A later enrolment names, of the capabilities asked, those the rule lists
+// and the agent still holds a grant for. The list the agent declared when it
+// was made is not the source, and nothing is granted.
+func workloadScenarioCapabilitiesAgain(t *testing.T, recorder *workloadRecorder) {
+	f := newWorkloadFixture(t, recorder)
+	first := f.request(f.mint(nil), newWorkloadTestAgentKey(t), "report-runner")
+	first.Capabilities = []string{"read:files", "write:reports"}
+	made, err := f.send(first)
+	require.NoError(t, err)
+	require.Equal(t, []string{"read:files", "write:reports"}, made.GrantedCapabilities)
+
+	f.granted.revoke(made.AgentID, "write:reports")
+	stored, err := f.agents.GetByID(made.AgentID)
+	require.NoError(t, err)
+	require.Equal(t, []string{"read:files", "write:reports"}, stored.Capabilities, "the declared list still names the revoked capability")
+
+	again := f.request(f.mint(nil), newWorkloadTestAgentKey(t), "report-runner")
+	again.Capabilities = []string{"read:files", "write:reports", "admin:users"}
+	result, err := f.send(again)
+	require.NoError(t, err)
+
+	require.Equal(t, made.AgentID, result.AgentID)
+	require.Equal(t, []string{"read:files"}, result.GrantedCapabilities)
+	require.Equal(t, []string{"write:reports", "admin:users"}, result.DroppedCapabilities)
+	require.Equal(t, []string{"read:files", "write:reports"}, f.granted.granted, "a later enrolment granted a capability")
+
+	// An enrolment that asks for none reads no grant.
+	reads := f.granted.reads
+	f.enroll(f.mint(nil), newWorkloadTestAgentKey(t), "report-runner")
+	require.Equal(t, reads, f.granted.reads)
+
+	// When the grants cannot be read the enrolment fails before anything is
+	// written: the token is not used up and the key stays.
+	f.granted.readErr = errors.New("the grants cannot be read in this test")
+	before, err := f.agents.GetByID(made.AgentID)
+	require.NoError(t, err)
+	tokens := f.tokens.count()
+	failing := f.request(f.mint(nil), newWorkloadTestAgentKey(t), "report-runner")
+	failing.Capabilities = []string{"read:files"}
+	failed, err := f.send(failing)
+	require.Error(t, err)
+	require.Nil(t, failed)
+	require.False(t, errors.Is(err, ErrWorkloadEnrollmentRefused), "a failed read is not a refusal")
+	require.Equal(t, tokens, f.tokens.count(), "a failed enrolment used up its token")
+	after, err := f.agents.GetByID(made.AgentID)
+	require.NoError(t, err)
+	require.True(t, *after.PublicKey == *before.PublicKey, "a failed enrolment replaced the agent's key")
 }
 
 // m. An organisation in strict mode: the rule verifies the agent.
@@ -1061,4 +1345,173 @@ func testWorkloadEnrollSendsNoRequest(t *testing.T) {
 	workloadScenarioEnrols(t, newWorkloadRecorder())
 
 	require.Equal(t, 1, counter.enrolled, "an enrolment sent a request")
+}
+
+// workloadRespell returns other texts of the same signed token: the
+// signature part spelt another way for the same signature bytes. The decoder
+// skips a line break in every mode, so lineBreak still verifies; strayBits
+// sets bits of the last character that are no part of the signature, which
+// strict decoding refuses.
+func workloadRespell(t *testing.T, f *workloadFixture, token string) (lineBreak, strayBits string) {
+	t.Helper()
+	cut := strings.LastIndex(token, ".") + 1
+	head, signature := token[:cut], token[cut:]
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+	last := strings.IndexByte(alphabet, signature[len(signature)-1])
+	require.True(t, len(signature) == 342 && last >= 0 && last%16 == 0, "the test token's signature is not as the encoder writes it")
+	lineBreak = head + signature[:120] + "\n" + signature[120:]
+	strayBits = head + signature[:len(signature)-1] + string(alphabet[last+1])
+	f.recorder.secret(lineBreak, "the token in a second text")
+	f.recorder.secret(strayBits, "the token in a third text")
+	return lineBreak, strayBits
+}
+
+// r. A token that enrolled is refused as replayed in any other text that
+// still verifies: single use is keyed on the text the signature covers, not
+// on the whole text. A text that strict decoding does not take is refused as
+// no token.
+func workloadScenarioReplayedRespelled(t *testing.T, recorder *workloadRecorder) {
+	f := newWorkloadFixture(t, recorder)
+	first, second := newWorkloadTestAgentKey(t), newWorkloadTestAgentKey(t)
+	token := f.mint(nil)
+	result := f.enroll(token, first, "report-runner")
+
+	lineBreak, strayBits := workloadRespell(t, f, token)
+	require.NotEqual(t, sha256.Sum256([]byte(token)), sha256.Sum256([]byte(lineBreak)))
+	f.refused(f.request(lineBreak, second, "report-runner"), WorkloadEnrollReasonReplayed)
+	f.refused(f.request(lineBreak, first, "report-runner"), WorkloadEnrollReasonReplayed)
+	f.refused(f.request(strayBits, second, "report-runner"), WorkloadEnrollReasonTokenInvalid)
+
+	stored, err := f.agents.GetByID(result.AgentID)
+	require.NoError(t, err)
+	require.True(t, *stored.PublicKey == first.public, "a second text of a used token replaced the agent's key")
+	require.Equal(t, 1, f.agents.count())
+	require.Equal(t, 1, f.tokens.count())
+	require.Len(t, f.refusalRows(WorkloadEnrollReasonReplayed), 2)
+
+	// The other way round: the second text enrols first, and the token as it
+	// was signed is then the replay.
+	other := f.mint(nil)
+	otherLineBreak, _ := workloadRespell(t, f, other)
+	f.enroll(otherLineBreak, first, "report-runner-2")
+	f.refused(f.request(other, second, "report-runner-2"), WorkloadEnrollReasonReplayed)
+
+	// Another token of the same issuer covers another text and enrols.
+	f.enroll(f.mint(nil), first, "report-runner-3")
+}
+
+// r. Each accepted spelling of one token in turn enrols first, and every
+// other one is then refused as replayed. The token carries no jti.
+func workloadScenarioEverySpellingOnce(t *testing.T, recorder *workloadRecorder) {
+	for first := 0; first < 6; first++ {
+		f := newWorkloadFixture(t, recorder)
+		key := newWorkloadTestAgentKey(t)
+		token := f.mint(func(c jwt.MapClaims) { delete(c, "jti") })
+		cut := strings.LastIndex(token, ".") + 1
+		head, signature := token[:cut], token[cut:]
+		spellings := []string{
+			token,
+			head + signature[:120] + "\n" + signature[120:],
+			head + signature[:120] + "\r\n" + signature[120:],
+			head + "\n" + signature,
+			token + "\r",
+			head + "\n" + signature[:7] + "\n\n" + signature[7:] + "\r\n",
+		}
+		for _, text := range spellings[1:] {
+			f.recorder.secret(text, "the token in another text")
+		}
+		f.enroll(spellings[first], key, "report-runner")
+		for _, text := range spellings {
+			f.refused(f.request(text, newWorkloadTestAgentKey(t), "report-runner"), WorkloadEnrollReasonReplayed)
+		}
+		require.Equal(t, 1, f.agents.count())
+		require.Equal(t, 1, f.tokens.count())
+	}
+}
+
+// s. A jti is not required: a token with none, an empty one, or one that is
+// not a string enrols, once. Two different tokens of one issuer and subject
+// with no jti both enrol.
+func workloadScenarioNoTokenID(t *testing.T, recorder *workloadRecorder) {
+	f := newWorkloadFixture(t, recorder)
+	key := newWorkloadTestAgentKey(t)
+	for _, edit := range []func(jwt.MapClaims){
+		func(c jwt.MapClaims) { delete(c, "jti") },
+		func(c jwt.MapClaims) { c["jti"] = "" },
+		func(c jwt.MapClaims) { c["jti"] = 41 },
+	} {
+		token := f.mint(edit)
+		f.enroll(token, key, "report-runner")
+		f.refused(f.request(token, key, "report-runner"), WorkloadEnrollReasonReplayed)
+	}
+	require.Equal(t, 3, f.tokens.count())
+
+	later := f.mint(func(c jwt.MapClaims) { delete(c, "jti"); c["iat"] = f.clock.Unix() })
+	f.enroll(later, key, "report-runner")
+	require.Equal(t, 4, f.tokens.count())
+	require.Equal(t, 1, f.agents.count(), "one subject and one name are one agent")
+}
+
+// t. Enrolments that present one token at the same time, in two texts and
+// each with a key of its own: exactly one enrols, and every other is refused
+// as replayed.
+func workloadScenarioAtOnce(t *testing.T, recorder *workloadRecorder) {
+	f := newWorkloadFixture(t, recorder)
+	token := f.mint(nil)
+	lineBreak, _ := workloadRespell(t, f, token)
+
+	const callers = 16
+	requests := make([]*WorkloadEnrollmentRequest, callers)
+	for i := range requests {
+		text := token
+		if i%2 == 1 {
+			text = lineBreak
+		}
+		requests[i] = f.request(text, newWorkloadTestAgentKey(t), "report-runner")
+	}
+	errs := make([]error, callers)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range requests {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			_, errs[i] = f.service.Enroll(context.Background(), requests[i])
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+
+	enrolled := 0
+	for _, err := range errs {
+		if err == nil {
+			enrolled++
+			continue
+		}
+		require.Equal(t, WorkloadEnrollReasonReplayed, workloadRefusalReason(err))
+	}
+	require.Equal(t, 1, enrolled, "one token enrolled more than once, or not at all")
+	require.Equal(t, 1, f.agents.count())
+	require.Equal(t, 1, f.tokens.count())
+}
+
+// u. A row the released version wrote holds the hash of its token's whole
+// text. It still marks that token as used, with a jti or without, until the
+// cleanup removes it after the token's expiry.
+func workloadScenarioRowFromBefore(t *testing.T, recorder *workloadRecorder) {
+	f := newWorkloadFixture(t, recorder)
+	key := newWorkloadTestAgentKey(t)
+	for _, token := range []string{f.mint(nil), f.mint(func(c jwt.MapClaims) { delete(c, "jti") })} {
+		f.tokens.legacy[sha256.Sum256([]byte(token))] = f.clock.Add(10 * time.Minute)
+		f.refused(f.request(token, key, "report-runner"), WorkloadEnrollReasonReplayed)
+	}
+	require.Equal(t, 0, f.agents.count())
+	require.Equal(t, 0, f.tokens.count())
+
+	f.clock = f.clock.Add(10*time.Minute + WorkloadTokenSeenAllowance + time.Second)
+	n, err := SweepWorkloadEnrollmentTokens(context.Background(), f.tokens, f.clock)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), n)
+	require.Empty(t, f.tokens.legacy)
 }

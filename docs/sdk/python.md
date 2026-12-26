@@ -325,8 +325,8 @@ Automatically verify and track function calls. Capabilities are auto-registered 
 | `resource` | `None` | Resource being accessed |
 | `context` | `None` | Additional context dict |
 | `timeout_seconds` | `300` | Longest wait for an approval |
-| `jit_access` | `False` | Require admin approval before each call |
-| `risk_level` | `None` | `low`, `medium`, `high` or `critical` |
+| `jit_access` | `False` | In an organization in strict mode, a call the server would deny becomes a pending request that an admin approves or denies. A call the agent is already granted is approved at once. In monitoring mode nothing waits for an admin |
+| `risk_level` | `None` | `low`, `medium`, `high` or `critical`. Used for the capability registered on first use and sent in the request's `context`. The level the server records for the call is the one it detects from the capability; a level a request names to the server can raise that level and cannot lower it |
 | `auto_register` | `True` | Register the capability on first use |
 | `grant` | `None` | Check the call against this grant |
 
@@ -358,7 +358,7 @@ weather = get_weather("San Francisco")
 
 ### `@agent.require_approval`
 
-Require human approval before executing high-risk actions.
+Verify a high-risk action with AIM before executing it. The function runs as soon as AIM approves the call, and it waits only while AIM answers that the request is pending. The decorator does not send `jit_access`, so AIM answers a call it would deny with a denial, not with a pending request.
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
@@ -380,17 +380,17 @@ def delete_all_users():
     """
     Delete all users from database
 
-    CRITICAL RISK - Requires urgent approval
-    Execution pauses until human approves in dashboard
+    CRITICAL RISK - verified with AIM before it runs
+    Runs as soon as AIM approves the call
     """
     with psycopg2.connect(os.getenv("DATABASE_URL")) as conn:
         cursor = conn.cursor()
         cursor.execute("DELETE FROM users")
         return {"deleted": cursor.rowcount}
 
-# This will pause and show approval request in AIM dashboard
-# Only executes if approved by human
-result = delete_all_users()  # Waits for approval
+# This verifies the call with AIM first
+# Executes as soon as AIM approves it
+result = delete_all_users()
 ```
 
 ---

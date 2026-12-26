@@ -21,6 +21,8 @@ const adminSeedOrgDomain = "admin.opena2a.org"
 // with that email. It never changes an existing account, so a password changed
 // in the dashboard survives a restart with ADMIN_PASSWORD still set. Like
 // `aim-bootstrap --default`, the seeded password must be changed at first sign-in.
+// The row carries users.operator_created, the mark the platform administrator
+// test requires of an account whose address is on AIM_PLATFORM_ADMINS.
 //
 // The start that creates the administrator also adds seed.DefaultPolicies to
 // its organization, created by that administrator, in the transaction that
@@ -69,9 +71,9 @@ func seedAdmin(db *sql.DB, admin config.AdminSeedConfig) error {
 	result, err := tx.Exec(`
 		INSERT INTO users (
 			id, organization_id, email, name, role, provider, provider_id,
-			password_hash, status, email_verified, force_password_change, created_at, updated_at
+			password_hash, status, email_verified, force_password_change, operator_created, created_at, updated_at
 		) VALUES (
-			$1, $2, $3, $4, 'admin', 'local', $5, $6, 'active', TRUE, TRUE, NOW(), NOW()
+			$1, $2, $3, $4, 'admin', 'local', $5, $6, 'active', TRUE, TRUE, TRUE, NOW(), NOW()
 		)
 		ON CONFLICT (organization_id, email) DO NOTHING
 	`,
@@ -105,5 +107,75 @@ func seedAdmin(db *sql.DB, admin config.AdminSeedConfig) error {
 			log.Printf("Added %d default security policies to the %s organization", policies, adminSeedOrgDomain)
 		}
 	}
+	return nil
+}
+
+// operatorCreatedMarkedKey is the system_config key that records that
+// markListedSeedOrganizationAdmins has run on this database.
+const operatorCreatedMarkedKey = "platform_admin_accounts_marked"
+
+// markListedSeedOrganizationAdmins sets users.operator_created, once per
+// database, on the accounts that were platform administrators before the
+// column existed and that the start seed or `aim-bootstrap --default` could
+// have made: the active admins of the adminSeedOrgDomain organization whose
+// address is on listed, the AIM_PLATFORM_ADMINS entries of this start (lower
+// case, trimmed). The address is compared in lower case, trimmed as the list
+// is.
+//
+// This runs at start and not in migration 150 because the list is an
+// environment variable, which a migration cannot read. It runs on the first
+// start after that migration and never again: the first run writes
+// operatorCreatedMarkedKey in the transaction that marks the rows, whatever
+// the list holds, and a start that finds the key marks nothing. An account
+// listed later, or one in another organization, gets the mark from
+// `aim-bootstrap`, which the operator runs for it once.
+func markListedSeedOrganizationAdmins(db *sql.DB, listed []string) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return fmt.Errorf("failed to mark the platform administrator accounts: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	result, err := tx.Exec(`
+		INSERT INTO system_config (key, value, description, updated_at)
+		VALUES ($1, 'true', 'The platform administrator accounts of the admin.opena2a.org organization were marked operator_created at the first start after migration 150', NOW())
+		ON CONFLICT (key) DO NOTHING
+	`, operatorCreatedMarkedKey)
+	if err != nil {
+		return fmt.Errorf("failed to record that the platform administrator accounts were marked: %w", err)
+	}
+	first, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("failed to record that the platform administrator accounts were marked: %w", err)
+	}
+	if first == 0 {
+		return nil
+	}
+
+	var marked int64
+	for _, address := range listed {
+		result, err := tx.Exec(`
+			UPDATE users
+			SET operator_created = TRUE
+			WHERE operator_created = FALSE
+			  AND role = 'admin'
+			  AND status = 'active'
+			  AND deleted_at IS NULL
+			  AND LOWER(BTRIM(email)) = $1
+			  AND organization_id IN (SELECT id FROM organizations WHERE domain = $2)
+		`, address, adminSeedOrgDomain)
+		if err != nil {
+			return fmt.Errorf("failed to mark the platform administrator accounts: %w", err)
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("failed to mark the platform administrator accounts: %w", err)
+		}
+		marked += n
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to mark the platform administrator accounts: %w", err)
+	}
+	log.Printf("Marked %d account(s) of the %s organization as platform administrator accounts (active admins whose address is on AIM_PLATFORM_ADMINS at this start). This runs once. An address on the list whose account is not marked reaches no platform administrator route until `aim-bootstrap` is run for it once.", marked, adminSeedOrgDomain)
 	return nil
 }

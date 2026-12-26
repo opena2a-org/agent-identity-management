@@ -19,12 +19,21 @@ import {
 import type { EncodedHybridPublicKey } from '../crypto/types.js';
 import {
   CapabilityManifestError,
+  MANIFEST_OPTION_ERROR_CODES,
   loadCapabilityManifest,
+  parseTrustedManifestKeys,
+  type CapabilityManifestVerifyOptions,
 } from '../crypto/manifest-loader.js';
 import { bufferBody, forwardRequest, sendResponse, sendError } from './forward.js';
 
 export interface ARPProxyDeps {
   engine: EventEngine;
+  /**
+   * The running agent's name (`ARPConfig.agentName`). A capability manifest
+   * loads only when its signed `agentId` equals this. Required when
+   * `ProxyConfig.manifestPath` is set: without it `start()` rejects.
+   */
+  agentName?: string;
   promptInterceptor?: PromptInterceptor;
   mcpInterceptor?: MCPProtocolInterceptor;
   a2aInterceptor?: A2AProtocolInterceptor;
@@ -141,6 +150,48 @@ function decodeGuardPublicKey(raw: string): EncodedHybridPublicKey | null {
   return asObject(unwrapped);
 }
 
+/**
+ * What each unusable manifest setting needs, by loader code. Printed when the
+ * proxy refuses to start, so the operator is told which setting to change.
+ */
+const MANIFEST_SETTING_HELP: Record<string, string> = {
+  TRUSTED_KEY_MISSING:
+    'Set proxy.manifestTrustedKeys, or the ARP_MANIFEST_TRUSTED_KEYS environment variable, ' +
+    'to the public key of the signer whose manifests this proxy accepts. ' +
+    'The keys inside the manifest file are never used to verify it.',
+  TRUSTED_KEY_INVALID:
+    'proxy.manifestTrustedKeys (or ARP_MANIFEST_TRUSTED_KEYS) must be one Ed25519+ML-DSA-65 public key or a ' +
+    'list of them, each {"algorithm":"Ed25519+ML-DSA-65","ed25519PublicKey":"<base64>",' +
+    '"mldsaPublicKey":"<base64>","mldsaVariant":"ML-DSA-65"}.',
+  EXPECTED_AGENT_MISSING:
+    'Set agentName in the ARP config (ARPProxyDeps.agentName when constructing the proxy in code): ' +
+    'a manifest is accepted only when its agentId is the running agent.',
+  OPTIONS_INVALID:
+    'proxy.manifestMaxAgeMs must be a positive number of milliseconds.',
+};
+
+/**
+ * The error `start()` rejects with when the manifest settings cannot be used.
+ * Keeps the loader's typed code and adds the setting to change. Carries no
+ * key material.
+ */
+function refusalToStart(err: unknown): CapabilityManifestError {
+  const code =
+    err instanceof CapabilityManifestError ? err.code : 'TRUSTED_KEY_INVALID';
+  const why =
+    err instanceof CapabilityManifestError
+      ? err.summary
+      : err instanceof Error
+        ? err.message
+        : String(err);
+  return new CapabilityManifestError(
+    code,
+    `ARP proxy not started: proxy.manifestPath is set but the capability manifest cannot be verified: ` +
+      `${why}. ${MANIFEST_SETTING_HELP[code] ?? ''}`.trimEnd(),
+    { cause: err },
+  );
+}
+
 export class ARPProxy {
   private readonly config: ProxyConfig;
   private readonly deps: ARPProxyDeps;
@@ -155,7 +206,7 @@ export class ARPProxy {
   /** Guards against double-subscribing the detection coordinator to the engine. */
   private detectionWired = false;
   /**
-   * Set to true when manifest loading failed at start(). In this state the
+   * Set to true when the manifest was refused at start(). In this state the
    * HTTP server still accepts connections (so the deploy does not crash) but
    * every request is answered with the generic 403 deny reason. Fail closed
    * per CR-001.
@@ -188,10 +239,26 @@ export class ARPProxy {
     // the listener up, so the deployment surface is deterministic and the
     // rejection is observable through the 403 responses (and the structured
     // log hook) rather than via a crash loop.
+    //
+    // What the proxy trusts is not a manifest failure. With a manifest path
+    // set and no trusted signer key (or no agent name to hold the manifest
+    // to), there is nothing the manifest could be verified against, so
+    // start() rejects and nothing listens. The keys inside the manifest file
+    // are never the fallback.
     if (this.config.manifestPath) {
+      const verifyOptions = this.manifestVerifyOptions();
       try {
-        this.manifest = await loadCapabilityManifest(this.config.manifestPath);
+        this.manifest = await loadCapabilityManifest(
+          this.config.manifestPath,
+          verifyOptions,
+        );
       } catch (err) {
+        if (
+          err instanceof CapabilityManifestError &&
+          MANIFEST_OPTION_ERROR_CODES.has(err.code)
+        ) {
+          throw refusalToStart(err);
+        }
         this.manifestRejected = true;
         this.manifest = null;
         this.reportManifestRejection(err);
@@ -243,6 +310,47 @@ export class ARPProxy {
       const host = this.config.host || DEFAULT_PROXY_HOST;
       server.listen(this.config.port, host, onListening);
     });
+  }
+
+  /**
+   * Build the loader's verify options from what the proxy was configured
+   * with: the trusted signer keys (`ProxyConfig.manifestTrustedKeys`, which
+   * the config loader fills from `ARP_MANIFEST_TRUSTED_KEYS`), the agent name
+   * (`deps.agentName`) and the maximum age. Throws, with a message that names
+   * the setting, when a trusted key or the agent name is missing or a key
+   * setting cannot be read.
+   */
+  private manifestVerifyOptions(): CapabilityManifestVerifyOptions {
+    let trustedKeys;
+    try {
+      trustedKeys = parseTrustedManifestKeys(this.config.manifestTrustedKeys);
+    } catch (err) {
+      throw refusalToStart(err);
+    }
+    if (trustedKeys.length === 0) {
+      throw refusalToStart(
+        new CapabilityManifestError(
+          'TRUSTED_KEY_MISSING',
+          'no trusted manifest signer key is configured',
+        ),
+      );
+    }
+    const agentName = this.deps.agentName;
+    if (typeof agentName !== 'string' || agentName.length === 0) {
+      throw refusalToStart(
+        new CapabilityManifestError(
+          'EXPECTED_AGENT_MISSING',
+          'no agent name is configured',
+        ),
+      );
+    }
+    return {
+      trustedKeys,
+      expectedAgentId: agentName,
+      ...(this.config.manifestMaxAgeMs !== undefined
+        ? { maxAgeMs: this.config.manifestMaxAgeMs }
+        : {}),
+    };
   }
 
   /**

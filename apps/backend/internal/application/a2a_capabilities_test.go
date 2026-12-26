@@ -121,7 +121,7 @@ func TestA2AReaders_ServeTheSameCapabilitiesAsTheCredential(t *testing.T) {
 	want := []string{"api:call", "db:read"}
 
 	issuer, client := issuanceServiceForGrants(t, &domain.Agent{
-		ID: id, OrganizationID: orgID, Capabilities: []string{"legacy:detected", "file:read"},
+		ID: id, OrganizationID: orgID, Status: domain.AgentStatusVerified, Capabilities: []string{"legacy:detected", "file:read"},
 	}, grants)
 	if _, err := issuer.IssueForAgent(ctx, id); err != nil {
 		t.Fatalf("issue credential: %v", err)

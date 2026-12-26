@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/application"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/interfaces/http/middleware"
 )
 
 type AdminHandler struct {
@@ -194,7 +195,7 @@ func (h *AdminHandler) ListUsers(c fiber.Ctx) error {
 	}
 
 	// Get pending registration requests (optional - table may not exist in all deployments)
-	pendingRequests, _, err := h.getRegistrationService().ListPendingRegistrationRequests(c.Context(), orgID, 100, 0)
+	pendingRequests, _, err := h.getRegistrationService().ListPendingRegistrationRequests(c.Context(), orgID, callerIsPlatformAdmin(c), 100, 0)
 	if err != nil {
 		// ℹ️ If table doesn't exist or query fails, just show approved users
 		log.Printf("Warning: Failed to fetch pending registration requests (table may not exist): %v", err)
@@ -291,7 +292,58 @@ func (h *AdminHandler) ListUsers(c fiber.Ctx) error {
 	})
 }
 
-// UpdateUserRole updates a user's role (admin only)
+// PlatformAdminAddressMessage is what an administrator route answers when it
+// refuses to approve, or to make an admin of, an address on
+// AIM_PLATFORM_ADMINS.
+const PlatformAdminAddressMessage = "This address is on the platform administrator list. A platform administrator account is made by the start seed (ADMIN_EMAIL and ADMIN_PASSWORD) or by aim-bootstrap, not by an approval or a role change."
+
+// registrationApprovalRefusal answers the refusals an approval makes by rule,
+// each 409 with the request left pending and no user written: the request's
+// address is on AIM_PLATFORM_ADMINS, an account already has the address, or
+// the organization has no administrator. answered is false for any other
+// error.
+func registrationApprovalRefusal(c fiber.Ctx, err error) (answered bool, answer error) {
+	var message string
+	switch {
+	case errors.Is(err, application.ErrPlatformAdminAddress):
+		message = PlatformAdminAddressMessage
+	case errors.Is(err, application.ErrUserAlreadyExists):
+		message = "A user with this email already exists"
+	case errors.Is(err, application.ErrOrganizationHasNoAdministrator):
+		message = "The organization has no administrator. Its first administrator is made by the start seed (ADMIN_EMAIL and ADMIN_PASSWORD) or by aim-bootstrap."
+	default:
+		return false, nil
+	}
+	return true, c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": message})
+}
+
+// userChangeRefusal answers the refusals a role change or a status change
+// makes by rule: 403 when the caller acts on their own account, 409 when the
+// change would leave the organization with no active admin, and 409 when it
+// would make an admin of a user whose address is on AIM_PLATFORM_ADMINS and
+// whose account neither the start seed nor aim-bootstrap made. answered is
+// false for any other error.
+func userChangeRefusal(c fiber.Ctx, err error) (answered bool, answer error) {
+	switch {
+	case errors.Is(err, application.ErrOwnAccount):
+		return true, c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+			"error": "Cannot change the role or status of your own account",
+		})
+	case errors.Is(err, domain.ErrOnlyActiveAdmin):
+		return true, c.Status(fiber.StatusConflict).JSON(fiber.Map{
+			"error": "The organization's only active admin cannot be demoted or deactivated",
+		})
+	case errors.Is(err, application.ErrPlatformAdminAddress):
+		return true, c.Status(fiber.StatusConflict).JSON(fiber.Map{
+			"error": PlatformAdminAddressMessage,
+		})
+	}
+	return false, nil
+}
+
+// UpdateUserRole updates a user's role (admin only). A caller cannot change
+// the role of their own account (403), and the admin role is not taken from
+// the organization's only active admin (409).
 func (h *AdminHandler) UpdateUserRole(c fiber.Ctx) error {
 	orgID, err := RequireOrganizationID(c)
 	if err != nil {
@@ -332,6 +384,14 @@ func (h *AdminHandler) UpdateUserRole(c fiber.Ctx) error {
 		})
 	}
 
+	// A caller does not change the role of their own account: a role is
+	// given, and taken, by another admin.
+	if targetUserID == adminID {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+			"error": "Cannot change the role of your own account",
+		})
+	}
+
 	// SECURITY (A3d-viii): verify the target user belongs to the caller's
 	// org before invoking the update flow. The service-layer check returns
 	// a distinct error string for cross-tenant vs not-found, which the
@@ -345,6 +405,9 @@ func (h *AdminHandler) UpdateUserRole(c fiber.Ctx) error {
 	// Update user role
 	user, err := h.getAuthService().UpdateUserRole(c.Context(), targetUserID, orgID, role, adminID)
 	if err != nil {
+		if answered, answer := userChangeRefusal(c, err); answered {
+			return answer
+		}
 		return respondServerError(c, fiber.StatusInternalServerError, err)
 	}
 
@@ -373,7 +436,14 @@ func (h *AdminHandler) UpdateUserRole(c fiber.Ctx) error {
 	})
 }
 
-// DeactivateUser deactivates a user account
+// SDKTokensNotEndedMessage answers a deactivation that was written while the
+// account's SDK tokens could not be ended.
+const SDKTokensNotEndedMessage = "The account is deactivated, but its SDK tokens were not ended. Send the request again."
+
+// DeactivateUser deactivates a user account. The deactivation ends the
+// account's SDK tokens; when it is written and they could not be ended, the
+// answer is 500 with SDKTokensNotEndedMessage and the request can be sent
+// again.
 func (h *AdminHandler) DeactivateUser(c fiber.Ctx) error {
 	orgID, err := RequireOrganizationID(c)
 	if err != nil {
@@ -417,6 +487,18 @@ func (h *AdminHandler) DeactivateUser(c fiber.Ctx) error {
 	}
 
 	if err := h.getAuthService().DeactivateUser(c.Context(), targetUserID, orgID, adminID); err != nil {
+		if answered, answer := userChangeRefusal(c, err); answered {
+			return answer
+		}
+		if errors.Is(err, application.ErrSDKTokensNotEnded) {
+			// The account is deactivated and its sdk_tokens rows are not
+			// revoked: the answer says so, and the same request sent again
+			// revokes them.
+			log.Printf("server error [%d] %s %s: %v", fiber.StatusInternalServerError, c.Method(), c.Path(), err)
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+				"error": SDKTokensNotEndedMessage,
+			})
+		}
 		return respondServerError(c, fiber.StatusInternalServerError, err)
 	}
 
@@ -457,6 +539,13 @@ func (h *AdminHandler) ActivateUser(c fiber.Ctx) error {
 		})
 	}
 
+	// A caller does not change the status of their own account.
+	if targetUserID == adminID {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+			"error": "Cannot activate your own account",
+		})
+	}
+
 	// SECURITY (A3d-viii): replace the pre-fix existence oracle (404
 	// "User not found" vs 403 "User not found in organization") with the
 	// LoadOwned helper. Both branches now collapse to a fixed 404 body,
@@ -468,6 +557,9 @@ func (h *AdminHandler) ActivateUser(c fiber.Ctx) error {
 
 	// Activate user using admin service
 	if err := h.getAdminService().ActivateUser(c.Context(), targetUserID, adminID, orgID); err != nil {
+		if answered, answer := userChangeRefusal(c, err); answered {
+			return answer
+		}
 		return respondServerError(c, fiber.StatusInternalServerError, err)
 	}
 
@@ -1493,8 +1585,20 @@ func (h *AdminHandler) RejectUser(c fiber.Ctx) error {
 	})
 }
 
-// ListRegistrationRequests returns pending registration requests for the
-// admin registrations page (includes signup profile answers via metadata)
+// callerIsPlatformAdmin reports whether the request passes the platform-admin
+// test: an admin whose address is on AIM_PLATFORM_ADMINS and whose account the
+// start seed or aim-bootstrap made, signed in with its own session. The registration request routes hand the answer to the service,
+// which decides from it whether the requests with no organization are the
+// caller's to list and decide (application.MayReviewUnassignedRequests).
+func callerIsPlatformAdmin(c fiber.Ctx) bool {
+	return middleware.IsPlatformAdminRequest(c, application.IsPlatformAdmin)
+}
+
+// ListRegistrationRequests returns the pending registration requests of the
+// caller's organization for the admin registrations page (includes signup
+// profile answers via metadata). A request with no organization is listed to a
+// platform admin, and to an organization admin only while one organization of
+// the server holds a user.
 func (h *AdminHandler) ListRegistrationRequests(c fiber.Ctx) error {
 	orgID, err := RequireOrganizationID(c)
 	if err != nil {
@@ -1510,7 +1614,7 @@ func (h *AdminHandler) ListRegistrationRequests(c fiber.Ctx) error {
 		offset = parsed
 	}
 
-	requests, total, err := h.getRegistrationService().ListPendingRegistrationRequests(c.Context(), orgID, limit, offset)
+	requests, total, err := h.getRegistrationService().ListPendingRegistrationRequests(c.Context(), orgID, callerIsPlatformAdmin(c), limit, offset)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to fetch registration requests",
@@ -1539,25 +1643,20 @@ func (h *AdminHandler) ApproveRegistrationRequest(c fiber.Ctx) error {
 		})
 	}
 
-	// SECURITY (A3d-v): verify the registration request either belongs
-	// to the caller's org or is unassigned (OrganizationID == nil). The
-	// service ignores request.OrganizationID and stamps the new user
-	// with the admin's org — fine for unassigned-claim flows, but a
-	// cross-tenant write IDOR if the request was already tied to a
-	// different org. Returns 404 with body {"error":"not found"} on
-	// cross-tenant or non-existent ID.
-	regReq, err := h.getRegistrationService().GetRegistrationRequest(c.Context(), requestID)
-	if err != nil || regReq == nil {
+	// The service reads and writes the request inside the caller's scope, with
+	// the organization condition in the query: the requests of the caller's
+	// organization, and a request with no organization only for a platform
+	// admin, or for an organization admin while one organization of the server
+	// holds a user. A request outside the scope and one that does not exist
+	// both answer 404 with the body {"error":"not found"}.
+	newUser, err := h.getRegistrationService().ApproveRegistrationRequest(c.Context(), requestID, adminID, orgID, callerIsPlatformAdmin(c))
+	if errors.Is(err, application.ErrRegistrationNotFound) {
 		respondResourceNotFound(c)
 		return nil
 	}
-	if regReq.OrganizationID != nil && *regReq.OrganizationID != orgID {
-		respondResourceNotFound(c)
-		return nil
+	if answered, answer := registrationApprovalRefusal(c, err); answered {
+		return answer
 	}
-
-	// Approve registration request
-	newUser, err := h.getRegistrationService().ApproveRegistrationRequest(c.Context(), requestID, adminID, orgID)
 	if err != nil {
 		return respondServerError(c, fiber.StatusInternalServerError, err)
 	}
@@ -1611,22 +1710,14 @@ func (h *AdminHandler) RejectRegistrationRequest(c fiber.Ctx) error {
 		req.Reason = "Rejected by admin"
 	}
 
-	// SECURITY (A3d-v): see ApproveRegistrationRequest comment. The
-	// reject path is even worse pre-fix — the service signature does
-	// not take orgID at all, so any admin can reject any pending
-	// request system-wide. Handler-layer guard closes it.
-	regReq, err := h.getRegistrationService().GetRegistrationRequest(c.Context(), requestID)
-	if err != nil || regReq == nil {
+	// Scoped as ApproveRegistrationRequest is: the service reads and writes the
+	// request inside the caller's scope, and one outside it answers 404.
+	err = h.getRegistrationService().RejectRegistrationRequest(c.Context(), requestID, adminID, orgID, callerIsPlatformAdmin(c), req.Reason)
+	if errors.Is(err, application.ErrRegistrationNotFound) {
 		respondResourceNotFound(c)
 		return nil
 	}
-	if regReq.OrganizationID != nil && *regReq.OrganizationID != orgID {
-		respondResourceNotFound(c)
-		return nil
-	}
-
-	// Reject registration request
-	if err := h.getRegistrationService().RejectRegistrationRequest(c.Context(), requestID, adminID, req.Reason); err != nil {
+	if err != nil {
 		return respondServerError(c, fiber.StatusInternalServerError, err)
 	}
 

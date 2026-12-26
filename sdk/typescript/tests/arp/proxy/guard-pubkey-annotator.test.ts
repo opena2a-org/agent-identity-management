@@ -47,6 +47,7 @@ import type {
   EncodedHybridPublicKey,
   EncodedHybridSignature,
 } from '../../../src/arp/crypto/types';
+import { FIXTURE_AGENT_ID, fixtureSigner } from '../helpers/manifest-signing';
 
 const HAPPY_MANIFEST = path.join(
   __dirname,
@@ -65,6 +66,7 @@ const MLDSA_SEED = new Uint8Array(32).fill(0x04);
 const mockedSendClassify = vi.mocked(sendClassify);
 
 let guardPublicKeyJson: string;
+let manifestSignerKey: EncodedHybridPublicKey;
 let mldsaSecret: Uint8Array;
 
 function toBase64(bytes: Uint8Array): string {
@@ -115,7 +117,11 @@ function proxyConfig(withManifest: boolean): ProxyConfig {
   return {
     port: 0,
     upstreams: [],
-    ...(withManifest ? { manifestPath: HAPPY_MANIFEST } : {}),
+    // The manifest loads only under a trusted signer key; the fixture's is
+    // set in beforeAll.
+    ...(withManifest
+      ? { manifestPath: HAPPY_MANIFEST, manifestTrustedKeys: [manifestSignerKey] }
+      : {}),
   };
 }
 
@@ -133,6 +139,8 @@ function buildHarness(deps: Partial<ARPProxyDeps>, withManifest = true): Harness
   let resolveTee: (() => void) | null = null;
   const proxy = new ARPProxy(proxyConfig(withManifest), {
     engine,
+    // The agent the fixture manifest is signed for.
+    agentName: FIXTURE_AGENT_ID,
     onInScopeEvent: (e) => {
       teed.push(e);
       resolveTee?.();
@@ -159,6 +167,7 @@ async function emitOne(engine: EventEngine, description = 'agent did a thing'): 
 }
 
 beforeAll(async () => {
+  manifestSignerKey = (await fixtureSigner()).publicKey;
   const edPub = await ed25519.getPublicKeyAsync(ED_PRIV);
   const mldsaKeys = ml_dsa44.keygen(MLDSA_SEED);
   mldsaSecret = mldsaKeys.secretKey;
@@ -276,6 +285,7 @@ describe('ARP proxy Guard public-key annotator', () => {
     let resolveTee: (() => void) | null = null;
     const proxy = new ARPProxy(proxyConfig(true), {
       engine,
+      agentName: FIXTURE_AGENT_ID,
       coordinator,
       guardPublicKey: guardPublicKeyJson,
       onInScopeEvent: (e) => {

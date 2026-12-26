@@ -42,7 +42,7 @@ const client = new AIMClient({
 });
 client.setLocalCredential(atx);
 
-const allowed = await client.verifyActionLocally({ action: 'file:read' });
+const allowed = await client.verifyActionLocally({ action: 'file:read' }, undefined, { expectedAgentId: 'agent-mjs' });
 assert.strictEqual(allowed.actionAllowed, true, 'expected file:read allowed');
 assert.strictEqual(allowed.verified, true, 'expected verified');
 

@@ -1,8 +1,10 @@
 package oauth
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -15,7 +17,8 @@ var ErrWorkloadTokenRefused = errors.New("workload token refused")
 // the token or the value of a claim.
 const (
 	// WorkloadTokenReasonInvalid: the text is not a signed token of three
-	// parts, or a claim it needs is absent or of another type.
+	// parts, each base64url without padding and without stray bits; or a
+	// claim it needs (iss, exp) is absent or of another type.
 	WorkloadTokenReasonInvalid = "token_invalid"
 	// WorkloadTokenReasonSignature: the token is not signed with one of
 	// idTokenAlgorithms by a key of the key set.
@@ -63,6 +66,11 @@ type WorkloadTokenClaims struct {
 	Issuer    string
 	Subject   string
 	ExpiresAt time.Time
+	// SignedTextHash is the SHA-256 of the text the signature covers: the
+	// token's first part, a dot and its second part, as they were sent. It is
+	// the same for every text of one token that verifies, and another for
+	// every other token.
+	SignedTextHash [sha256.Size]byte
 	// claims holds every claim of the token as it was decoded.
 	claims jwt.MapClaims
 }
@@ -80,10 +88,16 @@ func (c *WorkloadTokenClaims) StringClaim(name string) (value string, ok bool) {
 // signed with one of idTokenAlgorithms by a key of keySet (a JWK Set, RFC
 // 7517; an RSA key of at least minRSAKeyBits); name issuer exactly; hold
 // audience in its aud, a string or a list; carry an exp that has not passed;
-// and carry no iat or nbf ahead of now. The three times are compared with
-// idTokenLeeway. Any other token is refused with a *WorkloadTokenError, which
-// wraps ErrWorkloadTokenRefused and carries a reason code, never the token or
-// the value of a claim.
+// and carry no iat or nbf ahead of now. A jti is not required. The three
+// times are compared with idTokenLeeway. Each part is decoded strictly:
+// base64url without padding, and no stray bits in the last character. The
+// third part, the signature, can still be spelt in more than one way: the
+// decoder skips a line break inside it. The first two parts cannot, because
+// the signature is made over their text. So one token can pass in more than
+// one text, and a caller that accepts a token once keys that on
+// SignedTextHash and never on the whole text. Any other token is refused with
+// a *WorkloadTokenError, which wraps ErrWorkloadTokenRefused and carries a
+// reason code, never the token or the value of a claim.
 //
 // The signature algorithms are named in one place, idTokenAlgorithms. To
 // accept another, add it there and teach jsonWebKey.publicKey its key type;
@@ -99,6 +113,7 @@ func VerifyWorkloadToken(raw string, keySet []byte, issuer, audience string, now
 	parser := jwt.NewParser(
 		jwt.WithValidMethods(idTokenAlgorithms),
 		jwt.WithoutClaimsValidation(),
+		jwt.WithStrictDecoding(),
 	)
 	claims := jwt.MapClaims{}
 	_, err := parser.ParseWithClaims(raw, claims, func(token *jwt.Token) (interface{}, error) {
@@ -166,7 +181,10 @@ func VerifyWorkloadToken(raw string, keySet []byte, issuer, audience string, now
 		Issuer:    tokenIssuer,
 		Subject:   subject,
 		ExpiresAt: expiresAt.Time,
-		claims:    claims,
+		// The parser accepted raw, so it holds two dots and no more: what is
+		// before the last one is the text the signature was checked over.
+		SignedTextHash: sha256.Sum256([]byte(raw[:strings.LastIndexByte(raw, '.')])),
+		claims:         claims,
 	}, nil
 }
 
@@ -204,7 +222,7 @@ func WorkloadTokenSubject(raw string) string {
 
 func workloadTokenUnverifiedClaims(raw string) (jwt.MapClaims, error) {
 	claims := jwt.MapClaims{}
-	if _, _, err := jwt.NewParser().ParseUnverified(raw, claims); err != nil {
+	if _, _, err := jwt.NewParser(jwt.WithStrictDecoding()).ParseUnverified(raw, claims); err != nil {
 		return nil, workloadTokenRefused(WorkloadTokenReasonInvalid)
 	}
 	return claims, nil

@@ -15,6 +15,7 @@ Complete REST API reference for AIM (Agent Identity Management).
    - [MCP Servers](#mcp-servers-endpoints)
    - [API Keys](#api-keys-endpoints)
    - [Trust Scores](#trust-scores-endpoints)
+   - [A2A Tasks](#a2a-tasks-endpoints)
    - [Audit Logs](#audit-logs-endpoints)
    - [Alerts](#alerts-endpoints)
    - [Compliance](#compliance-endpoints)
@@ -79,6 +80,12 @@ Request a user account. The request waits for an administrator's approval; it do
 
 **Response** (201): `success`, `message`, `requestId` and the stored `registrationRequest`. `GET /api/v1/public/register/{requestId}/status` reports where the request stands.
 
+An administrator decides the request with `GET /api/v1/admin/registration-requests`, `POST /api/v1/admin/registration-requests/{id}/approve` and `POST /api/v1/admin/registration-requests/{id}/reject`. The approved user joins the organization of the administrator who approved, as a `viewer`. An approval is answered `409`, and the request stays pending, when an account already has the address in any letter case, when the address is on `AIM_PLATFORM_ADMINS`, or when the organization has no user. `GET /api/v1/admin/users` shows the same pending requests.
+
+An address on `AIM_PLATFORM_ADMINS` is not registered here: its account is made by the start seed (`ADMIN_EMAIL` and `ADMIN_PASSWORD`) or by `aim-bootstrap`. `POST /api/v1/public/register` and `POST /api/v1/public/request-access` store nothing for it and answer `409` as they do for an address that already has an account.
+
+These routes answer an administrator the requests of its own organization only. A request made through `POST /api/v1/public/register` or `POST /api/v1/public/request-access` has no organization. It is listed to, and decided by, a platform admin: an organization admin whose email is listed in `AIM_PLATFORM_ADMINS` and whose account the start seed (`ADMIN_EMAIL` and `ADMIN_PASSWORD`) or `aim-bootstrap` made. While exactly one organization of the server holds a user, the admins of that organization list and decide it too, so an install with one organization needs no list. Once a second organization holds a user, an admin who is not a platform admin lists no request without an organization, and approve and reject answer `404` with `{"error": "not found"}` for it, as they do for a request of another organization and for an id that does not exist.
+
 ---
 
 #### POST /api/v1/public/login
@@ -137,7 +144,9 @@ Exchange a refresh token for a new access token. The refresh token travels in th
 
 `expiresIn` is the access token's lifetime in seconds (`JWT_ACCESS_TTL`, 2 hours by default). `rotated` is `true` when the presented refresh token was retired and a new one issued; `false` means `refreshToken` is the token presented, unchanged.
 
-A downloaded SDK's refresh token is refreshed the same way, into a new 90-day token each time, for at most `SDK_TOKEN_FAMILY_MAX_AGE` after the download (`8760h` by default). Past that the refresh is answered `401` `Invalid or expired refresh token` and the SDK is downloaded again with a sign-in. The access token such a refresh yields is a valid bearer, but it records no sign-in (it carries no `auth_time`), so `GET /api/v1/sdk/download`, `POST /api/v1/auth/sdk/recover`, `POST /api/v1/oauth/device/approve` and `POST /api/v1/api-keys` refuse it with `401`.
+A token is accepted only in the text it was issued in. The server decodes each of its three parts strictly, and refuses a text whose signature part is spelt any other way (padding, a line break, or a last character that carries bits of no byte), with the `401` of an invalid token. A downloaded SDK's refresh token is looked up by the SHA-256 of its text, so each token has one row and one text that finds it. This holds for the access token in an `Authorization` header as well.
+
+A downloaded SDK's refresh token is refreshed the same way, into a new 90-day token each time, for at most `SDK_TOKEN_FAMILY_MAX_AGE` after the download (`8760h` by default). Past that the refresh is answered `401` `Invalid or expired refresh token` and the SDK is downloaded again with a sign-in. The access token such a refresh yields is a valid bearer, but it records no sign-in (it carries no `auth_time`), so `GET /api/v1/sdk/download`, `POST /api/v1/auth/sdk/recover`, `POST /api/v1/oauth/device/approve` and `POST /api/v1/api-keys` refuse it with `401`. So do `POST /api/v1/onboarding/bootstrap-tokens`, `PUT /api/v1/admin/oidc-sign-in` and the other routes that hand out a credential no SDK asks for. Such an access token carries the claim `"credential": "sdk"` and reaches only the routes the SDKs call: every other administrator route, and every other route that takes a signed-in user, answers it `403` whatever the user's role. [What an SDK credential can reach](security/token-rotation.md#what-an-sdk-credential-can-reach) lists both.
 
 `POST /api/v1/auth/sdk/recover` refuses a downloaded SDK's token whose family has ended, with `401` `Token has been revoked or is invalid`: the family ends when any of its tokens is logged out, when one of its tokens is presented again after a rotation, or when one is refused past `SDK_TOKEN_FAMILY_MAX_AGE`, with or without a revocation store. A token retired by a rotation while its family is live is recovered.
 
@@ -167,9 +176,9 @@ A wrong password, a locked account and an account without a password answer `401
 
 Ask for the deletion of the signed-in user's own account. The request carries the session's access token in the `Authorization` header and the user's password in the body. The password is checked as at sign-in, so a wrong password is recorded as a failed attempt and counts toward the account lockout.
 
-An accepted request deactivates the account at once: sign-in and token refresh refuse it, and a route that requires a signed-in user answers an access token of the account, the one that made the request among them, with `401` and `{"error": "Token has been revoked: the account is deactivated"}`. The account deletion purge, which the server runs at start and every hour, deletes the account at its first run 29 days or more after the request. It deletes the user as `DELETE /api/v1/admin/users/{id}` does, so the same rows go with the user and the same rows are kept: among them, the user's API keys and the user's own audit log rows are deleted, and the agents and MCP servers the user created are kept without a creator. The request does not revoke the account's API keys before then. An admin who activates the account before the purge deletes it (`POST /api/v1/admin/users/{id}/activate`) withdraws the request.
+An accepted request deactivates the account at once and clears a password reset link the account has outstanding: sign-in and token refresh refuse it, and a route that requires a signed-in user answers an access token of the account, the one that made the request among them, with `401` and `{"error": "Token has been revoked: the account is deactivated"}`. The account deletion purge, which the server runs at start and every hour, deletes the account at its first run 29 days or more after the request. It deletes the user as `DELETE /api/v1/admin/users/{id}` does, so the same rows go with the user and the same rows are kept: among them, the user's API keys and the user's own audit log rows are deleted, and the agents and MCP servers the user created are kept without a creator. The rows of the account's API keys are kept until then, neither disabled nor deleted, and the keys are refused on use with `401` while the account is deactivated. The request also marks the account's SDK tokens revoked with the reason `account_deactivated`. An admin who activates the account before the purge deletes it (`POST /api/v1/admin/users/{id}/activate`) withdraws the request: the account's API keys are usable again, and the SDK-download tokens from before the request are not brought back, so the SDK is downloaded again.
 
-When the purge deletes the last user of an organization, it deletes the organization too, in the same transaction, and with it the rows whose reference to the organization has `ON DELETE CASCADE`: among them the organization's agents, MCP servers, API keys, webhooks and audit log rows. Rows of `a2a_call_chain` and `a2a_security_violations` are kept, with their reference to the organization set to `NULL`. An organization that has a signed audit record chain is kept, as the references of `record_chains` and `record_debts` refuse its delete (`ON DELETE RESTRICT`): the account is deleted all the same, and the server logs the refusal.
+When the purge deletes the last user of an organization, it deletes the organization too, in the same transaction, and with it the rows whose reference to the organization has `ON DELETE CASCADE`: among them the organization's agents, MCP servers, API keys, webhooks and audit log rows. Each agent deleted this way is listed on the revocation list (`GET /.well-known/atp/revocations` and `GET /api/v1/revocations`) as an agent deleted through `DELETE /api/v1/agents/{id}` is; the Registry is not asked to revoke the credentials it issued for these agents. Rows of `a2a_call_chain` and `a2a_security_violations` are kept, with their reference to the organization set to `NULL`. An organization that has a signed audit record chain is kept, as the references of `record_chains` and `record_debts` refuse its delete (`ON DELETE RESTRICT`): the account is deleted all the same, and the server logs the refusal.
 
 **Request:**
 ```json
@@ -197,7 +206,7 @@ A request without a password answers `400`. A wrong password, a locked account a
 
 An administrator stores the OpenID Connect provider the users of the organization sign in through: the provider's issuer, and the client id and client secret the provider registered for this deployment. An organization has at most one. A user then signs in at the provider with the authorization code flow and PKCE (`S256`), and the server answers a login pair for the user of that organization whose email the provider asserts. A configuration can also provision users: the first sign-in of an email that no user of the organization has then creates that user. And it can require the organization's users who are not administrators to sign in through the provider rather than with a password.
 
-`PUT /api/v1/admin/oidc-sign-in` (admin role) stores the provider of the caller's organization, in place of any earlier one.
+`PUT /api/v1/admin/oidc-sign-in` (admin role) stores the provider of the caller's organization, in place of any earlier one. It requires a live sign-in session, as `POST /api/v1/api-keys` does: a session that was revoked, or that records no sign-in, is answered `401` `Token has been revoked or is invalid` and nothing is stored.
 
 **Request:**
 ```json
@@ -357,6 +366,8 @@ Content-Type: application/json
   "updatedAt": "2025-10-08T00:00:00Z"
 }
 ```
+
+For a live sign-in session the answer also carries `apiKey`, the agent's default API key: `key`, `id`, `name`, `prefix`, `createdAt` and `expiresAt`, 90 days after its creation. `key` is returned only in this answer. A registration made with an API key, or with an access token minted by refreshing a downloaded SDK's token, creates the agent and no key. The request's headers do not change this.
 
 ---
 
@@ -571,7 +582,7 @@ Content-Type: application/json
 
 #### DELETE /api/v1/agents/{id}
 
-Delete an agent. A manager or administrator signs this request. `POST /api/v1/agents/{id}/revoke` revokes an agent without deleting it.
+Delete an agent. A manager or administrator signs this request. `POST /api/v1/agents/{id}/revoke` revokes an agent without deleting it. Revoking an agent also ends the validity of every attestation it made of an MCP server, and the confidence of those servers is calculated again; if that step fails the agent is still revoked. A server that consensus verified keeps its status unless the attestations that remain disagree.
 
 **Headers:**
 ```
@@ -580,7 +591,55 @@ Authorization: Bearer YOUR_JWT_TOKEN
 
 **Response:** 204 No Content.
 
+A delete does for readers outside the server what a revoke does. The agent is listed on the signed revocation list (`GET /.well-known/atp/revocations`) for the list's entry life, counted from the delete, or from the revocation when the agent was already revoked. `GET /api/v1/revocations` lists it for at least as long: until the hourly cleanup removes the entry, once it is two entry lives old. The Registry is asked to revoke the credentials it issued for the agent; the delete does not wait for its answer and stands whatever it answers. For an agent that was already revoked that request was made at the revocation and is not made again. The agent's name is free for a new registration at once.
+
 On a server with a transition recorder configured, which writes an audit record for each delete, a delete is made only together with that record: when the record cannot be written, nothing is deleted and the route answers `503` with `Retry-After: 300` (seconds) and `{"error": "...", "reasonCode": "recordUnavailable", "code": "recordUnavailable"}`. Retry after that time. This version of the server writes no audit record for a delete, only an audit log entry, so this route does not answer this `503`.
+
+---
+
+#### POST /api/v1/agents/{id}/atc
+
+Issue an Agent Trust Credential (ATC) for an agent of the caller's organization. A manager or administrator signs this request. The server computes and stores the agent's trust score, asks the Registry to sign a credential that carries it, and returns the Registry's signed credential as it received it.
+
+**Headers:**
+```
+Authorization: Bearer YOUR_JWT_TOKEN
+```
+
+**Response:** `201` with `credential`, the signed credential, and `provenance` (`confidence`, `isolationSelfReported` and `note`), which is not signed.
+
+A credential is issued only for an agent whose status permits authentication: `pending` or `verified`. The status is read before anything else is done for the agent, and again once the Registry has answered.
+
+| Status | When |
+|---|---|
+| `400` | `{id}` is not an agent ID. |
+| `404` | There is no such agent, or it belongs to another organization. The answer names no status. |
+| `409` | The agent is revoked, or was revoked while the Registry was issuing. `reasonCode` and `code` are `agentRevoked`. No credential is returned, and for an agent revoked while the Registry was issuing the Registry is asked again to revoke the agent's credentials. |
+| `409` | The agent is suspended, or its stored status is none of `pending`, `verified`, `suspended` and `revoked`; or it got such a status while the Registry was issuing. `reasonCode` and `code` are `agentStatusDenied`. No credential is returned. The Registry is not asked to revoke anything: a suspension is not a revocation, and a suspended agent is not on the signed revocation list. |
+| `502` | The credential could not be issued for another reason: the agent's grants or trust score could not be read, the Registry did not issue the credential, the credential it issued is not one the server hands on, or the agent could not be read again once the Registry had answered. No credential is returned. |
+| `503` | The server has no Registry token for issuance. |
+
+An agent refused for its status before the Registry is asked has no trust score computed or stored by the request. The `409` body for a suspended agent:
+
+```json
+{
+  "error": "Agent is not permitted to authenticate (status: suspended), and no Agent Trust Credential is issued for it",
+  "reasonCode": "agentStatusDenied",
+  "code": "agentStatusDenied"
+}
+```
+
+The `409` body for a revoked agent:
+
+```json
+{
+  "error": "This agent is revoked, and no Agent Trust Credential is issued for a revoked agent: register a new agent to replace it",
+  "reasonCode": "agentRevoked",
+  "code": "agentRevoked"
+}
+```
+
+A reactivated agent (`POST /api/v1/agents/{id}/reactivate`) is issued a credential again.
 
 ---
 
@@ -642,8 +701,12 @@ dropped, and named in `droppedCapabilities` and in the audit entry.
 
 The same agent is the rule, the token's `sub` and the `name`. A later enrolment with a new token of the same `sub` and
 the same `name` answers the same `agentId` and replaces the agent's key with the one sent; it grants no capability the
-agent does not hold. Two runs of one job that enrol at the same moment may replace each other's key: the key of the
-enrolment the server handled last stays. A token enrols once, and a token is not refused for its age before its `exp`.
+agent does not hold, and its `grantedCapabilities` names, of the capabilities asked, those the rule lists and the agent
+holds a grant for. The record of which rule and `sub` made an agent is kept by the server and cannot be set through the
+agent create or update routes: `POST /api/v1/agents` stores no `workloadEnrollment` member of `metadata`, and
+`PUT /api/v1/agents/:id` leaves the stored one as it is, without an error. Two runs of one job that enrol at the same
+moment may replace each other's key: the key of the enrolment the server handled last stays. A token enrols once, and
+a token is not refused for its age before its `exp`.
 
 Every check runs before anything is stored. A refusal answers `403` and says which check failed, and nothing about the
 token:
@@ -655,7 +718,7 @@ token:
 | `reason` | The check that failed |
 |----------|-----------------------|
 | `not_configured` | The server has no `WORKLOAD_ENROLL_AUDIENCE`. This one answers `503`, before the body is read. |
-| `token_invalid` | The token is over 16 KiB, is not a signed token of three parts, or lacks `iss`, `sub` or `exp`. |
+| `token_invalid` | The token is over 16 KiB, is not a signed token of three parts, or lacks `iss`, `sub` or `exp`. A part that is not base64url without padding, or whose last character carries bits that belong to no byte, is refused here too. |
 | `no_rule` | No enabled rule with an owner names the token's `iss`. |
 | `signature` | The token is not signed, with an RSA or ECDSA algorithm, by a key of the rule's key set. |
 | `audience` | The token's `aud`, a string or a list, does not hold the server's audience. |
@@ -666,8 +729,17 @@ token:
 | `ambiguous_rule` | More than one rule, of any organisation, accepts the token. |
 | `proof` | `publicKey` is not an acceptable Ed25519 key, or `proof` is not its signature over the bytes above. |
 | `name_taken` | An agent of that `name` exists in the organisation and this rule and this `sub` did not make it. |
-| `agent_not_active` | The agent this rule and this `sub` made is revoked or suspended. |
-| `replayed` | The token has enrolled before. |
+| `agent_not_active` | The agent this rule and this `sub` made is revoked or suspended, or its stored status is not `pending` or `verified`. |
+| `replayed` | The token has enrolled before, in whatever text it is sent. |
+
+A token enrols once, whatever text it is sent in, and a second enrolment is refused as `replayed`. A `jti` is not
+required, and nothing is asked of the platform for this. The server keeps a SHA-256 made from the text the token's
+signature covers: its first part, the dot and its second part. That text is the same in every spelling of one token
+that verifies; only the third part, the signature, can be spelt in more than one way. Of two enrolments that present
+one token at the same moment, one succeeds. The mark is kept until five minutes after the token's `exp` and then
+deleted by the server's cleanup. A mark written by an earlier release holds the SHA-256 of the token's whole text, in
+the same column of `workload_enrollment_tokens`; it still refuses that token until it is deleted the same way. No
+migration is needed.
 
 The three times are read with a leeway of 30 seconds. A body that is not JSON, or that names no agent or an unknown
 `agentType`, answers `400`. An enrolment writes one audit entry with the rule's id, the issuer and the subject. A
@@ -690,7 +762,7 @@ Minting a new token revokes the caller's previous unused one. Mint and exchange 
 
 #### POST /api/v1/onboarding/bootstrap-tokens
 
-Mint a bootstrap token. Requires a member, manager or admin session.
+Mint a bootstrap token. Requires a member, manager or admin session with a live sign-in: a session that was revoked, or that records no sign-in, is answered `401` `Token has been revoked or is invalid` and no token is minted.
 
 **Headers:**
 ```
@@ -752,7 +824,7 @@ Content-Type: application/json
 
 `dashboardUrl` is the dashboard address the server is configured with (`FRONTEND_URL`), so a client can link to the agent at `<dashboardUrl>/dashboard/agents/<agentId>` without deriving the dashboard address from the API address. It is omitted when `FRONTEND_URL` is empty.
 
-**Refusals:** `401` with `code` set to `bootstrap_token_invalid`, `bootstrap_token_expired`, `bootstrap_token_used` or `bootstrap_token_revoked`; `400` with `code` `bootstrap_token_in_url` for a token in the query string; `409` when the organization already has an agent with that name (the token stays usable, so retry with another `name`). To recover from any `401`, a signed-in member, manager or admin mints a new token with [`POST /api/v1/onboarding/bootstrap-tokens`](#post-apiv1onboardingbootstrap-tokens).
+**Refusals:** `401` with `code` set to `bootstrap_token_invalid`, `bootstrap_token_expired`, `bootstrap_token_used` or `bootstrap_token_revoked`, and `bootstrap_token_invalid` too for a token whose minting user has since been deactivated or made a `viewer` (the token is not consumed); `400` with `code` `bootstrap_token_in_url` for a token in the query string; `409` when the organization already has an agent with that name (the token stays usable, so retry with another `name`). To recover from any `401`, a signed-in member, manager or admin mints a new token with [`POST /api/v1/onboarding/bootstrap-tokens`](#post-apiv1onboardingbootstrap-tokens).
 
 #### Onboarding telemetry
 
@@ -784,7 +856,7 @@ An organization can record the same event (and, for `tab_selected`, the same tab
 
 #### GET /api/v1/platform-admin/onboarding-metrics
 
-Time to first agent across every organization, and onboarding events in the last 30 days. Requires an organization admin session whose email is listed in `AIM_PLATFORM_ADMINS`; any other caller gets `403`.
+Time to first agent across every organization, and onboarding events in the last 30 days. Requires an organization admin session whose email is listed in `AIM_PLATFORM_ADMINS` and whose account the start seed (`ADMIN_EMAIL` and `ADMIN_PASSWORD`) or `aim-bootstrap` made; any other caller gets `403`.
 
 `time_to_first_agent` is the earliest agent's `created_at` minus the organization's `created_at`. It is computed from those two columns on every call, so it covers organizations created before any event was recorded. `allTime` covers every organization; `recent` covers organizations created in the last `windowDays`. Percentiles use the nearest-rank method and are `null` when no organization in the set has an agent. `excludedNegative` counts organizations whose earliest agent predates the organization (seeded or migrated data); they count toward `organizationsWithAgent` but not toward the percentiles. An agent deleted since registration no longer counts; the earliest remaining agent stands in for it.
 
@@ -899,11 +971,44 @@ Authorization: Bearer YOUR_JWT_TOKEN
 
 ---
 
+#### PUT /api/v1/mcp-servers/{id}
+
+Update an MCP server of the caller's organization. A member or above may call it.
+
+**Headers:**
+```
+Authorization: Bearer YOUR_JWT_TOKEN
+Content-Type: application/json
+```
+
+**Request:**
+```json
+{
+  "name": "my-mcp-server",
+  "description": "File access",
+  "url": "https://mcp.example.com",
+  "version": "1.2.0",
+  "publicKey": "BASE64_ED25519_PUBLIC_KEY",
+  "verificationUrl": "https://mcp.example.com/.well-known/mcp/verify",
+  "capabilities": ["tools"]
+}
+```
+
+Every member is optional, and an empty or absent member leaves that value as it is. The answer is the server as stored.
+
+The name, description, version and capabilities are edited with no effect on the server's verification. A `url`, `publicKey` or `verificationUrl` that differs from the stored value returns the server to pending, however it was verified (a manager's check, consensus, or registration by an agent): `status` is `pending` and `isVerified` is `false` in the answer, every attestation of the server stops being valid, and the trust score is calculated again. A value equal to the stored one, after the spaces around a URL are removed, is not a change. The server is verified again by a manager's check or by new attestations of the endpoint it now has.
+
+A `publicKey` that is not a base64-encoded 32-byte Ed25519 public key is answered `400` and nothing is stored. The audit entry of the update records whether the verification was withdrawn and, for each of the URL, the verification URL and the public key that changed, the previous and the new value; a public key is recorded as a short fingerprint.
+
+---
+
 ### API Keys Endpoints
 
 #### POST /api/v1/api-keys
 
 Generate a new API key for one agent. `agentId` and `name` are required. The key expires 90 days after it is created.
+
+A key acts as the user who created it, and only while that user is active and holds the role `member` or above: while the user is deactivated, suspended or a `viewer`, the key is answered `401` with `{"error": "API key cannot be used: the user who created it is not active or is below member"}`. The key is not disabled or deleted by that, and it works again once the user is activated or made a `member` again; `PATCH /api/v1/api-keys/{id}/disable` stops a key for good.
 
 Creating an API key requires a live sign-in session: the bearer is a sign-in's access token, or one its refreshes mint. An access token minted by refreshing a downloaded SDK's token, or one whose session was revoked, is answered `401` `Token has been revoked or is invalid` and no key is created.
 
@@ -976,6 +1081,8 @@ Authorization: Bearer YOUR_JWT_TOKEN
 #### GET /api/v1/trust-score/agents/{id}
 
 Get current trust score for an agent. `GET /api/v1/trust-score/agents/{id}/breakdown` returns each factor's weight and contribution.
+
+Both reads answer the latest stored score and store nothing. When no score is stored, they answer one calculated for that answer only: no score is saved, the agent's `trustScore` does not change and no webhook is sent. A manager calculates and stores a score with `POST /api/v1/trust-score/calculate/{id}`.
 
 **Headers:**
 ```
@@ -1063,6 +1170,84 @@ Authorization: Bearer YOUR_JWT_TOKEN
   "averageRating": 3.625
 }
 ```
+
+---
+
+### A2A Tasks Endpoints
+
+An A2A task has a client agent, which sends it, and a remote agent, which does the work. The two may belong to different organizations. `POST /api/v1/a2a/tasks` records a task in the state `SUBMITTED`.
+
+#### PUT /api/v1/a2a/tasks/{id}/state
+
+Report the state of a task. The report is the client agent's: a user needs the role member or above in the client agent's organization, and an agent credential reports only tasks whose client it is.
+
+**Request:**
+```json
+{
+  "state": "FAILED",
+  "errorCode": "TIMEOUT",
+  "errorMessage": "no answer in time"
+}
+```
+
+`errorCode` and `errorMessage` are optional.
+
+**Allowed moves:**
+
+| Stored state | May move to |
+|---|---|
+| `SUBMITTED` | `WORKING`, `INPUT_NEEDED`, `COMPLETED`, `FAILED`, `CANCELLED` |
+| `WORKING` | `INPUT_NEEDED`, `COMPLETED`, `FAILED`, `CANCELLED` |
+| `INPUT_NEEDED` | `WORKING`, `COMPLETED`, `FAILED`, `CANCELLED` |
+| `COMPLETED`, `FAILED`, `CANCELLED` | none: the state is final |
+
+**Response:**
+```json
+{
+  "taskId": "550e8400-e29b-41d4-a716-446655440000",
+  "state": "FAILED",
+  "message": "Task state updated"
+}
+```
+
+| Status | When |
+|---|---|
+| `200` | The state is stored. A report of the state the task already has is also answered `200` and changes nothing. |
+| `400` | The task ID, the body or the state cannot be read. |
+| `403` | The user's role is below member, or the agent credential is not the task's client. |
+| `404` | There is no such task, or its client agent belongs to another organization. |
+| `409` | The stored state has no move to the reported one. The stored state is kept. |
+| `500` | The server failed. Neither the state nor a count is stored, and the report can be sent again. |
+
+**What a task counts for.** A task counts once, when it moves into a final state. `COMPLETED` counts as completed; `FAILED` and `CANCELLED` count as failed. A state that is not final counts nothing. The state and the counts are stored together or not at all.
+
+- The task counts for the client agent: in its A2A task counts and in its peer trust for the remote agent.
+- The report does not change the remote agent's A2A trust score, its peer trust, or the success rate and completed count on its agent card, whichever organization the remote agent belongs to.
+- When the remote agent belongs to another organization, the task is also counted once in the table `a2a_cross_org_task_reports`, in a completed and a failed count for the remote agent. These are results only the client reported. No trust score and no agent card reads them, and no route returns them.
+
+#### Agent status on the A2A signing, attestation and card routes
+
+Every A2A decision reads the agent's one status. A `pending` or `verified` agent is in good standing; a `suspended` or `revoked` agent is refused wherever the server would sign, attest or vouch for it.
+
+| Route | For a suspended or revoked agent |
+|---|---|
+| `POST /api/v1/a2a/agents/{id}/sign`, `POST /api/v1/a2a/sign` | `403`. No signature is made and no key is read. |
+| `POST /api/v1/a2a/attestations` | `403` when the attesting agent or the attested agent is suspended or revoked. No attestation is stored. |
+| `POST /api/v1/a2a/agents/{id}/card/refresh`, `POST /api/v1/a2a/cards/{id}/attestation` | `403`. The card and its attestation are left as they are. |
+| `POST /api/v1/a2a/agents/{id}/card`, `POST /api/v1/a2a/cards`, `PUT /api/v1/a2a/cards/{id}` | `403`. No card is fetched, attested or stored. |
+| `POST /api/v1/a2a/maintenance/refresh-cards` | `200`. The agent's card is skipped and not counted in `refreshedCount`; the other cards are refreshed. |
+| `POST /api/v1/a2a/security/check` | `200`. `violations` lists `REVOKED_AGENT` when the requesting agent or the target agent is suspended or revoked, and when the requesting agent cannot be read. `reason` says which of the two agents it was and names no status. |
+
+The `403` body:
+
+```json
+{
+  "error": "Agent is not permitted to authenticate (status: revoked)",
+  "reasonCode": "agentStatusDenied"
+}
+```
+
+The status is named to a caller of the agent's own organization, which each route checks before it reads the status. `POST /api/v1/a2a/attestations` can name an attested agent of another organization; for that agent the `error` is `The agent named in the request is not in good standing` and names no status.
 
 ---
 

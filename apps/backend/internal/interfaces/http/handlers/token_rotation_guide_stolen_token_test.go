@@ -53,14 +53,14 @@ func stolenTokenCases() []stolenTokenCase {
 	}
 }
 
-// bearerStatus is the status a route behind AuthMiddleware answers to a
-// request that carries accessToken.
+// bearerStatus is the status a route behind AuthMiddleware that the SDKs call
+// answers to a request that carries accessToken.
 func bearerStatus(t *testing.T, svc *auth.JWTService, accessToken string) int {
 	t.Helper()
 	app := fiber.New()
 	app.Use(middleware.AuthMiddleware(svc))
-	app.Get("/me", func(c fiber.Ctx) error { return c.SendStatus(fiber.StatusOK) })
-	req := httptest.NewRequest("GET", "/me", nil)
+	app.Get("/api/v1/agents", func(c fiber.Ctx) error { return c.SendStatus(fiber.StatusOK) })
+	req := httptest.NewRequest("GET", "/api/v1/agents", nil)
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	resp, err := app.Test(req)
 	require.NoError(t, err)

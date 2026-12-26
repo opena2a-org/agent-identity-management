@@ -140,7 +140,9 @@ func (h *TrustScoreHandler) CalculateTrustScore(c fiber.Ctx) error {
 	return c.JSON(resp)
 }
 
-// GetTrustScore returns current trust score for an agent
+// GetTrustScore returns the latest stored trust score of an agent. When none is
+// stored it answers a score calculated for this answer only. It stores no score,
+// does not update the agent and sends no webhook.
 func (h *TrustScoreHandler) GetTrustScore(c fiber.Ctx) error {
 	orgID, err := RequireOrganizationID(c)
 	if err != nil {
@@ -167,11 +169,11 @@ func (h *TrustScoreHandler) GetTrustScore(c fiber.Ctx) error {
 		})
 	}
 
-	// Get latest trust score, or calculate on-the-fly if none exists
+	// Get the latest stored trust score
 	score, err := h.getTrustCalculator().GetLatestTrustScore(c.Context(), agentID)
 	if err != nil || score == nil {
-		// No stored score - calculate one on-the-fly
-		score, err = h.getTrustCalculator().CalculateTrustScore(c.Context(), agentID)
+		// No stored score: calculate one for this answer only
+		score, err = h.getTrustCalculator().Calculate(agent)
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 				"error": "Failed to calculate trust score",
@@ -202,7 +204,8 @@ func (h *TrustScoreHandler) GetTrustScore(c fiber.Ctx) error {
 	return c.JSON(resp)
 }
 
-// GetTrustScoreBreakdown returns detailed trust score breakdown with weights and contributions
+// GetTrustScoreBreakdown returns detailed trust score breakdown with weights and contributions.
+// It reads the score as GetTrustScore does and stores nothing.
 func (h *TrustScoreHandler) GetTrustScoreBreakdown(c fiber.Ctx) error {
 	orgID, err := RequireOrganizationID(c)
 	if err != nil {
@@ -229,11 +232,11 @@ func (h *TrustScoreHandler) GetTrustScoreBreakdown(c fiber.Ctx) error {
 		})
 	}
 
-	// Get latest trust score, or calculate on-the-fly if none exists
+	// Get the latest stored trust score
 	score, err := h.getTrustCalculator().GetLatestTrustScore(c.Context(), agentID)
 	if err != nil || score == nil {
-		// No stored score - calculate one on-the-fly (this also updates agent.TrustScore)
-		score, err = h.getTrustCalculator().CalculateTrustScore(c.Context(), agentID)
+		// No stored score: calculate one for this answer only
+		score, err = h.getTrustCalculator().Calculate(agent)
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 				"error": "Failed to calculate trust score",

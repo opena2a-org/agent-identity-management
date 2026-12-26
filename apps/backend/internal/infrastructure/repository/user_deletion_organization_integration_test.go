@@ -198,6 +198,28 @@ func TestUserDeletionPurgeDeletesTheOrganizationItLeavesWithNoUser(t *testing.T)
 	assert.False(t, kept[0].OrganizationDeleted, "the admin is left")
 	assert.Equal(t, 1, userDeletionCount(t, db, ctx, `SELECT COUNT(*) FROM organizations WHERE id = $1`, stays.orgID))
 	assert.Equal(t, 1, userDeletionCount(t, db, ctx, `SELECT COUNT(*) FROM agents WHERE id = $1`, stays.agentID))
+
+	// The agents deleted with their organization are on the revocation lists,
+	// as an agent deleted by id is; the agent of the organization that stays
+	// is on neither.
+	t.Cleanup(func() {
+		_, _ = db.ExecContext(ctx, `DELETE FROM deleted_agent_revocations WHERE agent_id = ANY($1::uuid[])`,
+			"{"+alone.agentID.String()+","+pair.agentID.String()+","+stays.agentID.String()+"}")
+	})
+	live, err := NewIssuerRevocationListRepository(db).LiveRevoked(ctx, revokedAtEntryLife)
+	require.NoError(t, err)
+	listed := liveRevokedByID(live)
+	unsigned, err := NewAgentRepository(db).ListRevokedIDs(1_000_000, 0)
+	require.NoError(t, err)
+	for _, id := range []uuid.UUID{alone.agentID, pair.agentID} {
+		assert.Equal(t, 1, userDeletionCount(t, db, ctx, `SELECT COUNT(*) FROM deleted_agent_revocations WHERE agent_id = $1`, id),
+			"an agent deleted with its organization has a revocation list entry")
+		assert.Contains(t, listed, id, "the signed list's store reads an agent deleted with its organization")
+		assert.Contains(t, unsigned, id, "GET /api/v1/revocations reads an agent deleted with its organization")
+	}
+	assert.Equal(t, 0, userDeletionCount(t, db, ctx, `SELECT COUNT(*) FROM deleted_agent_revocations WHERE agent_id = $1`, stays.agentID),
+		"an agent whose organization stays has no entry")
+	assert.NotContains(t, listed, stays.agentID)
 }
 
 // An organization whose delete a reference refuses is kept: here it has a
@@ -234,6 +256,14 @@ func TestUserDeletionPurgeKeepsAnOrganizationWhoseDeleteIsRefused(t *testing.T) 
 		"the organization is kept")
 	assert.Equal(t, 1, userDeletionCount(t, db, ctx, `SELECT COUNT(*) FROM agents WHERE id = $1`, chained.agentID),
 		"the organization's agent is kept with it")
+	assert.Equal(t, 0, userDeletionCount(t, db, ctx, `SELECT COUNT(*) FROM deleted_agent_revocations WHERE agent_id = $1`, chained.agentID),
+		"an agent that is kept with its organization has no revocation list entry")
+	t.Cleanup(func() {
+		_, _ = db.ExecContext(ctx, `DELETE FROM deleted_agent_revocations WHERE agent_id = ANY($1::uuid[])`,
+			"{"+chained.agentID.String()+","+plain.agentID.String()+"}")
+	})
+	assert.Equal(t, 1, userDeletionCount(t, db, ctx, `SELECT COUNT(*) FROM deleted_agent_revocations WHERE agent_id = $1`, plain.agentID),
+		"the agent of the other organization, which is deleted, has one")
 	assert.Contains(t, logs.String(),
 		"Account deletion purge: organization "+chained.orgID.String()+" has no user left and is kept: its delete was refused")
 	assert.Contains(t, logs.String(), "record_chains_organization_id_fkey")

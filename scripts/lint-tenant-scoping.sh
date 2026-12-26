@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # lint-tenant-scoping.sh — invokes the tenantscope-lint Go binary in
 # dual-scan mode: checks the HTTP handlers package for missing
-# LoadOwned guards (class #1 path-id IDORs) AND the application
+# LoadOwned guards (class #1 path-id IDORs), including a write by a
+# path id with no ownership check, AND the application
 # services package for orgID-accepted-but-unused parameters (class #3
 # IDORs). Wraps the binary so the CI workflow has a stable entry point
 # and so developers can run it locally without remembering the `go run`

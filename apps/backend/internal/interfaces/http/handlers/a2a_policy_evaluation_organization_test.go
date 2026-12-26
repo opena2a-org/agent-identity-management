@@ -45,7 +45,7 @@ func postEvaluatePolicy(t *testing.T, policyDB, agentDB, trustDB *sql.DB, caller
 		repository.NewA2ATrustScoreRepository(trustDB),
 		nil,
 		repository.NewA2APolicyRepository(policyDB),
-		nil, nil, nil, nil,
+		nil, nil, nil,
 		repository.NewAgentRepository(agentDB),
 		nil, nil, nil,
 	)

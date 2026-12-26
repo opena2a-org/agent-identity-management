@@ -103,7 +103,7 @@ func isValidAgentTypeForPublicAPI(agentType domain.AgentType) bool {
 
 // Register registers an agent for the signed-in user
 // @Summary Register an agent as a signed-in user
-// @Description Registers an agent in the caller's organization and returns its credentials, including the private key (ONLY ONCE). Requires a user access token in the Authorization header; any other caller gets 401. To register with an API key, send it in the X-API-Key header to POST /agents.
+// @Description Registers an agent in the caller's organization and returns its credentials, including the private key (ONLY ONCE). Requires a user access token in the Authorization header; any other caller gets 401. The user needs the member role or above; a viewer gets 403. To register with an API key, send it in the X-API-Key header to POST /agents.
 // @Tags public
 // @Accept json
 // @Produce json
@@ -112,6 +112,7 @@ func isValidAgentTypeForPublicAPI(agentType domain.AgentType) bool {
 // @Success 201 {object} PublicRegisterResponse "Agent registered successfully"
 // @Failure 400 {object} ErrorResponse "Invalid request"
 // @Failure 401 {object} ErrorResponse "No valid user access token"
+// @Failure 403 {object} ErrorResponse "The user is a viewer; registering an agent needs member or above"
 // @Failure 409 {object} ErrorResponse "Agent name already exists"
 // @Failure 500 {object} ErrorResponse "Internal server error"
 // @Router /public/agents/register [post]

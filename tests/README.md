@@ -144,15 +144,23 @@ password of its own.
 | `BACKEND_URL` | none | The address of the backend under test, for every test in the suite. |
 | `TEST_BASE_URL` | none | Deprecated. Read only when `BACKEND_URL` is unset, with a note on standard error; set `BACKEND_URL` instead. |
 | `TEST_ADMIN_PASSWORD` | the legacy seed password in `test_helper.go` | The password of `admin@opena2a.org`, the account the suite signs in with. |
-| `TEST_CROSS_ORG_EMAIL` | none | An address on the backend's `AIM_PLATFORM_ADMINS` allowlist, in a domain other than `opena2a.org`. `TestMCPServer_CrossOrganizationAccessDenied` registers it to get a user in a second organization, and is skipped when the variable is unset: the backend approves a registration into an organization of its own only for an allowlisted address. A later run against the same database signs in to the account the first run created. |
+| `TEST_CROSS_ORG_EMAIL` | none | The address of an account in an organization other than the admin's. `TestMCPServer_CrossOrganizationAccessDenied` signs in with it to get a user in a second organization, and is skipped when this variable or `TEST_CROSS_ORG_PASSWORD` is unset. No registration creates such an account: the backend holds every registration until an administrator approves it into the administrator's own organization. Create the account once with `aim-bootstrap`, as below. |
+| `TEST_CROSS_ORG_PASSWORD` | none | The password of that account. |
 
 ```bash
 cd apps/backend
+go run ./cmd/bootstrap --yes --admin-email crossorg@crossorg.test --admin-password '<cross-org password>' \
+  --org-name 'Cross Org' --org-domain crossorg.test
 BACKEND_URL=http://localhost:8080 TEST_ADMIN_PASSWORD='<admin password>' \
-  TEST_CROSS_ORG_EMAIL=crossorg@crossorg.test go test ./tests/integration/
+  TEST_CROSS_ORG_EMAIL=crossorg@crossorg.test TEST_CROSS_ORG_PASSWORD='<cross-org password>' \
+  go test ./tests/integration/
 ```
 
-The backend under test is started with `AIM_PLATFORM_ADMINS=crossorg@crossorg.test` for that address. The suite signs
+The `aim-bootstrap` run reaches the database of the backend under test (`--database-url`, the server's `POSTGRES_*`
+variables, or `DATABASE_URL`) and creates the second organization and its account; a later run against the same
+database sets the account's password again. Once that account exists, two organizations hold a user, and a
+registration with no organization is decided only by a platform admin: start the backend under test with
+`AIM_PLATFORM_ADMINS=admin@opena2a.org`, or the approvals the suite makes for its test users answer `404`. The suite signs
 in as the admin once per run, and holds a request to the public, auth, OAuth and MCP server route groups when the
 group's rate-limit window is spent, so it runs within the production rate limits. The tests that create and manage
 agents sign in as a user the admin has given the manager role.

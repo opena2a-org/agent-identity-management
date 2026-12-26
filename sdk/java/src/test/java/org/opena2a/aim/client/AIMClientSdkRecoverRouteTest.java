@@ -117,7 +117,9 @@ class AIMClientSdkRecoverRouteTest {
             "if signedIn, _ := c\\.Locals\\(\"auth_time\"\\)\\.\\(time\\.Time\\); signedIn\\.IsZero\\(\\) \\{"
                     + "\\s*recordMintRefused\\([^)]*\\)\\s*return refuseMint\\(c\\)");
     private static final Pattern SDK_ACCESS_HAS_NO_SIGN_IN = Pattern.compile(
-            "signedIn := time\\.Time\\{\\}\\s*if !isSDKToken \\{\\s*signedIn = claims\\.SignedInAt\\(\\)\\s*\\}");
+            "signedIn, credential := claims\\.SignedInAt\\(\\), \"\"\\s*if isSDKToken \\{"
+                    + "\\s*signedIn, credential = time\\.Time\\{\\}, CredentialSDK\\s*\\}"
+                    + "\\s*newAccessToken, err = s\\.mintAccessToken\\([^)]*\\(\\), signedIn, credential\\)");
     /** The sign-in check, with its route label written as a string literal (group 1) or a middleware constant (group 2). */
     private static final Pattern LIVE_SIGN_IN_GUARD = Pattern.compile(
             "refuseUnlessLiveSignIn\\(c, h\\.jwtService, h\\.audit, (?:\"([^\"]+)\"|middleware\\.(\\w+))\\)");

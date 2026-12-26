@@ -38,7 +38,9 @@ var ErrAttestationFailed = errors.New("attestation failed")
 // ErrAttestationInvalid is returned by VerifyAndRecordAttestation when
 // the attestation payload itself is malformed or fails cryptographic
 // validation: malformed agent_id, missing public key, signature
-// verification failure, challenge replay, expired timestamp. Separate
+// verification failure, challenge replay, a timestamp older than
+// MaxAttestationAge or further ahead of the server's clock than
+// AttestationClockAllowance. Separate
 // from ErrAttestationFailed because the HTTP layer maps both to a
 // single 403 response — keeping them as distinct sentinels lets server
 // logs differentiate the two without exposing the difference to the
@@ -71,6 +73,26 @@ const (
 	// Can be overridden via MCP_WARN_AGENT_TRUST_THRESHOLD env var.
 	DefaultWarnAgentTrustThreshold = 0.50 // 50%
 )
+
+// The time an agent's attestation states must be the server's current time,
+// within these two bounds. Both are checked before the attestation's challenge
+// is marked used and before anything is stored.
+const (
+	// MaxAttestationAge is how far behind the server's clock the timestamp of
+	// an attestation may be.
+	MaxAttestationAge = 5 * time.Minute
+
+	// AttestationClockAllowance is how far ahead of the server's clock the
+	// timestamp may be. It covers the difference between the agent's clock
+	// and the server's, nothing more: a timestamp further ahead is refused,
+	// as one older than MaxAttestationAge is.
+	AttestationClockAllowance = time.Minute
+)
+
+// manualAttestationSignature is what a manual attestation stores in place of
+// a signature. Nothing was signed; the text marks the row as a user's manual
+// attestation wherever the attestations are read.
+const manualAttestationSignature = "manual-attestation"
 
 // getMinAgentsForConsensus returns the configured minimum agents for consensus
 func getMinAgentsForConsensus() int {
@@ -483,14 +505,21 @@ func (s *MCPAttestationService) VerifyAndRecordAttestation(
 		fmt.Printf("No challenge provided (legacy attestation mode - consider upgrading SDK)\n")
 	}
 
-	// 8. Check attestation is recent (< 5 minutes old)
-	attestationTime, err := time.Parse(time.RFC3339, req.Attestation.Timestamp)
+	// 8. Check the attestation states the current time: no older than
+	// MaxAttestationAge and no further ahead of this server's clock than
+	// AttestationClockAllowance. This runs before the challenge is marked
+	// used, so a refused attestation leaves its challenge unused.
+	attestedAt, err := time.Parse(time.RFC3339, req.Attestation.Timestamp)
 	if err != nil {
 		return nil, fmt.Errorf("%w: invalid timestamp format: %v", ErrAttestationInvalid, err)
 	}
 
-	if time.Since(attestationTime) > 5*time.Minute {
-		return nil, fmt.Errorf("%w: attestation expired (older than 5 minutes)", ErrAttestationInvalid)
+	age := time.Since(attestedAt)
+	if age > MaxAttestationAge {
+		return nil, fmt.Errorf("%w: attestation expired (older than %s)", ErrAttestationInvalid, MaxAttestationAge)
+	}
+	if age < -AttestationClockAllowance {
+		return nil, fmt.Errorf("%w: attestation timestamp is more than %s ahead of the server's clock", ErrAttestationInvalid, AttestationClockAllowance)
 	}
 
 	// 7. Mark challenge as used (MUST happen before storing attestation to prevent race conditions)
@@ -575,6 +604,8 @@ func (s *MCPAttestationService) VerifyAndRecordAttestation(
 
 // updateMCPConfidenceScore calculates and updates the confidence score for an MCP server
 // The scoring system weights SDK attestations (cryptographically verified) higher than manual attestations
+// A user's manual attestations count once: only the newest valid one takes part in the score
+// (see newestManualAttestationPerUser).
 // MULTI-AGENT CONSENSUS: If enough independent agents attest, the MCP is automatically verified
 func (s *MCPAttestationService) updateMCPConfidenceScore(
 	ctx context.Context,
@@ -585,6 +616,7 @@ func (s *MCPAttestationService) updateMCPConfidenceScore(
 	if err != nil {
 		return 0, 0, err
 	}
+	attestations = newestManualAttestationPerUser(attestationsCountingTowardConsensus(attestations))
 
 	if len(attestations) == 0 {
 		// No attestations - confidence is 0
@@ -593,7 +625,7 @@ func (s *MCPAttestationService) updateMCPConfidenceScore(
 
 	// Confidence calculation factors:
 	// 1. SDK attestations (cryptographically verified): 20 points each, max 100 points
-	// 2. Manual attestations (user-verified, no crypto): 5 points each, max 25 points
+	// 2. Manual attestations (nothing signed): 5 points for each user who made one, max 25 points
 	// 3. Average trust score of attesting agents (0-50 points)
 	// 4. Recency of attestations (0-25 points)
 
@@ -610,12 +642,12 @@ func (s *MCPAttestationService) updateMCPConfidenceScore(
 		}
 
 		// Count SDK attestations (with agent_id and cryptographic signature)
-		if att.AgentID != nil && att.Signature != "manual-attestation" {
+		if !isManualAttestation(att) {
 			uniqueAgents[*att.AgentID] = true
 			totalTrust += att.AgentTrustScore
 			sdkAttestations++
 		} else {
-			// Manual attestation - lower trust weight
+			// Manual attestation - lower trust weight. The list holds one per user.
 			manualAttestations++
 		}
 	}
@@ -628,7 +660,7 @@ func (s *MCPAttestationService) updateMCPConfidenceScore(
 		sdkPoints = 100.0
 	}
 
-	// Factor 2: Manual attestations with reduced weight (5 points each, max 25)
+	// Factor 2: Manual attestations with reduced weight (5 points for each user, max 25)
 	// These are lower trust because they lack cryptographic proof
 	manualPoints := float64(manualAttestations) * 5.0
 	if manualPoints > 25.0 {
@@ -755,7 +787,7 @@ func (s *MCPAttestationService) checkAndApplyConsensusVerification(
 	if err != nil {
 		return fmt.Errorf("failed to get attestations: %w", err)
 	}
-	agreement := evaluateAttestationAgreement(attestations)
+	agreement := evaluateAttestationAgreement(attestationsCountingTowardConsensus(attestations))
 	if !agreement.agree() {
 		fmt.Printf("MCP %s: Consensus not reached - attestations disagree (%d of %d agents agree, %d failed connections, %d tool sets)\n",
 			mcpServerID, agreement.AgreeingAgents, agreement.Agents, agreement.ConnectionFailures, agreement.DistinctToolSets)
@@ -799,7 +831,7 @@ func (s *MCPAttestationService) withdrawConsensusVerificationOnDisagreement(mcpS
 	if err != nil {
 		return false, fmt.Errorf("failed to get attestations: %w", err)
 	}
-	agreement := evaluateAttestationAgreement(attestations)
+	agreement := evaluateAttestationAgreement(attestationsCountingTowardConsensus(attestations))
 	if agreement.Agents == 0 || agreement.agree() {
 		return false, nil
 	}
@@ -867,6 +899,74 @@ type attestationAgreement struct {
 // agree reports whether every attesting agent connected and all of them reported the same tool set.
 func (a attestationAgreement) agree() bool {
 	return a.Agents > 0 && a.AgreeingAgents == a.Agents
+}
+
+// attestationsCountingTowardConsensus returns the attestations the consensus checks weigh: the
+// manual ones and those of agents in good standing. The attestation of a suspended or revoked
+// agent is left out of the agreement check and of the confidence score, as it is left out of the
+// counts of attesting agents and owners, so the three always describe the same agents. A suspended
+// agent's attestations stay valid and are weighed again once it is reactivated.
+func attestationsCountingTowardConsensus(attestations []*domain.MCPAttestation) []*domain.MCPAttestation {
+	counted := make([]*domain.MCPAttestation, 0, len(attestations))
+	for _, attestation := range attestations {
+		if attestation.CountsTowardConsensus() {
+			counted = append(counted, attestation)
+		}
+	}
+	return counted
+}
+
+// isManualAttestation reports whether an attestation is a user's manual one rather than an agent's
+// signed one: it has no agent, or it carries the manual marker in place of a signature.
+func isManualAttestation(att *domain.MCPAttestation) bool {
+	return att.AgentID == nil || att.Signature == manualAttestationSignature
+}
+
+// manualAttestationUser returns the user who made a manual attestation. RecordManualAttestation
+// stores the user's ID in the attestation data's agent ID. The second result is false when no user
+// ID can be read there.
+func manualAttestationUser(att *domain.MCPAttestation) (uuid.UUID, bool) {
+	userID, err := uuid.Parse(att.AttestationData.AgentID)
+	if err != nil || userID == uuid.Nil {
+		return uuid.Nil, false
+	}
+	return userID, true
+}
+
+// newestManualAttestationPerUser returns the attestations the confidence score weighs: every agent
+// attestation, and of each user's manual attestations only the newest. A user who attests a server
+// by hand again replaces the earlier attestation in the score rather than adding to it, so the
+// manual points, the recency share and the attestation count are those of distinct users. Manual
+// attestations whose user cannot be read count together as one user's. The order of the
+// attestations is kept, and no stored row is changed: the rule is applied each time the score is
+// computed.
+func newestManualAttestationPerUser(attestations []*domain.MCPAttestation) []*domain.MCPAttestation {
+	// uuid.Nil is the key of the manual attestations whose user cannot be read.
+	newest := make(map[uuid.UUID]*domain.MCPAttestation)
+	for _, att := range attestations {
+		if att == nil || !isManualAttestation(att) {
+			continue
+		}
+		userID, _ := manualAttestationUser(att)
+		if prev, ok := newest[userID]; !ok || attestationTime(att).After(attestationTime(prev)) {
+			newest[userID] = att
+		}
+	}
+
+	counted := make([]*domain.MCPAttestation, 0, len(attestations))
+	for _, att := range attestations {
+		if att == nil {
+			continue
+		}
+		if isManualAttestation(att) {
+			userID, _ := manualAttestationUser(att)
+			if newest[userID] != att {
+				continue
+			}
+		}
+		counted = append(counted, att)
+	}
+	return counted
 }
 
 // evaluateAttestationAgreement groups the latest attestation of each agent by the tool set it
@@ -1015,7 +1115,7 @@ func (s *MCPAttestationService) GetConsensusStatus(
 	if err != nil {
 		return nil, fmt.Errorf("failed to get attestations: %w", err)
 	}
-	agreement := evaluateAttestationAgreement(attestations)
+	agreement := evaluateAttestationAgreement(attestationsCountingTowardConsensus(attestations))
 	var agreementProgress float64
 	if agreement.Agents > 0 {
 		agreementProgress = float64(agreement.AgreeingAgents) / float64(agreement.Agents) * 100
@@ -1429,7 +1529,9 @@ func toCanonicalJSON(v interface{}) ([]byte, error) {
 
 // RecordManualAttestation records a manual attestation from a user (no cryptographic signature required)
 // This allows users without SDK integration to manually attest MCP servers they've verified
-// SECURITY: Manual attestations have lower trust weight than SDK attestations (see updateMCPConfidenceScore)
+// Nothing is signed, so the row is stored with SignatureVerified false.
+// SECURITY: Manual attestations have lower trust weight than SDK attestations, and a user's manual
+// attestations count once in the confidence score (see updateMCPConfidenceScore)
 // SECURITY: Organization isolation - users can only attest MCP servers within their organization
 func (s *MCPAttestationService) RecordManualAttestation(
 	ctx context.Context,
@@ -1471,8 +1573,8 @@ func (s *MCPAttestationService) RecordManualAttestation(
 			Timestamp:            now.Format(time.RFC3339),
 			SDKVersion:           "manual-v1.0.0",
 		},
-		Signature:         "manual-attestation", // No cryptographic signature for manual attestations
-		SignatureVerified: true,                 // Manual attestations are pre-verified by user login
+		Signature:         manualAttestationSignature, // No cryptographic signature for manual attestations
+		SignatureVerified: false,                      // Nothing was signed, so no signature was verified
 		VerifiedAt:        &now,
 		ExpiresAt:         now.Add(90 * 24 * time.Hour), // Manual attestations expire after 90 days
 		IsValid:           true,

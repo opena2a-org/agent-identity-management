@@ -123,7 +123,7 @@ var agentKeyWriterCensus = []agentKeyWriter{
 		entries: []agentKeyWriterEntry{
 			{method: "Post", path: "/api/v1/agents", middleware: "MemberOrAPIKeyMiddleware",
 				handler: "Agent.CreateAgent", handlerFn: "AgentHandler.CreateAgent", record: "audit log"},
-			{method: "Post", path: "/api/v1/public/agents/register", middleware: "",
+			{method: "Post", path: "/api/v1/public/agents/register", middleware: "MemberUnlessAnonymousMiddleware",
 				handler: "PublicAgent.Register", handlerFn: "PublicAgentHandler.Register", record: "none"},
 		},
 	},
@@ -160,25 +160,6 @@ var agentKeyWriterCensus = []agentKeyWriter{
 		entries: []agentKeyWriterEntry{
 			{method: "Put", path: "/api/v1/agents/:id/keys", middleware: "MemberMiddleware",
 				handler: "Agent.UpdateAgentKeys", handlerFn: "AgentHandler.UpdateAgentKeys", record: "audit log"},
-		},
-	},
-	{
-		label:    "A2A request signing (generates a server-held pair when the agent has none)",
-		file:     "internal/application/a2a_service.go",
-		function: "A2AService.SignA2ARequest",
-		// With a transition recorder set, its helper storeServerKey writes the
-		// generated pair through repository.SetAgentServerKeyTx with a
-		// key_updated record, and this function sets it on the agent.
-		table:     "agents",
-		sinks:     []string{"agentRepo.Update"},
-		generates: true,
-		replaces:  true,
-		proof:     proofNone,
-		entries: []agentKeyWriterEntry{
-			{method: "Post", path: "/api/v1/a2a/agents/:id/sign", middleware: "",
-				handler: "A2A.SignRequest", handlerFn: "A2AHandler.SignRequest", record: "none"},
-			{method: "Post", path: "/api/v1/a2a/sign", middleware: "",
-				handler: "A2A.SignRequestAlt", handlerFn: "A2AHandler.SignRequestAlt", record: "none"},
 		},
 	},
 	{
@@ -221,7 +202,7 @@ var agentKeyWriterCensus = []agentKeyWriter{
 		// for an agent key writer and so that a change to it is noticed.
 		label:    "MCP server update",
 		file:     "internal/application/mcp_service.go",
-		function: "MCPService.UpdateMCPServer",
+		function: "MCPService.UpdateMCPServerWithOutcome",
 		table:    "mcp_servers",
 	},
 	{
@@ -257,10 +238,31 @@ var agentKeyColumnSinks = []string{
 	"internal/infrastructure/repository/agent_transition_statements.go:SetAgentPublicKeyTx",
 	"internal/infrastructure/repository/agent_transition_statements.go:SetAgentPQCKeyTx",
 	"internal/infrastructure/repository/agent_transition_statements.go:RotateAgentPQCKeyTx",
-	// The server-held pair A2A request signing generates for an agent with no
-	// key, written in the transaction of its transition record.
-	"internal/infrastructure/repository/agent_transition_statements.go:SetAgentServerKeyTx",
 }
+
+// a2aSignRoutes are the routes that ask for a signature made with an agent's
+// server-held key. They are listed here because they were a census row:
+// A2AService.SignA2ARequest generated a pair for an agent that held no server
+// key and stored it over the agent's registered public key, with no role
+// gate and no record. It now reads the agent and writes nothing: an agent
+// with no server-held key is refused. Each route carries
+// MemberOrAgentMiddleware (a user needs member or above; an agent credential
+// is admitted and held to its own ID by the path binding or by
+// middleware.BindAgentID in the handler) and writes an audit row through
+// A2AHandler.signForAgent.
+var a2aSignRoutes = []agentKeyWriterEntry{
+	{method: "Post", path: "/api/v1/a2a/agents/:id/sign", middleware: "MemberOrAgentMiddleware",
+		handler: "A2A.SignRequest", handlerFn: "A2AHandler.SignRequest", record: "audit log"},
+	{method: "Post", path: "/api/v1/a2a/sign", middleware: "MemberOrAgentMiddleware",
+		handler: "A2A.SignRequestAlt", handlerFn: "A2AHandler.SignRequestAlt", record: "audit log"},
+}
+
+// a2aSigner is the function the sign routes reach. It is no census row: it
+// must not write a key.
+const (
+	a2aSignerFile     = "internal/application/a2a_service.go"
+	a2aSignerFunction = "A2AService.SignA2ARequest"
+)
 
 // agentKeyStartupWriter is a function outside the repository whose own SQL
 // rewrites an agents key column at server startup, before any route is
@@ -961,6 +963,74 @@ func TestAgentKeyWriterCensus_RoutesRolesAndRecordsMatchSource(t *testing.T) {
 	}
 }
 
+// The sign routes write no agent key. SignA2ARequest assigns no key field,
+// reaches no agentRepo write and generates no pair, so it is not a census
+// row; each route that reaches it carries its role gate and writes its audit
+// row, and no other route is mounted on its handlers.
+func TestAgentKeyWriterCensus_SignRoutesWriteNoKeyAndAreGatedAndRecorded(t *testing.T) {
+	fset, files := backendSource(t)
+
+	site := a2aSignerFile + ":" + a2aSignerFunction
+	assert.Nil(t, scanAgentKeyWriters(fset, files)[site], "%s writes an agent key again: signing must never create or replace a key", site)
+	assert.False(t, agentKeyWriterRow(a2aSignerFunction), "%s is not a census row", a2aSignerFunction)
+	signer := findFuncDecl(files, filepath.ToSlash(filepath.Dir(a2aSignerFile))+"/", a2aSignerFunction)
+	require.NotNil(t, signer, "%s not found", a2aSignerFunction)
+	assert.Empty(t, callsNamed(signer, func(n string) bool {
+		return n == "Update" || strings.HasSuffix(n, "Tx") || n == "EncryptPrivateKey" ||
+			(strings.HasPrefix(n, "Generate") && strings.HasSuffix(n, "KeyPair"))
+	}), "%s must not update an agent, encrypt a private key or generate a key pair", a2aSignerFunction)
+	assert.NotEmpty(t, callsNamed(signer, func(n string) bool { return n == "GetByID" }), "%s reads the agent", a2aSignerFunction)
+
+	routes, refs := collectRoutes(fset, files)
+	serviceMethod := a2aSignerFunction[strings.LastIndex(a2aSignerFunction, ".")+1:]
+	asker := findFuncDecl(files, handlersDir, "A2AHandler.signForAgent")
+	require.NotNil(t, asker, "A2AHandler.signForAgent not found")
+	assert.NotEmpty(t, callsNamed(asker, func(n string) bool { return n == serviceMethod }), "signForAgent reaches %s", a2aSignerFunction)
+	assert.NotEmpty(t, callsNamed(asker, func(n string) bool { return n == "recordSignRequested" }), "signForAgent records the asking")
+	recorder := findFuncDecl(files, handlersDir, "A2AHandler.recordSignRequested")
+	require.NotNil(t, recorder, "A2AHandler.recordSignRequested not found")
+	assert.NotEmpty(t, callsNamed(recorder, func(n string) bool { return n == "LogAction" }), "a user's asking is written to the audit log")
+	assert.NotEmpty(t, callsNamed(recorder, func(n string) bool { return n == "LogAgentAction" }), "an agent's asking is written to the audit log")
+
+	for _, e := range a2aSignRoutes {
+		key := e.method + " " + e.path
+		regs := routes[key]
+		if !assert.Len(t, regs, 1, "exactly one registration of %q in cmd/server", key) {
+			continue
+		}
+		assert.Equal(t, e.handler, regs[0].handler, "%q (%s): handler", key, regs[0].pos)
+		assert.Equal(t, e.middleware, regs[0].middleware, "%q (%s): route-level role middleware", key, regs[0].pos)
+		assert.Equal(t, 1, refs[e.handler], "%s is mounted on one route", e.handler)
+
+		hfn := findFuncDecl(files, handlersDir, e.handlerFn)
+		if !assert.NotNil(t, hfn, "handler %s not found", e.handlerFn) {
+			continue
+		}
+		assert.Empty(t, callsNamed(hfn, func(n string) bool { return n == serviceMethod }),
+			"%s signs through signForAgent, which records the asking, and never calls the service itself", e.handlerFn)
+		record := "none"
+		if len(callsNamed(hfn, func(n string) bool { return n == "signForAgent" })) > 0 {
+			record = "audit log"
+		}
+		assert.Equal(t, e.record, record, "%s: what the request records", e.handlerFn)
+	}
+
+	// No other function of the handlers package reaches the signer.
+	for _, pf := range files {
+		if !strings.HasPrefix(pf.rel, handlersDir) {
+			continue
+		}
+		for _, decl := range pf.file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil || declName(fn) == "A2AHandler.signForAgent" {
+				continue
+			}
+			assert.Empty(t, callsNamed(fn, func(n string) bool { return n == serviceMethod }),
+				"%s:%s calls %s outside signForAgent", pf.rel, declName(fn), serviceMethod)
+		}
+	}
+}
+
 // A route is named by the path it is served at: renaming the variable that
 // holds its group, wrapping the group in a one-argument helper, or mounting
 // it through a function that takes a router leaves its key unchanged.
@@ -1177,7 +1247,7 @@ func TestAgentKeyWriterCensus_RemovedWriterIsReported(t *testing.T) {
 
 	unlisted, missing := diffAgentKeyWriterCensus(scanAgentKeyWriters(fset, without))
 	assert.Empty(t, unlisted)
-	assert.Equal(t, []string{removed + ":MCPService.UpdateMCPServer"}, missing)
+	assert.Equal(t, []string{removed + ":MCPService.UpdateMCPServerWithOutcome"}, missing)
 }
 
 // The census is of key writers, not of every agentRepo.Update caller: a

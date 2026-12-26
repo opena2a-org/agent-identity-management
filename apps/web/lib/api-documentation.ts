@@ -582,7 +582,7 @@ export const apiDocumentation: EndpointCategory[] = [
         method: "POST",
         path: "/api/v1/agents",
         description:
-          "Create new agent. Auto-verified with ~90% trust score. Auto-generates Ed25519 keypair.",
+          "Create new agent. Auto-verified with ~90% trust score. Auto-generates Ed25519 keypair. For a live sign-in session the answer also carries the agent's default API key, shown once and valid for 90 days.",
         summary: "Create agent",
         auth: "Bearer Token (JWT)",
         requiresAuth: true,
@@ -3553,10 +3553,11 @@ export const apiDocumentation: EndpointCategory[] = [
         method: "PUT",
         path: "/api/v1/a2a/cards/:id",
         description:
-          "Replace the agent's A2A card document. Send cardUrl, a public http or https URL the server fetches the card from, or cardData, the card JSON itself; cardData is used when both are sent. The server recomputes the card hash, issues a new attestation and stores the card in place of the previous one, the same registration POST /api/v1/a2a/agents/:id/card performs. The route does not edit individual fields: a body with neither cardUrl nor cardData is answered 400, and the field-level members it carried (name, description, version, endpoint, skills) are named in unreadMembers. An agent credential may replace only its own card.",
+          "Replace the agent's A2A card document. Send cardUrl, a public http or https URL the server fetches the card from, or cardData, the card JSON itself; cardData is used when both are sent. The server recomputes the card hash, issues a new attestation and stores the card in place of the previous one, the same registration POST /api/v1/a2a/agents/:id/card performs. The route does not edit individual fields: a body with neither cardUrl nor cardData is answered 400, and the field-level members it carried (name, description, version, endpoint, skills) are named in unreadMembers. A user needs member or above. An agent credential may replace only its own card.",
         summary: "Replace an agent card",
         auth: "Ed25519 (Agent Signature), API Key (X-API-Key) or Bearer Token (JWT)",
         requiresAuth: true,
+        roleRequired: "member",
         tags: ["a2a", "agents"],
         requestSchema: {
           type: "object",

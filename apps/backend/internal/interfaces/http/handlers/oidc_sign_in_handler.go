@@ -13,6 +13,7 @@ import (
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/auth"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/oauth"
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/interfaces/http/middleware"
 )
 
 // oidcSignInService is what the handler asks of application.OIDCSignInService.
@@ -217,6 +218,11 @@ func (h *OIDCSignInHandler) PutConfiguration(c fiber.Ctx) error {
 	organizationID, userID, err := RequireOrgAndUserID(c)
 	if err != nil {
 		return err
+	}
+	// The provider decides who signs in, so storing one needs a live sign-in
+	// session, checked before the body is read.
+	if !refuseUnlessLiveSignIn(c, h.jwtService, h.auditService, middleware.CredentialRouteOIDCSignInUpdate) {
+		return nil
 	}
 	var req oidcConfigurationRequest
 	if err := c.Bind().JSON(&req); err != nil {

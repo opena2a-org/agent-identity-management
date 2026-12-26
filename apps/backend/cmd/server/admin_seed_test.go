@@ -155,6 +155,51 @@ func TestSeedAdminFromEnv_NoAdminSeedsOne(t *testing.T) {
 	}
 }
 
+// An operator who lists an address in AIM_PLATFORM_ADMINS gets its account
+// from this step, not from a registration: with ADMIN_EMAIL set to the
+// address and no administrator yet, the start seeds that address as an active
+// administrator who must change the password at first sign-in. The step reads
+// no list: the address and the password both come from the server's
+// environment.
+func TestSeedAdminFromEnv_SeedsTheConfiguredAddressAsFirstAdministrator(t *testing.T) {
+	const operator = "ops@example.com"
+	t.Setenv("AIM_PLATFORM_ADMINS", operator)
+	t.Setenv("ADMIN_PASSWORD", seedTestPassword)
+	t.Setenv("ADMIN_EMAIL", operator)
+	t.Setenv("ADMIN_NAME", "")
+	db, mock := newSeedMock(t)
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT EXISTS (SELECT 1 FROM users WHERE role = 'admin' OR LOWER(email) = LOWER($1))`)).
+		WithArgs(operator).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id FROM organizations WHERE domain = $1`)).
+		WithArgs("admin.opena2a.org").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("11111111-1111-1111-1111-111111111111"))
+	admin := newSameAdminID()
+	mock.ExpectBegin()
+	// The statement itself fixes the role, the status and the forced password change.
+	mock.ExpectExec(`INSERT INTO users \(\s*id, organization_id, email, name, role, provider, provider_id,\s*password_hash, status, email_verified, force_password_change, operator_created, created_at, updated_at\s*\) VALUES \(\s*\$1, \$2, \$3, \$4, 'admin', 'local', \$5, \$6, 'active', TRUE, TRUE, TRUE, NOW\(\), NOW\(\)\s*\)`).
+		WithArgs(
+			admin, // id
+			"11111111-1111-1111-1111-111111111111",
+			operator,
+			"System Administrator",
+			sqlmock.AnyArg(), // provider_id
+			bcryptOf(seedTestPassword),
+		).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectDefaultPoliciesCommitted(mock, "11111111-1111-1111-1111-111111111111", admin, 0)
+
+	var err error
+	lines := seedLogLines(func() { err = seedAdminFromEnv(db) })
+	if err != nil {
+		t.Fatalf("seedAdminFromEnv for the configured address: %v", err)
+	}
+	want := "Seeded administrator " + operator + " from ADMIN_PASSWORD (change the password at first sign-in)"
+	if !slices.Contains(lines, want) {
+		t.Errorf("log lines %q do not hold %q", lines, want)
+	}
+}
+
 // The start that seeds the administrator logs how many default policies it
 // added, after the line that names the administrator. A policy the
 // organization already has under the same name is left as it is and counted

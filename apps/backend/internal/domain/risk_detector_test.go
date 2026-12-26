@@ -4,6 +4,9 @@ import (
 	"testing"
 )
 
+// A supplied level can raise the level detected from the capability and never
+// lowers it. An empty or unknown one is ignored, and letter case and
+// surrounding space do not matter.
 func TestDetectRiskLevel_ExplicitOverride(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -11,11 +14,22 @@ func TestDetectRiskLevel_ExplicitOverride(t *testing.T) {
 		override   string
 		expected   string
 	}{
-		{"Override low", "payment:process", "low", RiskLevelLow},
-		{"Override medium", "weather:fetch", "medium", RiskLevelMedium},
-		{"Override high", "api:read", "high", RiskLevelHigh},
-		{"Override critical", "db:read", "critical", RiskLevelCritical},
-		{"Invalid override falls through", "weather:fetch", "invalid", RiskLevelLow},
+		{"Supplied low does not lower critical", "payment:process", "low", RiskLevelCritical},
+		{"Supplied medium does not lower critical", "system:admin", "medium", RiskLevelCritical},
+		{"Supplied low does not lower high", "db:delete", "low", RiskLevelHigh},
+		{"Supplied low does not lower medium", "db:write", "low", RiskLevelMedium},
+		{"Supplied medium raises low", "weather:fetch", "medium", RiskLevelMedium},
+		{"Supplied high raises low", "api:read", "high", RiskLevelHigh},
+		{"Supplied critical raises low", "weather:fetch", "critical", RiskLevelCritical},
+		{"Supplied critical raises medium", "db:write", "critical", RiskLevelCritical},
+		{"Supplied level equal to the detected one", "payment:process", "critical", RiskLevelCritical},
+		{"Invalid supplied level gives the detected level", "weather:fetch", "invalid", RiskLevelLow},
+		{"Invalid supplied level does not lower critical", "payment:process", "none", RiskLevelCritical},
+		{"Empty supplied level gives the detected level", "payment:process", "", RiskLevelCritical},
+		{"Blank supplied level gives the detected level", "weather:fetch", "   ", RiskLevelLow},
+		{"Mixed case is accepted", "weather:fetch", "CriTical", RiskLevelCritical},
+		{"Surrounding space is trimmed", "weather:fetch", "  high\t", RiskLevelHigh},
+		{"Mixed case does not lower", "payment:process", "LOW", RiskLevelCritical},
 	}
 
 	for _, tt := range tests {
@@ -23,6 +37,34 @@ func TestDetectRiskLevel_ExplicitOverride(t *testing.T) {
 			result := DetectRiskLevel(tt.capability, tt.override)
 			if result != tt.expected {
 				t.Errorf("DetectRiskLevel(%q, %q) = %q, want %q", tt.capability, tt.override, result, tt.expected)
+			}
+		})
+	}
+}
+
+// DetectRiskLevelWithHint says whether the level is the one detected from the
+// capability: it is unless the supplied level is the result.
+func TestDetectRiskLevelWithHint_ReportsWhichLevelWasUsed(t *testing.T) {
+	tests := []struct {
+		name           string
+		capability     string
+		supplied       string
+		level          string
+		fromCapability bool
+	}{
+		{"no level supplied", "payment:process", "", RiskLevelCritical, true},
+		{"unknown word", "payment:process", "tiny", RiskLevelCritical, true},
+		{"lower level supplied", "payment:process", "low", RiskLevelCritical, true},
+		{"equal level supplied", "payment:process", "critical", RiskLevelCritical, false},
+		{"higher level supplied", "weather:fetch", "High", RiskLevelHigh, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			level, fromCapability := DetectRiskLevelWithHint(tt.capability, tt.supplied)
+			if level != tt.level || fromCapability != tt.fromCapability {
+				t.Errorf("DetectRiskLevelWithHint(%q, %q) = (%q, %v), want (%q, %v)",
+					tt.capability, tt.supplied, level, fromCapability, tt.level, tt.fromCapability)
 			}
 		})
 	}

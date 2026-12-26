@@ -11,6 +11,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/application"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/auth"
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/interfaces/http/middleware"
 )
 
 // BootstrapTokenHeader carries a bootstrap token on the exchange call. The
@@ -38,14 +40,25 @@ type bootstrapTokenService interface {
 type BootstrapTokenHandler struct {
 	service      bootstrapTokenService
 	dashboardURL string
+	// jwtService and audit serve the check that a mint is made from a live
+	// sign-in session.
+	jwtService *auth.JWTService
+	audit      AuditServicer
 }
 
 // NewBootstrapTokenHandler creates a BootstrapTokenHandler. dashboardURL is
 // the dashboard origin (FRONTEND_URL) an exchange reports, so a client that
 // registered an agent can link to it without guessing the dashboard address
-// from the API address; empty omits it.
-func NewBootstrapTokenHandler(service bootstrapTokenService, dashboardURL string) *BootstrapTokenHandler {
-	return &BootstrapTokenHandler{service: service, dashboardURL: strings.TrimRight(strings.TrimSpace(dashboardURL), "/")}
+// from the API address; empty omits it. A mint is refused to a session that
+// jwtService reads as revoked or that records no sign-in, and the refusal is
+// recorded through audit.
+func NewBootstrapTokenHandler(service bootstrapTokenService, dashboardURL string, jwtService *auth.JWTService, audit AuditServicer) *BootstrapTokenHandler {
+	return &BootstrapTokenHandler{
+		service:      service,
+		dashboardURL: strings.TrimRight(strings.TrimSpace(dashboardURL), "/"),
+		jwtService:   jwtService,
+		audit:        audit,
+	}
 }
 
 // MintBootstrapTokenResponse is returned once, by the mint call. Token is the
@@ -96,7 +109,7 @@ func noStore(c fiber.Ctx) {
 }
 
 // Mint issues a bootstrap token for the caller's organization and revokes the
-// caller's previous unused one.
+// caller's previous unused one. It requires a live sign-in session.
 // @Summary Mint an onboarding bootstrap token
 // @Tags onboarding
 // @Produce json
@@ -106,6 +119,9 @@ func (h *BootstrapTokenHandler) Mint(c fiber.Ctx) error {
 	orgID, userID, err := RequireOrgAndUserID(c)
 	if err != nil {
 		return err
+	}
+	if !refuseUnlessLiveSignIn(c, h.jwtService, h.audit, middleware.CredentialRouteBootstrapTokenMint) {
+		return nil
 	}
 	minted, err := h.service.Mint(c.Context(), orgID, userID, bootstrapRequestMeta(c))
 	if err != nil {
@@ -283,7 +299,10 @@ func bootstrapExchangeError(c fiber.Ctx, err error) error {
 		errors.Is(err, domain.ErrBootstrapTokenNotFound),
 		errors.Is(err, domain.ErrBootstrapTokenExpired),
 		errors.Is(err, domain.ErrBootstrapTokenUsed),
-		errors.Is(err, domain.ErrBootstrapTokenRevoked):
+		errors.Is(err, domain.ErrBootstrapTokenRevoked),
+		errors.Is(err, application.ErrBootstrapTokenMinterCannotAct):
+		// A token whose minting user can no longer act is answered as a
+		// token that is not valid, with no word on the user.
 		return bootstrapTokenRefusal(c, err)
 	case errors.Is(err, application.ErrBootstrapTokenScope):
 		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "The bootstrap token's scope does not permit agent registration.", "code": "bootstrap_token_scope"})

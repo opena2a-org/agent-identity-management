@@ -73,112 +73,6 @@ func TestRegistrationService_ErrorsAreDistinct(t *testing.T) {
 }
 
 // ========================================
-// extractEmailDomain Helper Function Tests
-// ========================================
-
-func TestExtractEmailDomain_ValidEmails(t *testing.T) {
-	tests := []struct {
-		name           string
-		email          string
-		expectedDomain string
-	}{
-		{
-			name:           "simple email",
-			email:          "user@example.com",
-			expectedDomain: "example.com",
-		},
-		{
-			name:           "email with subdomain",
-			email:          "user@mail.example.com",
-			expectedDomain: "mail.example.com",
-		},
-		{
-			name:           "email with plus addressing",
-			email:          "user+tag@example.com",
-			expectedDomain: "example.com",
-		},
-		{
-			name:           "email with dots in local part",
-			email:          "first.last@company.org",
-			expectedDomain: "company.org",
-		},
-		{
-			name:           "email with numbers",
-			email:          "user123@domain456.net",
-			expectedDomain: "domain456.net",
-		},
-		{
-			name:           "email with hyphen in domain",
-			email:          "user@my-company.io",
-			expectedDomain: "my-company.io",
-		},
-		{
-			name:           "email with long TLD",
-			email:          "admin@company.technology",
-			expectedDomain: "company.technology",
-		},
-		{
-			name:           "email with country code TLD",
-			email:          "user@company.co.uk",
-			expectedDomain: "company.co.uk",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := extractEmailDomain(tt.email)
-			assert.Equal(t, tt.expectedDomain, result)
-		})
-	}
-}
-
-func TestExtractEmailDomain_InvalidEmails(t *testing.T) {
-	tests := []struct {
-		name     string
-		email    string
-		expected string // Returns original if invalid
-	}{
-		{
-			name:     "no @ symbol",
-			email:    "userexample.com",
-			expected: "userexample.com", // Returns original
-		},
-		{
-			name:     "multiple @ symbols",
-			email:    "user@domain@example.com",
-			expected: "user@domain@example.com", // Returns original
-		},
-		{
-			name:     "empty string",
-			email:    "",
-			expected: "", // Returns original
-		},
-		{
-			name:     "only @ symbol",
-			email:    "@",
-			expected: "", // Returns empty domain part
-		},
-		{
-			name:     "@ at start",
-			email:    "@example.com",
-			expected: "example.com", // Valid domain extraction
-		},
-		{
-			name:     "@ at end",
-			email:    "user@",
-			expected: "", // Returns empty domain
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := extractEmailDomain(tt.email)
-			assert.Equal(t, tt.expected, result)
-		})
-	}
-}
-
-// ========================================
 // RegistrationService Constructor Tests
 // ========================================
 
@@ -231,66 +125,20 @@ func (m *regSvcMockRegistrationRepo) GetRegistrationRequestByEmailAnyStatus(ctx 
 	return nil, nil
 }
 
-func (m *regSvcMockRegistrationRepo) ListPendingRegistrationRequests(ctx context.Context, orgID uuid.UUID, limit, offset int) ([]*domain.UserRegistrationRequest, int, error) {
+func (m *regSvcMockRegistrationRepo) GetRegistrationRequestInScope(ctx context.Context, id uuid.UUID, scope domain.RegistrationReviewScope) (*domain.UserRegistrationRequest, error) {
+	return nil, nil
+}
+
+func (m *regSvcMockRegistrationRepo) ListPendingRegistrationRequests(ctx context.Context, scope domain.RegistrationReviewScope, limit, offset int) ([]*domain.UserRegistrationRequest, int, error) {
 	return nil, 0, nil
 }
 
-func (m *regSvcMockRegistrationRepo) UpdateRegistrationRequest(ctx context.Context, req *domain.UserRegistrationRequest) error {
-	return nil
+func (m *regSvcMockRegistrationRepo) DecideRegistrationRequestInScope(ctx context.Context, req *domain.UserRegistrationRequest, scope domain.RegistrationReviewScope) (bool, error) {
+	return true, nil
 }
 
-// ========================================
-// Email Domain Extraction Edge Cases
-// ========================================
-
-func TestExtractEmailDomain_CaseSensitivity(t *testing.T) {
-	// Domain extraction should preserve case
-	tests := []struct {
-		email          string
-		expectedDomain string
-	}{
-		{"user@EXAMPLE.COM", "EXAMPLE.COM"},
-		{"user@Example.Com", "Example.Com"},
-		{"USER@example.com", "example.com"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.email, func(t *testing.T) {
-			result := extractEmailDomain(tt.email)
-			assert.Equal(t, tt.expectedDomain, result)
-		})
-	}
-}
-
-func TestExtractEmailDomain_SpecialCharacters(t *testing.T) {
-	tests := []struct {
-		name           string
-		email          string
-		expectedDomain string
-	}{
-		{
-			name:           "underscores in local part",
-			email:          "first_last@example.com",
-			expectedDomain: "example.com",
-		},
-		{
-			name:           "hyphens in local part",
-			email:          "first-last@example.com",
-			expectedDomain: "example.com",
-		},
-		{
-			name:           "numbers in local part",
-			email:          "user123@example.com",
-			expectedDomain: "example.com",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := extractEmailDomain(tt.email)
-			assert.Equal(t, tt.expectedDomain, result)
-		})
-	}
+func (m *regSvcMockRegistrationRepo) CountOrganizationsWithUsers(ctx context.Context) (int, error) {
+	return 1, nil
 }
 
 // ========================================
@@ -408,31 +256,6 @@ func TestRegistrationService_ErrorWrappingPatterns(t *testing.T) {
 }
 
 // ========================================
-// Organization Creation Logic Tests
-// ========================================
-
-func TestRegistrationService_DefaultOrganizationValues(t *testing.T) {
-	// Test default values that should be set when creating organizations
-	// From findOrCreateOrganization:
-	// PlanType: "free"
-	// MaxAgents: 100
-	// MaxUsers: 10
-	// IsActive: true
-
-	expectedDefaults := map[string]interface{}{
-		"PlanType":  "free",
-		"MaxAgents": 100,
-		"MaxUsers":  10,
-		"IsActive":  true,
-	}
-
-	assert.Equal(t, "free", expectedDefaults["PlanType"])
-	assert.Equal(t, 100, expectedDefaults["MaxAgents"])
-	assert.Equal(t, 10, expectedDefaults["MaxUsers"])
-	assert.Equal(t, true, expectedDefaults["IsActive"])
-}
-
-// ========================================
 // Platform Admin Allowlist Tests
 // ========================================
 
@@ -457,51 +280,6 @@ func TestIsPlatformAdmin(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("AIM_PLATFORM_ADMINS", tt.allowlist)
 			assert.Equal(t, tt.want, isPlatformAdmin(tt.email))
-		})
-	}
-}
-
-// ========================================
-// First User Role Assignment Tests
-// ========================================
-
-func TestRegistrationService_FirstUserBecomesAdmin(t *testing.T) {
-	// Document that first user in organization becomes admin
-	// From ApproveRegistrationRequest:
-	// userRole := domain.RoleViewer // Default to viewer
-	// if len(existingUsers) == 0 {
-	//     userRole = domain.RoleAdmin // First user becomes admin
-	// }
-
-	tests := []struct {
-		name          string
-		existingUsers int
-		expectedRole  string
-	}{
-		{
-			name:          "first user becomes admin",
-			existingUsers: 0,
-			expectedRole:  "admin",
-		},
-		{
-			name:          "subsequent user becomes viewer",
-			existingUsers: 1,
-			expectedRole:  "viewer",
-		},
-		{
-			name:          "tenth user becomes viewer",
-			existingUsers: 9,
-			expectedRole:  "viewer",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			role := "viewer"
-			if tt.existingUsers == 0 {
-				role = "admin"
-			}
-			assert.Equal(t, tt.expectedRole, role)
 		})
 	}
 }
@@ -695,17 +473,30 @@ func (m *MockRegistrationRepoForService) GetRegistrationRequestByEmailAnyStatus(
 	return args.Get(0).(*domain.UserRegistrationRequest), args.Error(1)
 }
 
-func (m *MockRegistrationRepoForService) ListPendingRegistrationRequests(ctx context.Context, orgID uuid.UUID, limit, offset int) ([]*domain.UserRegistrationRequest, int, error) {
-	args := m.Called(ctx, orgID, limit, offset)
+func (m *MockRegistrationRepoForService) GetRegistrationRequestInScope(ctx context.Context, id uuid.UUID, scope domain.RegistrationReviewScope) (*domain.UserRegistrationRequest, error) {
+	args := m.Called(ctx, id, scope)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*domain.UserRegistrationRequest), args.Error(1)
+}
+
+func (m *MockRegistrationRepoForService) ListPendingRegistrationRequests(ctx context.Context, scope domain.RegistrationReviewScope, limit, offset int) ([]*domain.UserRegistrationRequest, int, error) {
+	args := m.Called(ctx, scope, limit, offset)
 	if args.Get(0) == nil {
 		return nil, args.Int(1), args.Error(2)
 	}
 	return args.Get(0).([]*domain.UserRegistrationRequest), args.Int(1), args.Error(2)
 }
 
-func (m *MockRegistrationRepoForService) UpdateRegistrationRequest(ctx context.Context, req *domain.UserRegistrationRequest) error {
-	args := m.Called(ctx, req)
-	return args.Error(0)
+func (m *MockRegistrationRepoForService) DecideRegistrationRequestInScope(ctx context.Context, req *domain.UserRegistrationRequest, scope domain.RegistrationReviewScope) (bool, error) {
+	args := m.Called(ctx, req, scope)
+	return args.Bool(0), args.Error(1)
+}
+
+func (m *MockRegistrationRepoForService) CountOrganizationsWithUsers(ctx context.Context) (int, error) {
+	args := m.Called(ctx)
+	return args.Int(0), args.Error(1)
 }
 
 // MockUserRepoForRegistration implements domain.UserRepository
@@ -763,9 +554,24 @@ func (m *MockUserRepoForRegistration) Update(user *domain.User) error {
 	return args.Error(0)
 }
 
+// The narrow writes below are recorded under the "Update" expectation, as a
+// user that carries the ID and only the columns the write sets, so a test
+// states one expectation for "the service wrote the row" and reads what was
+// written from that user.
 func (m *MockUserRepoForRegistration) UpdateRole(id uuid.UUID, role domain.UserRole) error {
-	args := m.Called(id, role)
-	return args.Error(0)
+	return m.MethodCalled("Update", &domain.User{ID: id, Role: role}).Error(0)
+}
+
+func (m *MockUserRepoForRegistration) UpdateStatus(id uuid.UUID, status domain.UserStatus, approvedBy *uuid.UUID) error {
+	return m.MethodCalled("Update", &domain.User{ID: id, Status: status, ApprovedBy: approvedBy}).Error(0)
+}
+
+func (m *MockUserRepoForRegistration) UpdatePassword(id uuid.UUID, passwordHash string, changedAt time.Time) error {
+	return m.MethodCalled("Update", &domain.User{ID: id, PasswordHash: &passwordHash, PasswordChangedAt: &changedAt}).Error(0)
+}
+
+func (m *MockUserRepoForRegistration) SetPasswordResetToken(id uuid.UUID, tokenDigest string, expiresAt time.Time) error {
+	return m.MethodCalled("Update", &domain.User{ID: id, PasswordResetToken: &tokenDigest, PasswordResetExpiresAt: &expiresAt}).Error(0)
 }
 
 func (m *MockUserRepoForRegistration) UpdateLastLogin(id uuid.UUID, at time.Time) error {
@@ -1111,11 +917,12 @@ func TestRegistrationService_ListPendingRegistrationRequests_Success(t *testing.
 		{ID: uuid.New(), Email: "pending1@example.com", Status: domain.RegistrationStatusPending},
 		{ID: uuid.New(), Email: "pending2@example.com", Status: domain.RegistrationStatusPending},
 	}
-	mockRegRepo.On("ListPendingRegistrationRequests", ctx, orgID, 10, 0).Return(requests, 2, nil)
+	mockRegRepo.On("CountOrganizationsWithUsers", ctx).Return(2, nil)
+	mockRegRepo.On("ListPendingRegistrationRequests", ctx, domain.RegistrationReviewScope{OrganizationID: orgID}, 10, 0).Return(requests, 2, nil)
 
 	service := NewRegistrationService(mockRegRepo, nil, nil, nil, nil)
 
-	result, total, err := service.ListPendingRegistrationRequests(ctx, orgID, 10, 0)
+	result, total, err := service.ListPendingRegistrationRequests(ctx, orgID, false, 10, 0)
 
 	assert.NoError(t, err)
 	assert.Len(t, result, 2)
@@ -1128,11 +935,12 @@ func TestRegistrationService_ListPendingRegistrationRequests_Empty(t *testing.T)
 	orgID := uuid.New()
 
 	mockRegRepo := new(MockRegistrationRepoForService)
-	mockRegRepo.On("ListPendingRegistrationRequests", ctx, orgID, 10, 0).Return([]*domain.UserRegistrationRequest{}, 0, nil)
+	mockRegRepo.On("CountOrganizationsWithUsers", ctx).Return(2, nil)
+	mockRegRepo.On("ListPendingRegistrationRequests", ctx, domain.RegistrationReviewScope{OrganizationID: orgID}, 10, 0).Return([]*domain.UserRegistrationRequest{}, 0, nil)
 
 	service := NewRegistrationService(mockRegRepo, nil, nil, nil, nil)
 
-	result, total, err := service.ListPendingRegistrationRequests(ctx, orgID, 10, 0)
+	result, total, err := service.ListPendingRegistrationRequests(ctx, orgID, false, 10, 0)
 
 	assert.NoError(t, err)
 	assert.Len(t, result, 0)
@@ -1144,6 +952,8 @@ func TestRegistrationService_RejectRegistrationRequest_Success(t *testing.T) {
 	ctx := context.Background()
 	requestID := uuid.New()
 	reviewerID := uuid.New()
+	// A platform admin reviews: its organization, and the requests with none.
+	reviewScope := domain.RegistrationReviewScope{OrganizationID: uuid.New(), IncludeUnassigned: true}
 
 	mockRegRepo := new(MockRegistrationRepoForService)
 	pendingReq := &domain.UserRegistrationRequest{
@@ -1151,12 +961,12 @@ func TestRegistrationService_RejectRegistrationRequest_Success(t *testing.T) {
 		Email:  "reject@example.com",
 		Status: domain.RegistrationStatusPending,
 	}
-	mockRegRepo.On("GetRegistrationRequest", ctx, requestID).Return(pendingReq, nil)
-	mockRegRepo.On("UpdateRegistrationRequest", ctx, mock.AnythingOfType("*domain.UserRegistrationRequest")).Return(nil)
+	mockRegRepo.On("GetRegistrationRequestInScope", ctx, requestID, reviewScope).Return(pendingReq, nil)
+	mockRegRepo.On("DecideRegistrationRequestInScope", ctx, mock.AnythingOfType("*domain.UserRegistrationRequest"), reviewScope).Return(true, nil)
 
 	service := NewRegistrationService(mockRegRepo, nil, nil, nil, nil)
 
-	err := service.RejectRegistrationRequest(ctx, requestID, reviewerID, "Does not meet requirements")
+	err := service.RejectRegistrationRequest(ctx, requestID, reviewerID, reviewScope.OrganizationID, true, "Does not meet requirements")
 
 	assert.NoError(t, err)
 	mockRegRepo.AssertExpectations(t)
@@ -1166,13 +976,15 @@ func TestRegistrationService_RejectRegistrationRequest_NotFound(t *testing.T) {
 	ctx := context.Background()
 	requestID := uuid.New()
 	reviewerID := uuid.New()
+	// A platform admin reviews: its organization, and the requests with none.
+	reviewScope := domain.RegistrationReviewScope{OrganizationID: uuid.New(), IncludeUnassigned: true}
 
 	mockRegRepo := new(MockRegistrationRepoForService)
-	mockRegRepo.On("GetRegistrationRequest", ctx, requestID).Return(nil, errors.New("not found"))
+	mockRegRepo.On("GetRegistrationRequestInScope", ctx, requestID, reviewScope).Return(nil, nil)
 
 	service := NewRegistrationService(mockRegRepo, nil, nil, nil, nil)
 
-	err := service.RejectRegistrationRequest(ctx, requestID, reviewerID, "reason")
+	err := service.RejectRegistrationRequest(ctx, requestID, reviewerID, reviewScope.OrganizationID, true, "reason")
 
 	assert.Equal(t, ErrRegistrationNotFound, err)
 	mockRegRepo.AssertExpectations(t)
@@ -1182,6 +994,8 @@ func TestRegistrationService_RejectRegistrationRequest_NotPending(t *testing.T) 
 	ctx := context.Background()
 	requestID := uuid.New()
 	reviewerID := uuid.New()
+	// A platform admin reviews: its organization, and the requests with none.
+	reviewScope := domain.RegistrationReviewScope{OrganizationID: uuid.New(), IncludeUnassigned: true}
 
 	mockRegRepo := new(MockRegistrationRepoForService)
 	approvedReq := &domain.UserRegistrationRequest{
@@ -1189,11 +1003,11 @@ func TestRegistrationService_RejectRegistrationRequest_NotPending(t *testing.T) 
 		Email:  "approved@example.com",
 		Status: domain.RegistrationStatusApproved,
 	}
-	mockRegRepo.On("GetRegistrationRequest", ctx, requestID).Return(approvedReq, nil)
+	mockRegRepo.On("GetRegistrationRequestInScope", ctx, requestID, reviewScope).Return(approvedReq, nil)
 
 	service := NewRegistrationService(mockRegRepo, nil, nil, nil, nil)
 
-	err := service.RejectRegistrationRequest(ctx, requestID, reviewerID, "reason")
+	err := service.RejectRegistrationRequest(ctx, requestID, reviewerID, reviewScope.OrganizationID, true, "reason")
 
 	assert.Equal(t, ErrRegistrationNotPending, err)
 	mockRegRepo.AssertExpectations(t)
@@ -1332,13 +1146,15 @@ func TestRegistrationService_ApproveRegistrationRequest_NotFound(t *testing.T) {
 	requestID := uuid.New()
 	reviewerID := uuid.New()
 	orgID := uuid.New()
+	// A platform admin reviews: its organization, and the requests with none.
+	reviewScope := domain.RegistrationReviewScope{OrganizationID: orgID, IncludeUnassigned: true}
 
 	mockRegRepo := new(MockRegistrationRepoForService)
-	mockRegRepo.On("GetRegistrationRequest", ctx, requestID).Return(nil, errors.New("not found"))
+	mockRegRepo.On("GetRegistrationRequestInScope", ctx, requestID, reviewScope).Return(nil, nil)
 
 	service := NewRegistrationService(mockRegRepo, nil, nil, nil, nil)
 
-	user, err := service.ApproveRegistrationRequest(ctx, requestID, reviewerID, orgID)
+	user, err := service.ApproveRegistrationRequest(ctx, requestID, reviewerID, orgID, true)
 
 	assert.Nil(t, user)
 	assert.Equal(t, ErrRegistrationNotFound, err)
@@ -1350,6 +1166,8 @@ func TestRegistrationService_ApproveRegistrationRequest_NotPending(t *testing.T)
 	requestID := uuid.New()
 	reviewerID := uuid.New()
 	orgID := uuid.New()
+	// A platform admin reviews: its organization, and the requests with none.
+	reviewScope := domain.RegistrationReviewScope{OrganizationID: orgID, IncludeUnassigned: true}
 
 	mockRegRepo := new(MockRegistrationRepoForService)
 	rejectedReq := &domain.UserRegistrationRequest{
@@ -1357,19 +1175,19 @@ func TestRegistrationService_ApproveRegistrationRequest_NotPending(t *testing.T)
 		Email:  "rejected@example.com",
 		Status: domain.RegistrationStatusRejected,
 	}
-	mockRegRepo.On("GetRegistrationRequest", ctx, requestID).Return(rejectedReq, nil)
+	mockRegRepo.On("GetRegistrationRequestInScope", ctx, requestID, reviewScope).Return(rejectedReq, nil)
 
 	service := NewRegistrationService(mockRegRepo, nil, nil, nil, nil)
 
-	user, err := service.ApproveRegistrationRequest(ctx, requestID, reviewerID, orgID)
+	user, err := service.ApproveRegistrationRequest(ctx, requestID, reviewerID, orgID, true)
 
 	assert.Nil(t, user)
 	assert.Equal(t, ErrRegistrationNotPending, err)
 	mockRegRepo.AssertExpectations(t)
 }
 
-// A fresh self-hosted install with no AIM_PLATFORM_ADMINS and no active administrator cannot
-// serve a pending request; the service must refuse before writing anything.
+// A fresh self-hosted install with no active administrator cannot serve a pending request;
+// the service must refuse before writing anything.
 func TestRegistrationService_NoAllowlistNoAdmin_RefusesBeforeWriting(t *testing.T) {
 	t.Setenv("AIM_PLATFORM_ADMINS", "")
 	ctx := context.Background()
@@ -1392,35 +1210,34 @@ func TestRegistrationService_NoAllowlistNoAdmin_RefusesBeforeWriting(t *testing.
 	mockUserRepo.AssertExpectations(t)
 }
 
-// An allowlisted address is auto-approved exactly as before; the administrator count is not
-// even consulted.
-func TestRegistrationService_AllowlistSet_AutoApproveUnchanged(t *testing.T) {
-	t.Setenv("AIM_PLATFORM_ADMINS", " Ops@Example.com ,")
+// With no active administrator a listed address is refused as it is with one, before anything
+// is written: the list is not an approver and no registration creates the first administrator.
+func TestRegistrationService_ListedAddressNoAdmin_RefusesBeforeWriting(t *testing.T) {
+	t.Setenv("AIM_PLATFORM_ADMINS", "ops@example.com")
 	ctx := context.Background()
 
 	mockUserRepo := new(MockUserRepoForRegistration)
 	mockUserRepo.On("GetByEmail", "ops@example.com").Return(nil, errors.New("not found"))
+	mockUserRepo.On("CountByRoleAndStatus", domain.RoleAdmin, domain.UserStatusActive).Return(0, nil).Maybe()
+	mockUserRepo.On("Create", mock.Anything).Return(nil).Maybe()
 
 	mockRegRepo := new(MockRegistrationRepoForService)
 	mockRegRepo.On("GetRegistrationRequestByEmail", ctx, "ops@example.com").Return(nil, errors.New("not found"))
-	mockRegRepo.On("CreateRegistrationRequest", ctx, mock.MatchedBy(func(r *domain.UserRegistrationRequest) bool {
-		return r.Status == domain.RegistrationStatusApproved
-	})).Return(nil)
+	mockRegRepo.On("CreateRegistrationRequest", ctx, mock.Anything).Return(nil).Maybe()
 
-	// The organization step fails on purpose: it proves the request was written as approved
-	// (the allowlist path) without exercising organization creation here.
 	mockOrgRepo := new(MockOrgRepoForRegistration)
-	mockOrgRepo.On("GetByDomain", "example.com").Return(nil, errors.New("stop here"))
-	mockOrgRepo.On("Create", mock.Anything).Return(errors.New("stop here"))
+	mockOrgRepo.On("GetByDomain", "example.com").Return(nil, errors.New("not found")).Maybe()
+	mockOrgRepo.On("Create", mock.Anything).Return(nil).Maybe()
 
 	service := NewRegistrationService(mockRegRepo, mockUserRepo, mockOrgRepo, nil, nil)
 
-	_, err := service.CreateManualRegistrationRequest(ctx, "ops@example.com", "Ops", "User", "Str0ng!Passw0rd", nil)
+	req, err := service.CreateManualRegistrationRequest(ctx, "ops@example.com", "Ops", "User", "Str0ng!Passw0rd", nil)
 
-	assert.Error(t, err)
-	assert.NotEqual(t, ErrNoAdministrators, err)
-	mockRegRepo.AssertExpectations(t)
-	mockUserRepo.AssertNotCalled(t, "CountByRoleAndStatus", mock.Anything, mock.Anything)
+	assert.Nil(t, req)
+	assert.Equal(t, ErrPlatformAdminAddress, err)
+	mockRegRepo.AssertNotCalled(t, "CreateRegistrationRequest", mock.Anything, mock.Anything)
+	mockUserRepo.AssertNotCalled(t, "Create", mock.Anything)
+	mockOrgRepo.AssertNotCalled(t, "Create", mock.Anything)
 }
 
 // With an active administrator, a pending request is servable and is created as today.
@@ -1504,9 +1321,9 @@ func TestRegistrationService_AdminCountFails_ErrorsWithoutWriting(t *testing.T) 
 	mockRegRepo.AssertNotCalled(t, "CreateRegistrationRequest", mock.Anything, mock.Anything)
 }
 
-// The allowlist is intent, not an approver. With the variable set to an address that never
-// registered (a typo, or the operator not yet signed up), a non-listed registrant must be
-// refused before anything is written, on both public creators; the count is consulted.
+// The allowlist is intent, not an approver. With the variable set to an address that has no
+// account (a typo, or the operator's account not yet created), a non-listed registrant must
+// be refused before anything is written, on both public creators; the count is consulted.
 func TestRegistrationService_AllowlistSetNonListedNoAdmin_Refuses(t *testing.T) {
 	for _, allowlist := range []string{"ops@exmaple.com", "true"} {
 		t.Run(allowlist, func(t *testing.T) {
@@ -1566,8 +1383,8 @@ func TestRegistrationService_AllowlistSetNonListedWithAdmin_PendingAsToday(t *te
 	mockUserRepo.AssertExpectations(t)
 }
 
-// Tokens that cannot be an address are ignored, so a mistyped variable neither approves
-// anyone nor counts as an approver; the filter is no stricter than registration itself.
+// Tokens that cannot be an address are ignored, so a mistyped variable lists nobody; the
+// filter is no stricter than registration itself.
 func TestPlatformAdminAllowlist_IgnoresTokensThatCannotBeAnAddress(t *testing.T) {
 	t.Setenv("AIM_PLATFORM_ADMINS", "true, @example.com, ops@ , ,")
 	assert.Empty(t, platformAdminAllowlist())
@@ -1578,9 +1395,9 @@ func TestPlatformAdminAllowlist_IgnoresTokensThatCannotBeAnAddress(t *testing.T)
 	assert.Equal(t, []string{"true", "x@"}, ignored)
 }
 
-// The refusal log line reports whether the registrant is on the allowlist; on the
-// access-request route a listed address is still not auto-approved, so the value must be
-// computed, not assumed.
+// Each refusal has its own operator log line, and neither writes an address: a registrant on
+// the allowlist is refused for that, whatever the deployment's administrators, and any other
+// registrant on a deployment with no administrator is refused for that.
 func TestRegistrationService_RefusalLogLine_ReportsWhetherTheRegistrantIsListed(t *testing.T) {
 	t.Setenv("AIM_PLATFORM_ADMINS", "ops@example.com")
 	ctx := context.Background()
@@ -1591,21 +1408,22 @@ func TestRegistrationService_RefusalLogLine_ReportsWhetherTheRegistrantIsListed(
 	mockUserRepo := new(MockUserRepoForRegistration)
 	mockUserRepo.On("GetByEmail", "ops@example.com").Return(nil, errors.New("not found"))
 	mockUserRepo.On("GetByEmail", "other@example.com").Return(nil, errors.New("not found"))
-	mockUserRepo.On("CountByRoleAndStatus", domain.RoleAdmin, domain.UserStatusActive).Return(0, nil).Twice()
+	mockUserRepo.On("CountByRoleAndStatus", domain.RoleAdmin, domain.UserStatusActive).Return(0, nil).Once()
 	mockRegRepo := new(MockRegistrationRepoForService)
 	mockRegRepo.On("GetRegistrationRequestByEmail", ctx, "ops@example.com").Return(nil, errors.New("not found"))
 	mockRegRepo.On("GetRegistrationRequestByEmail", ctx, "other@example.com").Return(nil, errors.New("not found"))
 	service := NewRegistrationService(mockRegRepo, mockUserRepo, nil, nil, nil)
 
 	_, err := service.CreateAccessRequest(ctx, "ops@example.com", "Ops", "User", "needs a dashboard account", nil)
-	assert.Equal(t, ErrNoAdministrators, err)
-	assert.Contains(t, buf.String(), "registration refused: 0 active administrators, 1 valid AIM_PLATFORM_ADMINS entries, registrant listed=true")
+	assert.Equal(t, ErrPlatformAdminAddress, err)
+	assert.Contains(t, buf.String(), "access request refused and nothing stored: the address is on AIM_PLATFORM_ADMINS")
+	assert.Contains(t, buf.String(), "aim-bootstrap")
 	assert.NotContains(t, buf.String(), "ops@example.com", "the registrant's address is not logged")
 
 	buf.Reset()
 	_, err = service.CreateAccessRequest(ctx, "other@example.com", "Other", "User", "needs a dashboard account", nil)
 	assert.Equal(t, ErrNoAdministrators, err)
-	assert.Contains(t, buf.String(), "registrant listed=false")
+	assert.Contains(t, buf.String(), "registration refused: 0 active administrators, 1 valid AIM_PLATFORM_ADMINS entries")
 	assert.NotContains(t, buf.String(), "ops@example.com", "allowlist entries must not be logged")
 }
 
@@ -1634,4 +1452,108 @@ func TestReportPlatformAdminAllowlist_ReportsIgnoredTokensOncePerPosition(t *tes
 	t.Setenv("AIM_PLATFORM_ADMINS", "")
 	ReportPlatformAdminAllowlist()
 	assert.Empty(t, buf.String(), "an unset variable is not reported")
+}
+
+// ========================================
+// Who may review a request with no organization
+// ========================================
+
+func TestMayReviewUnassignedRequests(t *testing.T) {
+	tests := []struct {
+		name                   string
+		platformAdmin          bool
+		organizationsWithUsers int
+		want                   bool
+	}{
+		{"platform admin, one organization", true, 1, true},
+		{"platform admin, many organizations", true, 7, true},
+		{"platform admin, no count taken", true, 0, true},
+		{"organization admin, exactly one organization", false, 1, true},
+		{"organization admin, two organizations", false, 2, false},
+		{"organization admin, many organizations", false, 7, false},
+		{"organization admin, no organization holds a user", false, 0, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, MayReviewUnassignedRequests(tt.platformAdmin, tt.organizationsWithUsers))
+		})
+	}
+}
+
+// The service asks the repository for the rows of the reviewer's scope and
+// nothing wider: an organization admin's scope opens the requests with no
+// organization only while one organization holds a user.
+func TestRegistrationService_ListPendingRegistrationRequests_Scope(t *testing.T) {
+	ctx := context.Background()
+	orgID := uuid.New()
+
+	tests := []struct {
+		name              string
+		platformAdmin     bool
+		organizations     int
+		includeUnassigned bool
+	}{
+		{"organization admin of the only organization", false, 1, true},
+		{"organization admin among two organizations", false, 2, false},
+		{"platform admin among two organizations", true, 2, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockRegRepo := new(MockRegistrationRepoForService)
+			if !tt.platformAdmin {
+				mockRegRepo.On("CountOrganizationsWithUsers", ctx).Return(tt.organizations, nil)
+			}
+			scope := domain.RegistrationReviewScope{OrganizationID: orgID, IncludeUnassigned: tt.includeUnassigned}
+			mockRegRepo.On("ListPendingRegistrationRequests", ctx, scope, 10, 0).Return([]*domain.UserRegistrationRequest{}, 0, nil)
+
+			service := NewRegistrationService(mockRegRepo, nil, nil, nil, nil)
+			_, _, err := service.ListPendingRegistrationRequests(ctx, orgID, tt.platformAdmin, 10, 0)
+
+			assert.NoError(t, err)
+			mockRegRepo.AssertExpectations(t)
+		})
+	}
+}
+
+// A count that fails opens nothing: the list and the decisions answer the error.
+func TestRegistrationService_ReviewScope_CountFailureIsAnError(t *testing.T) {
+	ctx := context.Background()
+	mockRegRepo := new(MockRegistrationRepoForService)
+	mockRegRepo.On("CountOrganizationsWithUsers", ctx).Return(0, errors.New("database unavailable"))
+
+	service := NewRegistrationService(mockRegRepo, nil, nil, nil, nil)
+
+	_, _, err := service.ListPendingRegistrationRequests(ctx, uuid.New(), false, 10, 0)
+	assert.Error(t, err)
+	_, err = service.ApproveRegistrationRequest(ctx, uuid.New(), uuid.New(), uuid.New(), false)
+	assert.Error(t, err)
+	assert.NotEqual(t, ErrRegistrationNotFound, err)
+	err = service.RejectRegistrationRequest(ctx, uuid.New(), uuid.New(), uuid.New(), false, "reason")
+	assert.Error(t, err)
+	mockRegRepo.AssertExpectations(t)
+}
+
+// A decision that writes no row (the request left the scope, or was decided,
+// after it was read) is answered as not found, and no user is created.
+func TestRegistrationService_ApproveRegistrationRequest_NothingWrittenIsNotFound(t *testing.T) {
+	ctx := context.Background()
+	requestID, orgID := uuid.New(), uuid.New()
+	scope := domain.RegistrationReviewScope{OrganizationID: orgID, IncludeUnassigned: true}
+
+	mockRegRepo := new(MockRegistrationRepoForService)
+	mockRegRepo.On("GetRegistrationRequestInScope", ctx, requestID, scope).
+		Return(&domain.UserRegistrationRequest{ID: requestID, Status: domain.RegistrationStatusPending}, nil)
+	mockRegRepo.On("DecideRegistrationRequestInScope", ctx, mock.AnythingOfType("*domain.UserRegistrationRequest"), scope).Return(false, nil)
+
+	// The user repository answers the reads before the decision; it expects
+	// no Create, so creating a user would panic.
+	mockUserRepo := new(MockUserRepoForRegistration)
+	mockUserRepo.On("GetByEmail", "").Return(nil, errors.New("not found"))
+	mockUserRepo.On("GetByOrganization", orgID).Return([]*domain.User{{ID: uuid.New(), OrganizationID: orgID, Role: domain.RoleAdmin}}, nil)
+	service := NewRegistrationService(mockRegRepo, mockUserRepo, nil, nil, nil)
+	user, err := service.ApproveRegistrationRequest(ctx, requestID, uuid.New(), orgID, true)
+
+	assert.Nil(t, user)
+	assert.Equal(t, ErrRegistrationNotFound, err)
+	mockRegRepo.AssertExpectations(t)
 }

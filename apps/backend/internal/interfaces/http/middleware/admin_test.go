@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -371,4 +372,227 @@ func TestAdminMiddleware_AdmitsExactlyTheRoleTheRegistrationGuardCounts(t *testi
 		admitted[role] = resp.StatusCode == fiber.StatusOK
 	}
 	assert.Equal(t, map[domain.UserRole]bool{domain.RoleAdmin: true, domain.RoleManager: false, domain.RoleMember: false, domain.RoleViewer: false}, admitted)
+}
+
+// ===========================================================================
+// MemberOrAgentMiddleware — the gate of a route an agent calls for itself and
+// a user calls for an agent of the organization. A user needs member or
+// above; an agent credential carries no role and is admitted, to be held to
+// its own ID by the route's binding. Plain MemberMiddleware still refuses the
+// agent credential, so no member-only route opens to agents.
+// ===========================================================================
+
+func memberOrAgentStatus(t *testing.T, locals func(fiber.Ctx)) int {
+	t.Helper()
+	app := fiber.New()
+	app.Use(func(c fiber.Ctx) error {
+		locals(c)
+		return c.Next()
+	})
+	app.Post("/a2a/sign", MemberOrAgentMiddleware(), func(c fiber.Ctx) error { return c.SendStatus(fiber.StatusOK) })
+
+	resp, err := app.Test(httptest.NewRequest("POST", "/a2a/sign", nil))
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	return resp.StatusCode
+}
+
+func TestMemberOrAgent_UserNeedsMemberOrAbove(t *testing.T) {
+	for role, want := range map[string]int{
+		string(domain.RoleAdmin):   fiber.StatusOK,
+		string(domain.RoleManager): fiber.StatusOK,
+		string(domain.RoleMember):  fiber.StatusOK,
+		string(domain.RoleViewer):  fiber.StatusForbidden,
+		"service":                  fiber.StatusForbidden, // not a user role: fails closed
+		"":                         fiber.StatusForbidden,
+	} {
+		t.Run("role "+role, func(t *testing.T) {
+			assert.Equal(t, want, memberOrAgentStatus(t, func(c fiber.Ctx) { c.Locals("role", role) }))
+		})
+	}
+}
+
+func TestMemberOrAgent_AgentCredentialIsAdmittedWithoutARole(t *testing.T) {
+	for _, method := range []string{"ed25519", "mldsa", "hybrid", "api_key", "atc", "service"} {
+		t.Run(method, func(t *testing.T) {
+			assert.Equal(t, fiber.StatusOK, memberOrAgentStatus(t, func(c fiber.Ctx) {
+				c.Locals("auth_method", method)
+				c.Locals("agent_id", uuid.New())
+			}))
+		})
+	}
+}
+
+// A role decides alone: an agent ID beside a viewer's role admits nothing.
+func TestMemberOrAgent_ARoleIsJudgedEvenBesideAnAgentID(t *testing.T) {
+	assert.Equal(t, fiber.StatusForbidden, memberOrAgentStatus(t, func(c fiber.Ctx) {
+		c.Locals("role", string(domain.RoleViewer))
+		c.Locals("agent_id", uuid.New())
+	}))
+}
+
+func TestMemberOrAgent_NeitherARoleNorAnAgentIsRefused(t *testing.T) {
+	for name, locals := range map[string]func(fiber.Ctx){
+		"nothing set":            func(fiber.Ctx) {},
+		"auth method alone":      func(c fiber.Ctx) { c.Locals("auth_method", "ed25519") },
+		"nil agent ID":           func(c fiber.Ctx) { c.Locals("agent_id", uuid.Nil) },
+		"agent ID of wrong type": func(c fiber.Ctx) { c.Locals("agent_id", uuid.New().String()) },
+		"role of wrong type":     func(c fiber.Ctx) { c.Locals("role", domain.RoleMember) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, fiber.StatusUnauthorized, memberOrAgentStatus(t, locals))
+		})
+	}
+}
+
+// The agent credential MemberOrAgentMiddleware admits is still refused by
+// MemberMiddleware: the routes that stay member-only do not open to agents.
+func TestMemberOrAgent_DoesNotWidenMemberMiddleware(t *testing.T) {
+	app := fiber.New()
+	app.Use(func(c fiber.Ctx) error {
+		c.Locals("auth_method", "ed25519")
+		c.Locals("agent_id", uuid.New())
+		return c.Next()
+	})
+	app.Post("/agents/:id/rotate-credentials", MemberMiddleware(), func(c fiber.Ctx) error { return c.SendStatus(fiber.StatusOK) })
+
+	resp, err := app.Test(httptest.NewRequest("POST", "/agents/"+uuid.NewString()+"/rotate-credentials", nil))
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
+}
+
+// ===========================================================================
+// ManagerOrAgentMiddleware, AgentOnlyMiddleware and
+// MemberUnlessAnonymousMiddleware: the gates of the routes on groups that
+// authenticate an agent or a user, and of the one route that may carry no
+// user at all.
+// ===========================================================================
+
+// gateStatus sends one request through gate with locals set as the
+// authentication middlewares would set them.
+func gateStatus(t *testing.T, gate fiber.Handler, locals func(fiber.Ctx)) (int, string) {
+	t.Helper()
+	app := fiber.New()
+	app.Use(func(c fiber.Ctx) error {
+		locals(c)
+		return c.Next()
+	})
+	app.Post("/gated", gate, func(c fiber.Ctx) error { return c.SendStatus(fiber.StatusOK) })
+
+	resp, err := app.Test(httptest.NewRequest("POST", "/gated", nil))
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	return resp.StatusCode, string(body)
+}
+
+var agentCredentialMethods = []string{"ed25519", "mldsa", "hybrid", "api_key", "atc", "service"}
+
+func TestManagerOrAgent_UserNeedsManagerOrAdmin(t *testing.T) {
+	for role, want := range map[string]int{
+		string(domain.RoleAdmin):   fiber.StatusOK,
+		string(domain.RoleManager): fiber.StatusOK,
+		string(domain.RoleMember):  fiber.StatusForbidden,
+		string(domain.RoleViewer):  fiber.StatusForbidden,
+		"service":                  fiber.StatusForbidden, // not a user role: fails closed
+		"":                         fiber.StatusForbidden,
+	} {
+		t.Run("role "+role, func(t *testing.T) {
+			status, _ := gateStatus(t, ManagerOrAgentMiddleware(), func(c fiber.Ctx) { c.Locals("role", role) })
+			assert.Equal(t, want, status)
+		})
+	}
+}
+
+func TestManagerOrAgent_AgentCredentialPassesAndARoleDecidesAlone(t *testing.T) {
+	for _, method := range agentCredentialMethods {
+		t.Run(method, func(t *testing.T) {
+			status, _ := gateStatus(t, ManagerOrAgentMiddleware(), func(c fiber.Ctx) {
+				c.Locals("auth_method", method)
+				c.Locals("agent_id", uuid.New())
+			})
+			assert.Equal(t, fiber.StatusOK, status)
+		})
+	}
+	status, _ := gateStatus(t, ManagerOrAgentMiddleware(), func(c fiber.Ctx) {
+		c.Locals("role", string(domain.RoleMember))
+		c.Locals("agent_id", uuid.New())
+	})
+	assert.Equal(t, fiber.StatusForbidden, status, "an agent ID beside a member's role admits nothing")
+
+	status, _ = gateStatus(t, ManagerOrAgentMiddleware(), func(fiber.Ctx) {})
+	assert.Equal(t, fiber.StatusUnauthorized, status, "neither a role nor an agent")
+}
+
+func TestAgentOnly_RefusesAUserTokenOfEveryRole(t *testing.T) {
+	for _, role := range []string{
+		string(domain.RoleAdmin), string(domain.RoleManager), string(domain.RoleMember), string(domain.RoleViewer), "service", "",
+	} {
+		t.Run("role "+role, func(t *testing.T) {
+			status, body := gateStatus(t, AgentOnlyMiddleware(), func(c fiber.Ctx) { c.Locals("role", role) })
+			assert.Equal(t, fiber.StatusForbidden, status)
+			assert.Contains(t, body, AgentSelfReportRefusalMessage)
+		})
+	}
+	// A role refuses whatever else the request carries.
+	status, _ := gateStatus(t, AgentOnlyMiddleware(), func(c fiber.Ctx) {
+		c.Locals("role", string(domain.RoleAdmin))
+		c.Locals("agent_id", uuid.New())
+	})
+	assert.Equal(t, fiber.StatusForbidden, status)
+}
+
+func TestAgentOnly_AdmitsAnAgentCredential(t *testing.T) {
+	for _, method := range agentCredentialMethods {
+		t.Run(method, func(t *testing.T) {
+			status, _ := gateStatus(t, AgentOnlyMiddleware(), func(c fiber.Ctx) {
+				c.Locals("auth_method", method)
+				c.Locals("agent_id", uuid.New())
+			})
+			assert.Equal(t, fiber.StatusOK, status)
+		})
+	}
+}
+
+func TestAgentOnly_NeitherARoleNorAnAgentIsRefused(t *testing.T) {
+	for name, locals := range map[string]func(fiber.Ctx){
+		"nothing set":            func(fiber.Ctx) {},
+		"auth method alone":      func(c fiber.Ctx) { c.Locals("auth_method", "ed25519") },
+		"nil agent ID":           func(c fiber.Ctx) { c.Locals("agent_id", uuid.Nil) },
+		"agent ID of wrong type": func(c fiber.Ctx) { c.Locals("agent_id", uuid.New().String()) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			status, _ := gateStatus(t, AgentOnlyMiddleware(), locals)
+			assert.Equal(t, fiber.StatusUnauthorized, status)
+		})
+	}
+}
+
+func TestMemberUnlessAnonymous_ARoleIsHeldToMemberOrAbove(t *testing.T) {
+	for role, want := range map[string]int{
+		string(domain.RoleAdmin):   fiber.StatusOK,
+		string(domain.RoleManager): fiber.StatusOK,
+		string(domain.RoleMember):  fiber.StatusOK,
+		string(domain.RoleViewer):  fiber.StatusForbidden,
+		"service":                  fiber.StatusForbidden,
+		"":                         fiber.StatusForbidden,
+	} {
+		t.Run("role "+role, func(t *testing.T) {
+			status, _ := gateStatus(t, MemberUnlessAnonymousMiddleware(), func(c fiber.Ctx) {
+				c.Locals("user_id", uuid.New())
+				c.Locals("role", role)
+			})
+			assert.Equal(t, want, status)
+		})
+	}
+}
+
+// A request with no role is left to the handler, which answers a caller with
+// no user. OptionalAuthMiddleware, the only authentication of the group the
+// gate is for, sets the user and the role together.
+func TestMemberUnlessAnonymous_ARequestWithNoRoleGoesOnToTheHandler(t *testing.T) {
+	status, _ := gateStatus(t, MemberUnlessAnonymousMiddleware(), func(fiber.Ctx) {})
+	assert.Equal(t, fiber.StatusOK, status)
 }

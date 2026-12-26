@@ -263,9 +263,9 @@ func TestTrustScoreHandler_GetTrustScore_NoStoredScoreCalculatesOnTheFly(t *test
 		GetLatestTrustScoreFunc: func(ctx context.Context, id uuid.UUID) (*domain.TrustScore, error) {
 			return nil, nil // No stored score
 		},
-		CalculateTrustScoreFunc: func(ctx context.Context, id uuid.UUID) (*domain.TrustScore, error) {
+		CalculateFunc: func(agent *domain.Agent) (*domain.TrustScore, error) {
 			return &domain.TrustScore{
-				AgentID: id,
+				AgentID: agent.ID,
 				Score:   0.75,
 				Factors: domain.TrustScoreFactors{
 					VerificationStatus: 0.8,
@@ -367,7 +367,7 @@ func TestTrustScoreHandler_GetTrustScore_NilScoreAfterCalculation(t *testing.T) 
 		GetLatestTrustScoreFunc: func(ctx context.Context, id uuid.UUID) (*domain.TrustScore, error) {
 			return nil, nil // No stored score
 		},
-		CalculateTrustScoreFunc: func(ctx context.Context, id uuid.UUID) (*domain.TrustScore, error) {
+		CalculateFunc: func(agent *domain.Agent) (*domain.TrustScore, error) {
 			return nil, nil // Also returns nil (edge case)
 		},
 	}
@@ -522,7 +522,7 @@ func TestTrustScoreHandler_GetTrustScoreBreakdown_NilScoreAfterCalculation(t *te
 		GetLatestTrustScoreFunc: func(ctx context.Context, id uuid.UUID) (*domain.TrustScore, error) {
 			return nil, nil // No stored score
 		},
-		CalculateTrustScoreFunc: func(ctx context.Context, id uuid.UUID) (*domain.TrustScore, error) {
+		CalculateFunc: func(agent *domain.Agent) (*domain.TrustScore, error) {
 			return nil, nil // Also returns nil (edge case)
 		},
 	}

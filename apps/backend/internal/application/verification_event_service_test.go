@@ -103,6 +103,11 @@ func (m *MockEventRepoForService) UpdateResult(id uuid.UUID, result domain.Verif
 	return args.Error(0)
 }
 
+func (m *MockEventRepoForService) DecidePending(id, orgID uuid.UUID, result domain.VerificationResult, reason *string, metadata map[string]interface{}) error {
+	args := m.Called(id, orgID, result, reason, metadata)
+	return args.Error(0)
+}
+
 func (m *MockEventRepoForService) UpdateExecutionStatus(id uuid.UUID, executed bool, strictMode bool, executedAt time.Time, executionError *string) error {
 	args := m.Called(id, executed, strictMode, executedAt, executionError)
 	return args.Error(0)
@@ -160,9 +165,10 @@ func (m *MockAgentRepoForVerification) Update(agent *domain.Agent) error {
 	return args.Error(0)
 }
 
-func (m *MockAgentRepoForVerification) Delete(id uuid.UUID) error {
+func (m *MockAgentRepoForVerification) Delete(id uuid.UUID) (domain.AgentStatus, error) {
 	args := m.Called(id)
-	return args.Error(0)
+	status, _ := args.Get(0).(domain.AgentStatus)
+	return status, args.Error(1)
 }
 
 func (m *MockAgentRepoForVerification) Count(orgID uuid.UUID) (int, error) {
@@ -1150,6 +1156,63 @@ func TestVerificationEventService_GetLast24HoursStatistics_Error(t *testing.T) {
 	assert.Error(t, err)
 	assert.Nil(t, result)
 	mockEventRepo.AssertExpectations(t)
+}
+
+// ===========================
+// DecideVerification Tests
+// ===========================
+
+// A decision reaches the repository's DecidePending with the organization it
+// was given, and with displayStatus set to the decision beside the caller's
+// fields: the admin list reads that key before the status column.
+func TestVerificationEventService_DecideVerification_SetsTheDisplayStatusBesideTheFields(t *testing.T) {
+	for result, display := range map[domain.VerificationResult]string{
+		domain.VerificationResultVerified: "approved",
+		domain.VerificationResultDenied:   "denied",
+	} {
+		t.Run(display, func(t *testing.T) {
+			mockEventRepo := new(MockEventRepoForService)
+			service := NewVerificationEventService(mockEventRepo, new(MockAgentRepoForVerification), nil)
+
+			eventID, orgID := uuid.New(), uuid.New()
+			reason := "reviewed"
+			fields := map[string]interface{}{"decidedBy": "admin", "displayStatus": "pending"}
+			want := map[string]interface{}{"decidedBy": "admin", "displayStatus": display}
+			mockEventRepo.On("DecidePending", eventID, orgID, result, &reason, want).Return(nil)
+
+			err := service.DecideVerification(context.Background(), eventID, orgID, result, &reason, fields)
+
+			assert.NoError(t, err)
+			assert.Equal(t, "pending", fields["displayStatus"], "the caller's map is not written to")
+			mockEventRepo.AssertExpectations(t)
+		})
+	}
+}
+
+func TestVerificationEventService_DecideVerification_ReturnsTheRepositoryRefusal(t *testing.T) {
+	for _, refusal := range []error{domain.ErrVerificationEventNotFound, domain.ErrVerificationEventNotPending} {
+		mockEventRepo := new(MockEventRepoForService)
+		service := NewVerificationEventService(mockEventRepo, new(MockAgentRepoForVerification), nil)
+
+		eventID, orgID := uuid.New(), uuid.New()
+		mockEventRepo.On("DecidePending", eventID, orgID, domain.VerificationResultVerified, (*string)(nil), mock.Anything).Return(refusal)
+
+		err := service.DecideVerification(context.Background(), eventID, orgID, domain.VerificationResultVerified, nil, nil)
+
+		assert.ErrorIs(t, err, refusal)
+		mockEventRepo.AssertExpectations(t)
+	}
+}
+
+// Expired is the automatic expiry's result, not a decision.
+func TestVerificationEventService_DecideVerification_RefusesAResultThatIsNoDecision(t *testing.T) {
+	mockEventRepo := new(MockEventRepoForService)
+	service := NewVerificationEventService(mockEventRepo, new(MockAgentRepoForVerification), nil)
+
+	err := service.DecideVerification(context.Background(), uuid.New(), uuid.New(), domain.VerificationResultExpired, nil, nil)
+
+	assert.Error(t, err)
+	mockEventRepo.AssertNotCalled(t, "DecidePending")
 }
 
 // ===========================

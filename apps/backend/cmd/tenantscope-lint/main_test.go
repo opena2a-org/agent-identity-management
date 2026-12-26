@@ -28,6 +28,9 @@ func TestScanDirectoryFlagsExpectedHandlers(t *testing.T) {
 
 	wantHandlers := []string{
 		"LintTestViolatingHandler.GetThing",
+		"LintTestWriteViolatingHandler.ApproveThing",
+		"LintTestWriteViolatingHandler.ApproveWithTheRowsOwnOrganization",
+		"LintTestWriteViolatingHandler.DeleteThing",
 	}
 
 	if !equal(gotHandlers, wantHandlers) {
@@ -41,6 +44,78 @@ func TestScanDirectoryFlagsExpectedHandlers(t *testing.T) {
 		}
 		if v.Line == 0 {
 			t.Errorf("violation has zero line number: %+v", v)
+		}
+	}
+}
+
+// TestScanDirectoryFlagsAWriteByIDWithNoOwnershipCheck holds the write rule: a
+// handler that takes an id from the path and writes by it through its own
+// service is flagged unless it loads the row with a LoadOwned helper, compares
+// an OrganizationID, or hands the caller's organization to the write. Naming
+// OrganizationID elsewhere, as the field of an audit row, is not a check; that
+// mention is what let the approve and deny routes of a verification event pass
+// the older rule.
+func TestScanDirectoryFlagsAWriteByIDWithNoOwnershipCheck(t *testing.T) {
+	violations, err := scanDirectory("testdata")
+	if err != nil {
+		t.Fatalf("scanDirectory(testdata): %v", err)
+	}
+
+	got := map[string]string{}
+	for _, v := range violations {
+		if v.Write != "" {
+			got[v.Handler] = v.Write
+		}
+		if strings.HasPrefix(v.Handler, "LintTestWriteCleanHandler.") {
+			t.Errorf("a scoped write was flagged: %+v", v)
+		}
+	}
+
+	want := map[string]string{
+		"LintTestWriteViolatingHandler.ApproveThing":                      "UpdateDecision",
+		"LintTestWriteViolatingHandler.ApproveWithTheRowsOwnOrganization": "UpdateDecisionOf",
+		"LintTestWriteViolatingHandler.DeleteThing":                       "DeleteDecision",
+	}
+	for handler, write := range want {
+		if got[handler] != write {
+			t.Errorf("%s: flagged write %q, want %q", handler, got[handler], write)
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("write violations %v, want %v", got, want)
+	}
+}
+
+// TestWriteScopeAllowlistEntriesResolve keeps an exemption from the write rule
+// tied to a handler that exists and to a stated reason.
+func TestWriteScopeAllowlistEntriesResolve(t *testing.T) {
+	if len(writeScopeAllowlist) == 0 {
+		return
+	}
+	if _, err := scanDirectory("../../internal/interfaces/http/handlers"); err != nil {
+		t.Fatalf("scanDirectory: %v", err)
+	}
+	for key, reason := range writeScopeAllowlist {
+		if !discoveredHandlers[key] {
+			t.Errorf("writeScopeAllowlist names %s, which is no handler", key)
+		}
+		if strings.TrimSpace(reason) == "" {
+			t.Errorf("writeScopeAllowlist entry %s gives no reason", key)
+		}
+	}
+}
+
+// TestHandlersHaveNoWriteByIDWithNoOwnershipCheck runs the write rule over the
+// real handlers, so a new route that writes by a path id with no ownership
+// check fails here as well as in the lint script.
+func TestHandlersHaveNoWriteByIDWithNoOwnershipCheck(t *testing.T) {
+	violations, err := scanDirectory("../../internal/interfaces/http/handlers")
+	if err != nil {
+		t.Fatalf("scanDirectory: %v", err)
+	}
+	for _, v := range violations {
+		if v.Write != "" {
+			t.Errorf("%s:%d %s writes by id through %s with no ownership check", v.File, v.Line, v.Handler, v.Write)
 		}
 	}
 }

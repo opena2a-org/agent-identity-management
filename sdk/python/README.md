@@ -156,7 +156,7 @@ def process_refund(order_id, amount): ...                 # waits for admin appr
 
 ### JIT access
 
-`jit_access=True` pauses execution and creates an approval request in the AIM dashboard. The function returns only after a human approves. There is no dedicated timeout exception. A request that times out, cannot be verified, or is denied raises through the same enforcement rule as every other verification path: `VerificationUnavailableError` if AIM could not be reached or answer within `timeout_seconds`, `ActionDeniedError` if explicitly denied. Both subclass `AIMError`.
+`jit_access=True` pauses execution and creates an approval request in the AIM dashboard. The function returns only after a human approves. An administrator can approve or deny the request on the dashboard's JIT Access Requests page for one hour after it is created; after that the request has expired, the page shows it as expired with no Approve or Deny button, and the agent must ask again. A decision is final. There is no dedicated timeout exception. A request that times out, cannot be verified, or is denied raises through the same enforcement rule as every other verification path: `VerificationUnavailableError` if AIM could not be reached or answer within `timeout_seconds`, `ActionDeniedError` if explicitly denied. Both subclass `AIMError`.
 
 ### Enforcement mode
 
@@ -447,7 +447,7 @@ agent = secure("my-agent", api_key="aim_live_...", aim_url="http://localhost:808
 
 The key is an agent API key issued for an agent that already exists in your organization:
 the `apiKey.key` value the server returns once when an agent is created from the dashboard
-(or with `POST /api/v1/agents` and a member's access token), or a key minted with
+(or with `POST /api/v1/agents` and a signed-in member's access token), or a key minted with
 `POST /api/v1/api-keys` (dashboard: API keys). `secure()` registers a new agent in that
 organization through `POST /api/v1/agents` with the key in `X-API-Key`; the agent's keypair
 is generated locally and saved in the local credential store, so no private key travels.

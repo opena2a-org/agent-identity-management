@@ -79,6 +79,11 @@ func (m *MockVerificationEventRepository) UpdateResult(id uuid.UUID, result doma
 	return args.Error(0)
 }
 
+func (m *MockVerificationEventRepository) DecidePending(id, orgID uuid.UUID, result domain.VerificationResult, reason *string, metadata map[string]interface{}) error {
+	args := m.Called(id, orgID, result, reason, metadata)
+	return args.Error(0)
+}
+
 func (m *MockVerificationEventRepository) GetAgentStatistics(agentID uuid.UUID, startTime, endTime time.Time) (*domain.AgentVerificationStatistics, error) {
 	args := m.Called(agentID, startTime, endTime)
 	if args.Get(0) == nil {

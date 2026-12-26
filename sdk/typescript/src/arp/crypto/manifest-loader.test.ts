@@ -48,6 +48,7 @@ import {
   canonicalizeManifestPayload,
   loadCapabilityManifest,
   parseCapabilityManifest,
+  type CapabilityManifestVerifyOptions,
 } from './manifest-loader';
 
 // Absolute path to the checked-in fixture directory. Resolved relative to
@@ -94,6 +95,8 @@ interface RawManifest {
 }
 
 interface GeneratedFixtures {
+  /** What a caller passes to the loader to trust the fixture signer. */
+  verifyOptions: CapabilityManifestVerifyOptions;
   happy: string;
   tamperedPayload: string;
   tamperedEdSig: string;
@@ -217,6 +220,19 @@ async function generateFixtureSet(): Promise<GeneratedFixtures> {
 
   const dumpOpts = { lineWidth: 200, noRefs: true };
   return {
+    // The loader verifies under keys the caller trusts, for the agent the
+    // caller names; the fixtures are signed by this key for this agent.
+    verifyOptions: {
+      trustedKeys: [
+        {
+          algorithm: MANIFEST_SIGNATURE_ALGORITHM,
+          ed25519PublicKey: toBase64(edPubKey),
+          mldsaPublicKey: toBase64(mldsaKeys.publicKey),
+          mldsaVariant: 'ML-DSA-65',
+        },
+      ],
+      expectedAgentId: 'fixture-agent',
+    },
     happy: yaml.dump(happy, dumpOpts),
     tamperedPayload: yaml.dump(tamperedPayloadObj, dumpOpts),
     tamperedEdSig: yaml.dump(tamperedEdSigObj, dumpOpts),
@@ -270,6 +286,7 @@ describe('arp/crypto/manifest-loader', () => {
     it('loads and verifies a valid manifest from disk', async () => {
       const manifest = await loadCapabilityManifest(
         path.join(FIXTURE_DIR, 'happy.yaml'),
+        fixtures.verifyOptions,
       );
       expect(manifest.version).toBe(MANIFEST_VERSION);
       expect(manifest.agentId).toBe('fixture-agent');
@@ -289,7 +306,7 @@ describe('arp/crypto/manifest-loader', () => {
     });
 
     it('parseCapabilityManifest accepts the same YAML text without disk IO', async () => {
-      const manifest = await parseCapabilityManifest(fixtures.happy);
+      const manifest = await parseCapabilityManifest(fixtures.happy, fixtures.verifyOptions);
       expect(manifest.agentId).toBe('fixture-agent');
     });
   });
@@ -301,7 +318,7 @@ describe('arp/crypto/manifest-loader', () => {
     ): Promise<CapabilityManifestError> {
       const text = typeof input === 'string' ? input : await input;
       try {
-        await parseCapabilityManifest(text);
+        await parseCapabilityManifest(text, fixtures.verifyOptions);
       } catch (err) {
         expect(err).toBeInstanceOf(CapabilityManifestError);
         expect((err as CapabilityManifestError).code).toBe(code);
@@ -406,6 +423,7 @@ describe('arp/crypto/manifest-loader', () => {
       try {
         await loadCapabilityManifest(
           path.join(FIXTURE_DIR, 'does-not-exist.yaml'),
+          fixtures.verifyOptions,
         );
       } catch (err) {
         expect(err).toBeInstanceOf(CapabilityManifestError);

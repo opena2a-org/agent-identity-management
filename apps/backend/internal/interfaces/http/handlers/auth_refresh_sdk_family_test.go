@@ -157,8 +157,10 @@ type sdkFamilyFixture struct {
 	store    *rotationStore
 	repo     *sdkFamilyRepo
 	audit    *familyAuditRepo
-	userID   uuid.UUID
-	orgID    uuid.UUID
+	// users is the user record the refresh and recovery routes read.
+	users  *refreshTestUserRepo
+	userID uuid.UUID
+	orgID  uuid.UUID
 	// actingFamily is the sid of the access token that downloads and recovers.
 	actingFamily string
 }
@@ -184,6 +186,7 @@ func newSDKFamilyFixture(t *testing.T, store *rotationStore) *sdkFamilyFixture {
 	users := &refreshTestUserRepo{getByID: func(uuid.UUID) (*domain.User, error) {
 		return activeUser(f.userID, f.orgID, domain.RoleAdmin, "sdkfam@example.com"), nil
 	}}
+	f.users = users
 	auditSvc := application.NewAuditService(f.audit)
 	tokens := application.NewSDKTokenService(f.repo)
 

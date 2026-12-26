@@ -136,7 +136,7 @@ type VerificationRequest struct {
 	Resource   string                 `json:"resource"`
 	Context    map[string]interface{} `json:"context"`
 	Timestamp  string                 `json:"timestamp" validate:"required"`
-	RiskLevel  string                 `json:"riskLevel,omitempty"` // Optional risk assessment
+	RiskLevel  string                 `json:"riskLevel,omitempty"` // Optional: can raise the level the server detects from the capability, never lower it
 	Signature  string                 `json:"signature" validate:"required"`
 	PublicKey  string                 `json:"publicKey" validate:"required"`
 }
@@ -165,13 +165,13 @@ type VerificationResponse struct {
 	DenialReason     string    `json:"denialReason,omitempty"`
 	TrustScore       float64   `json:"trustScore"`
 	EnforcementMode  string    `json:"enforcementMode"`  // "strict" or "monitoring" - tells SDK what to do on denial
-	RiskLevel        string    `json:"riskLevel"`        // Detected or provided risk level
-	RiskAutoDetected bool      `json:"riskAutoDetected"` // Whether risk was auto-detected from capability
+	RiskLevel        string    `json:"riskLevel"`        // The higher of the level detected from the capability and the level the request named
+	RiskAutoDetected bool      `json:"riskAutoDetected"` // Whether the level is the one detected from the capability: false only when the request named a level at least as high
 }
 
 // CreateVerification handles POST /api/v1/verifications
 // @Summary Request verification for an agent action
-// @Description Verify agent identity and approve/deny action based on trust score
+// @Description Verify agent identity and approve/deny action based on trust score. The risk level recorded and answered is the higher of the level the server detects from the capability and the level the request names (riskLevel in the body, risk_level in a signed statement): the named level can raise the detected one and cannot lower it. A named level that is empty or not low, medium, high or critical is ignored.
 // @Tags verifications
 // @Accept json
 // @Produce json
@@ -285,9 +285,11 @@ func (h *VerificationHandler) CreateVerification(c fiber.Ctx) error {
 		capability: req.Capability,
 		resource:   req.Resource,
 		context:    req.Context,
-		riskLevel:  req.RiskLevel,
-		signature:  req.Signature,
-		publicKey:  req.PublicKey,
+		// Outside the signed message, and sent by the SDKs that use this form: a
+		// hint that can raise the level detected from the capability, never lower it.
+		riskLevel: req.RiskLevel,
+		signature: req.Signature,
+		publicKey: req.PublicKey,
 	})
 }
 
@@ -299,9 +301,11 @@ type verificationInput struct {
 	capability string
 	resource   string
 	context    map[string]interface{}
-	riskLevel  string
-	signature  string
-	publicKey  string
+	// riskLevel is the level the request named, as sent. It can raise the level
+	// detected from the capability and never lowers it.
+	riskLevel string
+	signature string
+	publicKey string
 	// metadata is added to the audit entry and the verification event.
 	metadata map[string]interface{}
 }
@@ -415,14 +419,31 @@ const (
 	fgaPolicyUnreadableReason = "Action denied: the agent's FGA policy for this capability could not be read"
 	// verificationErrorReason: the decision failed and step 1 gave no reason.
 	verificationErrorReason = "Action denied: the verification could not be completed"
+	// noReasonGivenReason: the decision did not allow the request, did not
+	// fail, and gave no reason. A pending request stores it, so the reason an
+	// admin reads is never empty.
+	noReasonGivenReason = "Action denied: the decision gave no reason"
 )
+
+// pendingServerReasonKey is the member of a pending request's audit entry and
+// verification event that holds the reason the server did not allow the
+// request, so the admin who decides it can read it.
+//
+// It is not denialReason, the member a denied entry uses, for two reasons. The
+// agent page reads denialReason on an audit entry as "AIM refused this call"
+// (apps/web/lib/refused-call.ts), and a pending request is not refused. And
+// DenyVerification writes the admin's own reason to the event under
+// denialReason, which would replace the server's.
+const pendingServerReasonKey = "serverReason"
 
 // decideAndRecord makes the capability decision for an authenticated request
 // and writes its audit entry, alert and verification event.
 func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, agentID uuid.UUID, in verificationInput) error {
-	// Auto-detect risk level from capability if not explicitly provided
-	detectedRiskLevel := domain.DetectRiskLevel(in.capability, in.riskLevel)
-	riskAutoDetected := in.riskLevel == ""
+	// The risk level is the server's: the higher of the level detected from the
+	// capability and the level the request named. The named level can raise the
+	// detected one and never lowers it. riskAutoDetected is false only when the
+	// named level is the result.
+	detectedRiskLevel, riskAutoDetected := domain.DetectRiskLevelWithHint(in.capability, in.riskLevel)
 
 	// The caller checked both before calling.
 	publicKeyMatched := true
@@ -473,13 +494,18 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 		_, _, _ = verifyCapability(c.Context())
 	}
 
-	// Check if this is a JIT (Just-In-Time) access request that needs admin approval
+	// The request's context may carry the just-in-time flag, jit_access. Only
+	// the JSON boolean true sets it; a string, a number, null or no member
+	// leaves it unset. In strict mode it turns a denial into a pending request
+	// that an admin decides. It never turns a denial into an approval.
 	isJITRequest := false
 	if jitAccess, ok := in.context["jit_access"].(bool); ok && jitAccess {
 		isJITRequest = true
 	}
 
-	// Get organization's enforcement mode to distinguish auto-approved vs approved
+	// Get organization's enforcement mode to distinguish auto-approved vs approved.
+	// A mode that cannot be read is treated as strict, so it never yields an
+	// approval.
 	isMonitoringMode := false
 	orgRepo := h.getOrgRepo()
 	if orgRepo != nil {
@@ -515,16 +541,25 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 		} else {
 			status = "approved"
 		}
-	} else if isJITRequest {
-		// JIT access request without capability - create pending record for admin approval
-		// In monitoring mode, this also gets auto-approved
-		if isMonitoringMode {
-			status = "auto-approved"
-		} else {
-			status = "pending"
-		}
+	} else if isJITRequest && !isMonitoringMode {
+		// Not allowed, with the just-in-time flag, in strict mode: a pending
+		// request that an admin approves or denies. It grants nothing until an
+		// admin approves it.
+		status = "pending"
 	} else {
+		// Not allowed. In monitoring mode nothing waits for an admin, so the
+		// flag changes nothing: the request is denied with the server's reason,
+		// as it is without the flag.
 		status = "denied"
+	}
+
+	// A pending request keeps the reason the server did not allow it.
+	serverReason := ""
+	if status == "pending" {
+		serverReason = denialReason
+		if serverReason == "" {
+			serverReason = noReasonGivenReason
+		}
 	}
 	// Create verification ID
 	verificationID := uuid.New()
@@ -546,8 +581,10 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 		if isDenied {
 			// Always alert on denied actions
 			shouldCreateAlert = true
-		} else if !isLowRisk && in.riskLevel != "low" {
-			// Alert for medium/high risk actions without capability (even if approved)
+		} else if !isLowRisk && detectedRiskLevel != domain.RiskLevelLow {
+			// Alert for medium/high risk actions without capability (even if approved).
+			// The level is the server's, so a request that names low for an action
+			// the server rates higher does not go without its alert.
 			shouldCreateAlert = true
 		}
 		// Low-risk approved actions: No alert, no logging needed
@@ -579,6 +616,9 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 
 	if status == "denied" {
 		auditEntry.Metadata["denialReason"] = denialReason
+	}
+	if status == "pending" {
+		auditEntry.Metadata[pendingServerReasonKey] = serverReason
 	}
 	for k, v := range in.metadata {
 		auditEntry.Metadata[k] = v
@@ -723,6 +763,9 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 	}
 	if status == "denied" {
 		eventMetadata["denialReason"] = denialReason
+	}
+	if status == "pending" {
+		eventMetadata[pendingServerReasonKey] = serverReason
 	}
 	for k, v := range in.metadata {
 		eventMetadata[k] = v
@@ -892,11 +935,7 @@ func verificationSigningMessage(req VerificationRequest) ([]byte, error) {
 	}
 	signaturePayload["timestamp"] = req.Timestamp
 
-	// DEBUG: risk_level is NEVER sent as separate field by SDK - it's inside context
-	// Don't include it in signature payload unless SDK changes
-	// if req.RiskLevel != "" {
-	// 	signaturePayload["risk_level"] = req.RiskLevel
-	// }
+	// riskLevel is not signed: it is read only as a hint that can raise the detected level.
 
 	// Create deterministic JSON matching Python's json.dumps(sort_keys=True, separators=(', ', ': '))
 	// Python's separators=(', ', ': ') adds space after comma and colon
@@ -1299,7 +1338,13 @@ func (h *VerificationHandler) GetVerificationSDK(c fiber.Ctx) error {
 // parseVerificationIDParam parses :id; on failure, writes a 400 and returns ok=false
 // so the caller can `return nil` immediately.
 func parseVerificationIDParam(c fiber.Ctx) (uuid.UUID, bool) {
-	idStr := c.Params("id")
+	return parseVerificationIDText(c, c.Params("id"))
+}
+
+// parseVerificationIDText parses the text a handler read from :id; on failure,
+// writes the same 400 as parseVerificationIDParam and returns ok=false. The
+// handler reads the path parameter itself and hands the text here.
+func parseVerificationIDText(c fiber.Ctx, idStr string) (uuid.UUID, bool) {
 	if idStr == "" {
 		_ = c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"error": "verificationId is required",
@@ -1337,7 +1382,7 @@ func (h *VerificationHandler) writeVerificationResponse(c fiber.Ctx, event *doma
 	if event.Result != nil && *event.Result == domain.VerificationResultVerified {
 		expiresAt = event.CreatedAt.Add(24 * time.Hour)
 	} else {
-		expiresAt = event.CreatedAt.Add(1 * time.Hour)
+		expiresAt = event.CreatedAt.Add(domain.PendingVerificationWindow)
 	}
 
 	isExpired := time.Now().After(expiresAt)
@@ -1446,39 +1491,49 @@ const (
 	EnforcementModeUnavailableCode = "enforcementModeUnavailable"
 )
 
-// determineAlertSeverity determines the alert severity based on action type and context
+// determineAlertSeverity is the severity of the alert for an action. riskLevel
+// is the server's level for the action, and when it is one of the known words
+// it decides the severity. Otherwise the severity comes from the action type's
+// patterns, and a risk_level in the request's context can raise it and never
+// lowers it.
 func (h *VerificationHandler) determineAlertSeverity(actionType string, context map[string]interface{}, riskLevel string) domain.AlertSeverity {
-	// 1. Check explicit risk_level from context or request
-	if riskLevel != "" {
-		switch strings.ToLower(riskLevel) {
-		case "critical":
-			return domain.AlertSeverityCritical
-		case "high":
-			return domain.AlertSeverityHigh
-		case "medium", "warning":
-			return domain.AlertSeverityWarning
-		case "low", "info":
-			return domain.AlertSeverityInfo
-		}
+	// 1. The server's risk level
+	if severity, ok := alertSeverityForRiskWord(riskLevel); ok {
+		return severity
 	}
 
-	// Check context for risk_level
-	if context != nil {
-		if contextRiskLevel, ok := context["risk_level"].(string); ok {
-			switch strings.ToLower(contextRiskLevel) {
-			case "critical":
-				return domain.AlertSeverityCritical
-			case "high":
-				return domain.AlertSeverityHigh
-			case "medium", "warning":
-				return domain.AlertSeverityWarning
-			case "low", "info":
-				return domain.AlertSeverityInfo
+	// 2. The action type's patterns, raised by the context's risk_level
+	severity := alertSeverityForActionType(actionType)
+	if contextRiskLevel, ok := context["risk_level"].(string); ok {
+		if named, ok := alertSeverityForRiskWord(contextRiskLevel); ok {
+			namedRank, _ := domain.AlertSeverityRank(named)
+			rank, _ := domain.AlertSeverityRank(severity)
+			if namedRank > rank {
+				severity = named
 			}
 		}
 	}
+	return severity
+}
 
-	// 2. Determine severity based on action type patterns
+// alertSeverityForRiskWord maps a risk level word to an alert severity, and
+// reports false for a word it does not know.
+func alertSeverityForRiskWord(word string) (domain.AlertSeverity, bool) {
+	switch strings.ToLower(strings.TrimSpace(word)) {
+	case "critical":
+		return domain.AlertSeverityCritical, true
+	case "high":
+		return domain.AlertSeverityHigh, true
+	case "medium", "warning":
+		return domain.AlertSeverityWarning, true
+	case "low", "info":
+		return domain.AlertSeverityInfo, true
+	}
+	return "", false
+}
+
+// alertSeverityForActionType is the severity the action type's name gives.
+func alertSeverityForActionType(actionType string) domain.AlertSeverity {
 	actionLower := strings.ToLower(actionType)
 
 	// CRITICAL: Destructive operations, system access, credential operations
@@ -1574,19 +1629,38 @@ func (h *VerificationHandler) calculateVerificationConfidence(agent *domain.Agen
 // These enable the require_approval decorator in the SDK
 // ============================================================================
 
-// PendingVerificationResponse represents a pending verification for admin review
+// PendingVerificationResponse represents a pending verification for admin review.
+// ServerReason is the reason the server did not allow the request, as stored
+// when the request became pending; it is empty when the event holds none.
 type PendingVerificationResponse struct {
-	ID          string                 `json:"id"`
-	AgentID     string                 `json:"agentId"`
-	AgentName   string                 `json:"agentName"`
-	ActionType  string                 `json:"capability"`
-	Resource    string                 `json:"resource"`
-	Context     map[string]interface{} `json:"context"`
-	RiskLevel   string                 `json:"riskLevel"`
-	TrustScore  float64                `json:"trustScore"`
-	Status      string                 `json:"status"`
-	RequestedAt time.Time              `json:"requestedAt"`
-	ExpiresAt   time.Time              `json:"expiresAt"`
+	ID           string                 `json:"id"`
+	AgentID      string                 `json:"agentId"`
+	AgentName    string                 `json:"agentName"`
+	ActionType   string                 `json:"capability"`
+	Resource     string                 `json:"resource"`
+	Context      map[string]interface{} `json:"context"`
+	RiskLevel    string                 `json:"riskLevel"`
+	TrustScore   float64                `json:"trustScore"`
+	Status       string                 `json:"status"`
+	ServerReason string                 `json:"serverReason"`
+	RequestedAt  time.Time              `json:"requestedAt"`
+	ExpiresAt    time.Time              `json:"expiresAt"`
+}
+
+// storedRiskLevel is the risk level the server stored in a verification
+// event's metadata under riskLevel when it recorded the request. An event
+// without the member, or with a value that is not low, medium, high or
+// critical, is medium. The request's context is not read.
+func storedRiskLevel(event *domain.VerificationEvent) string {
+	if event != nil && event.Metadata != nil {
+		if level, ok := event.Metadata["riskLevel"].(string); ok {
+			switch level {
+			case domain.RiskLevelLow, domain.RiskLevelMedium, domain.RiskLevelHigh, domain.RiskLevelCritical:
+				return level
+			}
+		}
+	}
+	return domain.DefaultRiskLevel
 }
 
 type PendingVerificationListResponse struct {
@@ -1602,7 +1676,7 @@ type PendingVerificationListResponse struct {
 
 // ListPendingVerifications returns all pending verifications awaiting admin approval
 // @Summary List pending verifications
-// @Description Get all verification requests awaiting admin approval
+// @Description Get all verification requests awaiting admin approval. Each request stored as pending carries serverReason, the reason the server did not allow it; serverReason is empty on an event that holds none. riskLevel is the level the server stored when it recorded the request, and medium for an event that holds none; it is not read from the request's context.
 // @Tags admin,verifications
 // @Produce json
 // @Success 200 {array} PendingVerificationResponse "List of pending verifications"
@@ -1706,6 +1780,10 @@ func (h *VerificationHandler) ListPendingVerifications(c fiber.Ctx) error {
 		}
 	}
 
+	// One reading of the server's clock decides, for every row of this answer,
+	// whether a pending event is still inside its window.
+	listedAt := time.Now()
+
 	responseItems := make([]PendingVerificationResponse, 0)
 	for _, event := range events {
 		// Get agent name with fallbacks
@@ -1731,18 +1809,7 @@ func (h *VerificationHandler) ListPendingVerifications(c fiber.Ctx) error {
 			resource = *event.ResourceType
 		}
 
-		riskLevel := "medium"
-		if event.Metadata != nil {
-			if rl, ok := event.Metadata["risk_level"].(string); ok {
-				riskLevel = rl
-			}
-			// Also check inside context
-			if ctx, ok := event.Metadata["context"].(map[string]interface{}); ok {
-				if rl, ok := ctx["risk_level"].(string); ok {
-					riskLevel = rl
-				}
-			}
-		}
+		riskLevel := storedRiskLevel(event)
 
 		// Get trust score with fallback to metadata
 		trustScore := event.TrustScore
@@ -1757,26 +1824,21 @@ func (h *VerificationHandler) ListPendingVerifications(c fiber.Ctx) error {
 			agentIDStr = event.AgentID.String()
 		}
 
-		// Get display status from metadata if available, otherwise normalize from domain status
-		displayStatus := normalizeVerificationStatus(event.Status)
-		if event.Metadata != nil {
-			if ds, ok := event.Metadata["displayStatus"].(string); ok && ds != "" {
-				displayStatus = ds
-			}
-		}
+		displayStatus := listedVerificationStatus(event, listedAt)
 
 		responseItems = append(responseItems, PendingVerificationResponse{
-			ID:          event.ID.String(),
-			AgentID:     agentIDStr,
-			AgentName:   agentName,
-			ActionType:  actionType,
-			Resource:    resource,
-			Context:     event.Metadata,
-			RiskLevel:   riskLevel,
-			TrustScore:  trustScore, // Use computed trustScore with fallback
-			Status:      displayStatus,
-			RequestedAt: event.CreatedAt,
-			ExpiresAt:   event.CreatedAt.Add(1 * time.Hour), // Default 1 hour expiry
+			ID:           event.ID.String(),
+			AgentID:      agentIDStr,
+			AgentName:    agentName,
+			ActionType:   actionType,
+			Resource:     resource,
+			Context:      event.Metadata,
+			RiskLevel:    riskLevel,
+			TrustScore:   trustScore, // Use computed trustScore with fallback
+			Status:       displayStatus,
+			ServerReason: pendingServerReason(event),
+			RequestedAt:  event.CreatedAt,
+			ExpiresAt:    event.CreatedAt.Add(domain.PendingVerificationWindow),
 		})
 	}
 
@@ -1797,14 +1859,97 @@ func (h *VerificationHandler) ListPendingVerifications(c fiber.Ctx) error {
 	return c.Status(fiber.StatusOK).JSON(payload)
 }
 
+// pendingServerReason is the reason the server did not allow the request of an
+// event stored as pending, as decideAndRecord stored it, or "" when the event
+// holds none (an event written before the reason was kept).
+//
+// Only an event stored as pending is read. decideAndRecord is the one writer
+// of a pending event and builds its metadata itself; the metadata of an event
+// with another status may hold members an agent sent (LogCapabilityResult
+// stores the agent's own result object there), and those are not the server's
+// reason.
+func pendingServerReason(event *domain.VerificationEvent) string {
+	if event.Status != domain.VerificationEventStatusPending || event.Metadata == nil {
+		return ""
+	}
+	reason, _ := event.Metadata[pendingServerReasonKey].(string)
+	return reason
+}
+
+// listedVerificationStatus is the status the admin list reports for one event
+// at the time now.
+//
+// An event stored as expired is "expired", and so is an event still stored as
+// pending that was created domain.PendingVerificationWindow or longer before
+// now: the list says what a decision on the row would be told, so the page can
+// offer Approve and Deny on a "pending" row only. Any other event shows the
+// display status stored in its metadata, or the status column when the metadata
+// holds none.
+func listedVerificationStatus(event *domain.VerificationEvent, now time.Time) string {
+	if event.Result != nil && *event.Result == domain.VerificationResultExpired {
+		return "expired"
+	}
+	if event.Status == domain.VerificationEventStatusPending && event.Result == nil &&
+		!now.Before(event.CreatedAt.Add(domain.PendingVerificationWindow)) {
+		return "expired"
+	}
+	if event.Metadata != nil {
+		if ds, ok := event.Metadata["displayStatus"].(string); ok && ds != "" {
+			return ds
+		}
+	}
+	return normalizeVerificationStatus(event.Status)
+}
+
 // ApproveVerificationRequest represents the request body for approving a verification
 type ApproveVerificationRequest struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-// ApproveVerification approves a pending verification request
+// verificationAlreadyDecidedCode is the machine-readable reason on the 409 that
+// ApproveVerification and DenyVerification answer for an event that is no
+// longer pending.
+const verificationAlreadyDecidedCode = "verification_already_decided"
+
+// verificationExpiredCode is the machine-readable reason on the 409 that
+// ApproveVerification and DenyVerification answer for an event that is still
+// pending but past domain.PendingVerificationWindow.
+const verificationExpiredCode = "verification_expired"
+
+// respondVerificationDecisionRefused writes the answer for a decision the service refused.
+// An event that is no longer pending is a 409 that says so. A pending event
+// past its window is a 409 with a code of its own, which tells the admin the
+// agent has to ask again. An event the statement did not find in the
+// organization is the same 404 as a missing one.
+func respondVerificationDecisionRefused(c fiber.Ctx, err error) error {
+	switch {
+	case errors.Is(err, domain.ErrVerificationEventExpired):
+		return c.Status(fiber.StatusConflict).JSON(withReasonCode(fiber.Map{
+			"error": "Verification request expired before it was decided; the agent must ask again",
+		}, verificationExpiredCode))
+	case errors.Is(err, domain.ErrVerificationEventNotPending):
+		return c.Status(fiber.StatusConflict).JSON(withReasonCode(fiber.Map{
+			"error": "Verification was already decided; a decided, expired or completed verification cannot be approved or denied",
+		}, verificationAlreadyDecidedCode))
+	case errors.Is(err, domain.ErrVerificationEventNotFound):
+		respondResourceNotFound(c)
+		return nil
+	}
+	return respondServerError(c, fiber.StatusInternalServerError, err)
+}
+
+// ApproveVerification approves a pending verification request of the caller's
+// organization.
+//
+// The event is loaded and held to the caller's organization before anything is
+// written. The write itself names the organization, the pending state and the
+// pending window, so an event that was already decided stays as it is and the
+// answer is 409, and a pending event past domain.PendingVerificationWindow
+// stays as it is and the answer is 409 with the code verification_expired. The
+// approver's fields are merged into the event's metadata, and the audit row is
+// written for the organization that owns the event.
 // @Summary Approve verification
-// @Description Approve a pending verification request, allowing the agent action to proceed
+// @Description Approve a pending verification request of the caller's organization, inside its one-hour window, allowing the agent action to proceed
 // @Tags admin,verifications
 // @Accept json
 // @Produce json
@@ -1812,28 +1957,35 @@ type ApproveVerificationRequest struct {
 // @Param request body ApproveVerificationRequest false "Approval details"
 // @Success 200 {object} map[string]interface{} "Verification approved"
 // @Failure 400 {object} ErrorResponse "Invalid request"
-// @Failure 404 {object} ErrorResponse "Verification not found"
+// @Failure 404 {object} ErrorResponse "Verification not found in the caller's organization"
+// @Failure 409 {object} ErrorResponse "Verification was already decided (code verification_already_decided), or is pending but past its one-hour window (code verification_expired)"
 // @Failure 500 {object} ErrorResponse "Internal server error"
 // @Router /api/v1/admin/verifications/{id}/approve [post]
 func (h *VerificationHandler) ApproveVerification(c fiber.Ctx) error {
-	verificationID := c.Params("id")
-	if verificationID == "" {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"error": "verificationId is required",
-		})
-	}
-
-	// Parse UUID
-	vid, err := uuid.Parse(verificationID)
-	if err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"error": "Invalid verificationId format",
-		})
+	vid, ok := parseVerificationIDText(c, c.Params("id"))
+	if !ok {
+		return nil // helper already wrote the 400
 	}
 
 	// Parse optional request body
 	var req ApproveVerificationRequest
 	_ = c.Bind().JSON(&req) // Ignore error - body is optional
+
+	// Load the event and hold it to the caller's organization before any write.
+	// An id that names no event and an id that names an event of another
+	// organization get the same 404 with the same body, so the route does not
+	// say which ids exist.
+	callerOrgID, _ := c.Locals("organization_id").(uuid.UUID)
+	event := LoadOwned(c,
+		func(id uuid.UUID) (*domain.VerificationEvent, error) {
+			return h.getVerificationEventService().GetVerificationEvent(c.Context(), id)
+		},
+		vid, callerOrgID,
+		func(e *domain.VerificationEvent) uuid.UUID { return e.OrganizationID },
+	)
+	if event == nil {
+		return nil // helper already wrote the 404
+	}
 
 	// Get admin user info from context
 	userID, _ := c.Locals("user_id").(uuid.UUID)
@@ -1842,37 +1994,34 @@ func (h *VerificationHandler) ApproveVerification(c fiber.Ctx) error {
 		userName = name
 	}
 
-	// Update verification to approved status
-	result := domain.VerificationResultVerified
-	metadata := map[string]interface{}{
+	approvedAt := time.Now().Format(time.RFC3339)
+	fields := map[string]interface{}{
 		"approvedBy":     userName,
 		"approvedById":   userID.String(),
-		"approvedAt":     time.Now().Format(time.RFC3339),
+		"approvedAt":     approvedAt,
 		"approvalReason": req.Reason,
 		"manualApproval": true,
 	}
 
-	err = h.getVerificationEventService().UpdateVerificationResult(c.Context(), vid, result, nil, metadata)
-	if err != nil {
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
-			"error": "Verification not found or update failed",
-		})
+	if err := h.getVerificationEventService().DecideVerification(
+		c.Context(), event.ID, event.OrganizationID, domain.VerificationResultVerified, nil, fields,
+	); err != nil {
+		return respondVerificationDecisionRefused(c, err)
 	}
 
-	// Create audit log
-	orgID, _ := c.Locals("organization_id").(uuid.UUID)
+	// The audit row belongs to the organization that owns the event.
 	auditEntry := &domain.AuditLog{
 		ID:             uuid.New(),
-		OrganizationID: orgID,
+		OrganizationID: event.OrganizationID,
 		UserID:         &userID,
 		Action:         domain.AuditActionUpdate,
 		ResourceType:   "verification",
-		ResourceID:     vid,
+		ResourceID:     event.ID,
 		IPAddress:      c.IP(),
 		UserAgent:      c.Get("User-Agent"),
 		Metadata: map[string]interface{}{
 			"action":         "approve_verification",
-			"verificationId": vid.String(),
+			"verificationId": event.ID.String(),
 			"approvalReason": req.Reason,
 		},
 		Timestamp: time.Now(),
@@ -1882,10 +2031,10 @@ func (h *VerificationHandler) ApproveVerification(c fiber.Ctx) error {
 	// SECURITY: No logging of approval events to prevent information leakage
 
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{
-		"id":         vid.String(),
+		"id":         event.ID.String(),
 		"status":     "approved",
 		"approvedBy": userName,
-		"approvedAt": time.Now().Format(time.RFC3339),
+		"approvedAt": approvedAt,
 		"message":    "Verification approved - agent action can now proceed",
 	})
 }
@@ -1895,9 +2044,11 @@ type DenyVerificationRequest struct {
 	Reason string `json:"reason" validate:"required"`
 }
 
-// DenyVerification denies a pending verification request
+// DenyVerification denies a pending verification request of the caller's
+// organization. It holds the event to the caller's organization, to the
+// pending state and to the pending window the way ApproveVerification does.
 // @Summary Deny verification
-// @Description Deny a pending verification request, blocking the agent action
+// @Description Deny a pending verification request of the caller's organization, inside its one-hour window, blocking the agent action
 // @Tags admin,verifications
 // @Accept json
 // @Produce json
@@ -1905,23 +2056,14 @@ type DenyVerificationRequest struct {
 // @Param request body DenyVerificationRequest true "Denial details"
 // @Success 200 {object} map[string]interface{} "Verification denied"
 // @Failure 400 {object} ErrorResponse "Invalid request"
-// @Failure 404 {object} ErrorResponse "Verification not found"
+// @Failure 404 {object} ErrorResponse "Verification not found in the caller's organization"
+// @Failure 409 {object} ErrorResponse "Verification was already decided (code verification_already_decided), or is pending but past its one-hour window (code verification_expired)"
 // @Failure 500 {object} ErrorResponse "Internal server error"
 // @Router /api/v1/admin/verifications/{id}/deny [post]
 func (h *VerificationHandler) DenyVerification(c fiber.Ctx) error {
-	verificationID := c.Params("id")
-	if verificationID == "" {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"error": "verificationId is required",
-		})
-	}
-
-	// Parse UUID
-	vid, err := uuid.Parse(verificationID)
-	if err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"error": "Invalid verificationId format",
-		})
+	vid, ok := parseVerificationIDText(c, c.Params("id"))
+	if !ok {
+		return nil // helper already wrote the 400
 	}
 
 	// Parse request body
@@ -1938,6 +2080,22 @@ func (h *VerificationHandler) DenyVerification(c fiber.Ctx) error {
 		})
 	}
 
+	// Load the event and hold it to the caller's organization before any write.
+	// An id that names no event and an id that names an event of another
+	// organization get the same 404 with the same body, so the route does not
+	// say which ids exist.
+	callerOrgID, _ := c.Locals("organization_id").(uuid.UUID)
+	event := LoadOwned(c,
+		func(id uuid.UUID) (*domain.VerificationEvent, error) {
+			return h.getVerificationEventService().GetVerificationEvent(c.Context(), id)
+		},
+		vid, callerOrgID,
+		func(e *domain.VerificationEvent) uuid.UUID { return e.OrganizationID },
+	)
+	if event == nil {
+		return nil // helper already wrote the 404
+	}
+
 	// Get admin user info from context
 	userID, _ := c.Locals("user_id").(uuid.UUID)
 	userName := "admin"
@@ -1945,37 +2103,34 @@ func (h *VerificationHandler) DenyVerification(c fiber.Ctx) error {
 		userName = name
 	}
 
-	// Update verification to denied status
-	result := domain.VerificationResultDenied
-	metadata := map[string]interface{}{
+	deniedAt := time.Now().Format(time.RFC3339)
+	fields := map[string]interface{}{
 		"deniedBy":     userName,
 		"deniedById":   userID.String(),
-		"deniedAt":     time.Now().Format(time.RFC3339),
+		"deniedAt":     deniedAt,
 		"denialReason": req.Reason,
 		"manualDenial": true,
 	}
 
-	err = h.getVerificationEventService().UpdateVerificationResult(c.Context(), vid, result, &req.Reason, metadata)
-	if err != nil {
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
-			"error": "Verification not found or update failed",
-		})
+	if err := h.getVerificationEventService().DecideVerification(
+		c.Context(), event.ID, event.OrganizationID, domain.VerificationResultDenied, &req.Reason, fields,
+	); err != nil {
+		return respondVerificationDecisionRefused(c, err)
 	}
 
-	// Create audit log
-	orgID, _ := c.Locals("organization_id").(uuid.UUID)
+	// The audit row belongs to the organization that owns the event.
 	auditEntry := &domain.AuditLog{
 		ID:             uuid.New(),
-		OrganizationID: orgID,
+		OrganizationID: event.OrganizationID,
 		UserID:         &userID,
 		Action:         domain.AuditActionUpdate,
 		ResourceType:   "verification",
-		ResourceID:     vid,
+		ResourceID:     event.ID,
 		IPAddress:      c.IP(),
 		UserAgent:      c.Get("User-Agent"),
 		Metadata: map[string]interface{}{
 			"action":         "deny_verification",
-			"verificationId": vid.String(),
+			"verificationId": event.ID.String(),
 			"denialReason":   req.Reason,
 		},
 		Timestamp: time.Now(),
@@ -1985,10 +2140,10 @@ func (h *VerificationHandler) DenyVerification(c fiber.Ctx) error {
 	// SECURITY: No logging of denial events to prevent information leakage
 
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{
-		"id":           vid.String(),
+		"id":           event.ID.String(),
 		"status":       "denied",
 		"deniedBy":     userName,
-		"deniedAt":     time.Now().Format(time.RFC3339),
+		"deniedAt":     deniedAt,
 		"denialReason": req.Reason,
 		"message":      "Verification denied - agent action blocked",
 	})

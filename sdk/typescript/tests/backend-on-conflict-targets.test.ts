@@ -13,7 +13,11 @@ import { join, relative, resolve, sep } from 'path';
  * Read: the non-test .go files under apps/backend. Every ON CONFLICT inside a
  * Go string literal is a statement; the table is the one the last
  * INSERT INTO before it in the same literal writes, and the target is either
- * a column list or ON CONSTRAINT <name>.
+ * a column list or ON CONSTRAINT <name>. Literals joined with + are read as
+ * one, and a name joined between them stands as text the test does not know.
+ * The parts a has(query, "...", "...") call looks for in a statement, as the
+ * in-memory stores under internal/testutil match theirs, are read as one
+ * statement too: a store that answers a target PostgreSQL would refuse hides it.
  *
  * The migrations under apps/backend/migrations are applied in name order to
  * build the unique keys that stand at the end: primary keys, inline and
@@ -461,7 +465,11 @@ interface Literal {
   text: string;
   /** Offset in the source of text[0] (a raw string's text is the source). */
   start: number;
+  /** Offset in the source just after the closing quote. */
+  end: number;
   raw: boolean;
+  /** Set on a statement joined from several literals: where each one stands in text. */
+  pieces?: { at: number; literal: Literal }[];
 }
 
 /** String literals of Go source (comments skipped, rune literals skipped). */
@@ -482,7 +490,7 @@ function goLiterals(src: string): Literal[] {
     } else if (c === '`') {
       const e = src.indexOf('`', i + 1);
       const j = e < 0 ? src.length : e;
-      out.push({ text: src.slice(i + 1, j), start: i + 1, raw: true });
+      out.push({ text: src.slice(i + 1, j), start: i + 1, end: j + 1, raw: true });
       i = j + 1;
     } else if (c === '"') {
       let j = i + 1;
@@ -494,11 +502,48 @@ function goLiterals(src: string): Literal[] {
           j += 2;
         } else text += src[j++];
       }
-      out.push({ text, start: i + 1, raw: false });
+      out.push({ text, start: i + 1, end: j + 1, raw: false });
       i = j + 1;
     } else i++;
   }
   return out;
+}
+
+/** Stands in a joined statement for a Go name whose text the test does not read. */
+const NAMED_TEXT = '%v';
+
+/**
+ * The literals of a file with those that make one statement joined: literals
+ * concatenated with +, alone or with names between them, and the parts of a
+ * has(query, "...", "...") call. Any other literal is returned as it is.
+ */
+function joinLiterals(src: string, lits: Literal[]): Literal[] {
+  const out: Literal[] = [];
+  for (let i = 0; i < lits.length; i++) {
+    const matcher = /\bhas\(\s*\w+\s*,\s*$/.test(src.slice(Math.max(0, lits[i].start - 81), lits[i].start - 1));
+    let text = lits[i].text;
+    const pieces = [{ at: 0, literal: lits[i] }];
+    while (i + 1 < lits.length) {
+      const between = src.slice(lits[i].end, lits[i + 1].start - 1);
+      if (/^\s*\+\s*(?:[\w.]+\s*\+\s*)*$/.test(between)) {
+        text += NAMED_TEXT.repeat((between.match(/[\w.]+/g) ?? []).length);
+      } else if (matcher && /^\s*,\s*$/.test(between)) {
+        text += '\n';
+      } else break;
+      i++;
+      pieces.push({ at: text.length, literal: lits[i] });
+      text += lits[i].text;
+    }
+    const first = pieces[0].literal;
+    out.push(pieces.length === 1 ? first : { ...first, text, end: lits[i].end, pieces });
+  }
+  return out;
+}
+
+/** The source line of an offset in a literal's text. */
+function lineIn(src: string, lit: Literal, at: number): number {
+  const piece = (lit.pieces ?? [{ at: 0, literal: lit }]).filter((p) => p.at <= at).pop()!;
+  return lineAt(src, piece.literal.start + (piece.literal.raw ? at - piece.at : 0));
 }
 
 function lineAt(src: string, offset: number): number {
@@ -538,14 +583,18 @@ function readLiteral(file: string, src: string, lit: Literal, out: GoRead): void
   ON_CONFLICT.lastIndex = 0;
   while ((m = ON_CONFLICT.exec(sql))) {
     const at = m.index;
-    const line = lit.raw ? lineAt(src, lit.start + at) : lineAt(src, lit.start);
+    const line = lineIn(src, lit, at);
     const fail = (reason: string) => out.unchecked.push({ file, line, reason });
 
     let table: string | null = null;
     let rawTable = '';
+    let from = 0;
     insert.lastIndex = 0;
     let im: RegExpExecArray | null;
-    while ((im = insert.exec(sql)) && im.index < at) rawTable = im[1];
+    while ((im = insert.exec(sql)) && im.index < at) {
+      rawTable = im[1];
+      from = im.index + im[0].length;
+    }
     if (!rawTable) {
       fail('statement assembled from pieces: no INSERT INTO in the literal that holds ON CONFLICT');
       continue;
@@ -556,6 +605,10 @@ function readLiteral(file: string, src: string, lit: Literal, out: GoRead): void
       continue;
     }
     table = bareName(tm[1]);
+    if (sql.slice(from, at).includes(NAMED_TEXT)) {
+      fail('statement assembled from pieces: a name stands between INSERT INTO and ON CONFLICT');
+      continue;
+    }
 
     const rest = sql.slice(at + m[0].length);
     const lead = rest.length - rest.trimStart().length;
@@ -590,6 +643,10 @@ function readLiteral(file: string, src: string, lit: Literal, out: GoRead): void
       fail('statement assembled from pieces: no DO after the conflict target in the literal');
       continue;
     }
+    if (after.slice(0, after.search(/\bDO\b/i)).includes(NAMED_TEXT)) {
+      fail('statement assembled from pieces: a name stands between the conflict target and DO');
+      continue;
+    }
     out.statements.push({ file, line, table, target: { columns: cols }, where });
   }
 }
@@ -609,8 +666,9 @@ function readGo(): GoRead {
       lineStart = src.lastIndexOf('\n', c.index) + 1;
       if (!src.slice(lineStart, c.index).includes('//')) out.plainCount++;
     }
-    for (const lit of goLiterals(src)) {
-      if (/ON\s+CONFLICT/i.test(lit.text)) readLiteral(file, src, lit, out);
+    const lits = goLiterals(src);
+    for (const lit of joinLiterals(src, lits)) if (/ON\s+CONFLICT/i.test(lit.text)) readLiteral(file, src, lit, out);
+    for (const lit of lits) {
       let t: RegExpExecArray | null;
       createTable.lastIndex = 0;
       while ((t = createTable.exec(lit.text))) out.goTables.add(bareName(t[1]));
@@ -739,9 +797,17 @@ describe('backend ON CONFLICT targets are unique keys the migrations create', ()
       '`INSERT INTO t (e) VALUES ($1) ON CONFLICT (lower(e)) DO NOTHING`',
       '`INSERT INTO %s (id) VALUES ($1) ON CONFLICT (id) DO NOTHING`',
       'q := `INSERT INTO t (id) VALUES ($1) ` + `ON CONFLICT (id) DO NOTHING`',
+      "q := `INSERT INTO t (b, c) VALUES ($1, '` + pkg.Fixed + `') ON CONFLICT (b) DO NOTHING`",
+      'q := `INSERT INTO ` + table + ` (id) VALUES ($1) ON CONFLICT (id) DO NOTHING`',
+      'q := `INSERT INTO t (id) ` + values + ` ON CONFLICT (id) DO NOTHING`',
+      'q := `INSERT INTO t (id) VALUES ($1) ON CONFLICT (` + key + `) DO NOTHING`',
+      'q := `INSERT INTO t (d) VALUES ($1) ON CONFLICT (d) ` + live + ` DO NOTHING`',
+      'case has(query, "INSERT INTO t", "VALUES ($1, $2)", "ON CONFLICT (b, c) DO UPDATE"):',
+      'case has(query, "INSERT INTO t", "ON CONFLICT (c) DO UPDATE"):',
+      'run("INSERT INTO t", "ON CONFLICT (id) DO NOTHING")',
     ].join('\n');
     const out: GoRead = { statements: [], unchecked: [], plainCount: 0, goTables: new Set() };
-    for (const lit of goLiterals(src)) if (/ON\s+CONFLICT/i.test(lit.text)) readLiteral('x.go', src, lit, out);
+    for (const lit of joinLiterals(src, goLiterals(src))) if (/ON\s+CONFLICT/i.test(lit.text)) readLiteral('x.go', src, lit, out);
     expect(out.statements.map((s) => [s.line, gapReason(s, small) === null])).toEqual([
       [1, true],
       [2, true],
@@ -752,8 +818,14 @@ describe('backend ON CONFLICT targets are unique keys the migrations create', ()
       [7, false], // renamed away
       [8, true],
       [9, false],
+      [12, true], // two literals joined
+      [13, false], // joined around a name inside a quoted value
+      [18, true], // the parts of a matcher call
+      [19, false],
     ]);
-    expect(out.unchecked.map((u) => u.line)).toEqual([10, 11, 12]);
+    // An expression, a table formatted at run time, a name where the table, the
+    // values, the target or the WHERE would be, and parts of some other call.
+    expect(out.unchecked.map((u) => u.line)).toEqual([10, 11, 14, 15, 16, 17, 20]);
   });
 
   it('the reader finds keys of each kind the migrations use', () => {

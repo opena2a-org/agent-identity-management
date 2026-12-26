@@ -42,6 +42,8 @@ func (r *accountDeletionUsers) GetSessionState(_ context.Context, id uuid.UUID) 
 	return &domain.UserSessionState{
 		ForcePasswordChange: r.user.ForcePasswordChange,
 		Deactivated:         r.user.Status == domain.UserStatusDeactivated || r.user.DeletedAt != nil,
+		Role:                r.user.Role,
+		Status:              r.user.Status,
 	}, nil
 }
 

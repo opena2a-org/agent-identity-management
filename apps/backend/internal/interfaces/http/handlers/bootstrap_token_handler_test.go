@@ -79,7 +79,7 @@ func newBTRig(t *testing.T) *btRig {
 	t.Helper()
 	rig := &btRig{repo: mocks.NewMemoryBootstrapTokenRepository(), agents: &btRegistrar{}}
 	rig.svc = application.NewBootstrapTokenService(rig.repo, rig.agents, nil)
-	h := NewBootstrapTokenHandler(rig.svc, btDashboardURL+"/")
+	h := NewBootstrapTokenHandler(rig.svc, btDashboardURL+"/", nil, nil)
 
 	session := func(c fiber.Ctx) error {
 		if org, err := uuid.Parse(c.Get("X-Test-Org")); err == nil {
@@ -193,7 +193,7 @@ func TestBootstrapTokenHandler_ExchangeOmitsAnUnconfiguredDashboardURL(t *testin
 	minted, err := svc.Mint(context.Background(), uuid.New(), uuid.New(), application.BootstrapRequestMeta{})
 	require.NoError(t, err)
 	app := fiber.New()
-	app.Post("/api/v1/onboarding/bootstrap-tokens/exchange", NewBootstrapTokenHandler(svc, " ").Exchange)
+	app.Post("/api/v1/onboarding/bootstrap-tokens/exchange", NewBootstrapTokenHandler(svc, " ", nil, nil).Exchange)
 
 	resp, err := app.Test(exchangeRequest(t, minted.Plaintext, nil))
 	require.NoError(t, err)
@@ -394,5 +394,34 @@ func TestBootstrapTokenHandler_DuplicateNameIs409AndTheTokenSurvives(t *testing.
 	assert.Equal(t, fiber.StatusConflict, status, "default name already taken in the org")
 
 	status, _, _ = rig.do(t, exchangeRequest(t, second.Token, map[string]interface{}{"name": "my-second-agent"}))
+	assert.Equal(t, fiber.StatusCreated, status)
+}
+
+// btMinter is the user record an exchange reads of the token's minting user.
+type btMinter struct{ user *domain.User }
+
+func (m *btMinter) GetByID(uuid.UUID) (*domain.User, error) {
+	cp := *m.user
+	return &cp, nil
+}
+
+// A token whose minting user was deactivated since the mint registers no
+// agent and is answered as a token that is not valid; it is not consumed, and
+// registers once the account is active again.
+func TestBootstrapTokenHandler_ExchangeRefusesATokenWhoseMintingUserWasDeactivated(t *testing.T) {
+	rig := newBTRig(t)
+	orgID, userID := uuid.New(), uuid.New()
+	minter := &btMinter{user: &domain.User{ID: userID, OrganizationID: orgID, Status: domain.UserStatusActive, Role: domain.RoleMember}}
+	rig.svc.SetMinterReader(minter)
+	minted := rig.mint(t, orgID, userID)
+
+	minter.user.Status = domain.UserStatusDeactivated
+	status, body, _ := rig.do(t, exchangeRequest(t, minted.Token, nil))
+	assert.Equal(t, fiber.StatusUnauthorized, status)
+	assert.Equal(t, "bootstrap_token_invalid", body["code"])
+	assert.NotContains(t, body["error"], "user", "the answer does not describe the minting user")
+
+	minter.user.Status = domain.UserStatusActive
+	status, _, _ = rig.do(t, exchangeRequest(t, minted.Token, nil))
 	assert.Equal(t, fiber.StatusCreated, status)
 }
