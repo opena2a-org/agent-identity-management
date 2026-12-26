@@ -11,6 +11,32 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Fixed: `DELETE /api/v1/a2a/skills/:id` deletes the skill it names
+
+- The route checked that `:id` was present and was text, and answered `204 No Content`. Nothing was deleted: the skill
+  stayed in `GET /api/v1/a2a/agents/:id/skills`, in the skill search and in intent routing. Skills are stored one row
+  each in `a2a_skills`, so the route now deletes the row `:id` names and answers `204`.
+- `:id` is the UUID the skill is stored under, the `id` member of a skill in `GET /api/v1/a2a/agents/:id/skills`. An
+  `:id` that is not a UUID, such as a skill's `skillId` (`summarize`), is answered `400`; before, it was answered
+  `204`. A `skillId` is unique within one agent only, so it does not name one stored skill.
+- The skill is deleted only when it belongs to the caller. An agent credential (a request signature, or an API key,
+  which is issued to one agent) deletes a skill of that agent itself. A user deletes a skill of an agent in the user's
+  organization. A skill that does not exist, a skill of another organization and a skill of another agent are answered
+  with the same `404 {"error":"not found"}`, and nothing is deleted.
+- A user needs the member role or above. A `viewer`, and any other role, is answered `403` with
+  `Member access required (viewers cannot perform this action)`, the answer of the member gate on the other member
+  writes. Before, the route had no role check and answered a `viewer` `204` like every other caller.
+- The delete does not edit a stored agent card. A card that still names the skill stores it again the next time the
+  card is registered, and attestations recorded for the skill are kept.
+- The documentation of `delete_skill` (Python), `deleteSkill` (TypeScript) and `deleteSkill` (Java) says which id the
+  route takes and what it answers. The requests the SDKs send do not change. No other route's answer changes.
+- Tests: `apps/backend/internal/interfaces/http/handlers/a2a_delete_skill_test.go` deletes as a member, a manager and
+  an admin of the owning organization and as the agent's own credential, and reads the list after each. A member and
+  an admin of another organization, another organization's agent and another agent of the same organization get the
+  answer an unknown id gets, byte for byte, and the list is unchanged; a `viewer` is refused.
+  `a2a_failures_test.go` records the route's failure answers, and
+  `apps/backend/internal/infrastructure/repository/a2a_skill_delete_test.go` covers the two statements.
+
 ### Added: migration 148 creates `agent_security_contexts`, the table the context check reads
 
 - Step 3 of the authorization engine reads one row per agent from `agent_security_contexts` when a policy of the agent

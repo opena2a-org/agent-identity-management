@@ -31,6 +31,11 @@ type A2AHandler struct {
 	// swap a double so the same-organization path can be shown to reach the
 	// service and the cross-organization path shown never to.
 	a2aWriter A2ABodyWriter
+	// a2aSkills is the stored-skill interface behind GetAgentSkills and
+	// DeleteSkill. Defaults to a2aService in NewA2AHandler; tests swap a
+	// store that holds rows, so a delete can be shown to take a skill out of
+	// the list and a refused delete shown to leave it there.
+	a2aSkills A2ASkillStore
 	// agentService is typed as the interface (AgentServicer) rather than the
 	// concrete *application.AgentService so tests can swap a mock. The
 	// constructor still accepts the concrete service — Go satisfies the
@@ -54,6 +59,7 @@ func NewA2AHandler(
 		a2aService:   a2aService,
 		a2aReader:    a2aService,
 		a2aWriter:    a2aService,
+		a2aSkills:    a2aService,
 		agentService: agentService,
 		auditService: auditService,
 	}
@@ -695,7 +701,7 @@ func (h *A2AHandler) GetAgentSkills(c fiber.Ctx) error {
 		return nil
 	}
 
-	skills, err := h.a2aService.GetAgentSkills(c.Context(), agentID)
+	skills, err := h.a2aSkills.GetAgentSkills(c.Context(), agentID)
 	if err != nil {
 		return respondA2AFailureCause(c, a2aServerError, err)
 	}
@@ -2041,18 +2047,81 @@ func (h *A2AHandler) ListPeerTrusts(c fiber.Ctx) error {
 	})
 }
 
-// DeleteSkill deletes a registered skill
+// DeleteSkill deletes one stored skill, named by the id it is listed with.
 // DELETE /api/v1/a2a/skills/:id
+//
+// The skill is deleted only when it belongs to the caller. An agent
+// credential (a request signature, or an API key, which is issued to one
+// agent) deletes a skill of that agent itself. A user deletes a skill of an
+// agent in the user's organization, and needs at least the member role, as
+// middleware.MemberMiddleware asks of the other member writes; the check is
+// made here because that middleware refuses an agent credential, which has
+// no role.
+//
+// A skill that does not exist, one of another organization and one of
+// another agent are answered with the same 404, so the answer does not say
+// which ids are in use. Deleting takes the skill out of the agent's skill
+// list, the skill search and intent routing. It does not edit a stored agent
+// card: a card that still names the skill stores it again the next time the
+// card is registered.
 func (h *A2AHandler) DeleteSkill(c fiber.Ctx) error {
-	skillID := c.Params("id")
-	if skillID == "" {
-		return respondA2AFailure(c, a2aDeleteSkillIDRequired)
+	orgID, err := RequireOrganizationID(c)
+	if err != nil {
+		return err
 	}
-	if queryTextError("id", skillID) != nil {
-		return respondA2AFailure(c, a2aDeleteSkillIDNotText)
+	// An authenticator that established an agent set agent_id; a user
+	// session never does. Any value there, readable or not, takes the agent
+	// path, where one that is not an agent's UUID owns nothing.
+	agentCaller := c.Locals("agent_id") != nil
+	if !agentCaller {
+		role, ok := c.Locals("role").(string)
+		if !ok {
+			return respondA2AFailure(c, a2aDeleteSkillRoleUnknown)
+		}
+		if role != string(domain.RoleAdmin) &&
+			role != string(domain.RoleManager) &&
+			role != string(domain.RoleMember) {
+			return respondA2AFailure(c, a2aDeleteSkillMemberRequired)
+		}
 	}
 
-	// For now, return success (proper implementation needs DeleteSkill service method)
+	rawID := c.Params("id")
+	if rawID == "" {
+		return respondA2AFailure(c, a2aDeleteSkillIDRequired)
+	}
+	if queryTextError("id", rawID) != nil {
+		return respondA2AFailure(c, a2aDeleteSkillIDNotText)
+	}
+	skillID, err := uuid.Parse(rawID)
+	if err != nil {
+		return respondA2AFailure(c, a2aDeleteSkillIDNotUUID)
+	}
+
+	loadOwner := func(id uuid.UUID) (*domain.A2ASkillOwner, error) {
+		return h.a2aSkills.GetSkillOwner(c.Context(), id)
+	}
+	var owner *domain.A2ASkillOwner
+	if agentCaller {
+		owner = LoadOwnedByAgent(c, loadOwner, skillID, CallerAgentID(c),
+			func(o *domain.A2ASkillOwner) *uuid.UUID { return &o.AgentID })
+	} else {
+		owner = LoadOwned(c, loadOwner, skillID, orgID,
+			func(o *domain.A2ASkillOwner) uuid.UUID { return o.OrganizationID })
+	}
+	if owner == nil {
+		return nil
+	}
+
+	deleted, err := h.a2aSkills.DeleteSkill(c.Context(), owner.ID, owner.AgentID)
+	if err != nil {
+		return respondA2AFailureCause(c, a2aServerError, err)
+	}
+	if !deleted {
+		// Gone between the ownership read and the delete: the same answer,
+		// byte for byte, as a skill that was never there.
+		return respondA2AFailure(c, a2aNotFound)
+	}
+
 	return c.SendStatus(fiber.StatusNoContent)
 }
 

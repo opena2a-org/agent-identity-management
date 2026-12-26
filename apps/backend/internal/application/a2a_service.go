@@ -1174,6 +1174,19 @@ func (s *A2AService) GetAgentSkills(ctx context.Context, agentID uuid.UUID) ([]*
 	return s.skillRepo.GetByAgentID(ctx, agentID)
 }
 
+// GetSkillOwner returns the agent that holds the stored skill with this row
+// id and that agent's organization, or nil when there is no such skill.
+func (s *A2AService) GetSkillOwner(ctx context.Context, skillID uuid.UUID) (*domain.A2ASkillOwner, error) {
+	return s.skillRepo.GetOwner(ctx, skillID)
+}
+
+// DeleteSkill deletes the stored skill with this row id when agentID holds
+// it, and reports whether a skill was deleted. The caller establishes, from
+// GetSkillOwner, that it may act on that agent's skills.
+func (s *A2AService) DeleteSkill(ctx context.Context, skillID, agentID uuid.UUID) (bool, error) {
+	return s.skillRepo.DeleteForAgent(ctx, skillID, agentID)
+}
+
 // SearchSkills searches for skills across all agents
 func (s *A2AService) SearchSkills(ctx context.Context, query string, limit int) ([]*domain.A2ASkill, error) {
 	return s.skillRepo.Search(ctx, query, limit)

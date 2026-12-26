@@ -524,6 +524,43 @@ func (r *A2ASkillRepository) Delete(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
+// GetOwner returns the agent that holds the skill with this row id and that
+// agent's organization, or nil when there is no such skill.
+func (r *A2ASkillRepository) GetOwner(ctx context.Context, id uuid.UUID) (*domain.A2ASkillOwner, error) {
+	query := `
+		SELECT s.id, s.agent_id, a.organization_id
+		FROM a2a_skills s
+		JOIN agents a ON a.id = s.agent_id
+		WHERE s.id = $1
+	`
+	owner := &domain.A2ASkillOwner{}
+	err := r.db.QueryRowContext(ctx, query, id).Scan(&owner.ID, &owner.AgentID, &owner.OrganizationID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get A2A skill owner: %w", err)
+	}
+	return owner, nil
+}
+
+// DeleteForAgent deletes the skill with this row id when agentID holds it,
+// and reports whether a row was deleted. The agent is part of the statement,
+// so a skill that moved or went between the ownership read and the delete is
+// left as it is.
+func (r *A2ASkillRepository) DeleteForAgent(ctx context.Context, id, agentID uuid.UUID) (bool, error) {
+	query := `DELETE FROM a2a_skills WHERE id = $1 AND agent_id = $2`
+	result, err := r.db.ExecContext(ctx, query, id, agentID)
+	if err != nil {
+		return false, fmt.Errorf("failed to delete A2A skill: %w", err)
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("failed to delete A2A skill: %w", err)
+	}
+	return rows > 0, nil
+}
+
 func (r *A2ASkillRepository) DeleteByAgentID(ctx context.Context, agentID uuid.UUID) error {
 	query := `DELETE FROM a2a_skills WHERE agent_id = $1`
 	_, err := r.db.ExecContext(ctx, query, agentID)

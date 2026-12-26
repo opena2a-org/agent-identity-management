@@ -1532,16 +1532,28 @@ class A2AClient:
 
     def delete_skill(self, skill_id: str) -> Dict[str, Any]:
         """
-        Delete a skill.
+        Delete one stored skill.
+
+        The server deletes the skill when it belongs to the caller: for an
+        agent credential, a skill of that agent itself; for a user, a skill
+        of an agent in the user's organization (member role or above). A
+        skill that does not exist and one that is not the caller's are both
+        answered 404. The skill leaves the agent's skill list, skill search
+        and intent routing. A stored agent card that still names the skill
+        stores it again the next time the card is registered.
 
         Args:
-            skill_id: ID of the skill to delete
+            skill_id: The UUID the skill is stored under: the ``id`` member
+                of the skill as ``list_skills`` lists it. A skill's name, or
+                its ``skillId``, is answered 400.
 
         Returns:
             Deletion confirmation
 
         Example:
-            >>> a2a.delete_skill("skill-123")
+            >>> for skill in a2a.list_skills():
+            ...     if skill["name"] == "analyze_code":
+            ...         a2a.delete_skill(skill["id"])
         """
         return self._make_request("DELETE", f"/api/v1/a2a/skills/{skill_id}")
 
