@@ -316,9 +316,14 @@ checkDelegationTemporalValidity(d1, '2026-07-15T00:00:00.000Z');
 The SDK can correlate *why* a blocked agent action happened by joining three
 signals around one verified action: the authorization outcome (an observed
 fact), the classified intent, and the injection cause (both inferences). The
-full **correlated record** is authoritative and stays on the machine; only an
-anonymized **shared indicator** is ever uploaded. This section covers the
-causal-denial channel only. The runtime-protection module ships a separate
+full **correlated record** is authoritative and stays on the machine; only a
+**shared indicator** is uploaded. Its fields are `schemaVersion`,
+`sensorToken`, `eventType`, `packageName`, `runtimeEnv`, `triggeredAt`,
+`daySinceInstall`, `enforcementOutcome` and `agentCategory`, and when set
+`packageVersion`, `techniqueId`, `techniqueSource` and `detectionConfidence`.
+`sensorToken` is a hash of the host name, the user name and a salt kept on the
+machine: it is the same on every report from one install. This section covers
+the causal-denial channel only. The runtime-protection module ships a separate
 structural-signature channel that is also **off by default**; see the Runtime
 Protection section for its scope and how to turn it on.
 
@@ -329,7 +334,7 @@ opt-ins:
    assembles records, and appends them to a local log at
    `~/.opena2a/correlated-events.jsonl`. Nothing leaves the machine.
 2. **Share** (`telemetry.relay.enabled`): a best-effort relay reduces local
-   records to anonymized indicators and uploads only `denied_injection_attempt`
+   records to shared indicators and uploads only `denied_injection_attempt`
    events to the public, count-only Registry endpoint
    (`POST /api/v1/telemetry/runtime`).
 
@@ -349,7 +354,7 @@ const client = new AIMClient({
   telemetry: {
     enabled: true,                 // stage 1: capture records locally
     relay: {
-      enabled: true,               // stage 2: upload anonymized indicators
+      enabled: true,               // stage 2: upload shared indicators
       packageName: 'acme/support-agent', // your app's public sensor label
       packageVersion: '2.1.0',
       // registryUrl defaults to https://api.oa2a.org
