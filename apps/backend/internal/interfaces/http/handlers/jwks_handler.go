@@ -18,8 +18,8 @@ func NewJWKSHandler(ring *crypto.SigningKeyRing) *JWKSHandler {
 }
 
 // GetJWKS serves GET /.well-known/jwks.json: a JSON Web Key Set (RFC 7517) of the
-// card-attestation and ATC-issuer public keys, each with its kid, purpose and status.
-// It carries no private key material and needs no authentication.
+// card-attestation, ATC-issuer and record public keys, each with its kid, purpose and
+// status. It carries no private key material and needs no authentication.
 func (h *JWKSHandler) GetJWKS(c fiber.Ctx) error {
 	c.Set(fiber.HeaderCacheControl, "public, max-age=300")
 	return c.JSON(h.keys)

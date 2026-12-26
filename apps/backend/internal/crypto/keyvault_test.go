@@ -856,13 +856,14 @@ func TestMasterKeyIdentity_Behaviour(t *testing.T) {
 	})
 }
 
-// The identity is not a signing key: the label is not a signing purpose, and
-// the purposes the server derives and publishes keys for are the two it had.
+// The identity is not a signing key: the label is not a signing purpose, the
+// purposes an operator may provision are the two the server had, and the key
+// set publishes those two and the record key.
 func TestMasterKeyIdentity_LabelIsNotASigningPurpose(t *testing.T) {
 	_, err := DeriveSigningKey(countingMasterKey(), SigningPurpose(identityLabel))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no signing key is derived for purpose")
 
 	assert.Equal(t, []SigningPurpose{PurposeCardAttestation, PurposeATCIssuer}, signingPurposes)
-	assert.Equal(t, []SigningPurpose{PurposeCardAttestation, PurposeATCIssuer}, publishedSigningPurposes)
+	assert.Equal(t, []SigningPurpose{PurposeCardAttestation, PurposeATCIssuer, PurposeRecord}, publishedSigningPurposes)
 }

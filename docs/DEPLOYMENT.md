@@ -310,7 +310,7 @@ To rotate from id 1 to id 2:
 
 1. Generate the new key with `openssl rand -base64 32` and store it beside the current one. Keep the current key.
 2. With more than one instance, first set `KEYVAULT_MASTER_KEY_2` to the new key on every instance and restart them, leaving `KEYVAULT_MASTER_KEY` and `KEYVAULT_MASTER_KEY_ID` as they are. Every instance can then read keys stored under id 2 before any instance stores one. A single instance can skip this step.
-3. Make the new key current: set `KEYVAULT_MASTER_KEY` to the new key, `KEYVAULT_MASTER_KEY_ID=2` and `KEYVAULT_MASTER_KEY_1` to the old key, remove `KEYVAULT_MASTER_KEY_2`, and restart. Derived signing keys come from `KEYVAULT_MASTER_KEY`, so this step moves them: read [Server Signing Keys](#server-signing-keys) first.
+3. Make the new key current: set `KEYVAULT_MASTER_KEY` to the new key, `KEYVAULT_MASTER_KEY_ID=2` and `KEYVAULT_MASTER_KEY_1` to the old key, remove `KEYVAULT_MASTER_KEY_2`, and restart. Derived signing keys come from `KEYVAULT_MASTER_KEY`, so this step moves them: read [Server Signing Keys](#server-signing-keys) first. The record key moves with them and needs no variable: see [Record Signing Key](#record-signing-key).
 4. At each start with more than one key in the ring, after the agent private key format conversion and before the server accepts requests, a sweep moves each stored private key under another id in the ring to the current id: it encrypts the key's data key under the current master key and leaves the encrypted private key as it is, and it encrypts a key in format v2 again in format v3, under a data key of its own. Each row is rewritten on its own, so a sweep that stops part way continues at the next start. It logs one line of counts and no agent IDs or key material:
 
    ```text
@@ -318,7 +318,7 @@ To rotate from id 1 to id 2:
    ```
 
    `remaining` gives, for each other id in the ring and for each id outside the ring that a stored key was found under, how many stored keys are still under that id. `failures` counts keys under an older id in the ring that were not moved: unreadable for their agent row, changed since the sweep read them, or not written. They stay in `remaining` and are read again at the next start. `notV2` counts stored values with no storage key id.
-5. Remove `KEYVAULT_MASTER_KEY_1` once a start made after every instance runs the configuration of step 3 logs `remaining=1:0`. Disable the old key in your secret store rather than deleting it, and keep it until every database backup taken before the sweep has expired: restoring one of those backups needs it.
+5. Remove `KEYVAULT_MASTER_KEY_1` once a start made after every instance runs the configuration of step 3 logs `remaining=1:0`. Disable the old key in your secret store rather than deleting it, and keep it until every database backup taken before the sweep has expired: restoring one of those backups needs it. Removing `KEYVAULT_MASTER_KEY_1` also takes the record key derived from it out of the key set at the next start ([Record Signing Key](#record-signing-key)).
 
 ### Secrets Management
 
@@ -385,13 +385,29 @@ Verify what is published:
 curl -s http://localhost:8080/.well-known/jwks.json
 ```
 
-The response is a JSON Web Key Set with the active card-attestation and ATC-issuer keys. Each key carries `kid`, `purpose` and `status` (`active` or `retired`); an active key also carries `source`. Card attestations record the `kid` of the key that signed them as `attestationKeyId`. Third parties verify a served card's attestation with this key set alone; the procedure and a conformance vector are in [`docs/specs/card-attestation-v2.md`](specs/card-attestation-v2.md).
+The response is a JSON Web Key Set with the active card-attestation and ATC-issuer keys, and the record key ([Record Signing Key](#record-signing-key)). Each key carries `kid`, `purpose` and `status` (`active` or `retired`); an active key also carries `source`. Card attestations record the `kid` of the key that signed them as `attestationKeyId`. Third parties verify a served card's attestation with this key set alone; the procedure and a conformance vector are in [`docs/specs/card-attestation-v2.md`](specs/card-attestation-v2.md).
 
 **Rotating a key.** Set the variable to a new seed and list the old public key in `<VARIABLE>_RETIRED` (comma-separated). Retired keys still verify and stay in the key set with `status: "retired"` until you remove them. Copy the old key's `x` value from `/.well-known/jwks.json` before you restart.
 
 Remove a retired key once nothing it signed is still valid: card attestations expire after `A2A_ATTESTATION_VALIDITY_HOURS` (24 hours by default).
 
-**Rotating `KEYVAULT_MASTER_KEY` moves every derived key.** Each key whose variable is unset gets a new key and a new `kid` at the next start, and what the old key signed stops verifying. Before rotating the master key, copy the `x` value of the active `card-attestation` and `atc-issuer` keys from `/.well-known/jwks.json` into `AIM_SIGNING_KEY_CARD_ATTESTATION_RETIRED` and `AIM_SIGNING_KEY_ATC_ISSUER_RETIRED`. Provisioning both keys keeps them fixed when the master key rotates.
+**Rotating `KEYVAULT_MASTER_KEY` moves every derived key.** Each key whose variable is unset gets a new key and a new `kid` at the next start, and what the old key signed stops verifying. Before rotating the master key, copy the `x` value of the active `card-attestation` and `atc-issuer` keys from `/.well-known/jwks.json` into `AIM_SIGNING_KEY_CARD_ATTESTATION_RETIRED` and `AIM_SIGNING_KEY_ATC_ISSUER_RETIRED`. Provisioning both keys keeps them fixed when the master key rotates. The record key moves with the master key too, and its earlier public key stays in the key set while the earlier master key is in the ring ([Record Signing Key](#record-signing-key)).
+
+### Record Signing Key
+
+The key ring holds a third Ed25519 key, with purpose `record`, for signing audit records and chain checkpoints. This build signs nothing with it: no record chain is started, and no setting starts one. Its public half is already served in the key set.
+
+**Where it lives.** In the same in-memory key ring as the two keys above. It is derived from `KEYVAULT_MASTER_KEY` with HKDF-SHA256 under its own purpose label, the way a signing key that is not provisioned is, so it is a different key from every other key in the ring and the same key at every start with the same master key. It has no variable of its own, and it is not written to the database, to a file or to the log; the startup lines do not list it. It is protected as the master key is: whoever holds the master key can derive it. A server that generates its master key at start (`ENVIRONMENT=development` or `test` with `KEYVAULT_MASTER_KEY` unset) has a new record key at each start.
+
+**How it rotates.** With the master key, by whoever sets the `KEYVAULT_MASTER_KEY` variables: follow [Rotating `KEYVAULT_MASTER_KEY`](#rotating-keyvault_master_key). When a new master key becomes current, the record key is the one derived from it, with a new `kid`. The record key of every other master key in the ring (`KEYVAULT_MASTER_KEY_<id>`) stays in the key set with `status: "retired"`: the server does not sign with it, and what it signed still verifies under its `kid`. A master key added to the ring ahead of the rotation (step 2) is listed the same way. When you remove a `KEYVAULT_MASTER_KEY_<id>`, the record key derived from it leaves the key set at the next start, so save its entry from the key set first if records signed under it must still be checked. Replacing `KEYVAULT_MASTER_KEY` without keeping the earlier key in the ring removes the earlier record key from the key set at that start.
+
+**How to read its public half.**
+
+```bash
+curl -s http://localhost:8080/.well-known/jwks.json | jq '.keys[] | select(.purpose == "record")'
+```
+
+Each entry carries `x`, the public key in base64url without padding; `kid`, the hex SHA-256 of the public key, which is the key id a signed record names; and `status`, `active` for the key derived from the current master key and `retired` for the others. The active entry also carries `source`, always `derived`.
 
 ### Issuer Discovery Document and Signed Revocation List
 

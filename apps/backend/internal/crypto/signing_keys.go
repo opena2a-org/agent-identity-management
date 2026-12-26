@@ -20,10 +20,14 @@ const (
 	PurposeCardAttestation SigningPurpose = "card-attestation"
 	// PurposeATCIssuer is the key the ATC verifier trusts for this server's issuer URI.
 	PurposeATCIssuer SigningPurpose = "atc-issuer"
+	// PurposeRecord signs audit records and chain checkpoints. Its key is always
+	// derived from the vault's current master key: no variable provisions it, and
+	// the ring hands its private half to RecordKeyProvider alone.
+	PurposeRecord SigningPurpose = "record"
 )
 
-// signingPurposes is every purpose the server signs for, in a fixed order. Derivation
-// refuses any purpose not listed here.
+// signingPurposes is every purpose whose key an operator may provision, in a fixed
+// order. DeriveSigningKey refuses any purpose not listed here.
 var signingPurposes = []SigningPurpose{
 	PurposeCardAttestation,
 	PurposeATCIssuer,
@@ -33,6 +37,7 @@ var signingPurposes = []SigningPurpose{
 var publishedSigningPurposes = []SigningPurpose{
 	PurposeCardAttestation,
 	PurposeATCIssuer,
+	PurposeRecord,
 }
 
 const (
@@ -107,6 +112,9 @@ func (k SigningKey) Format(f fmt.State, _ rune) {
 type SigningKeyRing struct {
 	active  map[SigningPurpose]*SigningKey
 	retired map[SigningPurpose][]ed25519.PublicKey
+	// record is the active record key. It is kept out of active, so Key and Keys
+	// never return it: RecordKeyProvider is the one way to sign with it.
+	record *SigningKey
 }
 
 // SigningKeyEnvVar returns the environment variable that provisions the key for purpose,
@@ -131,11 +139,18 @@ func isSigningPurpose(purpose SigningPurpose) bool {
 }
 
 // DeriveSigningKey derives the Ed25519 key for purpose from masterKey with HKDF-SHA256.
-// It refuses every purpose that is not one of the server's signing purposes.
+// It refuses every purpose that is not one an operator may provision, the record
+// purpose among them.
 func DeriveSigningKey(masterKey []byte, purpose SigningPurpose) (ed25519.PrivateKey, error) {
 	if !isSigningPurpose(purpose) {
 		return nil, fmt.Errorf("no signing key is derived for purpose %q", purpose)
 	}
+	return deriveSigningKey(masterKey, purpose)
+}
+
+// deriveSigningKey derives the Ed25519 key for purpose from masterKey. The purpose is
+// the HKDF info, so each purpose has a key of its own under one master key.
+func deriveSigningKey(masterKey []byte, purpose SigningPurpose) (ed25519.PrivateKey, error) {
 	if len(masterKey) == 0 {
 		return nil, fmt.Errorf("master key is required to derive the %s signing key", purpose)
 	}
@@ -146,12 +161,18 @@ func DeriveSigningKey(masterKey []byte, purpose SigningPurpose) (ed25519.Private
 	return ed25519.NewKeyFromSeed(seed), nil
 }
 
-// LoadSigningKeyRing builds the server's signing keys. For each purpose,
-// AIM_SIGNING_KEY_<PURPOSE> holds a base64 32-byte Ed25519 seed; when it is unset the key
-// is derived from the vault's master key. AIM_SIGNING_KEY_<PURPOSE>_RETIRED holds
-// comma-separated public keys that still verify for that purpose, each in base64 or in
-// the base64url form of a JWK "x" member. A malformed value, or one key used for two
+// LoadSigningKeyRing builds the server's signing keys. For each purpose an operator may
+// provision, AIM_SIGNING_KEY_<PURPOSE> holds a base64 32-byte Ed25519 seed; when it is
+// unset the key is derived from the vault's master key. AIM_SIGNING_KEY_<PURPOSE>_RETIRED
+// holds comma-separated public keys that still verify for that purpose, each in base64 or
+// in the base64url form of a JWK "x" member. A malformed value, or one key used for two
 // purposes, is an error naming the variable.
+//
+// The record key is read from no variable. It is derived from the vault's current master
+// key, and its retired public keys are the record keys of every other master key in the
+// vault's ring, in storage-key id order. Rotating the master key therefore rotates the
+// record key, and the earlier public key stays in the ring for as long as the earlier
+// master key does.
 func LoadSigningKeyRing(kv *KeyVault, getenv func(string) string) (*SigningKeyRing, error) {
 	if kv == nil {
 		return nil, fmt.Errorf("key vault is required to load signing keys")
@@ -205,6 +226,28 @@ func LoadSigningKeyRing(kv *KeyVault, getenv func(string) string) (*SigningKeyRi
 		}
 	}
 
+	recordKey, err := deriveSigningKey(kv.masterKey, PurposeRecord)
+	if err != nil {
+		return nil, err
+	}
+	ring.record = &SigningKey{
+		Purpose: PurposeRecord,
+		Alg:     SigningAlgEdDSA,
+		Source:  SigningKeySourceDerived,
+		secret:  func() ed25519.PrivateKey { return recordKey },
+	}
+	ring.record.KeyID = SigningKeyID(ring.record.PublicKey())
+	for _, id := range sortedStorageKeyIDs(kv.ring) {
+		if id == kv.currentID {
+			continue
+		}
+		earlier, err := deriveSigningKey(kv.ring[id], PurposeRecord)
+		if err != nil {
+			return nil, err
+		}
+		ring.retired[PurposeRecord] = append(ring.retired[PurposeRecord], earlier.Public().(ed25519.PublicKey))
+	}
+
 	// Fail closed on a shared key: no public key may serve two purposes, a retired key
 	// may not also be the active key it was retired from, and a retired list may not
 	// name one key twice. Each key ID remembers the variable that contributed it, so
@@ -236,6 +279,15 @@ func LoadSigningKeyRing(kv *KeyVault, getenv func(string) string) (*SigningKeyRi
 				return nil, fmt.Errorf("the %s and %s signing keys are the same key; set %s and %s to different keys", other.purpose, entry.purpose, other.envVar, entry.envVar)
 			}
 		}
+	}
+	// The record keys come last, so a key ID seen before belongs to a variable.
+	recordPublicKeys := append([]ed25519.PublicKey{ring.record.PublicKey()}, ring.retired[PurposeRecord]...)
+	for _, publicKey := range recordPublicKeys {
+		keyID := SigningKeyID(publicKey)
+		if other, seen := owner[keyID]; seen {
+			return nil, fmt.Errorf("%s holds a %s key, which is derived from the master key and signs for that purpose alone; set %s to a different key", other.envVar, PurposeRecord, other.envVar)
+		}
+		owner[keyID] = keyEntry{keyID, PurposeRecord, ""}
 	}
 
 	return ring, nil
@@ -285,7 +337,8 @@ func decodePublicKey(value string) ([]byte, error) {
 	return nil, lastErr
 }
 
-// Key returns the active key for purpose, or nil if the purpose is unknown.
+// Key returns the active key for purpose, or nil if the purpose is unknown. It returns
+// nil for the record purpose: the record key signs through RecordKeyProvider alone.
 func (r *SigningKeyRing) Key(purpose SigningPurpose) *SigningKey {
 	return r.active[purpose]
 }
@@ -295,7 +348,8 @@ func (r *SigningKeyRing) RetiredPublicKeys(purpose SigningPurpose) []ed25519.Pub
 	return append([]ed25519.PublicKey(nil), r.retired[purpose]...)
 }
 
-// Keys returns the active key of every purpose, in a fixed order.
+// Keys returns the active key of every purpose an operator may provision, in a fixed
+// order. The record key is not among them.
 func (r *SigningKeyRing) Keys() []*SigningKey {
 	keys := make([]*SigningKey, 0, len(signingPurposes))
 	for _, purpose := range signingPurposes {
@@ -343,6 +397,9 @@ func (r *SigningKeyRing) JWKS() JWKSet {
 	set := JWKSet{Keys: []JWK{}}
 	for _, purpose := range publishedSigningPurposes {
 		key := r.active[purpose]
+		if purpose == PurposeRecord {
+			key = r.record
+		}
 		set.Keys = append(set.Keys, newPublicJWK(key.PublicKey(), purpose, "active", key.Source))
 		for _, publicKey := range r.retired[purpose] {
 			set.Keys = append(set.Keys, newPublicJWK(publicKey, purpose, "retired", ""))

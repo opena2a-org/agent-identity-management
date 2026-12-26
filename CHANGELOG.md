@@ -11,6 +11,30 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Added: a `record` signing key in the server's key ring, with its public half in `/.well-known/jwks.json`
+
+- The signing key ring holds a third Ed25519 key, with purpose `record`, for signing audit records and chain
+  checkpoints. It is derived from `KEYVAULT_MASTER_KEY` with HKDF-SHA256 under its own purpose label. No variable
+  provisions it, no setting is added, and it is written to no file, table or log line.
+- `GET /.well-known/jwks.json` now lists it beside the `card-attestation` and `atc-issuer` keys, with `purpose`
+  `record`, its own `kid`, `status` `active` and `source` `derived`. A reader that picks a key by `kid` and `purpose`
+  reads the other two keys as before.
+- It rotates with the master key. When a new master key becomes current the record key has a new `kid`, and the record
+  key of every other master key in the ring (`KEYVAULT_MASTER_KEY_<id>`) is listed with `status` `retired` until that
+  master key is removed from the ring.
+- `crypto.RecordKeyProvider` (`apps/backend/internal/crypto/record_key_provider.go`) signs a record or checkpoint
+  payload with the key and returns the `kid` the key set publishes. The ring returns the key's private half through
+  the provider only: `Key`, `Keys` and `DeriveSigningKey` do not return it. The server constructs no provider in this
+  change, so it signs nothing with the key and starts no chain.
+- The ring refuses to load when `AIM_SIGNING_KEY_<PURPOSE>` or `AIM_SIGNING_KEY_<PURPOSE>_RETIRED` holds a record key,
+  with an error that names the variable.
+- `docs/DEPLOYMENT.md` has a "Record Signing Key" section: where the key lives, how it rotates and how to read its
+  public half.
+- Tests: `apps/backend/internal/interfaces/http/handlers/jwks_handler_test.go` signs a record through the provider and
+  verifies it with the public key read from the served key set, rotates the master key, and verifies the earlier
+  record under its old `kid`. `apps/backend/internal/crypto/record_key_provider_test.go` covers the provider, the
+  rotation and the refusals.
+
 ### Added: migration 148 creates `agent_security_contexts`, the table the context check reads
 
 - Step 3 of the authorization engine reads one row per agent from `agent_security_contexts` when a policy of the agent

@@ -344,7 +344,17 @@ func TestCardAttestationConformanceVectorIsWhatTheServerSigns(t *testing.T) {
 	var published, expected map[string]any
 	require.NoError(t, json.Unmarshal(jwksJSON(t, ring), &published))
 	require.NoError(t, json.Unmarshal(vector.JWKS, &expected))
-	assert.Equal(t, expected, published, "the vector's JWK Set is the one the server publishes for the two seeds, member for member")
+	// The record key is derived from the master key, which the vector does not
+	// fix, so the vector holds the keys of the two seeds and no record key.
+	var seeded []any
+	for _, key := range published["keys"].([]any) {
+		if key.(map[string]any)["purpose"] != string(crypto.PurposeRecord) {
+			seeded = append(seeded, key)
+		}
+	}
+	require.Len(t, published["keys"], len(seeded)+1, "the server publishes one record key beside the keys of the two seeds")
+	published["keys"] = seeded
+	assert.Equal(t, expected, published, "the vector's JWK Set is the keys the server publishes for the two seeds, member for member")
 
 	hash := sha256.Sum256([]byte(vector.Inputs.Card))
 	assert.Equal(t, vector.Intermediate.CardHash, hex.EncodeToString(hash[:]))
