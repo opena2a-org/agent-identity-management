@@ -1488,9 +1488,6 @@ class APIClient {
     // null while the agent is unscored: scoreStatus is then "unscored".
     overall: number | null;
     scoreStatus?: "measured" | "unscored";
-    algorithmVersion?: number;
-    includedWeight?: number;
-    unscoredReason?: string;
     factors: {
       verificationStatus: number;
       uptime: number;

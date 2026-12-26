@@ -35,8 +35,9 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 - The re-evaluation job (hourly by default) records a change of state as well as a moved number. On its first pass
   after the upgrade it records an unscored row for every existing agent with no events. When an unscored agent gets
   verification events, the next pass records a row with its score even when the score equals the number the earlier
-  row holds, and the routes answer that score from then on. When a measured agent's events leave the window, the next
-  pass records an unscored row.
+  row holds, and the routes answer that score from then on. That pass also sets the number on the agent record to the
+  score, as a pass that finds a moved score does, and sends `trust_score.changed` when the two differ. When a measured
+  agent's events leave the window, the next pass records an unscored row.
 - The number on the agent record (`trustScore` on the agent, which the agent list shows and policy thresholds read) is
   not null for an unscored agent, and this change does not recalculate it. An existing agent with no events shows the
   same number on its record after the upgrade as before it, including one an administrator set with
@@ -44,13 +45,15 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
   record and sends no `trust_score.changed`: the row is inserted with the number the agent record holds, read under a
   row lock in the same transaction, so the trigger of migration 093 that copies a new row's score to the agent finds
   nothing to change. While an agent is unscored the job no longer moves the number on its record at all; before, a
-  pass that calculated a different number wrote it there. Everything else that set the agent record from a
+  pass that calculated a different number wrote it there. A number set by hand on an unscored agent therefore stays
+  until the agent is scored, or until one of the actions below recalculates it. Everything else that set the agent record from a
   calculation still does, and to the same number as before: registration, verification, suspension, reactivation, a
   capability grant or revocation, `POST /api/v1/agents/:id/trust-score/recalculate`,
   `POST /api/v1/trust-score/calculate/:id` and credential issuance. For an unscored agent that number counts the three
   event factors at their status-based values, as it did before; it is not sent as a score by the three routes above.
 - The dashboard's trust score breakdown says "Unscored" in place of a percentage for such an agent, and the agent
   page and the alert panel keep the agent record's number when the breakdown has no score.
+- `docs/sdk/trust-scoring.md` (Unscored agents) and `docs/API.md` describe the state and the fields.
 - Not done here: the agent record, policy thresholds and credential issuance still use a number for an unscored
   agent (AIP-SPEC §6.1 says no trust credential is issued from the unscored state), `excludedFactors` still uses this
   server's factor keys (`success_rate`) and not the specification's (`successRate`), and the SDKs' types still

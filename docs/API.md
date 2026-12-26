@@ -1003,9 +1003,17 @@ and the cap on `score` counts them at those values, as
     "userFeedback": 0.75,
     "executionIsolation": 0.52
   },
-  "calculatedAt": "2026-07-02T00:00:00Z"
+  "calculatedAt": "2026-07-02T00:00:00Z",
+  "algorithmVersion": 2,
+  "scoreStatus": "measured",
+  "includedWeight": 1.0
 }
 ```
+
+An agent with no verification events in the last 30 days is unscored: `score` is `null` (`overall` in the breakdown),
+`scoreStatus` is `"unscored"`, `unscoredReason` is `"insufficient_data"`, and `excludedFactors` lists `verification`,
+`uptime` and `success_rate`. The answer is still a 200. See
+[Unscored agents](sdk/trust-scoring.md#unscored-agents).
 
 ---
 
