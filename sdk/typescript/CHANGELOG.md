@@ -7,6 +7,22 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-24
+
+1.4.0 changes defaults and refuses configs that 1.3.1 accepted: L2 is off unless the config turns it on and names an
+adapter, and `adapter: 'agent-proxy'` throws (see "Security — ARP's L2 no longer sends anything to a vendor by
+default" below for the upgrade note). `A2AClient.verifyRequest` takes other arguments than in 1.3.1:
+`verifyRequest(agentId, timestamp, nonce, signature, requestHash)`, so a call written for 1.3.1 has to be changed (see
+"Fixed: `A2AClient.verifyRequest` sends the request the server reads" below). Local verification refuses a credential of
+another agent unless the third argument of `verifyActionLocally()` names that agent (`expectedAgentId`,
+`expectedAgentDid`), a credential without an ML-DSA-65 signature when `publicKeys` holds an `ML-DSA-65` key eligible for
+its issuer unless `localVerification.requireMldsa` is `false`, and, with more than one trusted issuer, a key whose
+`keyId` names no controller (set it to `<issuer DID>#<key name>`). An ARP capability manifest loads only with
+`options.trustedKeys` and `options.expectedAgentId` (for `ARPProxy`, `proxy.manifestTrustedKeys` and `agentName`), and
+one with no `expiresAt` only with `options.maxAgeMs` (`proxy.manifestMaxAgeMs`); `verifyClassification()` and
+`applyVerifiedClassification()` reject any result unless `options.expectedContentHash` is passed. Read the entries marked
+Changed and Security, and every entry that names a breaking change, before you upgrade from 1.3.1.
+
 ### Security: a local credential authorizes only its own agent, and a delegation chain can be held to a trusted root
 
 - **Behaviour change.** `AIMClient.verifyActionLocally()`, and `verifyAction()` when it takes the local path,
@@ -129,15 +145,6 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 - The six entries of `INTERIM_ATTACK_CLASS_MAP` were checked against the matrix at 1.1. No test checks their attack
   class against the matrix at 1.2.
 - Tests: `src/telemetry/technique-mapping.test.ts`.
-
-## [1.4.0] - 2026-12-24
-
-1.4.0 changes defaults and refuses configs that 1.3.1 accepted: L2 is off unless the config turns it on and names an
-adapter, and `adapter: 'agent-proxy'` throws (see "Security — ARP's L2 no longer sends anything to a vendor by
-default" below for the upgrade note). `A2AClient.verifyRequest` takes other arguments than in 1.3.1:
-`verifyRequest(agentId, timestamp, nonce, signature, requestHash)`, so a call written for 1.3.1 has to be changed (see
-"Fixed: `A2AClient.verifyRequest` sends the request the server reads" below). Read the entries marked Changed and
-Security, and every entry that names a breaking change, before you upgrade from 1.3.1.
 
 ### Fixed: `fork` with an options object and no argument list works while the process interceptor is on
 
