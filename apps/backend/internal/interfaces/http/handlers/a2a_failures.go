@@ -53,6 +53,9 @@ const (
 	a2aSkillIDNotText
 	a2aDeleteSkillIDRequired
 	a2aDeleteSkillIDNotText
+	a2aDeleteSkillIDNotUUID
+	a2aDeleteSkillRoleUnknown
+	a2aDeleteSkillMemberRequired
 
 	// POST /api/v1/a2a/verify refused the request: 400 for a body or nonce
 	// it cannot read, 401 for a request that does not verify.
@@ -114,6 +117,11 @@ const agentCardURLRefusedMessage = "cardUrl must be a public http or https URL"
 // names an organization other than the caller's. It names neither organization.
 const evaluatePolicyOtherOrganizationMessage = "organizationId must be your own organization; leave it out to evaluate your organization's policies"
 
+// deleteSkillIDNotUUIDMessage answers a skill delete whose id is not the id a
+// skill is stored under. A skill's own name for itself ("skillId") is unique
+// only within one agent, so it does not name one stored skill.
+const deleteSkillIDNotUUIDMessage = "id must be the UUID of a stored skill: the \"id\" a skill is listed with, not its \"skillId\""
+
 var a2aAnswers = map[a2aFailure]a2aAnswer{
 	a2aInvalidAgentID:             {status: fiber.StatusBadRequest, reason: "Invalid agent ID"},
 	a2aInvalidPeerID:              {status: fiber.StatusBadRequest, reason: "Invalid peer ID"},
@@ -146,6 +154,10 @@ var a2aAnswers = map[a2aFailure]a2aAnswer{
 	a2aSkillIDNotText:             {status: fiber.StatusBadRequest, reason: queryTextMessage("skillId")},
 	a2aDeleteSkillIDRequired:      {status: fiber.StatusBadRequest, reason: "Skill ID required"},
 	a2aDeleteSkillIDNotText:       {status: fiber.StatusBadRequest, reason: queryTextMessage("id")},
+	a2aDeleteSkillIDNotUUID:       {status: fiber.StatusBadRequest, reason: deleteSkillIDNotUUIDMessage},
+	// The two answers middleware.MemberMiddleware gives, word for word.
+	a2aDeleteSkillRoleUnknown:    {status: fiber.StatusUnauthorized, reason: "Authentication required"},
+	a2aDeleteSkillMemberRequired: {status: fiber.StatusForbidden, reason: "Member access required (viewers cannot perform this action)"},
 
 	a2aVerifyInvalidBody:  {status: fiber.StatusBadRequest, reason: "Invalid request body", verdict: true},
 	a2aVerifyInvalidNonce: {status: fiber.StatusBadRequest, reason: application.InvalidA2ANonceMessage, verdict: true},

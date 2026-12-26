@@ -157,6 +157,15 @@ type A2ABodyWriter interface {
 	RegisterAgentCard(ctx context.Context, req application.RegisterAgentCardRequest) (*application.RegisterAgentCardResponse, error)
 }
 
+// A2ASkillStore is what the handlers that list an agent's stored skills and
+// delete one of them read and write. *application.A2AService satisfies it
+// implicitly; a test swaps a store that holds rows.
+type A2ASkillStore interface {
+	GetAgentSkills(ctx context.Context, agentID uuid.UUID) ([]*domain.A2ASkill, error)
+	GetSkillOwner(ctx context.Context, skillID uuid.UUID) (*domain.A2ASkillOwner, error)
+	DeleteSkill(ctx context.Context, skillID, agentID uuid.UUID) (bool, error)
+}
+
 // AuthServicer defines the methods from AuthService that handlers use
 type AuthServicer interface {
 	GetUsersByOrganization(ctx context.Context, orgID uuid.UUID) ([]*domain.User, error)

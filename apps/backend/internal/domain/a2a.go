@@ -175,6 +175,15 @@ type A2ASkill struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+// A2ASkillOwner names who one stored skill belongs to: the agent that holds
+// it and that agent's organization. It is what a write on a single skill is
+// scoped by.
+type A2ASkillOwner struct {
+	ID             uuid.UUID
+	AgentID        uuid.UUID
+	OrganizationID uuid.UUID
+}
+
 // ============================================================================
 // A2A Task
 // ============================================================================
@@ -571,6 +580,8 @@ type A2ASkillRepository interface {
 	GetBySkillID(ctx context.Context, agentID uuid.UUID, skillID string) (*A2ASkill, error)
 	Update(ctx context.Context, skill *A2ASkill) error
 	Delete(ctx context.Context, id uuid.UUID) error
+	GetOwner(ctx context.Context, id uuid.UUID) (*A2ASkillOwner, error)
+	DeleteForAgent(ctx context.Context, id, agentID uuid.UUID) (bool, error)
 	DeleteByAgentID(ctx context.Context, agentID uuid.UUID) error
 	Search(ctx context.Context, query string, limit int) ([]*A2ASkill, error)
 	IncrementUsage(ctx context.Context, id uuid.UUID, success bool, durationMs int) error

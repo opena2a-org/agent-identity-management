@@ -660,7 +660,19 @@ export class A2AClient {
   }
 
   /**
-   * Delete a skill.
+   * Delete one stored skill.
+   *
+   * `skillId` is the UUID the skill is stored under: the `id` member of the
+   * skill as `listSkills` lists it. A skill's name, or the `skillId` member it
+   * is listed with (such as `"data-transform"`), is answered 400.
+   *
+   * The server deletes the skill when it belongs to the caller: for an agent
+   * credential, a skill of that agent itself; for a user, a skill of an agent
+   * in the user's organization (member role or above). A skill that does not
+   * exist and one that is not the caller's are both answered 404. The skill
+   * leaves the agent's skill list, skill search and intent routing. A stored
+   * agent card that still names the skill stores it again the next time the
+   * card is registered.
    */
   async deleteSkill(skillId: string): Promise<void> {
     await this.delete(`${A2A_BASE_PATH}/skills/${skillId}`);
