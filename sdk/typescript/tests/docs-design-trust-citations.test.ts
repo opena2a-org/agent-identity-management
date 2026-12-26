@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'child_process';
+import { createHash } from 'crypto';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
@@ -37,6 +38,22 @@ import { join } from 'path';
  * When the section is checked again at a newer commit, change the commit on
  * the page and mend the record from the failure this test prints: it gives the
  * count git reads for each entry that differs.
+ *
+ * The section is a census, and two more rules hold it to that.
+ *
+ * Where a citation may stand. The page names the weaknesses of the code by
+ * class only, and their detail is handled in private. So no sentence stands
+ * beside a file and line: a citation is allowed only in a table row of two
+ * cells, a label from the closed list LABELS and lines. The table of the listed
+ * behaviours says confirmed or not found and holds no file, no line and no
+ * figure. Outside the section the page cites no file and line at all.
+ *
+ * What the census holds. The table whose header starts with `area` is the
+ * result of the search the section prints, at the commit, without the files
+ * LEFT_OUT names: every line the search finds is in it, and it holds no other.
+ * A read of a trust value that the page left out fails by name. A clone that
+ * holds the commit runs the search. A clone that does not holds the table to
+ * RECORDED_SEARCH, the count and the digest of that result.
  */
 
 const REPO_ROOT = join(__dirname, '..', '..', '..');
@@ -385,6 +402,270 @@ function lineCountsAt(commit: string, paths: readonly string[]): Map<string, num
   return counts;
 }
 
+/** A span that is a citation, long or short. */
+function isCitation(span: string): boolean {
+  return FULL.test(span) || SHORT.test(span);
+}
+
+/** One row of a table of the section: its line on the page, the cells of its table's header, and its own cells. */
+export interface Row {
+  pageLine: number;
+  header: string[];
+  cells: string[];
+  text: string;
+}
+
+function cellsOf(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((c) => c.trim());
+}
+
+/** The rows of every table of the section, outside fenced code blocks. The header and the rule under it are not rows. */
+export function tableRows(section: { start: number; lines: string[] }): Row[] {
+  const rows: Row[] = [];
+  let header: string[] | null = null;
+  let fenced = false;
+  section.lines.forEach((line, offset) => {
+    if (/^ {0,3}(`{3,}|~{3,})/.test(line)) {
+      fenced = !fenced;
+      header = null;
+      return;
+    }
+    if (fenced) return;
+    if (!/^\s*\|/.test(line)) {
+      header = null;
+      return;
+    }
+    const cells = cellsOf(line);
+    if (header === null) {
+      header = cells;
+      return;
+    }
+    if (cells.every((c) => /^:?-{3,}:?$/.test(c))) return;
+    rows.push({ pageLine: section.start + offset, header, cells, text: line });
+  });
+  return rows;
+}
+
+/**
+ * The labels a row that cites lines may carry in its first cell: the name of a
+ * trust value, or of an area of the repository. The list is closed on purpose.
+ * The page names the weaknesses of the code by class only, and their detail is
+ * handled in private. A file and line beside a sentence that says what is wrong
+ * there would tie the class to the place. So a citation stands only in a row of
+ * two cells: one of these labels, and lines. Nothing else can be written beside
+ * a line, and a new label is a change to this file, where it is read.
+ */
+export const LABELS: ReadonlySet<string> = new Set([
+  // a stored value, or a value that is written, calculated or compared
+  "The agent's score",
+  "A calculation of an agent's score",
+  "A calculation record of an agent's score",
+  "A history row for each change of the agent's score",
+  'The penalty shown on a violation row',
+  'The impact shown on a capability report',
+  'A copy of the score on a verification event',
+  "The tool server's score",
+  "A calculation of a tool server's score",
+  "A calculation record of a tool server's score",
+  "A history row for each change of a tool server's score",
+  "A copy of both parties' scores on an agent-to-agent task",
+  'The score one agent holds about a peer',
+  'The composite score of an agent in agent-to-agent tasks',
+  "The attester's score copied on an attestation",
+  'A minimum for agent-to-agent calls, set by an organisation',
+  'A minimum on a capability definition',
+  'A minimum and an attenuation on a delegation',
+  'The trust level of a credential',
+  'A limit fixed in the code',
+  'Stored values rewritten once by a migration',
+  // a way a value is served
+  'A route of the server',
+  'A webhook',
+  'A metric',
+  'A signed credential',
+  // an area of the repository, in the table of every line the search finds
+  'Backend, migrations',
+  'Backend, repositories',
+  'Backend, application services',
+  'Backend, domain types',
+  'Backend, handlers and middleware',
+  'Backend, other infrastructure',
+  'Backend, commands',
+  'Backend, other',
+  'Python SDK',
+  'TypeScript SDK',
+  'Java SDK',
+  'Web application',
+]);
+
+/**
+ * Where a citation of the section stands beside something other than a label
+ * and lines, one line of text for each fault.
+ */
+export function placementFaults(section: { start: number; lines: string[] }): string[] {
+  const faults: string[] = [];
+  const rows = new Map(tableRows(section).map((r) => [r.pageLine, r]));
+  let fenced = false;
+  section.lines.forEach((line, offset) => {
+    if (/^ {0,3}(`{3,}|~{3,})/.test(line)) {
+      fenced = !fenced;
+      return;
+    }
+    if (fenced) return;
+    const spans = [...line.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+    if (!spans.some(isCitation)) return;
+    const where = `${PAGE}:${section.start + offset}`;
+    const row = rows.get(section.start + offset);
+    if (!row) {
+      faults.push(`${where}: a citation stands outside a table of places, beside a sentence`);
+    } else if (row.cells.length !== 2) {
+      faults.push(`${where}: a row that cites lines has ${row.cells.length} cells, not a label and lines`);
+    } else if (!LABELS.has(row.cells[0])) {
+      faults.push(`${where}: a row that cites lines starts with "${row.cells[0]}", which is not a label of the census`);
+    } else if (!/^[\s,]*$/.test(row.cells[1].replace(/`([^`]+)`/g, (all, span: string) => (isCitation(span) ? '' : all)))) {
+      faults.push(`${where}: a row that cites lines holds text beside them`);
+    }
+  });
+  return faults;
+}
+
+/**
+ * What is wrong with the table of the listed behaviours (header `behaviour`,
+ * `found`): each row says confirmed or not found and nothing else. No file, no
+ * line and no figure stands in it.
+ */
+export function behaviourFaults(section: { start: number; lines: string[] }): string[] {
+  const rows = tableRows(section).filter((r) => r.header[0]?.toLowerCase() === 'behaviour');
+  if (rows.length === 0) return [`${PAGE}: the section has no table of the listed behaviours`];
+  const faults: string[] = [];
+  for (const r of rows) {
+    const where = `${PAGE}:${r.pageLine}`;
+    if (r.header.length !== 2 || r.cells.length !== 2) {
+      faults.push(`${where}: a behaviour has ${r.cells.length} cells, not the behaviour and whether it was found`);
+      continue;
+    }
+    if (r.cells[1] !== 'confirmed' && r.cells[1] !== 'not found') {
+      faults.push(`${where}: a behaviour is marked "${r.cells[1]}", not confirmed or not found`);
+    }
+    if (r.text.includes('`')) faults.push(`${where}: a behaviour names a file, a line or a name of the code`);
+    if (/\d/.test(r.text)) faults.push(`${where}: a behaviour holds a figure`);
+  }
+  return faults;
+}
+
+/** The lines of `markdown` outside its "Today" section that hold a citation. */
+export function citationsOutsideTheSection(markdown: string): string[] {
+  const lines = markdown.split(/\r?\n/);
+  const section = todaySection(markdown);
+  const faults: string[] = [];
+  let fenced = false;
+  lines.forEach((line, index) => {
+    if (/^ {0,3}(`{3,}|~{3,})/.test(line)) {
+      fenced = !fenced;
+      return;
+    }
+    if (fenced) return;
+    if (section && index + 1 >= section.start && index + 1 < section.start + section.lines.length) return;
+    for (const m of line.matchAll(/`([^`]+)`/g)) {
+      if (isCitation(m[1])) faults.push(`${PAGE}:${index + 1}: \`${m[1]}\` is a file and line outside the "Today" section`);
+    }
+  });
+  return faults;
+}
+
+/** The names a trust value goes by in the code: the pattern of the section's search. */
+export const SEARCH_PATTERN = 'trust_?score|trust_?level|min_?trust|peer_?trust';
+/** Where the search looks. */
+export const SEARCH_ROOTS: readonly string[] = ['apps/backend', 'sdk', 'apps/web'];
+/** Left out of the search's result: test files and test data, mocks, and Markdown, JSON and text files. */
+export const LEFT_OUT =
+  /(_test\.go(\.disabled)?$|\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)(tests?|__tests__|testdata|__mocks__|mocks?)\/|(^|\/)test_[^/]*$|(^|\/)conftest\.py$|mock|\.(md|json|txt)$)/i;
+
+/** The search as the page prints it. */
+export function searchCommand(commit: string): string {
+  return `git grep -n -I -i -E '${SEARCH_PATTERN}' ${commit} -- ${SEARCH_ROOTS.join(' ')}`;
+}
+
+/** The order of the census: by path, then by line. */
+function byPlace(a: string, b: string): number {
+  const [pa, la] = [a.slice(0, a.lastIndexOf(':')), Number(a.slice(a.lastIndexOf(':') + 1))];
+  const [pb, lb] = [b.slice(0, b.lastIndexOf(':')), Number(b.slice(b.lastIndexOf(':') + 1))];
+  if (pa !== pb) return pa < pb ? -1 : 1;
+  return la - lb;
+}
+
+/** `places` without repeats, in the order of the census. */
+export function inOrder(places: Iterable<string>): string[] {
+  return [...new Set(places)].sort(byPlace);
+}
+
+/** The digest of a list of places in the order of the census. */
+export function digestOf(places: readonly string[]): string {
+  return createHash('sha256').update(places.join('\n') + '\n').digest('hex');
+}
+
+/** Every line the search finds at `commit`, as `path:line`, without the files that are left out. */
+function searchAt(commit: string): string[] {
+  const out = execFileSync('git', ['grep', '-n', '-I', '-i', '-E', SEARCH_PATTERN, commit, '--', ...SEARCH_ROOTS], {
+    cwd: REPO_ROOT,
+    maxBuffer: 256 * 1024 * 1024,
+  }).toString('utf8');
+  const found: string[] = [];
+  for (const line of out.split('\n')) {
+    const m = /^[0-9a-f]{40}:([^:]+):(\d+):/.exec(line);
+    if (m && !LEFT_OUT.test(m[1])) found.push(`${m[1]}:${m[2]}`);
+  }
+  return inOrder(found);
+}
+
+/** The places cited in the table of every line the search finds: the table whose header starts with `area`. */
+export function censusPlaces(section: { start: number; lines: string[] }): string[] {
+  const places: string[] = [];
+  for (const row of tableRows(section)) {
+    if (row.header[0]?.toLowerCase() !== 'area') continue;
+    let current: string | null = null;
+    for (const m of row.text.matchAll(/`([^`]+)`/g)) {
+      const full = FULL.exec(m[1]);
+      if (full) {
+        current = full[1];
+        places.push(`${current}:${Number(full[2])}`);
+        continue;
+      }
+      const short = SHORT.exec(m[1]);
+      if (short && current) places.push(`${current}:${Number(short[1])}`);
+    }
+  }
+  return inOrder(places);
+}
+
+/**
+ * How the census differs from what the search finds, one line of text for each
+ * place, the first `limit` of each kind and a count of the rest.
+ */
+export function censusFaults(census: readonly string[], found: readonly string[], limit = 20): string[] {
+  const cited = new Set(census);
+  const real = new Set(found);
+  const missing = found.filter((p) => !cited.has(p));
+  const extra = census.filter((p) => !real.has(p));
+  const faults: string[] = [];
+  for (const p of missing.slice(0, limit)) faults.push(`${p} names a trust value at the commit and is not in the census`);
+  if (missing.length > limit) faults.push(`and ${missing.length - limit} more that the census leaves out`);
+  for (const p of extra.slice(0, limit)) faults.push(`${p} is in the census and the search does not find it at the commit`);
+  if (extra.length > limit) faults.push(`and ${extra.length - limit} more that the search does not find`);
+  return faults;
+}
+
+/** What the search finds at the commit: how many places, and their digest. */
+const RECORDED_SEARCH = {
+  places: 2399,
+  sha256: 'ae01d4073b8be746bb022a687e665d3458b7205e654e81741290180a4b5fe63c',
+};
+
 describe('the citations of the "Today" section of docs/design/trust.md', () => {
   const sample = [
     '# Sample',
@@ -483,5 +764,125 @@ describe('the citations of the "Today" section of docs/design/trust.md', () => {
       .filter((p) => fromGit.get(p) !== LINES_AT_COMMIT[p])
       .map((p) => `${p}: recorded ${LINES_AT_COMMIT[p]}, the commit has ${fromGit.get(p) ?? 'no such file'}`);
     expect(wrong, wrong.join('\n')).toEqual([]);
+  });
+
+  // The page names the weaknesses of the code by class only. The tests below
+  // hold the form that keeps a class apart from the place that would show it.
+
+  const placed = [
+    '## 2. Today',
+    '',
+    'Checked at `0123456789abcdef0123456789abcdef01234567`. A sentence may name a file: `docs/a.sql`.',
+    '',
+    '| value written | lines |',
+    '| --- | --- |',
+    "| The agent's score | `docs/a.sql:3`, `:5` |",
+    "| The agent's score | `docs/a.sql:4`, which is where it goes wrong |",
+    '| What an outsider could do here | `docs/a.sql:2` |',
+    "| The agent's score | `docs/a.sql:1` | a note |",
+    '',
+    'It goes wrong at `docs/a.sql:5`.',
+    '',
+    '| area | lines |',
+    '| --- | --- |',
+    '| Backend, migrations | `docs/a.sql:1`, `:3`, `:9` |',
+    '',
+    '| behaviour | found |',
+    '| --- | --- |',
+    '| One number is stored for each agent. | confirmed |',
+    '| A second number is kept. | not found |',
+    '| It is lowered by 10. | confirmed |',
+    '| It is lowered at `docs/a.sql:3`. | confirmed |',
+    '| It is lowered. | probably |',
+    '',
+    '## 3. After',
+    '',
+    'The class is named here, and `docs/a.sql:3` beside it.',
+  ].join('\n');
+
+  it('planted fault: a citation beside a sentence, an unknown label or a note fails; a label and lines pass', () => {
+    expect(placementFaults(todaySection(placed)!)).toEqual([
+      `${PAGE}:8: a row that cites lines holds text beside them`,
+      `${PAGE}:9: a row that cites lines starts with "What an outsider could do here", which is not a label of the census`,
+      `${PAGE}:10: a row that cites lines has 3 cells, not a label and lines`,
+      `${PAGE}:12: a citation stands outside a table of places, beside a sentence`,
+      `${PAGE}:23: a row that cites lines starts with "It is lowered at \`docs/a.sql:3\`.", which is not a label of the census`,
+    ]);
+  });
+
+  it('planted fault: a listed behaviour with a figure, a file and line, or another mark fails', () => {
+    expect(behaviourFaults(todaySection(placed)!)).toEqual([
+      `${PAGE}:22: a behaviour holds a figure`,
+      `${PAGE}:23: a behaviour names a file, a line or a name of the code`,
+      `${PAGE}:23: a behaviour holds a figure`,
+      `${PAGE}:24: a behaviour is marked "probably", not confirmed or not found`,
+    ]);
+    expect(behaviourFaults(todaySection('## Today\n\nNo table.')!)).toHaveLength(1);
+  });
+
+  it('planted fault: a file and line outside the section fails', () => {
+    expect(citationsOutsideTheSection(placed)).toEqual([
+      `${PAGE}:28: \`docs/a.sql:3\` is a file and line outside the "Today" section`,
+    ]);
+  });
+
+  it('planted fault: a line the search finds and the census leaves out fails by name, and so does one it does not find', () => {
+    const census = censusPlaces(todaySection(placed)!);
+    expect(census).toEqual(['docs/a.sql:1', 'docs/a.sql:3', 'docs/a.sql:9']);
+    expect(censusFaults(census, ['docs/a.sql:1', 'docs/a.sql:3', 'docs/b.py:575'])).toEqual([
+      'docs/b.py:575 names a trust value at the commit and is not in the census',
+      'docs/a.sql:9 is in the census and the search does not find it at the commit',
+    ]);
+    expect(censusFaults(census, census)).toEqual([]);
+    expect(digestOf(census)).not.toBe(digestOf(census.slice(1)));
+    expect(LEFT_OUT.test('apps/backend/internal/application/agent_service_test.go')).toBe(true);
+    expect(LEFT_OUT.test('apps/backend/internal/application/agent_service.go')).toBe(false);
+  });
+
+  const markdown = readFileSync(join(REPO_ROOT, PAGE), 'utf8');
+  const census = section ? censusPlaces(section) : [];
+  const found = commits.length === 1 && holdsCommit(commit) ? searchAt(commit) : null;
+
+  it('a file and line of the section stands only in a row of a label and lines, never beside a sentence', () => {
+    const faults = placementFaults(section!);
+    expect(faults, faults.join('\n')).toEqual([]);
+  });
+
+  it('each listed behaviour is marked confirmed or not found, with no file, no line and no figure', () => {
+    const faults = behaviourFaults(section!);
+    expect(faults, faults.join('\n')).toEqual([]);
+  });
+
+  it('outside the section the page cites no file and line', () => {
+    const faults = citationsOutsideTheSection(markdown);
+    expect(faults, faults.join('\n')).toEqual([]);
+  });
+
+  it('the section prints the search this test runs, and the count of what it finds', () => {
+    expect(section!.lines).toContain(searchCommand(commit));
+    const files = new Set(census.map((p) => p.slice(0, p.lastIndexOf(':')))).size;
+    expect(section!.lines).toContain(
+      `Left out of the result: test files and test data, mocks, and Markdown, JSON and text files. What is left is ${census.length.toLocaleString('en-US')} lines in ${files} files.`,
+    );
+  });
+
+  it('the census holds every line the search finds at the commit, and no other', () => {
+    expect(census.length).toBeGreaterThan(0);
+    if (!found) {
+      // A clone without the commit cannot run the search there: the census is held to the record.
+      expect(census.length).toBe(RECORDED_SEARCH.places);
+      expect(digestOf(census)).toBe(RECORDED_SEARCH.sha256);
+      return;
+    }
+    const faults = censusFaults(census, found);
+    expect(faults, faults.join('\n')).toEqual([]);
+    expect({ places: found.length, sha256: digestOf(found) }, 'mend RECORDED_SEARCH to what the commit holds').toEqual(
+      RECORDED_SEARCH,
+    );
+  });
+
+  it('two reads the first census left out are in it', () => {
+    expect(census).toContain('sdk/python/aim_sdk/a2a.py:575');
+    expect(census).toContain('sdk/python/aim_sdk/a2a.py:631');
   });
 });
