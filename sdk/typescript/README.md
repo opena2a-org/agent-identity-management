@@ -605,7 +605,8 @@ reads the field, and the events they emit carry the bare pattern id as before.
 `qualifiedPatternId(pattern)` returns the id with its scheme, for example
 `arp:MCP-001`. Use that form in a record you send elsewhere: `MCP-001` to
 `MCP-004`, `A2A-001` and `A2A-002` are also ids of HackMyAgent scanner checks,
-where they mean something else. The field and the function came after 1.4.0.
+where they mean something else. The field and the function are in 1.4.0 and
+later; 1.3.1 and earlier do not have them.
 
 For example, `scanInput` does not run the MCP command-injection pattern
 (`MCP-002`), so a clean `scanInput` result on a file with shell one-liners is
