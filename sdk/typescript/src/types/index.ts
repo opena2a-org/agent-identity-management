@@ -227,12 +227,22 @@ export interface VerifyActionOptions {
   /** Risk level override */
   riskLevel?: RiskLevel;
   /**
-   * Optional causal-denial telemetry inputs for this action. The future
-   * ARP/Guard runtime module populates these (classified intent + injection
-   * detection) so the joiner can assemble a full correlated record; until then
-   * callers may supply them directly. Ignored unless telemetry is enabled.
+   * Optional causal-denial telemetry inputs for this action, so the joiner can
+   * assemble a full correlated record. Ignored unless telemetry is enabled.
+   *
+   * `detection` may be left out when a runtime module is attached to the
+   * client (`AIMClient.attachRuntime`) and both `telemetry.enabled` and
+   * `telemetry.relay.enabled` are true: the client then takes the module's
+   * prompt-source detection for this action's `correlationId`. A `detection`
+   * given here is used in its place.
    */
   telemetry?: {
+    /**
+     * Correlation ID for this action, from `mintCorrelationId()`. Give the
+     * same ID to the runtime module's prompt scan to join the two. When absent
+     * or malformed the client mints one.
+     */
+    correlationId?: string;
     /** Classified intent inference from the NanoMind intent daemon. */
     intent?: IntentInput;
     /** Injection-cause inference from NanoMind-Guard. */

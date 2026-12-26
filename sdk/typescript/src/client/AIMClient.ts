@@ -54,10 +54,14 @@ import {
   CorrelationJoiner,
   CorrelatedRelay,
   correlationHeaders,
+  isCorrelationId,
   mintCorrelationId,
   openA2AHome,
+  runtimeDetectionInput,
+  type DetectionInput,
   type EnforcementInput,
   type RelayConfig,
+  type RuntimeDetectionSource,
 } from '../telemetry';
 
 const DEFAULT_BASE_URL = 'http://localhost:8080';
@@ -132,6 +136,9 @@ export class AIMClient {
   // Stage-2 opt-in: upload anonymized indicators to the Registry.
   private readonly relayConfig: RelayConfig | null;
   private ownRelay: CorrelatedRelay | undefined;
+  // A runtime module instance the operator attached with attachRuntime(). Read
+  // only in runtimeDetection(), behind both switches.
+  private runtime: RuntimeDetectionSource | null = null;
   // Single resolved telemetry dir shared by the auto-joiner sink and the relay,
   // so the relay always reads exactly where the joiner writes.
   private readonly telemetryDir: string;
@@ -554,9 +561,10 @@ export class AIMClient {
 
     this.log('Verifying action:', options.action);
 
-    // Mint the correlation ID at the earliest ingestion point and propagate it
-    // best-effort. Minting/headers are skipped entirely when telemetry is off.
-    const correlationId = this.telemetryEnabled ? mintCorrelationId() : undefined;
+    // Take the caller's correlation ID, or mint one at the earliest ingestion
+    // point, and propagate it best-effort. Minting/headers are skipped entirely
+    // when telemetry is off.
+    const correlationId = this.correlationIdFor(options);
 
     let answer: SDKVerificationResponse;
     try {
@@ -703,9 +711,9 @@ export class AIMClient {
 
     this.log('Verifying action locally:', options.action);
 
-    // Mint the correlation ID at the earliest ingestion point (telemetry off
-    // unless enabled), exactly as the remote path does.
-    const correlationId = this.telemetryEnabled ? mintCorrelationId() : undefined;
+    // Take the caller's correlation ID or mint one at the earliest ingestion
+    // point (telemetry off unless enabled), exactly as the remote path does.
+    const correlationId = this.correlationIdFor(options);
 
     const auth = await this.localVerifier.authorize(credential, { action: options.action });
 
@@ -741,9 +749,52 @@ export class AIMClient {
   }
 
   /**
+   * The correlation ID of one verification, or undefined when telemetry is off.
+   * A well-formed `telemetry.correlationId` from the caller is used as it is, so
+   * a prompt scan made under that ID and this verification share one key. Any
+   * other value is ignored and an ID is minted.
+   */
+  private correlationIdFor(options: VerifyActionOptions): string | undefined {
+    if (!this.telemetryEnabled) return undefined;
+    const supplied = options.telemetry?.correlationId;
+    return isCorrelationId(supplied) ? supplied : mintCorrelationId();
+  }
+
+  /**
+   * Attach a runtime module instance (for example `AgentRuntimeProtection` from
+   * `@opena2a/aim-sdk/arp`), or pass `null` to detach it.
+   *
+   * Attaching sends nothing and switches nothing on. While both
+   * `telemetry.enabled` and `telemetry.relay.enabled` are true, each
+   * verification asks the attached module for its prompt-source detection
+   * under the verification's correlation ID and records it as that
+   * verification's detection. With either switch off the module is never
+   * asked. The module is asked after the decision is known; the detection is
+   * not part of the verification request and no decision depends on it.
+   */
+  attachRuntime(runtime: RuntimeDetectionSource | null): void {
+    this.runtime = runtime;
+  }
+
+  /**
+   * The attached runtime module's prompt-source detection for one correlation
+   * ID, as a detection input, or undefined. Three values cross: a boolean, a
+   * confidence and a technique id from the snapshot list
+   * (`runtimeDetectionInput` reads no other). The only place the runtime
+   * module is read.
+   */
+  private runtimeDetection(correlationId: string): DetectionInput | undefined {
+    if (!this.telemetryEnabled || this.relayConfig?.enabled !== true || !this.runtime) return undefined;
+    return runtimeDetectionInput(this.runtime.promptDetection(correlationId));
+  }
+
+  /**
    * Feed the enforcement outcome (and any supplied intent/detection) into the
-   * correlation joiner. Fully best-effort: a missing joiner, missing agent, or
-   * any thrown error is swallowed so action verification is never affected.
+   * correlation joiner. A detection the caller supplied is used as it is;
+   * without one, the attached runtime module's detection for this correlation
+   * ID is used, when both switches are on. Fully best-effort: a missing joiner,
+   * missing agent, or any thrown error is swallowed so action verification is
+   * never affected.
    */
   private recordVerificationTelemetry(
     correlationId: string,
@@ -769,7 +820,8 @@ export class AIMClient {
 
       const tele = options.telemetry;
       if (tele?.intent) joiner.ingestIntent({ correlationId, intent: tele.intent });
-      if (tele?.detection) joiner.ingestDetection({ correlationId, detection: tele.detection });
+      const detection = tele?.detection ?? this.runtimeDetection(correlationId);
+      if (detection) joiner.ingestDetection({ correlationId, detection });
     } catch (error) {
       this.log('telemetry error (ignored):', error);
     }

@@ -35,7 +35,9 @@ const EXCLUDED: Record<string, string> = {
   'telemetry/relay.ts':
     'AIM client causal-denial relay. Own switch (telemetry.enabled + relay.enabled), ' +
     'default off. Exclusion is stated in README.md and in the first-run disclosure. ' +
-    'Tracked for review as a joint DPO/CA question.',
+    'Tracked for review as a joint DPO/CA question. The runtime module feeds this ' +
+    'channel one input, its prompt-source detection, and the master opt-out does ' +
+    'reach that input: see RUNTIME_DETECTION_SEAM below.',
 
   // --- Caller-initiated functional clients -------------------------------------
   //
@@ -95,6 +97,37 @@ const GATED_AT_CALLSITE: Record<string, { site: string; guard: RegExp }> = {
     site: 'arp/index.ts',
     // The forwarder is never constructed while opted out.
     guard: /this\.config\.gtin\?\.enabled\s*&&\s*!optedOut/,
+  },
+};
+
+/**
+ * The one place a runtime module's detection enters the causal-denial channel.
+ *
+ * `telemetry/relay.ts` sends what the client recorded. The client records a
+ * runtime module's prompt-source detection only through `runtimeDetection` in
+ * `client/AIMClient.ts`, and the module answers only through `promptDetection`
+ * in `arp/index.ts`. Each guard below is asserted to still exist, so deleting
+ * a switch or the opt-out from this path fails this test.
+ */
+const RUNTIME_DETECTION_SEAM = {
+  client: {
+    site: 'client/AIMClient.ts',
+    // Both switches, each exactly `true`, and an attached module, before the
+    // module is asked. The order is pinned: the return comes first.
+    guard:
+      /if\s*\(\s*!this\.telemetryEnabled\s*\|\|\s*this\.relayConfig\?\.enabled\s*!==\s*true\s*\|\|\s*!this\.runtime\s*\)\s*return undefined;\s*return runtimeDetectionInput\(this\.runtime\.promptDetection\(/,
+    // `telemetryEnabled` is the capture switch and nothing else.
+    captureSwitch: /this\.telemetryEnabled\s*=\s*telemetry\.enabled\s*===\s*true;/,
+    // The module is asked at this one site.
+    ask: /\.promptDetection\s*\(/g,
+  },
+  runtime: {
+    site: 'arp/index.ts',
+    // The master opt-out is read first, on every call, before anything is answered.
+    guard:
+      /promptDetection\(correlationId: string\): RuntimePromptDetection \| undefined \{\s*if\s*\(isOptedOut\(this\.config\.signatureTelemetry\)\)\s*return undefined;/,
+    // The kept detections are read at this one site.
+    read: /this\.promptDetections\.get\s*\(/g,
   },
 };
 
@@ -257,6 +290,40 @@ describe('telemetry egress census', () => {
         'The census can ' +
         'only vouch for the gated one. Route every construction through ' +
         '`resolveL2Adapter`, or this channel is ungated on the extra path.',
+    ).toBe(1);
+  });
+
+  it('a runtime module detection reaches the relay only behind both switches and the master opt-out', () => {
+    const { client, runtime } = RUNTIME_DETECTION_SEAM;
+
+    const clientSrc = stripComments(readFileSync(join(SRC, client.site), 'utf-8'));
+    expect(
+      client.guard.test(clientSrc),
+      `${client.site} no longer asks the runtime module only behind telemetry.enabled, ` +
+        'telemetry.relay.enabled and an attached module. Restore the guard in runtimeDetection().',
+    ).toBe(true);
+    expect(
+      client.captureSwitch.test(clientSrc),
+      `${client.site}: telemetryEnabled is no longer exactly telemetry.enabled === true, so the guard ` +
+        'above no longer means the capture switch is on.',
+    ).toBe(true);
+    const asks = clientSrc.match(client.ask) ?? [];
+    expect(
+      asks.length,
+      `${client.site} asks the runtime module at ${asks.length} sites. The guard vouches for one: ` +
+        'route every read through runtimeDetection().',
+    ).toBe(1);
+
+    const runtimeSrc = stripComments(readFileSync(join(SRC, runtime.site), 'utf-8'));
+    expect(
+      runtime.guard.test(runtimeSrc),
+      `${runtime.site}: promptDetection() no longer reads the master opt-out before it answers.`,
+    ).toBe(true);
+    const reads = runtimeSrc.match(runtime.read) ?? [];
+    expect(
+      reads.length,
+      `${runtime.site} reads the kept prompt detections at ${reads.length} sites. The guard vouches ` +
+        'for one: promptDetection().',
     ).toBe(1);
   });
 

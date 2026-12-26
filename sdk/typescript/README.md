@@ -342,6 +342,30 @@ opt-ins:
    `sensorToken`, a stable per-device pseudonym (`sha256(host+user+local salt)`)
    that lets the Registry de-duplicate without identifying you.
 
+   With both switches on and a runtime module attached to the client
+   (`client.attachRuntime(arp)`), a denied verification whose prompt source the
+   runtime module flagged is reported as `denied_injection_attempt` with a
+   technique id from the published list (the Threat Matrix `technique-ids.json`
+   snapshot the SDK carries) and a confidence. No content and no names are
+   sent: the runtime module hands the client three values (flagged or not, the
+   confidence, the technique id) and no text, pattern id, agent name or
+   resource name, and a technique id that is not on the list is left out. The
+   relay's request is the one described above: beside those fields it carries
+   `schemaVersion`, `eventType` and, when you set one, `packageVersion`, and
+   the only labels in it are the `packageName` and `agentCategory` you declared
+   yourself. The module flags a prompt source in
+   `arp.scanPromptSource(text, correlationId)`, which needs the prompt
+   interceptor (`aiLayer.prompt.enabled`) and a started module; pass the same
+   `correlationId`, from `mintCorrelationId()`, to `verifyAction` as
+   `telemetry.correlationId`. The confidence is a fixed number for the severity
+   of the pattern that matched (0.5 medium, 0.7 high, 0.9 critical), not a
+   measured probability. The module is asked after the allow or deny decision
+   is made, and the verification request does not carry the detection. A `detection` you
+   pass to `verifyAction` yourself is used in the module's place. With either
+   switch off the module is not asked, and while the runtime module's master
+   opt-out (see Runtime Protection) is active it hands over nothing, so no such
+   event is reported.
+
 ```typescript
 const client = new AIMClient({
   baseUrl: 'https://aim.example.com',

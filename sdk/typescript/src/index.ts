@@ -308,6 +308,8 @@ export {
   type DetectionInference,
   type BuildCorrelatedRecordInput,
   type SharedIndicatorContext,
+  type RuntimePromptDetection,
+  type RuntimeDetectionSource,
   type TechniqueSource,
   type Completeness,
   type JoinerOptions,

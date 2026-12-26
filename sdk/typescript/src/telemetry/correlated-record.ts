@@ -16,6 +16,7 @@
  * or the correlation key.
  */
 import * as crypto from 'crypto';
+import { isValidTechniqueId } from './technique-mapping';
 
 /** Schema version stamped on every record and indicator. */
 export const TELEMETRY_SCHEMA_VERSION = '1.0';
@@ -122,6 +123,69 @@ export interface SharedIndicator {
 export type EnforcementInput = Omit<EnforcementFact, 'observed'>;
 export type IntentInput = Omit<IntentInference, 'observed'>;
 export type DetectionInput = Omit<DetectionInference, 'observed' | 'attribution'>;
+
+/**
+ * What a runtime module reports about the prompt source of one action: three
+ * values and nothing else. No content, no names.
+ */
+export interface RuntimePromptDetection {
+  /** Whether the runtime module flagged the prompt source. */
+  injectionDetected: boolean;
+  /** A number from 0 to 1. */
+  confidence: number;
+  /** A Threat Matrix technique id from the snapshot in `technique-mapping.ts`. */
+  techniqueId?: string;
+}
+
+/**
+ * A runtime module instance the operator attaches to the client
+ * (`AIMClient.attachRuntime`). `AgentRuntimeProtection` of
+ * `@opena2a/aim-sdk/arp` is one. The client asks it once per verification,
+ * after the decision is known, and only when both `telemetry.enabled` and
+ * `telemetry.relay.enabled` are true.
+ */
+export interface RuntimeDetectionSource {
+  /**
+   * The module's prompt-source detection for one correlation key, or
+   * undefined when it has none for that key.
+   */
+  promptDetection(correlationId: string): RuntimePromptDetection | undefined;
+}
+
+/** `detector` on a detection that came from an attached runtime module. */
+export const RUNTIME_PROMPT_DETECTOR = 'arp-prompt';
+
+/**
+ * The detection input for a runtime module's prompt-source detection, or
+ * undefined when the value is not one.
+ *
+ * Three values are read from `reported` and no other: the boolean, the
+ * confidence and the technique id. Whatever else the object holds is left
+ * behind, so no content and no name can enter the record this way. A
+ * confidence that is not a number from 0 to 1 yields undefined. A technique id
+ * that `isValidTechniqueId` does not accept is dropped and the rest is kept.
+ * `techniqueSource` is `interim-mapping`: the runtime module's technique for a
+ * pattern is a judgment made against the matrix, as the attack-class map is.
+ */
+export function runtimeDetectionInput(
+  reported: unknown,
+  detectedAt: string = new Date().toISOString()
+): DetectionInput | undefined {
+  if (reported === null || typeof reported !== 'object') return undefined;
+  const { injectionDetected, confidence, techniqueId } = reported as Record<string, unknown>;
+  if (typeof injectionDetected !== 'boolean') return undefined;
+  if (typeof confidence !== 'number' || !(confidence >= 0 && confidence <= 1)) return undefined;
+
+  const detection: DetectionInput = {
+    injectionDetected,
+    techniqueSource: 'interim-mapping',
+    confidence,
+    detector: RUNTIME_PROMPT_DETECTOR,
+    detectedAt,
+  };
+  if (isValidTechniqueId(techniqueId)) detection.techniqueId = techniqueId;
+  return detection;
+}
 
 export interface BuildCorrelatedRecordInput {
   correlationId: string;
