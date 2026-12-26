@@ -73,8 +73,9 @@ func insertAgent(ctx context.Context, db execer, agent *domain.Agent) error {
 		                    key_created_at, key_expires_at, key_rotation_grace_until, previous_public_key, rotation_count,
 		                    pqc_public_key, pqc_key_algorithm, hybrid_mode_enabled, pqc_key_created_at, pqc_key_expires_at, previous_pqc_public_key,
 		                    created_at, updated_at, created_by, created_by_name, created_by_email, created_by_sdk_token_id, created_by_api_key_id,
-		                    declared_purpose, verified_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38)
+		                    declared_purpose, verified_at,
+		                    external_issuer, external_subject, enrollment_rule_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41)
 	`
 
 	// Marshal talks_to to JSONB
@@ -106,6 +107,17 @@ func insertAgent(ctx context.Context, db execer, agent *domain.Agent) error {
 			return fmt.Errorf("failed to marshal declared_purpose: %w", mErr)
 		}
 		declaredPurposeParam = declaredPurposeJSON
+	}
+
+	// The outside identity of an enrolled agent; three SQL NULLs without one.
+	var externalIssuer, externalSubject sql.NullString
+	var enrollmentRuleID uuid.NullUUID
+	if identity := agent.ExternalIdentity; identity != nil {
+		externalIssuer = sql.NullString{String: identity.Issuer, Valid: true}
+		externalSubject = sql.NullString{String: identity.Subject, Valid: true}
+		if identity.EnrollmentRuleID != nil {
+			enrollmentRuleID = uuid.NullUUID{UUID: *identity.EnrollmentRuleID, Valid: true}
+		}
 	}
 
 	_, err = db.ExecContext(ctx, query,
@@ -147,9 +159,26 @@ func insertAgent(ctx context.Context, db execer, agent *domain.Agent) error {
 		agent.CreatedByAPIKeyID,
 		declaredPurposeParam,
 		agent.VerifiedAt,
+		externalIssuer,
+		externalSubject,
+		enrollmentRuleID,
 	)
 
 	return agentInsertError(err)
+}
+
+// agentExternalIdentity reads the three columns of an agent's outside identity
+// into the domain value: nil when both the issuer and the subject are NULL.
+func agentExternalIdentity(issuer, subject sql.NullString, ruleID uuid.NullUUID) *domain.AgentExternalIdentity {
+	if !issuer.Valid && !subject.Valid {
+		return nil
+	}
+	identity := &domain.AgentExternalIdentity{Issuer: issuer.String, Subject: subject.String}
+	if ruleID.Valid {
+		id := ruleID.UUID
+		identity.EnrollmentRuleID = &id
+	}
+	return identity
 }
 
 // agentNameConstraint is the unique constraint on an organization's agent
@@ -186,7 +215,8 @@ func (r *AgentRepository) GetByID(id uuid.UUID) (*domain.Agent, error) {
 		       pqc_public_key, pqc_key_algorithm, COALESCE(hybrid_mode_enabled, false), pqc_key_created_at, pqc_key_expires_at, previous_pqc_public_key,
 		       COALESCE(created_by_name, ''), COALESCE(created_by_email, ''), created_by_sdk_token_id, created_by_api_key_id,
 		       updated_by, COALESCE(updated_by_name, ''), COALESCE(updated_by_email, ''),
-		       COALESCE(capability_violation_count, 0), COALESCE(is_compromised, false), declared_purpose
+		       COALESCE(capability_violation_count, 0), COALESCE(is_compromised, false), declared_purpose,
+		       external_issuer, external_subject, enrollment_rule_id
 		FROM agents
 		WHERE id = $1
 	`
@@ -224,6 +254,8 @@ func (r *AgentRepository) GetByID(id uuid.UUID) (*domain.Agent, error) {
 	// and GetByID is what the agent auth middlewares call — a failed read there is
 	// reported as "Agent not found", which is indistinguishable from a revocation denial.
 	var description sql.NullString
+	var externalIssuer, externalSubject sql.NullString
+	var enrollmentRuleID uuid.NullUUID
 
 	err := r.db.QueryRow(query, id).Scan(
 		&agent.ID,
@@ -270,6 +302,9 @@ func (r *AgentRepository) GetByID(id uuid.UUID) (*domain.Agent, error) {
 		&agent.CapabilityViolationCount,
 		&agent.IsCompromised,
 		&declaredPurposeJSON,
+		&externalIssuer,
+		&externalSubject,
+		&enrollmentRuleID,
 	)
 
 	if err == sql.ErrNoRows {
@@ -349,6 +384,7 @@ func (r *AgentRepository) GetByID(id uuid.UUID) (*domain.Agent, error) {
 		uid, _ := uuid.Parse(updatedBy.String)
 		agent.UpdatedBy = &uid
 	}
+	agent.ExternalIdentity = agentExternalIdentity(externalIssuer, externalSubject, enrollmentRuleID)
 
 	// Unmarshal talks_to from JSONB
 	if len(talksToJSON) > 0 {
@@ -413,7 +449,9 @@ func (r *AgentRepository) GetByOrganizationPaged(orgID uuid.UUID, limit, offset 
 // GetByOrganizationFiltered retrieves one page of the organization's agents
 // that pass the filter, plus the count of all that pass. limit <= 0 returns
 // all of them. Each field of the filter that is set is an equality predicate
-// of the query and of its count, with the value sent as a parameter.
+// of the query and of its count, with the value sent as a parameter. The
+// organization is a predicate of every query: an issuer and a subject are
+// compared with the rows of orgID only.
 func (r *AgentRepository) GetByOrganizationFiltered(orgID uuid.UUID, filter domain.AgentListFilter, limit, offset int) ([]*domain.Agent, int, error) {
 	where := "organization_id = $1"
 	whereArgs := []interface{}{orgID}
@@ -424,6 +462,14 @@ func (r *AgentRepository) GetByOrganizationFiltered(orgID uuid.UUID, filter doma
 	if filter.AgentType != "" {
 		whereArgs = append(whereArgs, string(filter.AgentType))
 		where += fmt.Sprintf(" AND agent_type = $%d", len(whereArgs))
+	}
+	if filter.ExternalIssuer != "" {
+		whereArgs = append(whereArgs, filter.ExternalIssuer)
+		where += fmt.Sprintf(" AND external_issuer = $%d", len(whereArgs))
+	}
+	if filter.ExternalSubject != "" {
+		whereArgs = append(whereArgs, filter.ExternalSubject)
+		where += fmt.Sprintf(" AND external_subject = $%d", len(whereArgs))
 	}
 
 	args := append([]interface{}{}, whereArgs...)
@@ -438,7 +484,8 @@ func (r *AgentRepository) GetByOrganizationFiltered(orgID uuid.UUID, filter doma
 		       certificate_url, repository_url, documentation_url, COALESCE(trust_score, 0), verified_at,
 		       talks_to, metadata, created_at, updated_at, created_by,
 		       COALESCE(created_by_name, ''), COALESCE(created_by_email, ''),
-		       COALESCE(capability_violation_count, 0), COALESCE(is_compromised, false), declared_purpose
+		       COALESCE(capability_violation_count, 0), COALESCE(is_compromised, false), declared_purpose,
+		       external_issuer, external_subject, enrollment_rule_id
 		FROM agents
 		WHERE ` + where + `
 		ORDER BY created_at DESC, id
@@ -462,6 +509,8 @@ func (r *AgentRepository) GetByOrganizationFiltered(orgID uuid.UUID, filter doma
 		talksToJSON := make([]byte, 0)
 		metadataJSON := make([]byte, 0)
 		declaredPurposeJSON := make([]byte, 0)
+		var externalIssuer, externalSubject sql.NullString
+		var enrollmentRuleID uuid.NullUUID
 		err := rows.Scan(
 			&agent.ID,
 			&agent.OrganizationID,
@@ -487,10 +536,14 @@ func (r *AgentRepository) GetByOrganizationFiltered(orgID uuid.UUID, filter doma
 			&agent.CapabilityViolationCount,
 			&agent.IsCompromised,
 			&declaredPurposeJSON,
+			&externalIssuer,
+			&externalSubject,
+			&enrollmentRuleID,
 		)
 		if err != nil {
 			return nil, 0, err
 		}
+		agent.ExternalIdentity = agentExternalIdentity(externalIssuer, externalSubject, enrollmentRuleID)
 
 		// Convert nullable fields
 		if description.Valid {
@@ -571,6 +624,8 @@ func (r *AgentRepository) Update(agent *domain.Agent) error {
 	// revoked_at is the database's own time of the revocation: it keeps its
 	// value when the row was revoked before, becomes NOW() when the status
 	// written is revoked and none is stored, and is NULL for any other status.
+	// external_issuer, external_subject and enrollment_rule_id are not written:
+	// the enrolment that made the agent set them, and they keep their values.
 
 	agent.UpdatedAt = time.Now()
 
@@ -1150,7 +1205,8 @@ func (r *AgentRepository) GetByName(orgID uuid.UUID, name string) (*domain.Agent
 		       created_at, updated_at, created_by, encrypted_private_key, key_algorithm,
 		       key_created_at, key_expires_at, key_rotation_grace_until, previous_public_key, rotation_count,
 		       talks_to, capabilities, metadata,
-		       COALESCE(capability_violation_count, 0), COALESCE(is_compromised, false), declared_purpose
+		       COALESCE(capability_violation_count, 0), COALESCE(is_compromised, false), declared_purpose,
+		       external_issuer, external_subject, enrollment_rule_id
 		FROM agents
 		WHERE organization_id = $1 AND name = $2
 		LIMIT 1
@@ -1176,6 +1232,8 @@ func (r *AgentRepository) GetByName(orgID uuid.UUID, name string) (*domain.Agent
 	capabilitiesJSON := make([]byte, 0)
 	metadataJSON := make([]byte, 0)
 	declaredPurposeJSON := make([]byte, 0)
+	var externalIssuer, externalSubject sql.NullString
+	var enrollmentRuleID uuid.NullUUID
 
 	err := r.db.QueryRow(query, orgID, name).Scan(
 		&agent.ID,
@@ -1208,6 +1266,9 @@ func (r *AgentRepository) GetByName(orgID uuid.UUID, name string) (*domain.Agent
 		&agent.CapabilityViolationCount,
 		&agent.IsCompromised,
 		&declaredPurposeJSON,
+		&externalIssuer,
+		&externalSubject,
+		&enrollmentRuleID,
 	)
 
 	if err == sql.ErrNoRows {
@@ -1260,6 +1321,7 @@ func (r *AgentRepository) GetByName(orgID uuid.UUID, name string) (*domain.Agent
 	if rotationCount.Valid {
 		agent.RotationCount = int(rotationCount.Int32)
 	}
+	agent.ExternalIdentity = agentExternalIdentity(externalIssuer, externalSubject, enrollmentRuleID)
 
 	// Unmarshal JSONB fields
 	if len(talksToJSON) > 0 {

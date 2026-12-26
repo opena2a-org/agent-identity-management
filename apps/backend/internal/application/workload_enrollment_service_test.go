@@ -582,6 +582,17 @@ func workloadScenarioEnrols(t *testing.T, recorder *workloadRecorder) {
 	require.Equal(t, 1, f.agents.count())
 	require.Equal(t, 1, f.tokens.count())
 
+	// The issuer, the subject and the rule's id are the agent's outside
+	// identity, the same three values its metadata holds.
+	require.NotNil(t, stored.ExternalIdentity, "the enrolled agent has no outside identity")
+	require.Equal(t, workloadTestIssuer, stored.ExternalIdentity.Issuer)
+	require.Equal(t, workloadTestSubject, stored.ExternalIdentity.Subject)
+	require.NotNil(t, stored.ExternalIdentity.EnrollmentRuleID)
+	require.Equal(t, f.rule.ID, *stored.ExternalIdentity.EnrollmentRuleID)
+	require.Equal(t, map[string]interface{}{
+		"ruleId": f.rule.ID.String(), "issuer": workloadTestIssuer, "subject": workloadTestSubject,
+	}, stored.Metadata[workloadEnrollmentMetadataKey])
+
 	rows := f.audit.all()
 	require.Len(t, rows, 1)
 	require.Equal(t, f.org.ID, rows[0].OrganizationID)

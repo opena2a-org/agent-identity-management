@@ -204,43 +204,70 @@ func agentResponse(agent *domain.Agent, capabilities []string, agentTags []*doma
 	if capabilities != nil {
 		response["capabilities"] = capabilities
 	}
+	// The outside identity of an agent a workload enrolment made. An agent no
+	// enrolment made has none, and its answer has no externalIdentity member.
+	if agent.ExternalIdentity != nil {
+		response["externalIdentity"] = agent.ExternalIdentity
+	}
 	return response
 }
 
 // agentListFilter reads the filter of an agent list from the query: status,
-// and the agent type as agentType or, when that is absent or empty, as
-// agent_type, the spelling the Python SDK sends. A parameter that is absent or
-// empty does not filter. A value that is not valid UTF-8 or holds a NUL
-// character is an error that names the parameter: PostgreSQL refuses such a
-// value as text, so no agent could be compared with it.
+// the agent type as agentType or, when that is absent or empty, as
+// agent_type, the spelling the Python SDK sends, and the outside identity of
+// an enrolled agent as externalIssuer and externalSubject. A parameter that is
+// absent or empty does not filter. A value that is not valid UTF-8 or holds a
+// NUL character is an error that names the parameter: PostgreSQL refuses such
+// a value as text, so no agent could be compared with it. A subject names a
+// workload at one issuer only, so an externalSubject sent without an
+// externalIssuer is errExternalSubjectWithoutIssuer.
 func agentListFilter(c fiber.Ctx) (domain.AgentListFilter, error) {
 	status := c.Query("status")
 	agentTypeParam, agentType := "agentType", c.Query("agentType")
 	if agentType == "" {
 		agentTypeParam, agentType = "agent_type", c.Query("agent_type")
 	}
+	externalIssuer, externalSubject := c.Query("externalIssuer"), c.Query("externalSubject")
 	for _, param := range []struct{ name, value string }{
 		{"status", status},
 		{agentTypeParam, agentType},
+		{"externalIssuer", externalIssuer},
+		{"externalSubject", externalSubject},
 	} {
 		if err := queryTextError(param.name, param.value); err != nil {
 			return domain.AgentListFilter{}, err
 		}
 	}
+	if externalSubject != "" && externalIssuer == "" {
+		return domain.AgentListFilter{}, errExternalSubjectWithoutIssuer
+	}
 	return domain.AgentListFilter{
-		Status:    domain.AgentStatus(status),
-		AgentType: domain.AgentType(agentType),
+		Status:          domain.AgentStatus(status),
+		AgentType:       domain.AgentType(agentType),
+		ExternalIssuer:  externalIssuer,
+		ExternalSubject: externalSubject,
 	}, nil
 }
+
+// externalSubjectWithoutIssuerMessage is the answer to an agent list that sends
+// an externalSubject without an externalIssuer.
+const externalSubjectWithoutIssuerMessage = "externalSubject needs externalIssuer"
+
+// errExternalSubjectWithoutIssuer is agentListFilter's refusal of an
+// externalSubject sent without an externalIssuer.
+var errExternalSubjectWithoutIssuer = errors.New(externalSubjectWithoutIssuerMessage)
 
 // ListAgents returns agents for the organization. Optional limit/offset
 // query parameters page server-side; without them all agents are
 // returned (existing client behavior). A limit that is not a positive
 // integer is answered 400, and an offset that is not a positive integer
 // reads as 0. Optional status and agentType query parameters keep the
-// agents whose status and type equal them; total then counts the agents
-// that pass, on every page. A filter value that is not valid UTF-8 or
-// holds a NUL character is answered 400.
+// agents whose status and type equal them, and externalIssuer and
+// externalSubject keep the organization's agents a workload enrolment
+// made from a token of that issuer and that subject; total then counts
+// the agents that pass, on every page. A filter value that is not valid
+// UTF-8 or holds a NUL character is answered 400, and so is an
+// externalSubject without an externalIssuer.
 func (h *AgentHandler) ListAgents(c fiber.Ctx) error {
 	orgID, err := RequireOrganizationID(c)
 	if err != nil {
@@ -248,10 +275,14 @@ func (h *AgentHandler) ListAgents(c fiber.Ctx) error {
 	}
 	filter, err := agentListFilter(c)
 	if err != nil {
-		// agentListFilter refuses only a value that is not text, naming its parameter.
+		// agentListFilter refuses a value that is not text, naming its
+		// parameter, and a subject sent without its issuer.
 		var notText notTextError
 		if errors.As(err, &notText) {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": queryTextMessage(notText.param)})
+		}
+		if errors.Is(err, errExternalSubjectWithoutIssuer) {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": externalSubjectWithoutIssuerMessage})
 		}
 		return respondServerError(c, fiber.StatusInternalServerError, err)
 	}

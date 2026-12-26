@@ -90,6 +90,7 @@ var a2aAgentColumns = []string{
 	"created_by_name", "created_by_email", "created_by_sdk_token_id", "created_by_api_key_id",
 	"updated_by", "updated_by_name", "updated_by_email",
 	"capability_violation_count", "is_compromised", "declared_purpose",
+	"external_issuer", "external_subject", "enrollment_rule_id",
 }
 
 func a2aAgentRow(orgID uuid.UUID, status domain.AgentStatus) *sqlmock.Rows {
@@ -104,6 +105,7 @@ func a2aAgentRow(orgID uuid.UUID, status domain.AgentStatus) *sqlmock.Rows {
 		"", "", nil, nil,
 		nil, "", "",
 		int64(0), false, nil,
+		nil, nil, nil,
 	)
 }
 

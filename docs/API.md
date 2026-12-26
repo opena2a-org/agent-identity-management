@@ -374,14 +374,20 @@ Authorization: Bearer YOUR_JWT_TOKEN
 - `offset` (optional): Number of agents to skip (default: 0). Only applied when `limit` is set.
 - `status` (optional): Keep the agents whose status is exactly this value (`pending`, `verified`, `suspended` or `revoked`).
 - `agentType` (optional): Keep the agents whose type is exactly this value (for example `ai_agent` or `langchain`). The server reads `agent_type` when `agentType` is absent or empty.
+- `externalIssuer` (optional): Keep the agents a [workload enrolment](#post-apiv1workloadenroll) made from a token whose issuer (`iss`) is exactly this value.
+- `externalSubject` (optional): Keep the agents a workload enrolment made from a token whose subject (`sub`) is exactly this value. It is sent with `externalIssuer`: a subject names a workload at one issuer, so a request with `externalSubject` and no `externalIssuer` is answered `400 Bad Request` with `{"error": "externalSubject needs externalIssuer"}`.
 
-A filter value that no agent holds returns no agents. An empty filter value does not filter.
+A filter value that no agent holds returns no agents. An empty filter value does not filter. Every filter reads the
+agents of the caller's organization only: an issuer and a subject that an agent of another organization has return no
+agents.
 A filter value that is not valid UTF-8 or holds a NUL character is answered `400 Bad Request` with an error that names
 the parameter, for example `{"error": "status must be UTF-8 text without a NUL character"}`.
 
 **Response:**
 
 `total` is the count of the organization's agents that pass the filters, the same on every page, so clients can keep paginating; with no filter it is the organization-wide agent count. The `limit` and `offset` fields are echoed back only when `limit` was provided.
+
+An agent a workload enrolment made is listed with `externalIdentity`, as [GET /api/v1/agents/{id}](#get-apiv1agentsid) answers it; any other agent is listed without that member.
 
 ```json
 {
@@ -439,6 +445,26 @@ Authorization: Bearer YOUR_JWT_TOKEN
   "lastVerifiedAt": "2025-10-08T00:00:00Z"
 }
 ```
+
+An agent a [workload enrolment](#post-apiv1workloadenroll) made also has `externalIdentity`, the identity its platform
+gave the workload:
+
+```json
+{
+  "externalIdentity": {
+    "issuer": "https://tokens.example.test",
+    "subject": "job:pipeline-41:run-7",
+    "enrollmentRuleId": "7f1c2a9e-5b0d-4c1e-9a37-2d6f8e4b1c05"
+  }
+}
+```
+
+`issuer` and `subject` are the `iss` and the `sub` of the token that enrolled the agent, and `enrollmentRuleId` is the
+id of the workload enrolment rule that accepted it. They are the three values the enrolment also writes to the agent's
+metadata under `workloadEnrollment`; the token itself is not stored and is not part of the answer. They are set when
+the agent is made and no agent update changes them. An agent made any other way, for example by the SDK's `secure()`,
+has no `externalIdentity` member, and a registration body that names one is not read for it. To find the agent of one
+identity, list the agents with `externalIssuer` and `externalSubject`.
 
 ---
 
@@ -670,7 +696,9 @@ token:
 | `replayed` | The token has enrolled before. |
 
 The three times are read with a leeway of 30 seconds. A body that is not JSON, or that names no agent or an unknown
-`agentType`, answers `400`. An enrolment writes one audit entry with the rule's id, the issuer and the subject. A
+`agentType`, answers `400`. An enrolment writes one audit entry with the rule's id, the issuer and the subject, and
+stores the same three values with the agent it makes: `GET /api/v1/agents/{id}` answers them as `externalIdentity`, and
+`GET /api/v1/agents` filters by `externalIssuer` and `externalSubject`. A
 refusal that is about one organisation's rules writes one audit entry there with the reason, the issuer and the
 subject as the token gives them; a refusal no rule is about, or about rules of two organisations, is written under
 neither.

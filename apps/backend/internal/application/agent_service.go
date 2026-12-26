@@ -356,6 +356,10 @@ type CreateAgentRequest struct {
 	// of PublicKey: its signature over a challenge issued by
 	// POST /api/v1/agents/registration-challenges. See RegistrationProofMessage.
 	PossessionProof *PossessionProof `json:"possessionProof,omitempty"`
+	// ExternalIdentity is the outside identity of an agent a workload enrolment
+	// makes. It is not read from a request body: only the enrolment sets it,
+	// from the token a rule verified.
+	ExternalIdentity *domain.AgentExternalIdentity `json:"-"`
 }
 
 // CreateAgent creates a new agent
@@ -475,6 +479,7 @@ func (s *AgentService) CreateAgent(ctx context.Context, req *CreateAgentRequest,
 		Capabilities:        req.Capabilities, // ✅ Store detected capabilities from SDK
 		Metadata:            req.Metadata,     // ✅ Custom metadata (model, department, owner, etc.)
 		DeclaredPurpose:     req.DeclaredPurpose,
+		ExternalIdentity:    req.ExternalIdentity,
 		Status:              domain.AgentStatusPending, // Agents start as pending, verification is earned
 		CreatedBy:           userID,
 		CreatedByName:       createdByName,  // ✅ Denormalized for audit trail
