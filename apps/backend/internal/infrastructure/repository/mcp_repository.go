@@ -26,8 +26,8 @@ func (r *MCPServerRepository) Create(server *domain.MCPServer) error {
 			public_key, status, is_verified, verification_url,
 			capabilities, trust_score, registered_by_agent, created_by,
 			created_by_name, created_by_email, created_by_sdk_token_id, created_by_api_key_id,
-			created_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+			created_at, updated_at, package_ecosystem, package_name
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
 		RETURNING id, created_at, updated_at
 	`
 
@@ -59,6 +59,8 @@ func (r *MCPServerRepository) Create(server *domain.MCPServer) error {
 		server.CreatedByAPIKeyID,   // ✅ API key tracking
 		time.Now().UTC(),
 		time.Now().UTC(),
+		server.PackageEcosystem,
+		server.PackageName,
 	).Scan(&server.ID, &server.CreatedAt, &server.UpdatedAt)
 
 	if err != nil {
@@ -76,7 +78,8 @@ func (r *MCPServerRepository) GetByID(id uuid.UUID) (*domain.MCPServer, error) {
 			capabilities, trust_score, registered_by_agent, created_by, created_at, updated_at,
 			verification_method, attestation_count, confidence_score, last_attested_at,
 			COALESCE(created_by_name, ''), COALESCE(created_by_email, ''), created_by_sdk_token_id, created_by_api_key_id,
-			updated_by, COALESCE(updated_by_name, ''), COALESCE(updated_by_email, '')
+			updated_by, COALESCE(updated_by_name, ''), COALESCE(updated_by_email, ''),
+			package_ecosystem, package_name
 		FROM mcp_servers
 		WHERE id = $1
 	`
@@ -120,6 +123,8 @@ func (r *MCPServerRepository) GetByID(id uuid.UUID) (*domain.MCPServer, error) {
 		&updatedBy,
 		&server.UpdatedByName,
 		&server.UpdatedByEmail,
+		&server.PackageEcosystem,
+		&server.PackageName,
 	)
 
 	if err == sql.ErrNoRows {
@@ -172,6 +177,7 @@ func (r *MCPServerRepository) GetByOrganization(orgID uuid.UUID) ([]*domain.MCPS
 			m.public_key, m.status, m.is_verified, m.last_verified_at, m.verification_url,
 			m.capabilities, m.trust_score, m.registered_by_agent, m.created_by, m.created_at, m.updated_at,
 			m.verification_method, m.attestation_count, m.confidence_score, m.last_attested_at,
+			m.package_ecosystem, m.package_name,
 			COALESCE(COUNT(v.id), 0) AS verification_count
 		FROM mcp_servers m
 		LEFT JOIN verification_events v ON v.mcp_server_id = m.id
@@ -179,7 +185,8 @@ func (r *MCPServerRepository) GetByOrganization(orgID uuid.UUID) ([]*domain.MCPS
 		GROUP BY m.id, m.organization_id, m.name, m.description, m.url, m.version,
 			m.public_key, m.status, m.is_verified, m.last_verified_at, m.verification_url,
 			m.capabilities, m.trust_score, m.registered_by_agent, m.created_by, m.created_at, m.updated_at,
-			m.verification_method, m.attestation_count, m.confidence_score, m.last_attested_at
+			m.verification_method, m.attestation_count, m.confidence_score, m.last_attested_at,
+			m.package_ecosystem, m.package_name
 		ORDER BY m.created_at DESC
 	`
 
@@ -220,6 +227,8 @@ func (r *MCPServerRepository) GetByOrganization(orgID uuid.UUID) ([]*domain.MCPS
 			&server.AttestationCount,
 			&server.ConfidenceScore,
 			&server.LastAttestedAt,
+			&server.PackageEcosystem,
+			&server.PackageName,
 			&server.VerificationCount,
 		)
 		if err != nil {
@@ -264,7 +273,8 @@ func (r *MCPServerRepository) GetByURL(url string, orgID uuid.UUID) (*domain.MCP
 			id, organization_id, name, description, url, version,
 			public_key, status, is_verified, last_verified_at, verification_url,
 			capabilities, trust_score, registered_by_agent, created_by, created_at, updated_at,
-			verification_method, attestation_count, confidence_score, last_attested_at
+			verification_method, attestation_count, confidence_score, last_attested_at,
+			package_ecosystem, package_name
 		FROM mcp_servers
 		WHERE url = $1 AND organization_id = $2
 	`
@@ -298,6 +308,8 @@ func (r *MCPServerRepository) GetByURL(url string, orgID uuid.UUID) (*domain.MCP
 		&server.AttestationCount,
 		&server.ConfidenceScore,
 		&server.LastAttestedAt,
+		&server.PackageEcosystem,
+		&server.PackageName,
 	)
 
 	if err == sql.ErrNoRows {
@@ -339,7 +351,8 @@ func (r *MCPServerRepository) GetByName(orgID uuid.UUID, name string) (*domain.M
 			id, organization_id, name, description, url, version,
 			public_key, status, is_verified, last_verified_at, verification_url,
 			capabilities, trust_score, registered_by_agent, created_by, created_at, updated_at,
-			verification_method, attestation_count, confidence_score, last_attested_at
+			verification_method, attestation_count, confidence_score, last_attested_at,
+			package_ecosystem, package_name
 		FROM mcp_servers
 		WHERE organization_id = $1 AND name = $2
 	`
@@ -373,6 +386,8 @@ func (r *MCPServerRepository) GetByName(orgID uuid.UUID, name string) (*domain.M
 		&server.AttestationCount,
 		&server.ConfidenceScore,
 		&server.LastAttestedAt,
+		&server.PackageEcosystem,
+		&server.PackageName,
 	)
 
 	if err == sql.ErrNoRows {
@@ -432,6 +447,11 @@ func (r *MCPServerRepository) GetByName(orgID uuid.UUID, name string) (*domain.M
 // they put the server back to verified with `consensus_verified_at` NULL, which
 // neither a later disagreeing attestation nor the startup recheck withdraws.
 // Regression test: `mcp_update_verification_test.go`.
+//
+// `package_ecosystem` and `package_name` are in the SET list: they are the
+// caller's to edit. Every query of this repository that returns a server reads
+// both, so a snapshot saved here holds the stored values unless the caller
+// changed them.
 func (r *MCPServerRepository) Update(server *domain.MCPServer) error {
 	query := `
 		UPDATE mcp_servers
@@ -443,7 +463,9 @@ func (r *MCPServerRepository) Update(server *domain.MCPServer) error {
 			public_key = $5,
 			verification_url = $6,
 			capabilities = $7,
-			updated_at = $8
+			updated_at = $8,
+			package_ecosystem = $10,
+			package_name = $11
 		WHERE id = $9
 		RETURNING updated_at
 	`
@@ -465,6 +487,8 @@ func (r *MCPServerRepository) Update(server *domain.MCPServer) error {
 		capabilitiesJSON, // Use JSON bytes
 		time.Now().UTC(),
 		server.ID,
+		server.PackageEcosystem,
+		server.PackageName,
 	).Scan(&server.UpdatedAt)
 
 	if err != nil {
@@ -521,7 +545,8 @@ func (r *MCPServerRepository) List(limit, offset int) ([]*domain.MCPServer, erro
 		SELECT
 			id, organization_id, name, description, url, version,
 			public_key, status, is_verified, last_verified_at, verification_url,
-			capabilities, trust_score, registered_by_agent, created_by, created_at, updated_at
+			capabilities, trust_score, registered_by_agent, created_by, created_at, updated_at,
+			package_ecosystem, package_name
 		FROM mcp_servers
 		ORDER BY created_at DESC
 		LIMIT $1 OFFSET $2
@@ -560,6 +585,8 @@ func (r *MCPServerRepository) List(limit, offset int) ([]*domain.MCPServer, erro
 			&server.CreatedBy,
 			&server.CreatedAt,
 			&server.UpdatedAt,
+			&server.PackageEcosystem,
+			&server.PackageName,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan mcp server: %w", err)

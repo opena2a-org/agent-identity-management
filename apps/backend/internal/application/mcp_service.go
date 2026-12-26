@@ -112,6 +112,10 @@ type CreateMCPServerRequest struct {
 	Description       string   `json:"description"`
 	URL               string   `json:"url" validate:"required,url"`
 	Version           string   `json:"version"`
+	// PackageEcosystem is "npm", "pypi" or empty; PackageName is the name of
+	// the server's package in that index. Both are optional.
+	PackageEcosystem  string   `json:"packageEcosystem,omitempty"`
+	PackageName       string   `json:"packageName,omitempty"`
 	PublicKey         string   `json:"publicKey"`
 	VerificationURL   string   `json:"verificationUrl"`
 	Capabilities      []string `json:"capabilities"`
@@ -125,6 +129,11 @@ type UpdateMCPServerRequest struct {
 	Description     string   `json:"description"`
 	URL             string   `json:"url"`
 	Version         string   `json:"version"`
+	// PackageEcosystem and PackageName are pointers so that a request can
+	// tell "not sent" from "sent empty": a member that is absent leaves the
+	// stored value, and one sent as "" clears it.
+	PackageEcosystem *string `json:"packageEcosystem,omitempty"`
+	PackageName      *string `json:"packageName,omitempty"`
 	PublicKey       string   `json:"publicKey"`
 	VerificationURL string   `json:"verificationUrl"`
 	Capabilities    []string `json:"capabilities"`
@@ -147,6 +156,13 @@ func (s *MCPService) CreateMCPServer(ctx context.Context, req *CreateMCPServerRe
 		if _, err := ed25519key.Decode(req.PublicKey, false); err != nil {
 			return nil, ErrPublicKeyNotAccepted
 		}
+	}
+
+	// The package identity is stored as sent, so it is checked before any
+	// lookup or write: an ecosystem outside the closed list is refused here.
+	packageName := domain.NormalizeMCPServerPackageName(req.PackageName)
+	if err := domain.ValidateMCPServerPackage(req.PackageEcosystem, packageName); err != nil {
+		return nil, err
 	}
 
 	// Check if THIS organization already has an MCP server at this URL.
@@ -292,6 +308,8 @@ func (s *MCPService) CreateMCPServer(ctx context.Context, req *CreateMCPServerRe
 		Description:         req.Description,
 		URL:                 strings.TrimSpace(req.URL), // ✅ Trim spaces from URL
 		Version:             req.Version,
+		PackageEcosystem:    req.PackageEcosystem,
+		PackageName:         packageName,
 		PublicKey:           publicKey, // ✅ Auto-generated if not provided
 		Status:              status,
 		IsVerified:          isVerified,
@@ -474,6 +492,16 @@ func (s *MCPService) UpdateMCPServer(ctx context.Context, id uuid.UUID, req *Upd
 	}
 	if req.Version != "" {
 		server.Version = req.Version
+	}
+	if req.PackageEcosystem != nil {
+		server.PackageEcosystem = *req.PackageEcosystem
+	}
+	if req.PackageName != nil {
+		server.PackageName = domain.NormalizeMCPServerPackageName(*req.PackageName)
+	}
+	// Checked on the row as it will be stored, before the write.
+	if err := domain.ValidateMCPServerPackage(server.PackageEcosystem, server.PackageName); err != nil {
+		return nil, err
 	}
 	if req.PublicKey != "" {
 		server.PublicKey = req.PublicKey

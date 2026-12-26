@@ -1508,19 +1508,10 @@ func (h *AgentHandler) GetAgentMCPServers(c fiber.Ctx) error {
 		return nil
 	}
 
-	// Return MCP server details with connection metadata
-	type MCPServerSummary struct {
-		ID           string   `json:"id"`
-		Name         string   `json:"name"`
-		Description  string   `json:"description,omitempty"`
-		Status       string   `json:"status"`
-		URL          string   `json:"url,omitempty"`
-		Source       string   `json:"source,omitempty"`       // "attestation" or "talks_to"
-		Capabilities []string `json:"capabilities,omitempty"` // Cached capabilities
-	}
-
-	// Use a map to deduplicate by ID
-	mcpServerMap := make(map[string]MCPServerSummary)
+	// Use a map to deduplicate by ID, and the names already listed to
+	// deduplicate by name.
+	mcpServerMap := make(map[string]fiber.Map)
+	existingNames := make(map[string]bool)
 
 	// PRIORITY 1: Get MCP servers from agent_mcp_connections table (attestations)
 	// This is the primary source of truth for agent-MCP relationships
@@ -1529,15 +1520,8 @@ func (h *AgentHandler) GetAgentMCPServers(c fiber.Ctx) error {
 		if err == nil {
 			for _, server := range attestedServers {
 				if server != nil && server.OrganizationID == orgID {
-					mcpServerMap[server.ID.String()] = MCPServerSummary{
-						ID:           server.ID.String(),
-						Name:         server.Name,
-						Description:  server.Description,
-						Status:       string(server.Status),
-						URL:          server.URL,
-						Source:       "attestation",
-						Capabilities: server.Capabilities,
-					}
+					mcpServerMap[server.ID.String()] = agentMCPServerSummary(server, "attestation")
+					existingNames[server.Name] = true
 				}
 			}
 		}
@@ -1545,12 +1529,6 @@ func (h *AgentHandler) GetAgentMCPServers(c fiber.Ctx) error {
 
 	// PRIORITY 2: Also include MCP servers from agent.TalksTo (legacy/manual mapping)
 	// This provides backwards compatibility for agents mapped via UI
-	// Build a set of names already added from attestations to avoid duplicates
-	existingNames := make(map[string]bool)
-	for _, summary := range mcpServerMap {
-		existingNames[summary.Name] = true
-	}
-
 	for _, entry := range agent.TalksTo {
 		// Skip if we already have a server with this name from attestations
 		if existingNames[entry] {
@@ -1570,15 +1548,7 @@ func (h *AgentHandler) GetAgentMCPServers(c fiber.Ctx) error {
 				if existingNames[server.Name] {
 					continue
 				}
-				mcpServerMap[server.ID.String()] = MCPServerSummary{
-					ID:           server.ID.String(),
-					Name:         server.Name,
-					Description:  server.Description,
-					Status:       string(server.Status),
-					URL:          server.URL,
-					Source:       "talks_to",
-					Capabilities: server.Capabilities,
-				}
+				mcpServerMap[server.ID.String()] = agentMCPServerSummary(server, "talks_to")
 				existingNames[server.Name] = true
 			}
 		} else {
@@ -1594,15 +1564,7 @@ func (h *AgentHandler) GetAgentMCPServers(c fiber.Ctx) error {
 						if existingNames[server.Name] {
 							continue
 						}
-						mcpServerMap[server.ID.String()] = MCPServerSummary{
-							ID:           server.ID.String(),
-							Name:         server.Name,
-							Description:  server.Description,
-							Status:       string(server.Status),
-							URL:          server.URL,
-							Source:       "talks_to",
-							Capabilities: server.Capabilities,
-						}
+						mcpServerMap[server.ID.String()] = agentMCPServerSummary(server, "talks_to")
 						existingNames[server.Name] = true
 						break
 					}
@@ -1612,7 +1574,7 @@ func (h *AgentHandler) GetAgentMCPServers(c fiber.Ctx) error {
 	}
 
 	// Convert map to slice
-	mcpServers := make([]MCPServerSummary, 0, len(mcpServerMap))
+	mcpServers := make([]fiber.Map, 0, len(mcpServerMap))
 	for _, server := range mcpServerMap {
 		mcpServers = append(mcpServers, server)
 	}
@@ -1621,6 +1583,26 @@ func (h *AgentHandler) GetAgentMCPServers(c fiber.Ctx) error {
 		"mcpServers": mcpServers,
 		"total":      len(mcpServers),
 	})
+}
+
+// agentMCPServerSummary is one entry of GET /api/v1/agents/:id/mcp-servers:
+// the server's identity, its status, and where the link to the agent comes
+// from, "attestation" or "talks_to". description, url and capabilities are
+// left out when the server has none.
+func agentMCPServerSummary(server *domain.MCPServer, source string) fiber.Map {
+	summary := mcpServerIdentity(server)
+	summary["status"] = string(server.Status)
+	summary["source"] = source
+	if server.URL == "" {
+		delete(summary, "url")
+	}
+	if server.Description != "" {
+		summary["description"] = server.Description
+	}
+	if len(server.Capabilities) > 0 {
+		summary["capabilities"] = server.Capabilities
+	}
+	return summary
 }
 
 // ========================================

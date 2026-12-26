@@ -44,18 +44,22 @@ func TestMCPServerRepository_UpdateLeavesTheVerificationAlone(t *testing.T) {
 		LastVerifiedAt:  &verifiedAt,
 		VerificationURL: "https://mcp.example.com/.well-known/mcp/verify",
 		Capabilities:    []string{"tools"},
+		// The package identity is the caller's to edit, so Update writes it.
+		PackageEcosystem: domain.MCPServerPackageEcosystemNPM,
+		PackageName:      "@example/files",
 	}
 	mock.ExpectQuery("UPDATE mcp_servers").
 		WithArgs(snapshot.Name, snapshot.Description, snapshot.URL, snapshot.Version,
 			snapshot.PublicKey, snapshot.VerificationURL, []byte(`["tools"]`),
-			sqlmock.AnyArg(), snapshot.ID).
+			sqlmock.AnyArg(), snapshot.ID, snapshot.PackageEcosystem, snapshot.PackageName).
 		WillReturnRows(sqlmock.NewRows([]string{"updated_at"}).AddRow(time.Now().UTC()))
 
 	require.NoError(t, repo.Update(snapshot))
 	require.NoError(t, mock.ExpectationsWereMet())
 
 	assert.Equal(t,
-		[]string{"name", "description", "url", "version", "public_key", "verification_url", "capabilities", "updated_at"},
+		[]string{"name", "description", "url", "version", "public_key", "verification_url", "capabilities", "updated_at",
+			"package_ecosystem", "package_name"},
 		setColumns(t, statement))
 }
 

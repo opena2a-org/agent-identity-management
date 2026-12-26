@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -154,6 +155,22 @@ func (h *MCPHandler) enrichMCPServerResponse(c fiber.Ctx, server *domain.MCPServ
 	return mcpServerResponse(server, serverTags)
 }
 
+// mcpServerIdentity is the members every answer that describes one MCP server
+// starts from: its id, name and URL, and the package it is published as.
+// packageEcosystem and packageName are written here and nowhere else in this
+// package, so an answer built on this map carries both, each empty when the
+// server has none. mcp_server_answers_test.go fails when an answer gives a
+// server's URL without starting here.
+func mcpServerIdentity(server *domain.MCPServer) fiber.Map {
+	return fiber.Map{
+		"id":               server.ID,
+		"name":             server.Name,
+		"url":              server.URL,
+		"packageEcosystem": server.PackageEcosystem,
+		"packageName":      server.PackageName,
+	}
+}
+
 // mcpServerResponse renders an MCP server plus its prefetched tags. The
 // same response shape is used by single-server and bulk-list paths.
 func mcpServerResponse(server *domain.MCPServer, serverTags []*domain.Tag) fiber.Map {
@@ -169,12 +186,10 @@ func mcpServerResponse(server *domain.MCPServer, serverTags []*domain.Tag) fiber
 		})
 	}
 
-	return fiber.Map{
-		"id":                  server.ID,
+	response := mcpServerIdentity(server)
+	maps.Copy(response, fiber.Map{
 		"organizationId":      server.OrganizationID,
-		"name":                server.Name,
 		"description":         server.Description,
-		"url":                 server.URL,
 		"version":             server.Version,
 		"publicKey":           server.PublicKey,
 		"status":              server.Status,
@@ -198,7 +213,8 @@ func mcpServerResponse(server *domain.MCPServer, serverTags []*domain.Tag) fiber
 		"attestationCount":    server.AttestationCount, // ✅ MCP attestation count
 		"confidenceScore":     server.ConfidenceScore,  // ✅ MCP confidence score
 		"lastAttestedAt":      server.LastAttestedAt,   // ✅ Last attestation timestamp
-	}
+	})
+	return response
 }
 
 // CreateMCPServer creates a new MCP server
@@ -327,6 +343,9 @@ func (h *MCPHandler) CreateMCPServer(c fiber.Ctx) error {
 
 		if errors.Is(err, application.ErrPublicKeyNotAccepted) {
 			return publicKeyNotAccepted(c)
+		}
+		if isPackageIdentityRefusal(err) {
+			return packageIdentityNotAccepted(c, err)
 		}
 
 		return respondServerError(c, fiber.StatusInternalServerError, err)
@@ -488,14 +507,11 @@ func (h *MCPHandler) GetMCPServerByName(c fiber.Ctx) error {
 	}
 
 	// Return server with capabilities (for SDK caching)
-	return c.JSON(fiber.Map{
-		"id":                    server.ID,
-		"name":                  server.Name,
-		"url":                   server.URL,
-		"capabilities":          server.Capabilities,
-		"hasCachedCapabilities": len(server.Capabilities) > 0,
-		"toolCount":             len(server.Capabilities),
-	})
+	answer := mcpServerIdentity(server)
+	answer["capabilities"] = server.Capabilities
+	answer["hasCachedCapabilities"] = len(server.Capabilities) > 0
+	answer["toolCount"] = len(server.Capabilities)
+	return c.JSON(answer)
 }
 
 // UpdateMCPServer updates an MCP server
@@ -539,6 +555,9 @@ func (h *MCPHandler) UpdateMCPServer(c fiber.Ctx) error {
 	if err != nil {
 		if errors.Is(err, application.ErrPublicKeyNotAccepted) {
 			return publicKeyNotAccepted(c)
+		}
+		if isPackageIdentityRefusal(err) {
+			return packageIdentityNotAccepted(c, err)
 		}
 		return respondServerError(c, fiber.StatusInternalServerError, err)
 	}
@@ -1493,5 +1512,26 @@ func (h *MCPHandler) getTimestamp(ts interface{}) time.Time {
 func publicKeyNotAccepted(c fiber.Ctx) error {
 	return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 		"error": "publicKey must be a base64-encoded 32-byte Ed25519 public key",
+	})
+}
+
+// isPackageIdentityRefusal reports whether err is the service's refusal of a
+// tool server's package ecosystem or package name.
+func isPackageIdentityRefusal(err error) bool {
+	return errors.Is(err, domain.ErrMCPServerPackageEcosystem) || errors.Is(err, domain.ErrMCPServerPackageName)
+}
+
+// packageIdentityNotAccepted answers a create or an update whose package
+// ecosystem is outside the closed list, or whose package name is too long or
+// holds a control character. The answer names the member and what it may
+// hold; nothing was stored.
+func packageIdentityNotAccepted(c fiber.Ctx, err error) error {
+	if errors.Is(err, domain.ErrMCPServerPackageEcosystem) {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": `packageEcosystem must be "npm", "pypi" or empty`,
+		})
+	}
+	return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+		"error": "packageName must be at most 214 characters and hold no control character",
 	})
 }
