@@ -6,9 +6,12 @@ Falls back to plaintext with warning if keyring is unavailable.
 """
 
 import json
-import os
+import os  # noqa: F401 - part of this module's namespace since before the key store
 from pathlib import Path
 from typing import Dict, Optional, Any
+
+# The credentials file and its encrypted copy are read and written by the key store.
+from .keystore import get_key_store
 
 try:
     from cryptography.fernet import Fernet
@@ -122,16 +125,14 @@ class SecureCredentialStorage:
         # Serialize credentials
         credentials_json = json.dumps(credentials, indent=2)
 
-        # Encrypt and save (NO plaintext fallback)
+        # Encrypt and save (NO plaintext fallback). The key store writes the
+        # file and sets restrictive permissions (owner read/write only).
         encrypted_data = self.cipher.encrypt(credentials_json.encode('utf-8'))
-        self.encrypted_path.write_bytes(encrypted_data)
-
-        # Set restrictive permissions (owner read/write only)
-        os.chmod(self.encrypted_path, 0o600)
+        store = get_key_store()
+        store.write_sdk_token_shadow(encrypted_data, self.encrypted_path)
 
         # Remove plaintext file if it exists (silent migration)
-        if self.credentials_path.exists():
-            self.credentials_path.unlink()
+        store.delete_sdk_token(self.credentials_path)
 
     def load_credentials(self) -> Optional[Dict[str, Any]]:
         """
@@ -143,10 +144,12 @@ class SecureCredentialStorage:
         Raises:
             RuntimeError: If decryption fails
         """
+        store = get_key_store()
+
         # Load encrypted credentials only
-        if self.encrypted_path.exists():
+        if store.has_sdk_token_shadow(self.encrypted_path):
             try:
-                encrypted_data = self.encrypted_path.read_bytes()
+                encrypted_data = store.read_sdk_token_shadow(self.encrypted_path)
                 decrypted_data = self.cipher.decrypt(encrypted_data)
                 credentials = json.loads(decrypted_data.decode('utf-8'))
                 return credentials
@@ -158,11 +161,10 @@ class SecureCredentialStorage:
                 )
 
         # Auto-migrate plaintext credentials to encrypted storage (transparent security upgrade)
-        if self.credentials_path.exists():
+        if store.has_sdk_token(self.credentials_path):
             try:
                 # Load plaintext credentials FIRST
-                with open(self.credentials_path, 'r') as f:
-                    credentials = json.load(f)
+                credentials = store.read_sdk_token(self.credentials_path)
 
                 print(f"Auto-migrating plaintext credentials to encrypted storage...")
 
@@ -181,9 +183,8 @@ class SecureCredentialStorage:
 
                 try:
                     # Check if plaintext still exists before trying to read
-                    if self.credentials_path.exists():
-                        with open(self.credentials_path, 'r') as f:
-                            return json.load(f)
+                    if store.has_sdk_token(self.credentials_path):
+                        return store.read_sdk_token(self.credentials_path)
                     else:
                         print(f"   Plaintext file no longer exists. Migration partially completed.")
                         return None
@@ -195,17 +196,18 @@ class SecureCredentialStorage:
 
     def delete_credentials(self) -> None:
         """Delete stored credentials (both encrypted and plaintext)."""
-        if self.encrypted_path.exists():
-            self.encrypted_path.unlink()
+        store = get_key_store()
+        if store.has_sdk_token_shadow(self.encrypted_path):
+            store.delete_sdk_token_shadow(self.encrypted_path)
             print(f"Deleted encrypted credentials at {self.encrypted_path}")
 
-        if self.credentials_path.exists():
-            self.credentials_path.unlink()
+        if store.delete_sdk_token(self.credentials_path):
             print(f"Deleted plaintext credentials at {self.credentials_path}")
 
     def credentials_exist(self) -> bool:
         """Check if credentials file exists (encrypted or plaintext)."""
-        return self.encrypted_path.exists() or self.credentials_path.exists()
+        store = get_key_store()
+        return store.has_sdk_token_shadow(self.encrypted_path) or store.has_sdk_token(self.credentials_path)
 
     def migrate_to_encrypted(self) -> bool:
         """
@@ -218,13 +220,14 @@ class SecureCredentialStorage:
             print("Warning: Encryption not available, cannot migrate")
             return False
 
-        if not self.credentials_path.exists():
+        store = get_key_store()
+        if not store.has_sdk_token(self.credentials_path):
             print("Warning: No plaintext credentials found to migrate")
             return False
 
         try:
             # Load plaintext credentials
-            credentials = json.loads(self.credentials_path.read_text())
+            credentials = store.read_sdk_token(self.credentials_path)
 
             # Save encrypted
             self.save_credentials(credentials)

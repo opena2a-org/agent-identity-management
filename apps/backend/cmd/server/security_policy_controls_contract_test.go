@@ -80,25 +80,35 @@ func TestSecurityPolicyCSRFStatementHoldsForTheServer(t *testing.T) {
 // TestSecurityPolicySDKCredentialStatementHoldsForThePythonSDK pins what
 // SECURITY.md says about the Python SDK's credential files: one writer stores
 // both the login tokens and the agent keys as JSON and sets file mode 0600.
+// The writer is in keystore.py, the one module of the SDK that opens those
+// files; credentials.py hands it both.
 func TestSecurityPolicySDKCredentialStatementHoldsForThePythonSDK(t *testing.T) {
 	requirePublicRepositoryFiles(t)
 
 	require.Contains(t, securityPolicyText(t), "as plain JSON with file mode 0600")
 
-	src, err := os.ReadFile(filepath.Join(aim03RepoRoot(t), "sdk", "python", "aim_sdk", "credentials.py"))
-	require.NoError(t, err)
-	module := string(src)
+	read := func(name string) string {
+		src, err := os.ReadFile(filepath.Join(aim03RepoRoot(t), "sdk", "python", "aim_sdk", name))
+		require.NoError(t, err)
+		return string(src)
+	}
+	module := read("keystore.py")
 	start := strings.Index(module, "\ndef _write_private_json(")
-	require.GreaterOrEqual(t, start, 0, "credentials.py has no _write_private_json")
+	require.GreaterOrEqual(t, start, 0, "keystore.py has no _write_private_json")
 	writer := module[start+1:]
 	if end := strings.Index(writer, "\ndef "); end >= 0 {
 		writer = writer[:end]
 	}
 	require.Contains(t, writer, "json.dump(data, f")
 	require.Contains(t, writer, "os.chmod(path, 0o600)")
-	require.Contains(t, module, "_write_private_json(SDK_CREDENTIALS_FILE, credentials)")
-	require.Contains(t, module, "_write_private_json(agent_file, credentials)")
+	require.Contains(t, module, "_write_private_json(self.sdk_token_location(), record)")
+	require.Contains(t, module, "_write_private_json(self.agent_key_location(agent_name), record)")
 	require.NotContains(t, module, "Fernet")
+
+	credentials := read("credentials.py")
+	require.Contains(t, credentials, "get_key_store().write_sdk_token(credentials)")
+	require.Contains(t, credentials, "store.write_agent_key(agent_name, credentials)")
+	require.NotContains(t, credentials, "Fernet")
 }
 
 // TestSecurityPolicyConfigurationStatementHoldsForTheServer pins what

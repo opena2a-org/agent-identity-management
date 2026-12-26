@@ -5284,8 +5284,8 @@ def register_agent(
                 # fresh agent row with default state, wiping any admin-curated
                 # status, trust score, granted capabilities, or MCP grants
                 # applied to the original agent under this name (#178).
-                from pathlib import Path as _Path
-                _creds_path = _Path.home() / ".aim" / "agents" / f"{name}.json"
+                from .credentials import get_agent_credentials_path as _agent_creds_path
+                _creds_path = _agent_creds_path(name)
 
                 security_logger.log_agent_event(
                     AgentEventType.AGENT_STALE_CREDENTIALS,
@@ -5864,9 +5864,9 @@ def _register_via_oauth(
     if not access_token:
         # Check if there are any cached credentials for this agent that we could use
         # This provides a better error message when OAuth is expired but agent exists
-        from pathlib import Path
-        agent_creds_path = Path.home() / ".aim" / "agents" / f"{name}.json"
-        if agent_creds_path.exists():
+        from .keystore import get_key_store
+        agent_creds_path = get_key_store().agent_key_location(name)
+        if get_key_store().has_agent_key(name):
             # Agent has credentials but OAuth token expired - inform user
             raise ConfigurationError(
                 f"OAuth token expired but agent '{name}' has cached credentials.\n"
