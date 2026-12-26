@@ -83,6 +83,18 @@ func main() {
 		log.Fatal("Failed to load config:", err)
 	}
 
+	// The extensions of this build; the list is empty in this repository. A
+	// list that breaks a rule ends startup, and so does a configuration
+	// section of an extension that takes a prefix it may not have or holds a
+	// value it refuses: one line names the extension, the section and the
+	// variable, and nothing has started. With no extension nothing is read.
+	if err := checkExtensions(extensions); err != nil {
+		log.Fatal("Extensions: ", err)
+	}
+	if err := loadExtensionSections(extensions); err != nil {
+		log.Fatal("Extensions: ", err)
+	}
+
 	// Initialize OpenTelemetry (traces + metrics + logs to OTLP collector).
 	// Defaults to localhost:4317 in plaintext (the demo stack at
 	// apps/backend/deployments/otel-demo). Override with
@@ -320,12 +332,10 @@ func main() {
 	// Container Apps revision the server runs in.
 	servingRevision = cfg.Server.Revision
 
-	// The extensions of this build; the list is empty in this repository. A
-	// list or a readiness check that breaks a rule ends startup, and the line
-	// names the extension. With no extension the route is the one before.
-	if err := checkExtensions(extensions); err != nil {
-		log.Fatal("Extensions: ", err)
-	}
+	// The readiness checks of the extensions; the list was checked after the
+	// configuration loaded. A readiness check that breaks a rule ends
+	// startup, and the line names the extension. With no extension the route
+	// is the one before.
 	extensionChecks, err := readinessChecks(extensions)
 	if err != nil {
 		log.Fatal("Extensions: ", err)

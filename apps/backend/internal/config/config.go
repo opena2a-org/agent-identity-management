@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -815,4 +816,196 @@ func getEnvRequired(key string) string {
 		panic(fmt.Sprintf("Required environment variable %s is not set", key))
 	}
 	return value
+}
+
+// The configuration sections of extensions. An extension reads settings of
+// its own through a SectionReader, which reads through lookupEnv as Load
+// does, so the server and every section see one environment and one rule for
+// empty and unset values.
+
+// serverVariableWords are the first words of the variables the server
+// process reads: the text of a name before its first underscore, or the
+// whole name where it has none. No section may take a prefix that begins
+// with one of them, so no section's reader can read a variable of the
+// server, a name the server builds at run time included
+// (KEYVAULT_MASTER_KEY_1 to _255, OTEL_EXPORTER_OTLP_TRACES_ENDPOINT).
+// TestEveryServerVariableBeginsWithAReservedWord reads the server's source
+// and fails for a name whose first word is not here.
+var serverVariableWords = map[string]bool{
+	"A2A": true, "ADMIN": true, "AIM": true, "ALLOWED": true, "APP": true,
+	"ATC": true, "AUTH": true, "AWS": true, "AZURE": true, "CONTAINER": true,
+	"CORS": true, "CYBERARK": true, "DATABASE": true, "DEFAULT": true,
+	"DRIFT": true, "EMAIL": true, "ENVIRONMENT": true, "FGA": true,
+	"FRONTEND": true, "GCP": true, "GOOGLE": true, "HOST": true, "JWT": true,
+	"KEYVAULT": true, "KUBERNETES": true, "LOG": true, "MCP": true,
+	"METRICS": true, "MICROSOFT": true, "OKTA": true, "OP": true, "OTEL": true,
+	"PAM": true, "POSTGRES": true, "RATE": true, "REDIS": true,
+	"REGISTRY": true, "SDK": true, "SIEM": true, "SMTP": true, "SUPPORT": true,
+	"TRUST": true, "TRUSTED": true, "VAULT": true, "WORKLOAD": true,
+
+	// Words of variables that code the server links reads itself, kept by
+	// hand: the proxy and certificate variables of Go's standard library
+	// (HTTP_PROXY, HTTPS_PROXY, NO_PROXY, REQUEST_METHOD, SSL_CERT_FILE,
+	// SSL_CERT_DIR), and those of the gRPC and metadata clients in go.mod
+	// (GRPC_, GCE_). The client libraries of the secrets backends and of
+	// telemetry read under AWS_, AZURE_, GOOGLE_, VAULT_ and OTEL_, above.
+	"GCE": true, "GRPC": true, "HTTP": true, "HTTPS": true, "NO": true,
+	"REQUEST": true, "SSL": true,
+}
+
+// firstWord returns the text of name before its first underscore, and name
+// itself where it has none.
+func firstWord(name string) string {
+	word, _, _ := strings.Cut(name, "_")
+	return word
+}
+
+// isVariableName reports whether name is upper-case letters, digits and
+// single underscores between them, beginning with a letter.
+func isVariableName(name string) bool {
+	if name == "" || name[0] < 'A' || name[0] > 'Z' {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		switch {
+		case c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case c == '_' && i+1 < len(name) && name[i+1] != '_':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// SectionKeyError is one variable of a section that cannot be used: the
+// variable's whole name and the reason.
+type SectionKeyError struct {
+	Key    string
+	Reason string
+}
+
+func (e *SectionKeyError) Error() string {
+	return e.Key + ": " + e.Reason
+}
+
+// SectionReader reads the variables under one prefix for one configuration
+// section of an extension, with Load's rule: an empty value is read as
+// unset and gives the fallback, and a value is used as written.
+//
+// It differs from Load in one thing. A number or a duration that does not
+// parse gives the fallback and is kept as the reader's error, as is a name
+// that is not under the prefix; the caller reads Err after the section has
+// loaded and ends startup on it. After Close every read gives its fallback.
+type SectionReader struct {
+	prefix string
+
+	mu     sync.Mutex
+	err    *SectionKeyError
+	closed bool
+}
+
+// NewSectionReader returns a reader bound to prefix. It refuses a prefix
+// that is not upper-case words each followed by one underscore ("SAMPLE_",
+// "SAMPLE_STORE_"), and a prefix whose first word is the first word of a
+// variable the server reads (serverVariableWords).
+func NewSectionReader(prefix string) (*SectionReader, error) {
+	if !strings.HasSuffix(prefix, "_") || !isVariableName(strings.TrimSuffix(prefix, "_")) {
+		return nil, fmt.Errorf("the prefix must be upper-case letters and digits in words that each end in one underscore, beginning with a letter")
+	}
+	if word := firstWord(prefix); serverVariableWords[word] {
+		return nil, fmt.Errorf("the server reads variables of its own that begin with %q", word)
+	}
+	return &SectionReader{prefix: prefix}, nil
+}
+
+// Prefix returns the prefix the reader is bound to.
+func (r *SectionReader) Prefix() string {
+	return r.prefix
+}
+
+// value returns the value of name and whether it may be used: name is under
+// the prefix and the reader is not closed. A name that is not under the
+// prefix is never looked up and is kept as the reader's error.
+func (r *SectionReader) value(name string) (string, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return "", false
+	}
+	if !strings.HasPrefix(name, r.prefix) || len(name) == len(r.prefix) || !isVariableName(name) {
+		r.fail(name, fmt.Sprintf("the section may read only a variable named %s and a word or more", r.prefix))
+		return "", false
+	}
+	return getenv(name), true
+}
+
+// fail keeps the reader's first error. The caller holds the lock.
+func (r *SectionReader) fail(key, reason string) {
+	if r.err == nil {
+		r.err = &SectionKeyError{Key: key, Reason: reason}
+	}
+}
+
+// String returns the value of name, or fallback when it is unset or empty.
+func (r *SectionReader) String(name, fallback string) string {
+	value, ok := r.value(name)
+	if !ok || value == "" {
+		return fallback
+	}
+	return value
+}
+
+// Int returns the value of name as a whole number, or fallback when it is
+// unset or empty. A value that is not a whole number gives fallback and is
+// kept as the reader's error.
+func (r *SectionReader) Int(name string, fallback int) int {
+	value, ok := r.value(name)
+	if !ok || value == "" {
+		return fallback
+	}
+	number, err := strconv.Atoi(value)
+	if err != nil {
+		r.mu.Lock()
+		r.fail(name, "the value is not a whole number")
+		r.mu.Unlock()
+		return fallback
+	}
+	return number
+}
+
+// Duration returns the value of name as a duration such as 30s or 5m, or
+// fallback when it is unset or empty. A value that is not a duration gives
+// fallback and is kept as the reader's error.
+func (r *SectionReader) Duration(name string, fallback time.Duration) time.Duration {
+	value, ok := r.value(name)
+	if !ok || value == "" {
+		return fallback
+	}
+	duration, err := time.ParseDuration(value)
+	if err != nil {
+		r.mu.Lock()
+		r.fail(name, "the value is not a duration such as 30s or 5m")
+		r.mu.Unlock()
+		return fallback
+	}
+	return duration
+}
+
+// Err returns the first read the reader refused, nil when it refused none.
+func (r *SectionReader) Err() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.err == nil {
+		return nil
+	}
+	return r.err
+}
+
+// Close ends the reader: every later read gives its fallback and looks
+// nothing up.
+func (r *SectionReader) Close() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.closed = true
 }
