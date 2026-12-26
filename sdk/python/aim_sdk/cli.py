@@ -951,18 +951,23 @@ def _home_relative(path):
 def signed_in_lines(credentials, aim_url):
     """
     The two lines `aim-sdk login` and secure() print once a device sign-in
-    has stored `credentials`: who signed in on `aim_url`, and the credentials
-    file with the home directory written as `~`, followed by
-    `(owner read/write only)` when the file's mode is 0600.
+    has stored `credentials`: who signed in on `aim_url`, and where they are
+    kept: the system key store by name, or the credentials file with the home
+    directory written as `~`, followed by `(owner read/write only)` when the
+    file's mode is 0600.
     """
     from .keystore import get_key_store
 
     store = get_key_store()
-    private = store.sdk_token_is_owner_only()
+    if store.holds_files:
+        private = store.sdk_token_is_owner_only()
+        kept = _home_relative(store.sdk_token_location()) + (" (owner read/write only)" if private else "")
+    else:
+        kept = store.describe_sdk_token()
     who = credentials.get('userEmail') or credentials.get('userId') or 'Unknown'
     return [
         f"Signed in as {_terminal_line(who)} on {aim_url}.",
-        f"Credentials: {_home_relative(store.sdk_token_location())}" + (" (owner read/write only)" if private else ""),
+        f"Credentials: {kept}",
     ]
 
 
@@ -1177,15 +1182,22 @@ def _status_verdict(creds, token_state):
 
 def _stored_sign_in_files():
     """(path, whether it exists, how to read it) for each file a sign-in is stored in."""
-    from .keystore import get_key_store
+    from .keystore import key_store_to_read
 
-    store = get_key_store()
+    store = key_store_to_read()
     return ((store.sdk_token_location(), store.has_sdk_token, store.read_sdk_token),
             (store.legacy_location(), store.has_legacy, store.read_legacy))
 
 
 def _credentials_source():
-    """The credentials file status should cite: one that exists, or None."""
+    """
+    The credentials file status should cite: one that exists, or None. A
+    sign-in in the system key store is in no file.
+    """
+    from .keystore import key_store_to_read
+
+    if not key_store_to_read().holds_files:
+        return None
     for path, exists, _read in _stored_sign_in_files():
         if exists():
             return Path(path)
@@ -1224,12 +1236,14 @@ def _print_saved_agents(signed_in):
     with nothing to say that the agent was saved.
     """
     from . import credentials as creds_module
+    from .keystore import key_store_to_read
 
+    store = key_store_to_read()
     agents = sorted(creds_module.list_agent_credentials(), key=lambda agent: str(agent.get('name')))
     if not agents:
         return
     print()
-    print(f"Agents saved on this machine, in {creds_module.AGENTS_DIR}:")
+    print(f"Agents saved on this machine, in {creds_module.AGENTS_DIR if store.holds_files else store.title}:")
     for agent in agents:
         agent_id = agent.get('agent_id')
         label = f"agent ID {_terminal_line(agent_id, 128)}" if isinstance(agent_id, str) and agent_id else "no agent ID saved"
@@ -1242,7 +1256,9 @@ def _print_saved_agents(signed_in):
 def status(args):
     """Check the SDK sign-in and list the agents saved on this machine."""
     from .credentials import STORED_ADDRESS_HAS_USER_INFO, has_user_info, load_sdk_credentials, AIM_DIR
+    from .keystore import key_store_to_read
 
+    store = key_store_to_read()
     creds = load_sdk_credentials()
 
     if not creds:
@@ -1304,13 +1320,43 @@ def status(args):
     else:
         print(f"   Server: {aim_url or f'not recorded (login uses {DEFAULT_AIM_URL} by default)'}")
     print(f"   User: {user_email}")
-    print(f"   Credentials: {source if source else f'none saved under {AIM_DIR}'}")
+    if store.holds_files:
+        print(f"   Credentials: {source if source else f'none saved under {AIM_DIR}'}")
+    else:
+        print(f"   Credentials: {store.describe_sdk_token()}")
     print()
     print(verdict)
     print("(Checked from the stored credentials; the server was not contacted.)")
     _print_saved_agents(signed_in=authenticated)
 
     return 0 if authenticated else 1
+
+
+def key_store(args):
+    """Say which key store holds the agents' keys and the SDK token, and why."""
+    from . import credentials as creds_module
+    from .keystore import KEY_STORE_ENV, get_key_store
+
+    store = get_key_store()
+    agents = sorted(str(agent.get('name')) for agent in creds_module.list_agent_credentials())
+    signed_in = store.has_sdk_token()
+    if getattr(args, 'json', False):
+        print(json.dumps({
+            "keyStore": store.kind,
+            "name": store.title,
+            "reason": store.reason,
+            "folder": str(creds_module.AIM_DIR),
+            "agents": agents,
+            "sdkToken": signed_in,
+        }))
+        return 0
+    kept = f"plain files in {creds_module.AIM_DIR}" if store.holds_files else store.title
+    print(f"Key store: {kept}")
+    print(f"   Why:       {store.reason}")
+    print(f"   Agents:    {', '.join(_terminal_line(name, 128) for name in agents) or 'none'}")
+    print(f"   SDK token: {'stored' if signed_in else 'none'}")
+    print(f"   {KEY_STORE_ENV} chooses it: auto (the default), system or file.")
+    return 0
 
 
 def _generate_agent_keypair():
@@ -1517,9 +1563,10 @@ def init(args):
 
     # An existing file holds the private key of an agent registered earlier.
     # Refusing here, before the token is sent, keeps that key and the token.
-    creds_path = get_agent_credentials_path(name)
-    if get_key_store().has_agent_key(name):
-        print(f"Error: credentials for an agent named {name!r} already exist at {creds_path}.")
+    store = get_key_store()
+    creds_path = get_agent_credentials_path(name) if store.holds_files else store.title
+    if store.has_agent_key(name):
+        print(f"Error: credentials for an agent named {name!r} already exist {'at' if store.holds_files else 'in'} {creds_path}.")
         print("Pick another name, which leaves that agent's key in place:")
         print()
         print("  aim-sdk init --name <another-name>")
@@ -1532,8 +1579,12 @@ def init(args):
         check_agent_credentials_dir()
     except OSError as e:
         reason = errno.errorcode.get(e.errno) or str(e)
-        print(f"Error: cannot save the agent's key file in {creds_path.parent} ({reason}); "
+        where = f"key file in {creds_path.parent}" if store.holds_files else f"key in {store.title}"
+        print(f"Error: cannot save the agent's {where} ({reason}); "
               f"the token has not been used.")
+        if not store.holds_files:
+            print("Unlock the key store, or set AIM_KEY_STORE=file to keep keys in files, and run aim-sdk init again.")
+            return 1
         print("Set HOME to a directory this user can write to, or fix the permissions of that "
               "directory, and run aim-sdk init again.")
         return 1
@@ -1600,7 +1651,7 @@ def init(args):
     print(f"   Name:        {name}")
     print(f"   Agent ID:    {agent_id}")
     print(f"   Status:      {agent_status}")
-    print(f"   Credentials: {creds_path} (owner read/write only)")
+    print(f"   Credentials: {creds_path}" + (" (owner read/write only)" if store.holds_files else ""))
     print()
     print(f"   Dashboard:   {dashboard_url}/dashboard/agents/{agent_id}")
     print()
@@ -1717,6 +1768,18 @@ def main():
     )
     status_parser.set_defaults(func=status)
 
+    # Key store command
+    key_store_parser = subparsers.add_parser(
+        'key-store',
+        help="Show which key store holds the agents' keys and the SDK token, and why",
+    )
+    key_store_parser.add_argument(
+        '--json',
+        action='store_true',
+        help='Print one JSON object instead of human-readable text',
+    )
+    key_store_parser.set_defaults(func=key_store)
+
     # Version command
     version_parser = subparsers.add_parser('version', help='Show SDK version')
     version_parser.add_argument(
@@ -1767,7 +1830,15 @@ def main():
         parser.print_help()
         return 0
 
-    return args.func(args)
+    try:
+        return args.func(args)
+    except OSError as e:
+        from .keystore import KeyStoreError
+
+        if not isinstance(e, KeyStoreError):
+            raise
+        print(f"Error: {e}.", file=sys.stderr)
+        return 1
 
 
 if __name__ == '__main__':

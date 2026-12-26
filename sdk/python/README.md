@@ -26,7 +26,7 @@ aim-sdk login                              # OAuth to aim.opena2a.org
 aim-sdk login --url http://localhost:8080  # or to your self-hosted AIM
 ```
 
-From a source build of this repository, login uses the OAuth 2.0 device grant (RFC 8628): the CLI prints a code and you approve it on your dashboard's `/device` page. The published 2.0.3 has no device sign-in: its `login` opens a browser at an `<url>/auth/login?response_type=code&...` address, prints that address, and waits for the browser to be sent back to a port it opens on this machine. Credentials save to `~/.aim/sdk_credentials.json` (mode 0600).
+From a source build of this repository, login uses the OAuth 2.0 device grant (RFC 8628): the CLI prints a code and you approve it on your dashboard's `/device` page. The published 2.0.3 has no device sign-in: its `login` opens a browser at an `<url>/auth/login?response_type=code&...` address, prints that address, and waits for the browser to be sent back to a port it opens on this machine. Credentials save to the system key store, or to `~/.aim/sdk_credentials.json` (mode 0600) where there is none ([Credential storage](#credential-storage)).
 
 In a source build, an http: address is accepted only on this machine; a self-hosted server on another host needs https (a TLS-terminating proxy, see the [deployment guide](https://github.com/opena2a-org/agent-identity-management/blob/main/docs/DEPLOYMENT.md)) or, on a trusted network, `--allow-http`, which sends the tokens unencrypted. The published 2.0.3 makes no such check and has no `--allow-http`: it answers `aim-sdk login --allow-http` with `aim-sdk: error: unrecognized arguments: --allow-http` and exits 2.
 
@@ -38,7 +38,7 @@ from aim_sdk import secure
 agent = secure("my-first-agent", capabilities=["db:read"])
 ```
 
-`secure()` generates an Ed25519 keypair, registers the agent with the AIM backend, and stores credentials at `~/.aim/`.
+`secure()` generates an Ed25519 keypair, registers the agent with the AIM backend, and stores its credentials ([Credential storage](#credential-storage)).
 
 The agent starts `pending` until an administrator verifies it under Agents in the dashboard, unless the server verified it at registration (next paragraph). On a new organization, which starts in monitoring mode (described below), a pending agent's call runs and AIM raises an `Unverified Agent Action (Monitoring Mode)` alert for it. On a strict-mode organization every call is refused with `Agent not verified - all actions denied` until the agent is verified. Verify the agent before its first call: on a strict-mode organization, calls refused while pending are recorded against the agent's trust score, and a denied call after that can suspend it (measured 2026-09-23; an agent verified first is not affected).
 
@@ -83,7 +83,7 @@ AIM_BOOTSTRAP_TOKEN=aim_ob_... aim-sdk init                       # registers my
 AIM_BOOTSTRAP_TOKEN=aim_ob_... aim-sdk init --url http://localhost:8080 --name my-agent
 ```
 
-`init` generates the Ed25519 keypair locally and sends only the public key, saves the credentials to `~/.aim/agents/<name>.json` (mode 0600), and prints the agent's dashboard URL. `secure("<name>")` then uses that agent. The token is read from `AIM_BOOTSTRAP_TOKEN` only; a flag that carries it is refused, because a flag value is visible in the process list and shell history. A name that holds `/` or `\`, or is `.` or `..`, is refused before the token is sent.
+`init` generates the Ed25519 keypair locally and sends only the public key, saves the credentials to the system key store, or to `~/.aim/agents/<name>.json` (mode 0600) where there is none, and prints the agent's dashboard URL. `secure("<name>")` then uses that agent. The token is read from `AIM_BOOTSTRAP_TOKEN` only; a flag that carries it is refused, because a flag value is visible in the process list and shell history. A name that holds `/` or `\`, or is `.` or `..`, is refused before the token is sent.
 
 ## Framework auto-detection
 
@@ -238,11 +238,19 @@ caps = discover_mcp_capabilities(["filesystem", "github"])
 
 ## Credential storage
 
+A source build of this repository keeps agent keys and the SDK token in the system key store (macOS Keychain, Windows
+Credential Manager, the Secret Service or KWallet on Linux) where one answers. A copy of `~/.aim` then holds no key.
+Where none answers, it keeps them in the files below, and whoever copies those has the keys. It prints which of the two
+it uses, `aim-sdk key-store` reports it, and `AIM_KEY_STORE` (`auto`, `system` or `file`) chooses it. An existing file is
+moved into the key store on first use and then removed. The TypeScript and Java SDKs read the files: set
+`AIM_KEY_STORE=file` in a home directory you share with them. The published 2.0.3 uses the files only.
+
 | Path | Contents | Mode |
 |---|---|---|
 | `~/.aim/sdk_credentials.json` | OAuth tokens (from `aim-sdk login`) | 0600 |
 | `~/.aim/agents/<name>.json` | Per-agent Ed25519 keypair + metadata | 0600 |
 | `~/.aim/credentials.json` | Legacy combined-store; auto-migrated | 0600 |
+| `~/.aim/keystore.json` | Which records the system key store holds; no key and no token | 0600 |
 | `~/.aim/capabilities.json` | Explicit capability declarations (optional) | 0644 |
 
 The private key is returned **once** at registration. The SDK saves it locally. Losing the private key means rotating credentials via the dashboard.
@@ -267,12 +275,14 @@ aim-sdk init --url <URL> --name <name>  # ... on a self-hosted instance, with an
 aim-sdk demo                     # Register a demo agent, watch your dashboard come alive
 aim-sdk demo --interactive       # Full menu: security demos, JIT approval, MCP
 aim-sdk demo --cleanup           # Delete the demo agent again
-aim-sdk logout                   # Revoke the session on the server, clear ~/.aim/sdk_credentials.json
+aim-sdk logout                   # Revoke the session on the server, clear the stored sign-in
 aim-sdk status                   # Show the SDK sign-in and the agents saved on this machine
+aim-sdk key-store                # Show which key store holds the keys and the SDK token, and why
+aim-sdk key-store --json         # ... as one JSON object
 aim-sdk --version                # Show SDK version
 ```
 
-The published 2.0.3 has `login` with `--url` and `--force`, `logout`, `status`, `version` and `--version`; it does not have `init`, `demo`, `help`, `status --json`, `version --json`, `login --no-browser` or `login --allow-http`, which run from a source build of this repository, as the Quick start describes for `init`.
+The published 2.0.3 has `login` with `--url` and `--force`, `logout`, `status`, `version` and `--version`; it does not have `init`, `demo`, `help`, `key-store`, `status --json`, `version --json`, `login --no-browser` or `login --allow-http`, which run from a source build of this repository, as the Quick start describes for `init`.
 
 The demo agent registers in your own organization under agent type `demo`:
 visibly a demo in every list, excluded from adoption and trust analytics,
@@ -562,8 +572,8 @@ Framework integration guides:
 - Python 3.8+
 - `requests` (HTTP)
 - `pynacl` (Ed25519)
-- `cryptography` (TLS, secure storage)
-- `keyring` (OS keychain for OAuth tokens)
+- `cryptography` (reads the encrypted credentials file of earlier releases)
+- `keyring` (reaches the system key store that holds agent keys and the SDK token)
 - `PyJWT` (JWT parsing)
 - `rich` (optional: formats the console output)
 

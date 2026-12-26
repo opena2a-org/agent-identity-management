@@ -239,7 +239,7 @@ export default function SDKDownloadPage() {
 
             <p className="text-sm text-ink-body mb-4">
               Official Python client with Ed25519 cryptographic verification, OAuth integration,
-              automatic MCP detection, and secure keyring storage.
+              automatic MCP detection, and keys in the system key store where there is one.
             </p>
 
             <button

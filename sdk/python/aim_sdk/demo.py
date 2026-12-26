@@ -257,13 +257,14 @@ def _load_stored_sign_in() -> Optional[dict]:
     server address in it is not a string (a number, a list, null after a hand
     edit or a damaged write), so no command goes on to use it as one.
     """
-    from .credentials import SDK_CREDENTIALS_FILE, load_sdk_credentials
+    from .credentials import load_sdk_credentials
+    from .keystore import get_key_store
 
     creds = load_sdk_credentials()
     for key in ("aimUrl", "aim_url"):
         if creds and key in creds and not isinstance(creds[key], str):
             raise _StoredAddressNotAUrl(
-                f"The stored sign-in's server address is not a URL (see {SDK_CREDENTIALS_FILE}); "
+                f"The stored sign-in's server address is not a URL (see {get_key_store().describe_sdk_token()}); "
                 "sign in again with: aim-sdk login --force"
             )
     return creds
@@ -291,7 +292,8 @@ def _another_server(aim_url: str, creds: dict) -> bool:
     would print `aim_url` and register on the other server, sending it the
     token.
     """
-    from .credentials import get_agent_credentials_path, load_agent_credentials
+    from .credentials import load_agent_credentials
+    from .keystore import get_key_store
 
     signed_in_url = str(creds.get("aimUrl") or creds.get("aim_url") or "http://localhost:8080").strip().rstrip("/")
     if signed_in_url != aim_url:
@@ -303,7 +305,7 @@ def _another_server(aim_url: str, creds: dict) -> bool:
     saved = load_agent_credentials(DEMO_AGENT_NAME) or {}
     saved_url = saved.get("aim_url")
     if saved_url and str(saved_url).strip().rstrip("/") != aim_url:
-        print(f"The demo agent saved in {get_agent_credentials_path(DEMO_AGENT_NAME)} is on "
+        print(f"The demo agent saved in {get_key_store().describe_agent_key(DEMO_AGENT_NAME)} is on "
               f"{_shown_address(saved_url)}, not {aim_url}, so the demo does not reconnect to it.")
         print(f"To register a demo agent on {aim_url}, move that file aside and run the demo again.")
         return True

@@ -69,6 +69,7 @@ ARGUMENTS = {
 # Held by test_command_does_not_read_the_file.
 DOES_NOT_READ_THE_FILE = {
     "init": "registers an agent with a bootstrap token and saves it in a file of its own",
+    "key-store": "says where the sign-in is kept, and asks only whether there is one",
     "version": "prints the version",
     "help": "prints the command list",
 }
@@ -227,7 +228,8 @@ class Result(NamedTuple):
 
     def _names_the_file(self):
         try:
-            answer = json.loads(self.output)
+            # The last line: the one that names the key store comes before it, on stderr.
+            answer = json.loads((self.output.splitlines() or [""])[-1])
         except ValueError:
             return self.file in self.output
         # `status --json` gives the path of a good file too: it names the file

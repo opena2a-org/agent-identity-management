@@ -45,7 +45,7 @@ const KNOWN_GAPS: Gap[] = [
   {
     header: 'Location',
     file: 'sdk/python/aim_sdk/cli.py',
-    line: 1407,
+    line: 1453,
     reason: 'the backend sends no redirect, so the error for a redirected exchange URL always falls back to "another address" instead of naming the target',
   },
   {

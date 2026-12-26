@@ -7,6 +7,7 @@ import base64
 import functools
 import hashlib
 import json
+import shlex
 import sys
 import threading
 import time
@@ -4834,9 +4835,10 @@ def _sync_agent_tags(aim_url: str, headers: Dict[str, str], agent_id: str, tags:
 
 def _save_credentials(agent_name: str, credentials: Dict[str, Any]):
     """
-    Save agent credentials to per-agent file.
+    Save agent credentials to the key store, one record per agent.
 
-    Credentials are stored in ~/.aim/agents/{agent-name}.json
+    Credentials are stored in the system key store, or in
+    ~/.aim/agents/{agent-name}.json where none is available.
     This ensures clean separation from SDK credentials and allows
     multiple agents to have their own credential files.
 
@@ -4861,9 +4863,10 @@ def _save_credentials(agent_name: str, credentials: Dict[str, Any]):
 
 def _load_credentials(agent_name: str) -> Optional[Dict[str, Any]]:
     """
-    Load agent credentials from per-agent file.
+    Load agent credentials from the key store.
 
-    Credentials are stored in ~/.aim/agents/{agent-name}.json
+    Credentials are stored in the system key store, or in
+    ~/.aim/agents/{agent-name}.json where none is available.
     This function also handles migration from legacy format
     where all agents were stored in a single credentials.json file.
 
@@ -5259,14 +5262,17 @@ def register_agent(
             # (#859). The file's address is read in preference to a given
             # aim_url, so passing another one does not help. Any '@' counts,
             # whatever the slashes, so a malformed spelling is not quoted.
-            from .credentials import get_agent_credentials_path, may_hold_user_info
+            from .credentials import may_hold_user_info
+            from .keystore import get_key_store
 
             if may_hold_user_info(existing_creds.get('aim_url')):
+                store = get_key_store()
+                saved = "file's" if store.holds_files else "saved record's"
                 raise ConfigurationError(
                     f"The server address saved for agent '{name}' in "
-                    f"{get_agent_credentials_path(name)} has a user name or "
+                    f"{store.describe_agent_key(name)} has a user name or "
                     f"password, so it is not used for a request; set the "
-                    f"file's \"aim_url\" to the server's address alone, e.g. "
+                    f"{saved} \"aim_url\" to the server's address alone, e.g. "
                     f"https://aim.example.com"
                 )
 
@@ -5284,8 +5290,13 @@ def register_agent(
                 # fresh agent row with default state, wiping any admin-curated
                 # status, trust score, granted capabilities, or MCP grants
                 # applied to the original agent under this name (#178).
-                from .credentials import get_agent_credentials_path as _agent_creds_path
-                _creds_path = _agent_creds_path(name)
+                store = get_key_store()
+                if store.holds_files:
+                    cached, remove = "file", f"rm {store.describe_agent_key(name)}"
+                else:
+                    cached = f"credentials in {store.title}"
+                    remove = (f"python -c \"import sys; from aim_sdk.credentials import delete_agent_credentials as d; "
+                              f"d(sys.argv[1])\" {shlex.quote(name)}")
 
                 security_logger.log_agent_event(
                     AgentEventType.AGENT_STALE_CREDENTIALS,
@@ -5317,8 +5328,8 @@ def register_agent(
                     f"  1. Confirm the AIM URL is correct: {shown_aim_url}\n"
                     f"  2. Check the dashboard to see if the agent was deleted.\n"
                     f"  3. If you intend to register a new agent under this "
-                    f"name, remove the cached file explicitly:\n"
-                    f"       rm {_creds_path}\n"
+                    f"name, remove the cached {cached} explicitly:\n"
+                    f"       {remove}\n"
                     f"     then re-run your script.\n"
                 )
 
@@ -5865,7 +5876,7 @@ def _register_via_oauth(
         # Check if there are any cached credentials for this agent that we could use
         # This provides a better error message when OAuth is expired but agent exists
         from .keystore import get_key_store
-        agent_creds_path = get_key_store().agent_key_location(name)
+        agent_creds_path = get_key_store().describe_agent_key(name)
         if get_key_store().has_agent_key(name):
             # Agent has credentials but OAuth token expired - inform user
             raise ConfigurationError(

@@ -135,7 +135,7 @@ class OAuthTokenManager:
     Security features:
     - Automatic token refresh when expired
     - Token rotation: new refresh token on each refresh
-    - Secure encrypted storage (if cryptography + keyring installed)
+    - Tokens kept in the key store in use (``aim_sdk.keystore``)
     - Automatic credential updates when tokens rotate
     """
 
@@ -150,9 +150,10 @@ class OAuthTokenManager:
 
         Args:
             credentials_path: Path to credentials.json file (default: auto-discover via credentials module)
-            use_secure_storage: Use encrypted storage if available (default: True)
-            allow_plaintext_fallback: If True (default), fall back to plaintext with warning when
-                                     secure storage is unavailable. If False, raise an error instead.
+            use_secure_storage: Ignored, kept so that callers passing it still work. The key
+                                store decides where tokens are kept (``AIM_KEY_STORE``).
+            allow_plaintext_fallback: Ignored, for the same reason. ``AIM_KEY_STORE=system``
+                                     refuses to keep tokens in files.
         """
         # Use the centralized credentials module for path discovery
         if credentials_path:
@@ -167,19 +168,17 @@ class OAuthTokenManager:
         # token stays refused, so it is not presented again.
         self._refused_refresh_token: Optional[str] = None
 
-        # Audit #12: the encrypted shadow file (~/.aim/sdk_credentials.encrypted)
-        # used to be written alongside the JSON file by SecureCredentialStorage.
-        # Every other code path read the JSON only, so the encrypted file was a
-        # write-only secondary store that could drift from the JSON and that
-        # operators had to delete manually to recover from corruption. The JSON
-        # at SDK_CREDENTIALS_FILE (mode 0600) is now the single source of truth.
-        # `use_secure_storage` and `allow_plaintext_fallback` are kept for ABI
-        # stability and ignored; the storage layer is JSON in all configurations.
+        # Tokens are read and written through the key store alone
+        # (aim_sdk.keystore), which picks the system key store or files.
+        # SecureCredentialStorage is not used for them: its encrypted file was a
+        # second copy that could drift from the first (audit #12). What an
+        # earlier release left of it is read once, below. These two attributes
+        # and the two arguments are kept for callers that name them.
         self.use_secure_storage = False
         self.secure_storage = None
 
         # One-time migration: if the deprecated encrypted shadow file exists,
-        # decrypt it into the JSON store and delete the orphan. Subsequent
+        # decrypt it into the key store and delete the orphan. Subsequent
         # runs find no encrypted file and skip the migration.
         self._migrate_encrypted_shadow_if_present()
 
@@ -188,12 +187,12 @@ class OAuthTokenManager:
             self.load_credentials()
 
     def _migrate_encrypted_shadow_if_present(self) -> None:
-        """Migrate the deprecated encrypted shadow file (audit #12) to JSON.
+        """Migrate the deprecated encrypted shadow file (audit #12) to the key store.
 
         Strategy:
           - If no encrypted file exists, no-op.
           - If the secure-storage libs are present, attempt to decrypt and
-            save the contents into the JSON store via the centralized module.
+            save the contents into the key store via the centralized module.
           - If decryption fails (missing keyring entry, corrupted file), the
             JSON file is authoritative — log and delete the orphan.
           - Always delete the encrypted file at the end so subsequent runs
@@ -211,15 +210,14 @@ class OAuthTokenManager:
                 legacy_storage = SecureCredentialStorage(str(self.credentials_path))
                 creds = legacy_storage.load_credentials()
                 if creds:
-                    # Persist BEFORE deleting the encrypted file. If the JSON
+                    # Persist BEFORE deleting the encrypted file. If the
                     # write fails, the encrypted file is left in place so the
                     # next run can retry — we never delete the only copy of
                     # credentials we still need.
-                    _save_sdk_credentials_to_module(creds)
-                    print(
-                        f"Migrated credentials from encrypted shadow file to JSON "
-                        f"single source of truth at {self.credentials_path}."
-                    )
+                    if _save_sdk_credentials_to_module(creds) is False:
+                        raise RuntimeError("they could not be saved")
+                    kept = f"JSON single source of truth at {self.credentials_path}" if store.holds_files else store.title
+                    print(f"Migrated credentials from encrypted shadow file to {kept}.")
                     migrated = True
             except Exception as e:
                 decrypt_failed = True
@@ -246,7 +244,7 @@ class OAuthTokenManager:
                 pass
 
     def _credentials_exist(self) -> bool:
-        """Check if credentials exist on disk (JSON single source of truth)."""
+        """Check if credentials exist in the key store."""
         return get_key_store().has_sdk_token(self.credentials_path)
 
     def load_credentials(self) -> bool:
@@ -656,7 +654,7 @@ class OAuthTokenManager:
         return confirmed
 
 def load_sdk_credentials(use_secure_storage: bool = True) -> Optional[Dict[str, Any]]:
-    """Load SDK credentials from the JSON single source of truth.
+    """Load SDK credentials from the key store.
 
     Audit #12: the encrypted shadow file was removed as a credential store;
     OAuthTokenManager performs a one-time migration from any leftover

@@ -5,7 +5,8 @@ This module provides a clean separation between:
 1. SDK credentials (OAuth tokens for authenticating the SDK itself)
 2. Agent credentials (Ed25519 keys for registered agents)
 
-Directory Structure:
+Where they are kept is the key store's choice (``aim_sdk.keystore``): the
+system key store where one is available, files where none is. The files:
     ~/.aim/
     ├── sdk_credentials.json      # SDK OAuth tokens
     ├── agents/
@@ -20,6 +21,7 @@ This design ensures:
 - Automatic migration from legacy format
 """
 
+import base64
 import os
 import sys
 import json  # noqa: F401 - part of this module's namespace since before the key store
@@ -35,9 +37,11 @@ else:
 
 # Every file this module names is read and written by the key store.
 from .keystore import (
+    KeyStoreError,
     SDKCredentialsLockTimeout,  # noqa: F401 - raised by sdk_credentials_lock
     ensure_private_dir as _ensure_private_dir,  # noqa: F401 - other modules import it from here
     get_key_store,
+    key_store_to_read,
 )
 
 # Security logging for SOC monitoring
@@ -309,7 +313,7 @@ def load_sdk_credentials() -> Optional[Dict[str, Any]]:
     Returns:
         SDK credentials dict or None if not found
     """
-    store = get_key_store()
+    store = key_store_to_read()
 
     # 1. Check new location first
     if store.has_sdk_token():
@@ -323,6 +327,9 @@ def load_sdk_credentials() -> Optional[Dict[str, Any]]:
                     details={"source": "sdk_credentials.json", "token_id": data.get("sdkTokenId", "")[:8] + "..."}
                 )
                 return data
+        except KeyStoreError:
+            # The record is there and was refused: not the same as none.
+            raise
         except Exception as e:
             security_logger.log_credential_event(
                 CredEventType.CREDENTIAL_LOADED,
@@ -393,6 +400,11 @@ def load_sdk_credentials() -> Optional[Dict[str, Any]]:
     return None
 
 
+def _kept_in(store, place: str) -> Dict[str, Any]:
+    """What the security log says of where a record was saved."""
+    return {"path": place, "permissions": "0600"} if store.holds_files else {"path": place}
+
+
 def save_sdk_credentials(credentials: Dict[str, Any]) -> bool:
     """
     Save SDK OAuth credentials to the proper location.
@@ -414,7 +426,7 @@ def save_sdk_credentials(credentials: Dict[str, Any]) -> bool:
             CredEventType.CREDENTIAL_SAVED,
             credential_type="sdk_oauth",
             success=True,
-            details={"path": str(SDK_CREDENTIALS_FILE), "permissions": "0600"}
+            details=_kept_in(get_key_store(), get_key_store().describe_sdk_token())
         )
         return True
     except Exception as e:
@@ -438,7 +450,7 @@ def _find_sdk_package_credentials() -> Optional[Tuple[Dict[str, Any], Path]]:
     3. Legacy locations with credentials.json
     """
     # The key store reads each place in that order; _sdk_package_root names the second.
-    for data, path in get_key_store().sdk_token_candidates():
+    for data, path in key_store_to_read().sdk_token_candidates():
         try:
             if detect_credential_type(data) == CredentialType.SDK_OAUTH:
                 return data, path
@@ -476,13 +488,13 @@ def _install_sdk_credentials(credentials: Dict[str, Any], source_path: Optional[
         origin = str(source_path) if source_path else "a discovered .aim directory"
         print(
             f"INFO: Adopting existing SDK credentials found at {origin} "
-            f"(token {token_id_short}). Long-term source: {SDK_CREDENTIALS_FILE}.",
+            f"(token {token_id_short}). Long-term source: {get_key_store().describe_sdk_token()}.",
             file=sys.stderr,
         )
         if save_sdk_credentials(credentials):
-            print(f"SDK credentials installed to {SDK_CREDENTIALS_FILE}", file=sys.stderr)
+            print(f"SDK credentials installed to {get_key_store().describe_sdk_token()}", file=sys.stderr)
         else:
-            print(f"SDK credentials were not installed to {SDK_CREDENTIALS_FILE}; "
+            print(f"SDK credentials were not installed to {get_key_store().describe_sdk_token()}; "
                   f"using them from {origin} for this run only.", file=sys.stderr)
     except Exception as e:
         print(f"Failed to install SDK credentials: {e}", file=sys.stderr)
@@ -495,9 +507,9 @@ def _migrate_sdk_credentials(credentials: Dict[str, Any]) -> None:
         # [OK] line used to print regardless, over a file that was never
         # written (#409).
         if save_sdk_credentials(credentials):
-            print(f"[OK] SDK credentials migrated to {SDK_CREDENTIALS_FILE}", file=sys.stderr)
+            print(f"[OK] SDK credentials migrated to {get_key_store().describe_sdk_token()}", file=sys.stderr)
         else:
-            print(f"SDK credentials were not migrated to {SDK_CREDENTIALS_FILE}; "
+            print(f"SDK credentials were not migrated to {get_key_store().describe_sdk_token()}; "
                   f"still reading them from {LEGACY_CREDENTIALS_FILE}.", file=sys.stderr)
     except Exception:
         pass
@@ -528,7 +540,7 @@ def load_agent_credentials(agent_name: str) -> Optional[Dict[str, Any]]:
     Returns:
         Agent credentials dict or None if not found
     """
-    store = get_key_store()
+    store = key_store_to_read()
 
     # 1. Check new location
     if store.has_agent_key(agent_name):
@@ -543,6 +555,10 @@ def load_agent_credentials(agent_name: str) -> Optional[Dict[str, Any]]:
                 details={"source": f"agents/{agent_name}.json", "agent_id": (agent_id[:8] + "...") if agent_id else None}
             )
             return data
+        except KeyStoreError:
+            # The record is there and was refused. A caller told that there is
+            # none would register a second agent under this name.
+            raise
         except Exception as e:
             security_logger.log_credential_event(
                 CredEventType.CREDENTIAL_LOADED,
@@ -630,7 +646,6 @@ def save_agent_credentials(agent_name: str, credentials: Dict[str, Any]) -> bool
         credentials["type"] = CredentialType.AGENT
         credentials["name"] = agent_name
 
-        agent_file = store.agent_key_location(agent_name)
         store.write_agent_key(agent_name, credentials)
 
         agent_id = credentials.get("agent_id", "")
@@ -639,11 +654,10 @@ def save_agent_credentials(agent_name: str, credentials: Dict[str, Any]) -> bool
             credential_type="agent",
             agent_name=agent_name,
             success=True,
-            details={
-                "path": str(agent_file),
-                "permissions": "0600",
-                "agent_id": (agent_id[:8] + "...") if agent_id else None
-            }
+            details=dict(
+                _kept_in(store, store.describe_agent_key(agent_name)),
+                agent_id=(agent_id[:8] + "...") if agent_id else None,
+            )
         )
         return True
     except Exception as e:
@@ -662,14 +676,13 @@ def delete_agent_credentials(agent_name: str) -> bool:
     """Delete credentials for a specific agent."""
     try:
         store = get_key_store()
-        agent_file = store.agent_key_location(agent_name)
         if store.delete_agent_key(agent_name):
             security_logger.log_credential_event(
                 CredEventType.CREDENTIAL_DELETED,
                 credential_type="agent",
                 agent_name=agent_name,
                 success=True,
-                details={"path": str(agent_file)}
+                details={"path": store.describe_agent_key(agent_name)}
             )
         return True
     except Exception as e:
@@ -683,19 +696,91 @@ def delete_agent_credentials(agent_name: str) -> bool:
         return False
 
 
+# =============================================================================
+# THE POST-QUANTUM HALF OF AN AGENT'S KEY
+# =============================================================================
+#
+# It is a part of the agent's key record, beside the Ed25519 key, and names its
+# own algorithm, so it can be replaced alone and a record without one (every
+# record an earlier release wrote) is an Ed25519 record. It is always kept as a
+# record and used in software: a store that binds the Ed25519 key to hardware
+# would leave this half where a software update can change it.
+
+PQC_KEY_FIELD = "post_quantum_key"
+
+
+def save_agent_pqc_key(agent_name: str, keypair: Any) -> None:
+    """Store an ML-DSA key pair with the agent's Ed25519 key, in place of any it had.
+
+    Args:
+        agent_name: Name of an agent whose credentials are saved.
+        keypair: An ``aim_sdk.crypto`` ``MLDSAKeyPair``.
+
+    Raises:
+        LookupError: no credentials are saved for the agent.
+        OSError: the key store refused the write. What was stored is unchanged.
+    """
+    record = load_agent_credentials(agent_name)
+    if record is None:
+        raise LookupError(f"No credentials are saved for agent {agent_name!r}")
+    record[PQC_KEY_FIELD] = {
+        "algorithm": getattr(keypair.algorithm, "value", keypair.algorithm),
+        "public_key": keypair.public_key_base64(),
+        "private_key": keypair.private_key_base64(),
+    }
+    get_key_store().write_agent_key(agent_name, record)
+
+
+def load_agent_pqc_key(agent_name: str) -> Optional[Any]:
+    """The agent's ML-DSA key pair as an ``MLDSAKeyPair``, or None when it has none.
+
+    Raises:
+        PQCKeyError: the stored key names an algorithm this release does not
+            know. The Ed25519 key of the same record still loads.
+    """
+    stored = (load_agent_credentials(agent_name) or {}).get(PQC_KEY_FIELD)
+    if not stored:
+        return None
+    from .crypto.pqc import Algorithm, MLDSAKeyPair, PQCKeyError
+
+    try:
+        algorithm = Algorithm(stored["algorithm"])
+    except ValueError:
+        raise PQCKeyError(
+            f"The post-quantum key of agent {agent_name!r} is for {stored['algorithm']!r}, "
+            f"which this release does not know"
+        ) from None
+    return MLDSAKeyPair(
+        algorithm=algorithm,
+        public_key=base64.b64decode(stored["public_key"]),
+        private_key=base64.b64decode(stored["private_key"]),
+    )
+
+
 def list_agent_credentials() -> list:
-    """List all agents with saved credentials."""
+    """List all agents with saved credentials.
+
+    ``file`` is the agent's key file, and None when the key is in the system
+    key store.
+    """
     agents = []
-    for f, data in get_key_store().agent_keys():
+    store = key_store_to_read()
+    for f, data in store.agent_keys():
         try:
             agents.append({
                 "name": data.get("name", f.stem),
                 "agent_id": data.get("agent_id") or data.get("agentId"),
-                "file": str(f)
+                "file": str(f) if store.holds_files else None
             })
         except Exception:
             pass
     return agents
+
+
+def _agent_keys_place() -> str:
+    """Where agent keys are kept, for a message."""
+    store = get_key_store()
+    return str(AGENTS_DIR) if store.holds_files else store.title
 
 
 def _migrate_legacy_agent_credentials(data: Dict[str, Any]) -> None:
@@ -707,13 +792,13 @@ def _migrate_legacy_agent_credentials(data: Dict[str, Any]) -> None:
         for key, value in data.items():
             if isinstance(value, dict) and ("agent_id" in value or "private_key" in value):
                 save_agent_credentials(key, value)
-                print(f"[OK] Agent '{key}' credentials migrated to {AGENTS_DIR}", file=sys.stderr)
+                print(f"[OK] Agent '{key}' credentials migrated to {_agent_keys_place()}", file=sys.stderr)
 
         # Check for flat format with name field
         if "agent_id" in data or "private_key" in data:
             name = data.get("name") or data.get("agent_name") or "default"
             save_agent_credentials(name, data)
-            print(f"[OK] Agent '{name}' credentials migrated to {AGENTS_DIR}", file=sys.stderr)
+            print(f"[OK] Agent '{name}' credentials migrated to {_agent_keys_place()}", file=sys.stderr)
 
     except Exception as e:
         print(f"Warning: Failed to migrate agent credentials: {e}", file=sys.stderr)
@@ -824,7 +909,7 @@ def print_token_expired_error(
     print("Warning: SDK REFRESH TOKEN REJECTED")
     print("=" * 72)
     print()
-    print(f"The AIM server rejected the refresh token at {SDK_CREDENTIALS_FILE}.")
+    print(f"The AIM server rejected the refresh token at {get_key_store().describe_sdk_token()}.")
     if origin == CredentialOrigin.LOGIN:
         print("This credential was created by `aim-sdk login`.")
         print()
@@ -858,7 +943,11 @@ def print_token_expired_error(
         print("    does not extend it; a fresh download starts a new one.")
         print()
         print("TO RECOVER:")
-        print(f"  1. Remove the stale file:  rm {SDK_CREDENTIALS_FILE}")
+        store = get_key_store()
+        if store.holds_files:
+            print(f"  1. Remove the stale file:  rm {store.describe_sdk_token()}")
+        else:
+            print("  1. Remove the stale token:  aim-sdk logout")
         print(f"  2. Download a fresh SDK from {aim_url} (Developers, then SDK & docs).")
         print("  3. Extract and install: pip install -e aim-sdk-python/")
         print()

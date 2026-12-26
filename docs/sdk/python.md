@@ -42,7 +42,7 @@ pipenv install keyring PyNaCl requests cryptography PyJWT
 
 **Requirements**:
 - Python 3.8+
-- `keyring` (secure key storage)
+- `keyring` (reaches the system key store that holds agent keys and the SDK token)
 - `PyNaCl` (Ed25519 cryptography)
 - `requests` (HTTP client)
 - `cryptography` (additional crypto support)
@@ -72,7 +72,8 @@ agent = secure(
 ```
 
 **That's it!** Your agent is now registered. The agent's Ed25519 keypair is
-generated locally and saved in `~/.aim/agents/<name>.json`; the next call to
+generated locally and saved in the system key store, or in
+`~/.aim/agents/<name>.json` where there is none; the next call to
 `secure("my-agent")` loads it instead of registering again.
 
 ---
@@ -103,7 +104,7 @@ agent = secure(
 - **agent_type**: Type of agent (auto-detected if not specified). See [Supported Agent Types](#supported-agent-types)
 - **description**: Human-readable description
 
-`secure()` takes no private key. The first time it registers an agent, it generates the agent's Ed25519 keypair locally and saves it, with the agent ID, to `~/.aim/agents/<name>.json`; later calls with the same name load that file. To sign with a keypair you hold elsewhere, construct `AIMClient(agent_id=..., public_key=..., private_key=..., aim_url=...)` instead (see [Best Practices](#1-use-environment-variables)).
+`secure()` takes no private key. The first time it registers an agent, it generates the agent's Ed25519 keypair locally and saves it, with the agent ID, to the system key store, or to `~/.aim/agents/<name>.json` where there is none (the published 2.0.3 always uses the file); later calls with the same name load it. To sign with a keypair you hold elsewhere, construct `AIMClient(agent_id=..., public_key=..., private_key=..., aim_url=...)` instead (see [Best Practices](#1-use-environment-variables)).
 
 **Returns**: `AIMClient` instance
 
@@ -807,7 +808,7 @@ Complete SDK API documentation: [https://opena2a.org/docs/sdk/api](https://opena
 **Error**: `AuthenticationError: Authentication failed - invalid agent credentials`
 
 **Solution**:
-1. Check the agent's credentials file exists: `ls ~/.aim/agents/`
+1. Check the agent's credentials are saved: `aim-sdk status` lists the agents, and `aim-sdk key-store` says where their keys are
 2. Verify the agent still exists in the dashboard and is not revoked
 3. Register again with `secure("my-agent", force_new=True)` if the saved keys no longer match
 

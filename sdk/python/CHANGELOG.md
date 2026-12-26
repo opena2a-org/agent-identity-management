@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed: agent keys and the SDK token are kept in the system key store where there is one
+
+- Where macOS Keychain, Windows Credential Manager, the Secret Service or KWallet answers, every agent key record
+  and the SDK token are kept there, and `~/.aim` holds none: a copy of the folder cannot sign as its agents. Where
+  none answers (a container, a job with no session), they are kept in the same plain files as before.
+- The choice is made once per process and printed in one line on stderr, with the reason when it is files. The new
+  `aim-sdk key-store` (and `--json`) reports it. `AIM_KEY_STORE` can be `auto` (the default), `system`, which raises
+  `KeyStoreError` when no system key store answers, or `file`.
+- An existing file store is moved on first use: each file is read, written to the key store, read back, and only
+  then removed. A move that is killed leaves the file or the key store's record complete, and the next start
+  finishes it. `~/.aim/keystore.json` then lists which records the key store holds; it holds no key and no token.
+- **The TypeScript and Java SDKs read the files.** In a home directory shared with them, set `AIM_KEY_STORE=file`
+  before the first use. No command writes the records back to files.
+- A run that finds no key store does not report an agent whose key is in one as missing: it raises `KeyStoreError`
+  that names the agent, where registering it again would have made a second agent.
+- `list_agent_credentials()` gives `file` as `None` for an agent whose key is in the system key store, and
+  `aim-sdk status --json` gives `credentialsPath` as `null` for a sign-in that is there.
+- New `credentials.save_agent_pqc_key()` and `load_agent_pqc_key()` keep an ML-DSA key pair in the agent's record,
+  beside the Ed25519 key. It names its algorithm and is replaced alone. A record without one loads as before.
+- When the encrypted credentials file of an earlier release cannot be saved to the key store, it is kept; before,
+  it was deleted after a failed save. The header of `secure_storage.py` now says what the module does.
+- Tested with a simulated key store: `tests/test_keystore_system_backend.py`. Its last test runs on the machine's own
+  key store when `AIM_SDK_TEST_SYSTEM_KEY_STORE=1` is set.
+
 ### Changed: the technique ID list is checked against the matrix's published list
 
 - `MATRIX_SNAPSHOT_VERSION` is `"1.2"` (it was `"1.1"`). `KNOWN_TECHNIQUE_IDS` holds the same 61 IDs as before: the

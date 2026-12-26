@@ -95,24 +95,29 @@ from its own clock.
 
 #### Option 1: Let `secure()` Generate Them
 
-`secure()` saves each agent's credentials, including its private key, in
+A source build of the Python SDK saves each agent's credentials, including its
+private key, in the system key store (macOS Keychain, Windows Credential
+Manager, the Secret Service or KWallet on Linux) where there is one, and prints
+that it does. See [Credential Storage](../guides/SECURITY.md#1-credential-storage).
+
+Where there is none, and in the published 2.0.3, they are saved in
 `~/.aim/agents/<name>.json`. The directory is created with mode `0700` and
 the file with mode `0600`, so other users on the machine cannot read them.
 The next `secure("my-agent")` loads the saved keys instead of registering
 again.
 
 The SDK's own credentials, which `secure()` registers the agent with, are in
-`~/.aim/sdk_credentials.json` after `aim-sdk login`. With the SDK downloaded
+the same key store, or in `~/.aim/sdk_credentials.json`, after `aim-sdk login`. With the SDK downloaded
 from the dashboard, they are in `.aim/sdk_credentials.json` in the download.
 
 #### Option 2: Use the Keypair `secure()` Saved
 
-`secure()` takes no private key. When it registers an agent, it saves the agent ID and keypair to `~/.aim/agents/<name>.json`. To sign with a keypair, pass it to `AIMClient` together with the agent ID and public key.
+`secure()` takes no private key. When it registers an agent, it saves the agent ID and keypair, and `load_agent_credentials()` reads them back from wherever they were saved. To sign with a keypair, pass it to `AIMClient` together with the agent ID and public key.
 
 ```python
 from aim_sdk import AIMClient, load_agent_credentials
 
-# Saved by secure("my-agent") in ~/.aim/agents/my-agent.json
+# Saved by secure("my-agent")
 creds = load_agent_credentials("my-agent")
 
 print(f"Agent ID: {creds['agent_id']}")
@@ -291,7 +296,7 @@ print(f"Agent ID: {agent.agent_id}")
 print(f"Public Key: {agent.public_key}")  # Safe to share
 ```
 
-Never print, log or paste the contents of `~/.aim/agents/<name>.json`.
+Never print, log or paste an agent's saved credentials (`~/.aim/agents/<name>.json` where they are in files).
 
 ### 2. Use Different Keys Per Environment
 
@@ -421,7 +426,7 @@ if not os.getenv("AIM_PRIVATE_KEY"):
     secure("production-agent", aim_url=os.getenv("AIM_URL", "http://localhost:8080"))
     creds = load_agent_credentials("production-agent")
 
-    print(f"✅ Keypair saved to ~/.aim/agents/production-agent.json")
+    print("✅ Keypair saved")
     print(f"Agent ID: {creds['agent_id']}")
     print(f"Public Key: {creds['public_key']}")
     print()

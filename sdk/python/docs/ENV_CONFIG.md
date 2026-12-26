@@ -81,6 +81,17 @@ Settings → Security → Policies)
 **Example**: `export AIM_CREDENTIALS_PATH="/etc/aim/creds.json"`
 **Notes**: Useful for containerized environments
 
+#### `AIM_KEY_STORE` (Optional)
+**Description**: Where agent keys and the SDK token are kept
+**Type**: String
+**Default**: `auto`
+**Example**: `export AIM_KEY_STORE="system"`
+**Values**:
+- `auto`: the system key store where one answers, plain files in `~/.aim`
+  where none does (a container without one, for example). The SDK prints which one it uses
+- `system`: the system key store, or an error when none answers
+- `file`: plain files in `~/.aim`, as the TypeScript and Java SDKs read them
+
 #### `AIM_LOG_LEVEL` (Optional)
 **Description**: SDK logging verbosity
 **Type**: String

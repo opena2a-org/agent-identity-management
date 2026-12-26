@@ -117,30 +117,50 @@ def write_data():
 
 ### 1. **Credential Storage**
 
-SDK credentials are stored as JSON at `~/.aim/sdk_credentials.json`, and each
+A source build of the Python SDK keeps the SDK token and each agent's private
+key in the operating system's key store where there is one, and in files where
+there is none. It prints which one it uses, and `aim-sdk key-store` reports it.
+The published 2.0.3 and the TypeScript and Java SDKs use files only.
+
+**In the system key store** (macOS Keychain, Windows Credential Manager, the
+Secret Service or KWallet on Linux):
+- A copy of `~/.aim/` holds no key and no token. The records are named after the
+  folder's path, so a copy elsewhere on the same machine finds none either.
+- Files that an earlier version left are moved in on first use. Each file is
+  removed only after its record was read back from the key store. A backup made
+  before that still holds the key: register a new agent if one may have leaked.
+- It does not protect against a program that runs as the same user and that the
+  system lets read the entry. No key is bound to hardware.
+- Agents saved by the TypeScript SDK in the same home directory are moved too,
+  and the TypeScript and Java SDKs then no longer find the SDK token there. Set
+  `AIM_KEY_STORE=file` before the first use to share the files with them.
+- `AIM_KEY_STORE=system` refuses to run on files. There is no command that
+  writes records from the key store back to files.
+
+**In files**: SDK credentials are stored as JSON at `~/.aim/sdk_credentials.json`, and each
 registered agent's credentials at `~/.aim/agents/<agent-name>.json`. Each file is
 readable only by the owner (`0600`), and the SDK creates `~/.aim/` and `~/.aim/agents/`
 as `0700`. When it writes to either folder and finds group or other permissions on it,
 it removes those, keeps the owner's, and prints a line naming the folder with its old
-and new modes. The two credential files are the single source of truth. There is **no** encrypted shadow file.
+and new modes. There is **no** encrypted shadow file.
 An earlier `~/.aim/credentials.encrypted` scheme was removed; the SDK migrates
 away from any leftover encrypted file.
 
 ```python
 from aim_sdk import register_agent
 
-# Credentials written to ~/.aim/sdk_credentials.json with 0600 permissions.
+# The key is saved in the system key store, or in ~/.aim/agents/my-agent.json (0600).
 agent = register_agent(name="my-agent")
 ```
 
 **Protections**:
-- File permissions `0600` (owner read/write only)
+- The system key store where there is one; otherwise file permissions `0600` (owner read/write only)
 - Short-lived access token; the refresh token is **revocable server-side**
   (dashboard → Developers → Credentials → SDK tokens) and stored server-side only as a SHA-256 hash
 - Full revocation and audit trail per token
 
-> **Not encrypted at rest.** Credentials are plaintext on disk, protected by file
-> permissions. On a single-user machine an encryption key would have lived in the
+> **Files are not encrypted at rest.** Without a system key store, credentials are
+> plaintext on disk, protected by file permissions. On a single-user machine an encryption key would have lived in the
 > same OS keyring beside the file, adding little protection against a process
 > running as the user. Whether to re-introduce encryption-at-rest is tracked in
 > [#271](https://github.com/opena2a-org/agent-identity-management/issues/271).

@@ -1,8 +1,16 @@
 """
-Secure credential storage for AIM SDK.
+The encrypted credentials file earlier releases of the AIM SDK wrote.
 
-Uses system keyring for encryption keys and stores encrypted credentials.
-Falls back to plaintext with warning if keyring is unavailable.
+``SecureCredentialStorage`` encrypts a credentials file under a key it keeps in
+the system keyring. The SDK writes nothing with it: keys and tokens are kept by
+``aim_sdk.keystore``. It is here to read the file an earlier release left, once
+(``aim_sdk.oauth``), and for programs that use the class themselves.
+
+It never writes credentials in plain text. Without the ``cryptography`` or
+``keyring`` package, or when the keyring refuses the encryption key, creating
+it raises ``RuntimeError``. One read is plain: when it finds a plain-text
+credentials file and cannot encrypt it, it warns, returns what the file holds
+and leaves the file there.
 """
 
 import json
@@ -33,8 +41,8 @@ class SecureCredentialStorage:
     Security features:
     - Encryption key stored in system keyring (macOS Keychain, Windows Credential Manager, Linux Secret Service)
     - Credentials encrypted with Fernet (AES-128 CBC)
-    - Automatic key generation and rotation
-    - REQUIRES cryptography and keyring packages (no insecure fallback)
+    - Automatic key generation
+    - REQUIRES cryptography and keyring packages; nothing is written in plain text
 
     Raises:
         RuntimeError: If required security packages are not installed

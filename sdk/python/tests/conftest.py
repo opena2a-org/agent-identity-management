@@ -53,6 +53,12 @@ _SESSION_HOME = Path(tempfile.mkdtemp(prefix="aim-sdk-tests-home-"))
 atexit.register(shutil.rmtree, _SESSION_HOME, ignore_errors=True)
 os.environ["HOME"] = os.environ["USERPROFILE"] = str(_SESSION_HOME)
 
+# No test reads or writes the key store of the machine it runs on. `keyring`
+# takes this backend, which refuses every call, in this process and in each one
+# a test starts, so the SDK finds no system key store and uses files.
+# tests/test_keystore_system_backend.py hands the SDK a key store of its own.
+os.environ["PYTHON_KEYRING_BACKEND"] = "keyring.backends.fail.Keyring"
+
 
 def _module(name):
     mod = types.ModuleType(name)
@@ -499,8 +505,12 @@ def isolated_home(monkeypatch, tmp_path_factory):
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.chdir(home)
 
-    from aim_sdk import credentials, grant_client
+    from aim_sdk import credentials, grant_client, keystore
     from aim_sdk import oauth  # noqa: F401
+
+    # The store is chosen once per process and the choice is printed. Each test
+    # starts with the choice made: files, as the setting above decides it.
+    monkeypatch.setattr(keystore, "_key_store", keystore.FileKeyStore())
 
     aim_dir = home / ".aim"
     monkeypatch.setattr(credentials, "AIM_DIR", aim_dir)
