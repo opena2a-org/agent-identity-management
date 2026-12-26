@@ -21,9 +21,12 @@ const (
 	registryBridgeToolVersion = "1.5.0"
 )
 
-// RegistryBridgeService aggregates anonymized attestation data from every active
-// organization and pushes contribution batches to the OpenA2A Registry. It does
-// not read an organization's CommunityIntelligenceEnabled setting.
+// RegistryBridgeService builds contribution batches from attestation data and
+// pushes them to the OpenA2A Registry. It builds a batch only for an active
+// organization whose CommunityIntelligenceEnabled setting is on, which an
+// administrator of that organization sets through
+// PUT /api/v1/admin/registry-contribution. The fields it sends are listed in
+// docs/DEPLOYMENT.md under "What the Registry bridge sends".
 type RegistryBridgeService struct {
 	orgRepo         domain.OrganizationRepository
 	agentRepo       domain.AgentRepository
@@ -32,6 +35,9 @@ type RegistryBridgeService struct {
 	auditLogRepo    domain.AuditLogRepository
 	registryURL     string
 	httpClient      *http.Client
+	// packageIdentity reads a tool server's package ecosystem and name. It is
+	// toolServerPackageIdentity outside tests.
+	packageIdentity func(server *domain.MCPServer) (ecosystem, name string, ok bool)
 }
 
 // NewRegistryBridgeService creates a new bridge service that pushes aggregated
@@ -52,11 +58,13 @@ func NewRegistryBridgeService(
 		auditLogRepo:    auditLogRepo,
 		registryURL:     registryURL,
 		httpClient:      &http.Client{Timeout: 30 * time.Second},
+		packageIdentity: toolServerPackageIdentity,
 	}
 }
 
-// AggregateAndPush iterates over all active organizations, builds anonymized
-// contribution events, and POSTs them to the OpenA2A Registry.
+// AggregateAndPush goes over the organizations, builds contribution events for
+// each active one whose opt-in is on, and POSTs them to the OpenA2A Registry.
+// An organization that is inactive or has not opted in gets no batch.
 func (s *RegistryBridgeService) AggregateAndPush(ctx context.Context) error {
 	orgs, err := s.orgRepo.ListAll()
 	if err != nil {
@@ -69,6 +77,7 @@ func (s *RegistryBridgeService) AggregateAndPush(ctx context.Context) error {
 	}
 
 	var totalEvents int
+	var pushedOrgs int
 	var pushErrors int
 
 	for _, org := range orgs {
@@ -100,18 +109,37 @@ func (s *RegistryBridgeService) AggregateAndPush(ctx context.Context) error {
 		}
 
 		totalEvents += len(events)
+		pushedOrgs++
 	}
 
-	log.Printf("Registry bridge: pushed %d events from %d orgs (%d errors)", totalEvents, len(orgs), pushErrors)
+	log.Printf("Registry bridge: pushed %d events from %d of %d orgs (%d errors)", totalEvents, pushedOrgs, len(orgs), pushErrors)
 	return nil
 }
 
-// buildOrgContribution creates anonymized contribution events for one organization.
-// Each event covers one agent and one MCP server, and sends that agent's own trust
-// score as successRate, not an average over agents.
-// Privacy: only MCP package names, versions and ecosystems, counts, and trust
-// scores are included. No org names, agent names, user emails, or raw audit entries.
+// buildOrgContribution creates the contribution events of one organization.
+// It reads the organization first and returns no event when the organization
+// is inactive or its CommunityIntelligenceEnabled setting is off, so a setting
+// turned off is honoured by the next batch that is built.
+//
+// Each event covers one agent and one MCP server that agent has attested. A
+// server without a package identity yields no event: the server's Name is free
+// text typed by an operator and is never sent.
+//
+// What an event carries: the package ecosystem, name and version, the number of
+// audit rows held for the agent, the agent's capability violation count, the
+// share of the agent's verified attestations of that server that reported a
+// working connection and a passed health check, and, from two attestations up,
+// their count, how many passed, a score and a verdict. No organization name,
+// agent name, user name or audit entry is included, and no trust score.
 func (s *RegistryBridgeService) buildOrgContribution(ctx context.Context, orgID uuid.UUID) ([]domain.ContributionEvent, error) {
+	org, err := s.orgRepo.GetByID(orgID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get organization: %w", err)
+	}
+	if org == nil || !org.IsActive || !org.CommunityIntelligenceEnabled {
+		return nil, nil
+	}
+
 	agents, err := s.agentRepo.GetByOrganization(orgID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get agents: %w", err)
@@ -148,6 +176,13 @@ func (s *RegistryBridgeService) buildOrgContribution(ctx context.Context, orgID 
 				continue
 			}
 
+			// The package ecosystem and name come from the server's package
+			// identity alone. Without one the server yields no event.
+			ecosystem, packageName, ok := s.packageIdentity(mcpServer)
+			if !ok || ecosystem == "" || packageName == "" {
+				continue
+			}
+
 			// Count successful attestations (signature verified and valid)
 			var passed int
 			for _, a := range atts {
@@ -161,18 +196,11 @@ func (s *RegistryBridgeService) buildOrgContribution(ctx context.Context, orgID 
 			// AuditLogRepository.GetByAgent docstring for the IDOR rationale.
 			auditLogs, err := s.auditLogRepo.GetByAgent(agent.OrganizationID, agent.ID, 1000, 0)
 			interactionCount := 0
-			if err == nil {
+			if err != nil {
+				log.Printf("Registry bridge: failed to count audit rows for agent %s: %v", agent.ID, err)
+			} else {
 				interactionCount = len(auditLogs)
 			}
-
-			// Calculate success rate from trust score (0-1 range, map to 0-1)
-			successRate := agent.TrustScore
-			if successRate > 1.0 {
-				successRate = successRate / 100.0
-			}
-
-			// Determine ecosystem from MCP server URL heuristics
-			ecosystem := inferEcosystem(mcpServer.URL)
 
 			event := domain.ContributionEvent{
 				Type:        "interaction",
@@ -180,13 +208,13 @@ func (s *RegistryBridgeService) buildOrgContribution(ctx context.Context, orgID 
 				ToolVersion: registryBridgeToolVersion,
 				Timestamp:   now,
 				Package: &domain.PackageRef{
-					Name:      mcpServer.Name,
+					Name:      packageName,
 					Version:   mcpServer.Version,
 					Ecosystem: ecosystem,
 				},
 				BehaviorSummary: &domain.BehaviorSummary{
 					Interactions: interactionCount,
-					SuccessRate:  successRate,
+					SuccessRate:  countedSuccessRate(atts),
 					Anomalies:    agent.CapabilityViolationCount,
 				},
 			}
@@ -217,6 +245,41 @@ func (s *RegistryBridgeService) buildOrgContribution(ctx context.Context, orgID 
 	}
 
 	return events, nil
+}
+
+// countedSuccessRate works out a success rate from counted outcomes: the
+// attestations one agent made of one tool server. An attestation is counted
+// when the server verified its signature, and counts as a success when it
+// reported a working connection and a passed health check. With no counted
+// attestation there is no rate and the result is nil, which leaves
+// successRate out of the event. An agent's trust score is never used.
+func countedSuccessRate(atts []*domain.MCPAttestation) *float64 {
+	var counted, succeeded int
+	for _, a := range atts {
+		if a == nil || !a.SignatureVerified {
+			continue
+		}
+		counted++
+		if a.AttestationData.ConnectionSuccessful && a.AttestationData.HealthCheckPassed {
+			succeeded++
+		}
+	}
+	if counted == 0 {
+		return nil
+	}
+	rate := float64(succeeded) / float64(counted)
+	return &rate
+}
+
+// toolServerPackageIdentity returns the package ecosystem and name of a tool
+// server, and false when the server has none. A tool server has no typed
+// package fields today, so this returns false for every server and the bridge
+// skips every server. Once domain.MCPServer carries package_ecosystem and
+// package_name, this is the one place that reads them. It never reads Name or
+// URL: a name typed by an operator is not a package identity, and a URL does
+// not say which ecosystem a package belongs to.
+func toolServerPackageIdentity(server *domain.MCPServer) (ecosystem, name string, ok bool) {
+	return "", "", false
 }
 
 // pushBatch sends a ContributionBatch to the OpenA2A Registry.
@@ -257,16 +320,4 @@ func generateContributorToken(orgID uuid.UUID, secret string) string {
 	h.Write(orgID[:])
 	h.Write([]byte(secret))
 	return hex.EncodeToString(h.Sum(nil))
-}
-
-// inferEcosystem guesses the package ecosystem from the MCP server URL.
-func inferEcosystem(url string) string {
-	if url == "" {
-		return ""
-	}
-	// Common patterns for npm-based MCP servers
-	if len(url) > 0 {
-		return "npm"
-	}
-	return ""
 }

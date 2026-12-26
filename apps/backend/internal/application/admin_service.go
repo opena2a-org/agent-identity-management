@@ -293,3 +293,42 @@ func (s *AdminService) UpdateEnforcementMode(ctx context.Context, orgID uuid.UUI
 
 	return nil
 }
+
+// RegistryContributionSettings is an organization's choice about the Registry
+// bridge: whether the bridge may send for it, and when its administrator said
+// yes. ConsentedAt is nil while the setting is off.
+type RegistryContributionSettings struct {
+	Enabled     bool       `json:"enabled"`
+	ConsentedAt *time.Time `json:"consentedAt"`
+}
+
+// SetRegistryContribution turns an organization's Registry bridge opt-in on or
+// off. Turning it on stores the time of consent; an organization that is
+// already on keeps the time it has. Turning it off clears the time. The bridge
+// reads the setting each time it builds a batch, and it runs at all only when
+// the server was started with REGISTRY_BRIDGE_ENABLED=true.
+func (s *AdminService) SetRegistryContribution(ctx context.Context, orgID uuid.UUID, enabled bool) (*RegistryContributionSettings, error) {
+	org, err := s.orgRepo.GetByID(orgID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get organization: %w", err)
+	}
+
+	if enabled {
+		if !org.CommunityIntelligenceEnabled || org.CommunityIntelligenceConsentedAt == nil {
+			now := time.Now().UTC()
+			org.CommunityIntelligenceConsentedAt = &now
+		}
+	} else {
+		org.CommunityIntelligenceConsentedAt = nil
+	}
+	org.CommunityIntelligenceEnabled = enabled
+
+	if err := s.orgRepo.Update(org); err != nil {
+		return nil, fmt.Errorf("failed to update organization: %w", err)
+	}
+
+	return &RegistryContributionSettings{
+		Enabled:     org.CommunityIntelligenceEnabled,
+		ConsentedAt: org.CommunityIntelligenceConsentedAt,
+	}, nil
+}

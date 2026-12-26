@@ -1977,6 +1977,186 @@ func TestAdminHandler_UpdateEnforcementSettings_ServiceError(t *testing.T) {
 	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
 }
 
+// registryContributionApp serves the route as the admin group does after its
+// middleware: the caller's organization and user are in the request context.
+func registryContributionApp(handler *AdminHandler, orgID, userID uuid.UUID) *fiber.App {
+	app := fiber.New()
+	app.Put("/admin/registry-contribution", func(c fiber.Ctx) error {
+		c.Locals("organization_id", orgID)
+		c.Locals("user_id", userID)
+		return handler.UpdateRegistryContribution(c)
+	})
+	return app
+}
+
+func TestAdminHandler_UpdateRegistryContribution_SetsTheCallersOrganizationAndWritesAnAuditRow(t *testing.T) {
+	orgID := uuid.New()
+	userID := uuid.New()
+	consentedAt := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
+
+	var setOrg uuid.UUID
+	var setTo, setCalled bool
+	mockAdminService := &MockAdminServiceImpl{
+		SetRegistryContributionFunc: func(ctx context.Context, oID uuid.UUID, enabled bool) (*application.RegistryContributionSettings, error) {
+			setOrg, setTo, setCalled = oID, enabled, true
+			return &application.RegistryContributionSettings{Enabled: enabled, ConsentedAt: &consentedAt}, nil
+		},
+	}
+
+	type auditRow struct {
+		orgID, userID, resourceID uuid.UUID
+		action                    domain.AuditAction
+		resourceType              string
+		metadata                  map[string]interface{}
+	}
+	var rows []auditRow
+	mockAuditService := &MockAuditServiceImpl{
+		LogActionFunc: func(ctx context.Context, orgID uuid.UUID, userID uuid.UUID, action domain.AuditAction, resourceType string, resourceID uuid.UUID, ipAddress string, userAgent string, metadata map[string]interface{}) error {
+			rows = append(rows, auditRow{orgID, userID, resourceID, action, resourceType, metadata})
+			return nil
+		},
+	}
+
+	handler := createAdminHandlerWithMocks(nil, mockAdminService, nil, nil, mockAuditService, nil, nil, nil)
+	app := registryContributionApp(handler, orgID, userID)
+
+	// The body names another organization; the route does not read it.
+	body := strings.NewReader(`{"enabled": true, "organizationId": "` + uuid.New().String() + `"}`)
+	req := httptest.NewRequest("PUT", "/admin/registry-contribution", body)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := app.Test(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+
+	require.Equal(t, fiber.StatusOK, resp.StatusCode)
+	require.True(t, setCalled)
+	assert.Equal(t, orgID, setOrg, "the organization is the caller's own")
+	assert.True(t, setTo)
+
+	var answer map[string]interface{}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&answer))
+	assert.Equal(t, true, answer["enabled"])
+	assert.Equal(t, "2026-12-26T10:00:00Z", answer["consentedAt"])
+
+	require.Len(t, rows, 1)
+	assert.Equal(t, orgID, rows[0].orgID)
+	assert.Equal(t, userID, rows[0].userID)
+	assert.Equal(t, orgID, rows[0].resourceID)
+	assert.Equal(t, domain.AuditActionUpdate, rows[0].action)
+	assert.Equal(t, "registry_contribution_settings", rows[0].resourceType)
+	assert.Equal(t, map[string]interface{}{"enabled": true}, rows[0].metadata)
+}
+
+func TestAdminHandler_UpdateRegistryContribution_TurnsItOff(t *testing.T) {
+	var setTo, setCalled bool
+	mockAdminService := &MockAdminServiceImpl{
+		SetRegistryContributionFunc: func(ctx context.Context, oID uuid.UUID, enabled bool) (*application.RegistryContributionSettings, error) {
+			setTo, setCalled = enabled, true
+			return &application.RegistryContributionSettings{Enabled: enabled}, nil
+		},
+	}
+	var metadata map[string]interface{}
+	mockAuditService := &MockAuditServiceImpl{
+		LogActionFunc: func(ctx context.Context, orgID uuid.UUID, userID uuid.UUID, action domain.AuditAction, resourceType string, resourceID uuid.UUID, ipAddress string, userAgent string, md map[string]interface{}) error {
+			metadata = md
+			return nil
+		},
+	}
+
+	handler := createAdminHandlerWithMocks(nil, mockAdminService, nil, nil, mockAuditService, nil, nil, nil)
+	app := registryContributionApp(handler, uuid.New(), uuid.New())
+
+	req := httptest.NewRequest("PUT", "/admin/registry-contribution", strings.NewReader(`{"enabled": false}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := app.Test(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+
+	require.Equal(t, fiber.StatusOK, resp.StatusCode)
+	require.True(t, setCalled)
+	assert.False(t, setTo)
+
+	var answer map[string]interface{}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&answer))
+	assert.Equal(t, false, answer["enabled"])
+	assert.Nil(t, answer["consentedAt"])
+	assert.Equal(t, map[string]interface{}{"enabled": false}, metadata)
+}
+
+// A body without the field is refused: silence is not read as yes or as no.
+func TestAdminHandler_UpdateRegistryContribution_RefusesABodyWithoutEnabled(t *testing.T) {
+	for _, body := range []string{`{}`, `{"enabled": null}`, `{"enabled": "yes"}`, `not json`} {
+		called := false
+		mockAdminService := &MockAdminServiceImpl{
+			SetRegistryContributionFunc: func(ctx context.Context, oID uuid.UUID, enabled bool) (*application.RegistryContributionSettings, error) {
+				called = true
+				return &application.RegistryContributionSettings{Enabled: enabled}, nil
+			},
+		}
+		handler := createAdminHandlerWithMocks(nil, mockAdminService, nil, nil, &MockAuditServiceImpl{}, nil, nil, nil)
+		app := registryContributionApp(handler, uuid.New(), uuid.New())
+
+		req := httptest.NewRequest("PUT", "/admin/registry-contribution", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+
+		assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode, body)
+		assert.False(t, called, "the setting is not written for the body %s", body)
+	}
+}
+
+func TestAdminHandler_UpdateRegistryContribution_WithoutAnOrganizationInContextIsUnauthorized(t *testing.T) {
+	called := false
+	mockAdminService := &MockAdminServiceImpl{
+		SetRegistryContributionFunc: func(ctx context.Context, oID uuid.UUID, enabled bool) (*application.RegistryContributionSettings, error) {
+			called = true
+			return &application.RegistryContributionSettings{Enabled: enabled}, nil
+		},
+	}
+	handler := createAdminHandlerWithMocks(nil, mockAdminService, nil, nil, &MockAuditServiceImpl{}, nil, nil, nil)
+
+	app := fiber.New()
+	app.Put("/admin/registry-contribution", handler.UpdateRegistryContribution)
+
+	req := httptest.NewRequest("PUT", "/admin/registry-contribution", strings.NewReader(`{"enabled": true}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := app.Test(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+
+	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
+	assert.False(t, called)
+}
+
+func TestAdminHandler_UpdateRegistryContribution_ServiceErrorWritesNoAuditRow(t *testing.T) {
+	mockAdminService := &MockAdminServiceImpl{
+		SetRegistryContributionFunc: func(ctx context.Context, oID uuid.UUID, enabled bool) (*application.RegistryContributionSettings, error) {
+			return nil, errors.New("database error")
+		},
+	}
+	audited := false
+	mockAuditService := &MockAuditServiceImpl{
+		LogActionFunc: func(ctx context.Context, orgID uuid.UUID, userID uuid.UUID, action domain.AuditAction, resourceType string, resourceID uuid.UUID, ipAddress string, userAgent string, metadata map[string]interface{}) error {
+			audited = true
+			return nil
+		},
+	}
+
+	handler := createAdminHandlerWithMocks(nil, mockAdminService, nil, nil, mockAuditService, nil, nil, nil)
+	app := registryContributionApp(handler, uuid.New(), uuid.New())
+
+	req := httptest.NewRequest("PUT", "/admin/registry-contribution", strings.NewReader(`{"enabled": true}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := app.Test(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+
+	assert.Equal(t, fiber.StatusInternalServerError, resp.StatusCode)
+	assert.False(t, audited)
+}
+
 func TestAdminHandler_BulkAcknowledgeAlerts_Success(t *testing.T) {
 	orgID := uuid.New()
 	userID := uuid.New()

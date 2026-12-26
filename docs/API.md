@@ -1297,6 +1297,42 @@ Authorization: Bearer YOUR_JWT_TOKEN
 
 ---
 
+### Admin Endpoints
+
+#### PUT /api/v1/admin/registry-contribution
+
+Turn the Registry bridge setting of the caller's organization on or off. Admins only. The route sets the organization in the caller's token and no other; the request names no organization. Each call writes an audit row (`update` on `registry_contribution_settings`) with the new value.
+
+When this is on, and the operator has started this server with the Registry bridge on, this server sends the registry at `REGISTRY_BRIDGE_URL` (the project's public registry unless the operator set another address), for each agent and each tool server that agent has attested and that has a package identity: the package ecosystem, name and version; how many audit rows the server holds for the agent, up to 1000; how many capability violations the agent has; the share of the agent's verified attestations of that tool server that reported a working connection and a passed health check; and, from two attestations up, how many attestations there are, how many of them are verified and still valid, and a score and a verdict worked out from those two numbers. Each batch carries the time it was built, the fixed labels `interaction`, `aim-server` and `1.5.0`, and a token that is the same every time for the organization, derived from the organization's id and a secret this server holds. It sends no agent name, no user name, no organization name, no prompt and no content. An administrator can turn it off at any time; the bridge reads the setting each time it builds a batch, so nothing is sent for the organization from the next batch on. This server has no call that takes back what it already sent.
+
+A tool server has no package identity today, so with the setting on no batch is sent yet. The field list, one line per field, is in [the deployment guide](DEPLOYMENT.md#what-the-registry-bridge-sends).
+
+**Headers:**
+```
+Authorization: Bearer YOUR_JWT_TOKEN
+```
+
+**Request Body:**
+```json
+{
+  "enabled": true
+}
+```
+
+`enabled` is required and is `true` or `false`. A body without it answers `400` and changes nothing.
+
+**Response (200 OK):**
+```json
+{
+  "enabled": true,
+  "consentedAt": "2026-12-26T10:00:00Z"
+}
+```
+
+`consentedAt` is the time the setting was turned on. Turning on a setting that is already on keeps the time it has. Turning it off answers `{"enabled": false, "consentedAt": null}`.
+
+---
+
 ## Error Handling
 
 An error answers with an HTTP status and a JSON body whose `error` member is a message:

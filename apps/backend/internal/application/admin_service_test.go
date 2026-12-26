@@ -724,3 +724,91 @@ func TestAdminService_UpdateUserRole_Error(t *testing.T) {
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to update user role")
 }
+
+func TestAdminService_SetRegistryContribution_OnStoresTheTimeOfConsent(t *testing.T) {
+	orgRepo := NewMockOrgRepository()
+	service := NewAdminService(NewMockUserRepoForAdmin(), orgRepo)
+
+	org := &domain.Organization{ID: uuid.New(), Name: "Test Org"}
+	orgRepo.AddOrg(org)
+
+	before := time.Now().UTC()
+	settings, err := service.SetRegistryContribution(context.Background(), org.ID, true)
+	require.NoError(t, err)
+	after := time.Now().UTC()
+
+	assert.True(t, settings.Enabled)
+	require.NotNil(t, settings.ConsentedAt)
+
+	stored, err := orgRepo.GetByID(org.ID)
+	require.NoError(t, err)
+	assert.True(t, stored.CommunityIntelligenceEnabled)
+	require.NotNil(t, stored.CommunityIntelligenceConsentedAt)
+	assert.False(t, stored.CommunityIntelligenceConsentedAt.Before(before))
+	assert.False(t, stored.CommunityIntelligenceConsentedAt.After(after))
+}
+
+func TestAdminService_SetRegistryContribution_OnAgainKeepsTheFirstTime(t *testing.T) {
+	orgRepo := NewMockOrgRepository()
+	service := NewAdminService(NewMockUserRepoForAdmin(), orgRepo)
+
+	first := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	org := &domain.Organization{
+		ID: uuid.New(), Name: "Test Org",
+		CommunityIntelligenceEnabled: true, CommunityIntelligenceConsentedAt: &first,
+	}
+	orgRepo.AddOrg(org)
+
+	settings, err := service.SetRegistryContribution(context.Background(), org.ID, true)
+	require.NoError(t, err)
+	require.NotNil(t, settings.ConsentedAt)
+	assert.True(t, settings.ConsentedAt.Equal(first))
+}
+
+func TestAdminService_SetRegistryContribution_OffClearsTheSettingAndTheTime(t *testing.T) {
+	orgRepo := NewMockOrgRepository()
+	service := NewAdminService(NewMockUserRepoForAdmin(), orgRepo)
+
+	first := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	org := &domain.Organization{
+		ID: uuid.New(), Name: "Test Org",
+		CommunityIntelligenceEnabled: true, CommunityIntelligenceConsentedAt: &first,
+	}
+	orgRepo.AddOrg(org)
+
+	settings, err := service.SetRegistryContribution(context.Background(), org.ID, false)
+	require.NoError(t, err)
+	assert.False(t, settings.Enabled)
+	assert.Nil(t, settings.ConsentedAt)
+
+	stored, err := orgRepo.GetByID(org.ID)
+	require.NoError(t, err)
+	assert.False(t, stored.CommunityIntelligenceEnabled)
+	assert.Nil(t, stored.CommunityIntelligenceConsentedAt)
+}
+
+func TestAdminService_SetRegistryContribution_LeavesOtherOrganizationsAlone(t *testing.T) {
+	orgRepo := NewMockOrgRepository()
+	service := NewAdminService(NewMockUserRepoForAdmin(), orgRepo)
+
+	mine := &domain.Organization{ID: uuid.New(), Name: "Mine"}
+	other := &domain.Organization{ID: uuid.New(), Name: "Other"}
+	orgRepo.AddOrg(mine)
+	orgRepo.AddOrg(other)
+
+	_, err := service.SetRegistryContribution(context.Background(), mine.ID, true)
+	require.NoError(t, err)
+
+	stored, err := orgRepo.GetByID(other.ID)
+	require.NoError(t, err)
+	assert.False(t, stored.CommunityIntelligenceEnabled)
+	assert.Nil(t, stored.CommunityIntelligenceConsentedAt)
+}
+
+func TestAdminService_SetRegistryContribution_OrgNotFound(t *testing.T) {
+	service := NewAdminService(NewMockUserRepoForAdmin(), NewMockOrgRepository())
+
+	_, err := service.SetRegistryContribution(context.Background(), uuid.New(), true)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to get organization")
+}

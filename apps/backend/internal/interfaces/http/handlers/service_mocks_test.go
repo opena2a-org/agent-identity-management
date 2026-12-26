@@ -737,6 +737,7 @@ type MockAdminServiceImpl struct {
 	GetOrganizationSettingsFunc func(ctx context.Context, orgID uuid.UUID) (*domain.Organization, error)
 	GetEnforcementSettingsFunc  func(ctx context.Context, orgID uuid.UUID) (*application.EnforcementSettings, error)
 	UpdateEnforcementModeFunc   func(ctx context.Context, orgID uuid.UUID, mode domain.EnforcementMode) error
+	SetRegistryContributionFunc func(ctx context.Context, orgID uuid.UUID, enabled bool) (*application.RegistryContributionSettings, error)
 }
 
 // NOTE: Mock methods accept adminOrgID but delegate to original funcs that don't need it
@@ -795,6 +796,13 @@ func (m *MockAdminServiceImpl) UpdateEnforcementMode(ctx context.Context, orgID 
 		return m.UpdateEnforcementModeFunc(ctx, orgID, mode)
 	}
 	return nil
+}
+
+func (m *MockAdminServiceImpl) SetRegistryContribution(ctx context.Context, orgID uuid.UUID, enabled bool) (*application.RegistryContributionSettings, error) {
+	if m.SetRegistryContributionFunc != nil {
+		return m.SetRegistryContributionFunc(ctx, orgID, enabled)
+	}
+	return &application.RegistryContributionSettings{Enabled: enabled}, nil
 }
 
 // MockAlertServiceExtendedImpl implements AlertServicerExtended interface

@@ -1159,7 +1159,7 @@ bash quickstart.sh
 
 Brings up `aim-server`, `aim-dashboard`, PostgreSQL, and Redis. Dashboard at `localhost:3000`, API at `localhost:8080`. Login credentials print at the end of the run.
 
-The quickstart passes no `REGISTRY_*` variable to `aim-server`, so the server runs no Registry bridge, the job that sends attestation data to the OpenA2A Registry. To turn it on, add `REGISTRY_BRIDGE_ENABLED=true` and a `REGISTRY_BRIDGE_SECRET` to the `backend` service's `environment` in the install's `docker-compose.quickstart.yml` and run `docker compose -f docker-compose.quickstart.yml up -d` in that directory; the bridge then runs every 6 hours. Set in the shell or in the `.env` beside that file, the two variables do not reach the server: the `backend` service is handed only the variables its `environment` lists.
+The quickstart passes no `REGISTRY_*` variable to `aim-server`, so the server runs no Registry bridge, the job that sends attestation data to the OpenA2A Registry. To turn it on, add `REGISTRY_BRIDGE_ENABLED=true` and a `REGISTRY_BRIDGE_SECRET` to the `backend` service's `environment` in the install's `docker-compose.quickstart.yml` and run `docker compose -f docker-compose.quickstart.yml up -d` in that directory; the bridge then runs every 6 hours. Set in the shell or in the `.env` beside that file, the two variables do not reach the server: the `backend` service is handed only the variables its `environment` lists. With the bridge on, the server still sends nothing for an organization until an administrator of that organization turns the organization's setting on: see [Registry bridge](#registry-bridge).
 
 The host ports and the container names come from the environment, with the values below as defaults. Set a variable before `bash quickstart.sh` (or in the `.env` next to `docker-compose.quickstart.yml`) to run AIM beside another service on the same port, or to run a second AIM stack on one host. A first run records the values it ran with in the install's `.env`, so a later `docker compose` in that directory keeps them. A run over an existing install starts the stack with the variables set for that run and leaves that `.env` as it is, so a later `docker compose` in that directory reads the values `.env` holds; to keep a new value, change it in that `.env`.
 
@@ -1227,6 +1227,57 @@ Sign in at the dashboard, `http://localhost:3000`, as `admin@opena2a.org` with t
 The full `docker-compose.yml` also brings up Elasticsearch, MinIO, NATS, Prometheus, Grafana, and Loki. Skip those services with the minimal command above.
 
 `docker-compose.yml` takes `AIM_PROJECT` (`aim`, the prefix of every container name) and the quick-start's `AIM_BACKEND_PORT` (`8080`), `AIM_FRONTEND_PORT` (`3000`), `AIM_POSTGRES_PORT` (`5432`) and `AIM_REDIS_PORT` (`6379`) with the same defaults, plus one host port per other service: `AIM_ELASTICSEARCH_PORT` (`9200`), `AIM_ELASTICSEARCH_TRANSPORT_PORT` (`9300`), `AIM_MINIO_PORT` (`9000`), `AIM_MINIO_CONSOLE_PORT` (`9001`), `AIM_NATS_PORT` (`4222`), `AIM_NATS_MONITOR_PORT` (`8222`), `AIM_PROMETHEUS_PORT` (`9090`), `AIM_GRAFANA_PORT` (`3003`), `AIM_LOKI_PORT` (`3100`). Set them in `.env` to run the dev stack beside a quick-start or another checkout on one host; each stack also needs its own Compose project (`COMPOSE_PROJECT_NAME`, or the checkout directory's name).
+
+## Registry bridge
+
+The Registry bridge is a job in `aim-server` that sends counts about tool servers to a registry. It is off unless the server is started with `REGISTRY_BRIDGE_ENABLED=true`, and with it on the server sends for an organization only when an administrator of that organization has turned the organization's setting on. Both are needed: the variable alone sends nothing, and the setting alone sends nothing.
+
+| Variable | Default | Sets |
+|---|---|---|
+| `REGISTRY_BRIDGE_ENABLED` | unset (off) | `true` starts the bridge; any other value leaves it off |
+| `REGISTRY_BRIDGE_SECRET` | none | the secret the contributor token is derived from; with the bridge on and no secret, a run fails and sends nothing |
+| `REGISTRY_BRIDGE_URL` | `https://api.oa2a.org` | the registry the batches are sent to, at `/api/v1/contribute` |
+
+The bridge runs every 6 hours. `POST /api/v1/admin/registry-bridge/push` (admin role) runs it once at the time of the call, for the same organizations and with the same fields; it answers `503` when the bridge is off.
+
+### The organization setting
+
+`PUT /api/v1/admin/registry-contribution` with `{"enabled": true}` turns the setting on for the caller's organization and stores the time; `{"enabled": false}` turns it off and clears the time. The route needs the admin role and sets the organization in the caller's token, no other. Each call writes an audit row (`update` on `registry_contribution_settings`) with the new value. A new organization has the setting off. See [the route in the API reference](API.md#put-apiv1adminregistry-contribution).
+
+What an administrator is told before turning it on:
+
+> When this is on, and the operator has started this server with the Registry bridge on, this server sends the registry at `REGISTRY_BRIDGE_URL` (the project's public registry unless the operator set another address), for each agent and each tool server that agent has attested and that has a package identity: the package ecosystem, name and version; how many audit rows the server holds for the agent, up to 1000; how many capability violations the agent has; the share of the agent's verified attestations of that tool server that reported a working connection and a passed health check; and, from two attestations up, how many attestations there are, how many of them are verified and still valid, and a score and a verdict worked out from those two numbers. Each batch carries the time it was built, the fixed labels `interaction`, `aim-server` and `1.5.0`, and a token that is the same every time for the organization, derived from the organization's id and a secret this server holds. It sends no agent name, no user name, no organization name, no prompt and no content. An administrator can turn it off at any time; the bridge reads the setting each time it builds a batch, so nothing is sent for the organization from the next batch on. This server has no call that takes back what it already sent.
+
+A tool server has no package identity today: the typed `package_ecosystem` and `package_name` fields are not on a tool server yet, and the bridge reads the identity from nowhere else. The name an operator typed for a tool server is never sent, and the server's URL is not used to work out an ecosystem. So with the bridge on and the setting on, every tool server is skipped and no batch is sent, until a tool server carries the two fields.
+
+### What the Registry bridge sends
+
+One `POST` to `<REGISTRY_BRIDGE_URL>/api/v1/contribute` per active organization that has the setting on and has at least one event, with the header `User-Agent: aim-server/1.5.0` and a JSON body. The body has these fields and no others.
+
+The batch:
+
+- `contributorToken`: the SHA-256, in hex, of the organization's id followed by `REGISTRY_BRIDGE_SECRET`. It is the same in every batch of the organization while the secret stays the same, so the registry can tell that two batches come from one source.
+- `submittedAt`: the time the batch was built, UTC.
+- `events`: one event per agent and tool server, for each tool server the agent has attested and that has a package identity. The event does not say which agent it is.
+
+Each event:
+
+- `type`: always `interaction`.
+- `tool`: always `aim-server`.
+- `toolVersion`: always `1.5.0`.
+- `timestamp`: the time the organization's events were built, UTC.
+- `package.ecosystem`: the tool server's package ecosystem, from its package identity.
+- `package.name`: the tool server's package name, from its package identity.
+- `package.version`: the version the tool server was registered with; left out when it is empty.
+- `behaviorSummary.interactions`: the number of audit rows the server holds for the agent, at most 1000, and 0 when they cannot be read. It counts the agent's rows of every kind; it is not a count of calls to the tool server.
+- `behaviorSummary.successRate`: of the agent's attestations of this tool server whose signature the server verified, the share that reported a working connection and a passed health check, from 0 to 1. Left out when the agent has no verified attestation of the tool server. It is not the agent's trust score, which is not sent.
+- `behaviorSummary.anomalies`: the agent's count of capability violations, over all it has done, not only with this tool server.
+- `scanSummary`: present only when the agent has two or more attestations of the tool server.
+- `scanSummary.totalChecks`: the number of the agent's attestations of the tool server.
+- `scanSummary.passed`: how many of them have a verified signature and are still valid. An attestation stops being valid when it expires or is invalidated.
+- `scanSummary.score`: `passed` times 100 divided by `totalChecks`, rounded down.
+- `scanSummary.verdict`: `pass` for a score of 80 or more, `warn` from 50 to 79, `fail` below 50.
+- `scanSummary.critical`, `high`, `medium`, `low` and `durationMs`: always 0.
 
 ## Observability
 

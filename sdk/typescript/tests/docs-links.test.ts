@@ -47,7 +47,6 @@ import { join, posix } from 'path';
  */
 const KNOWN_BROKEN: readonly string[] = [
   'docs/API.md: #webhooks-endpoints',
-  'docs/API.md: #admin-endpoints',
   'docs/API.md: ../postman/AIM.postman_collection.json',
   'docs/DEPLOYMENT.md: #-environment-configuration',
   'docs/DEPLOYMENT.md: #-kubernetes-deployment',
