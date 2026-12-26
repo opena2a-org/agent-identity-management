@@ -64,10 +64,8 @@ const KNOWN_GAPS: readonly string[] = [
   // No file of that name is anywhere in the repository.
   'docs/DEMO_SCRIPT_ECHOLEAK.md: sdk/python/capability_demo_agent.py',
   // The design page names the files its build-order steps are to add; each entry goes when its step lands.
-  'docs/design/extension-points.md: apps/backend/ext/config',
   'docs/design/extension-points.md: apps/backend/ext/jobs',
   'docs/design/extension-points.md: apps/backend/ext/limits',
-  'docs/design/extension-points.md: apps/backend/ext/sample/config.go',
   'docs/design/extension-points.md: apps/backend/ext/sample/jobs.go',
   'docs/design/extension-points.md: apps/backend/ext/sample/limits.go',
   'docs/design/extension-points.md: apps/backend/ext/sample/policy.go',

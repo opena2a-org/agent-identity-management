@@ -279,7 +279,8 @@ type Checker interface {
 ```go
 package config // apps/backend/ext/config
 
-// Reader reads the variables under one prefix. An empty value reads as unset.
+// Reader reads the variables under one prefix. A name is the variable's whole
+// name, such as "SAMPLE_BATCH_SIZE". An empty value reads as unset.
 type Reader interface {
 	String(name, fallback string) string
 	Int(name string, fallback int) int
@@ -291,16 +292,22 @@ type Section interface {
 	ConfigPrefix() string      // for example "SAMPLE_"
 	LoadConfig(r Reader) error // called once, before anything starts
 }
+
+// Invalid is the error LoadConfig returns for a variable whose value it
+// refuses; the startup line then names the variable.
+func Invalid(key, reason string) error
 ```
 
 - **Default.** With no section the configuration loads as before. The table that pins every variable the server reads is unchanged (`apps/backend/internal/config/environment_table_test.go:15`).
 - **Cannot.**
-  - Read a name outside its prefix through the reader. The reader refuses it.
-  - Take a prefix that a variable of the server starts with, or one another section took. That is refused at startup.
-  - Start with a bad value. An error from `LoadConfig` stops startup and names the section, beside the server's own validation (`config.go:661`).
+  - Read a name outside its prefix through the reader. The reader refuses it: the read gives its fallback, the environment is not asked, and startup stops on a line that names the section and the name.
+  - Take a prefix whose first word, the text before its first underscore, begins a variable the server reads. The words are a list in `internal/config`, held complete by a test that reads the server's source, so a name the server builds at run time is covered by its word. That is refused at startup, and the line names the extension and the server.
+  - Take a prefix another section took, or one that lies under another section's or holds it. That is refused at startup, and the line names both extensions. Every prefix is checked before any section loads.
+  - Start with a bad value. An error from `LoadConfig` stops startup on one line that names the extension, the section and, for an error made with `Invalid`, the variable, beside the server's own validation (`config.go:661`). A number or a duration that does not parse stops startup the same way; here a section differs from the server's own variables, where such a value gives the default.
+  - Keep the reader. It reads nothing once `LoadConfig` has returned.
   - Be stopped from reading the environment itself. That is a rule, not a check: a section that does so loses the loader's one rule for empty and unset values (`config.go:391`).
 - **Hook.** The loader's one reader of the environment (`config.go:746`). `internal/config` gains one exported function that returns a reader bound to a prefix. The server calls each section after its own load (`main.go:81`), so the server's package still reads no variable itself (`environment_census_test.go:76`).
-- **Sample.** `apps/backend/ext/sample/config.go`: one number read under `SAMPLE_`.
+- **Sample.** `apps/backend/ext/sample/config.go`: one number read under `SAMPLE_`, `SAMPLE_BATCH_SIZE`, from 1 to 100.
 - **Test.** The sample section reads its own prefix. A section that fails stops startup, by name. With no section the configuration loads as before.
 
 ### 3.8 E8: events (row 8)
