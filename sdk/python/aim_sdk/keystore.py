@@ -12,6 +12,7 @@ written, at the same paths, with the same modes and contents:
     ~/.aim/
     ├── sdk_credentials.json        # the SDK token (0600)
     ├── sdk_credentials.json.lock   # serializes refreshes of the SDK token
+    ├── sdk_credentials.encrypted   # LEGACY: an encrypted copy of the SDK token (0600)
     ├── agents/                     # 0700
     │   └── my-agent.json           # the key record of agent "my-agent" (0600)
     └── credentials.json            # LEGACY: an SDK token or agent keys
@@ -25,6 +26,14 @@ replaced there is the one used. It reads the same way how long to wait for the
 lock (``SDK_CREDENTIALS_LOCK_TIMEOUT``), how a file it has opened is locked
 (``_try_lock``, ``_unlock``) and the folder a downloaded SDK sits in
 (``_sdk_package_root``).
+
+``aim_sdk.secure_storage`` and the token manager in ``aim_sdk.oauth`` can be
+handed the path of a credentials file. They pass that path to the store as a
+location, and the path of its encrypted copy with it, and the store opens both.
+
+A record is read as text in the locale's encoding, as each was read before the
+store. One reader has always named UTF-8: sign-out, reading the legacy file. It
+names it still (``read_legacy(encoding="utf-8")``).
 """
 
 import abc
@@ -57,7 +66,9 @@ class KeyStore(abc.ABC):
     ``aim_sdk.credentials`` decide what a missing or unreadable record means.
 
     A location is what a message shows the user to name where a record is
-    kept. For the file backend it is the file's path.
+    kept. For the file backend it is the file's path. A method that takes a
+    location acts on the record kept there, and on the store's own when given
+    none.
     """
 
     # --- agent key records ---------------------------------------------------
@@ -110,8 +121,8 @@ class KeyStore(abc.ABC):
         """Whether an SDK token is stored, at ``location`` when one is given."""
 
     @abc.abstractmethod
-    def read_sdk_token(self) -> Any:
-        """The stored SDK token record."""
+    def read_sdk_token(self, location: Optional[Path] = None) -> Any:
+        """The stored SDK token record, the one at ``location`` when one is given."""
 
     @abc.abstractmethod
     def write_sdk_token(self, record: Dict[str, Any]) -> None:
@@ -152,13 +163,25 @@ class KeyStore(abc.ABC):
     def sdk_token_shadow_location(self, location: Optional[Path] = None) -> Path:
         """Where the encrypted copy of the SDK token kept at ``location`` would be."""
 
-    @abc.abstractmethod
-    def has_sdk_token_shadow(self, location: Optional[Path] = None) -> bool:
-        """Whether that encrypted copy exists."""
+    # ``shadow`` below is the location of an encrypted copy, as
+    # ``sdk_token_shadow_location`` gives it: the copy of the store's own SDK
+    # token when none is given.
 
     @abc.abstractmethod
-    def delete_sdk_token_shadow(self, location: Optional[Path] = None) -> None:
-        """Delete that encrypted copy."""
+    def has_sdk_token_shadow(self, shadow: Optional[Path] = None) -> bool:
+        """Whether the encrypted copy exists."""
+
+    @abc.abstractmethod
+    def read_sdk_token_shadow(self, shadow: Optional[Path] = None) -> bytes:
+        """The encrypted copy, as the bytes that were stored."""
+
+    @abc.abstractmethod
+    def write_sdk_token_shadow(self, data: bytes, shadow: Optional[Path] = None) -> None:
+        """Store ``data`` as the encrypted copy, readable by the owner only."""
+
+    @abc.abstractmethod
+    def delete_sdk_token_shadow(self, shadow: Optional[Path] = None) -> None:
+        """Delete the encrypted copy."""
 
     # --- the legacy record: one file that held an SDK token or agent keys ----
 
@@ -171,8 +194,13 @@ class KeyStore(abc.ABC):
         """Whether a legacy record is stored."""
 
     @abc.abstractmethod
-    def read_legacy(self) -> Any:
-        """The stored legacy record."""
+    def read_legacy(self, encoding: Optional[str] = None) -> Any:
+        """The stored legacy record.
+
+        ``encoding`` is the text encoding a caller has always read the record
+        in, for a store that keeps it as text; with none, the store reads it as
+        it reads every other record.
+        """
 
     @abc.abstractmethod
     def write_legacy(self, record: Dict[str, Any]) -> None:
@@ -186,6 +214,11 @@ class KeyStore(abc.ABC):
 # =============================================================================
 # FILE HELPERS
 # =============================================================================
+
+# The encoding argument that leaves the choice to the locale, as ``open`` does
+# when given none. Every record is read in it but where a caller names another.
+LOCALE_ENCODING = None
+
 
 def ensure_private_dir(path: Path) -> None:
     """Create ``path`` with mode 0700; a missing folder above it gets the default mode.
@@ -246,8 +279,14 @@ def _write_private_json(path: Path, data: Dict[str, Any]) -> None:
     os.chmod(path, 0o600)
 
 
-def _read_json(path: Path) -> Any:
-    with open(path, "r") as f:
+def _read_json(path: Path, encoding: Optional[str]) -> Any:
+    """The JSON in the file at ``path``, read as text in ``encoding``.
+
+    ``LOCALE_ENCODING`` reads it as ``open`` does when given no encoding. The
+    encoding has no default: each read names the one it has always been made
+    in, so that a read moved into this module is not made in another.
+    """
+    with open(path, "r", encoding=encoding) as f:
         return json.load(f)
 
 
@@ -291,7 +330,7 @@ class FileKeyStore(KeyStore):
         return self.agent_key_location(agent_name).exists()
 
     def read_agent_key(self, agent_name: str) -> Any:
-        return _read_json(self.agent_key_location(agent_name))
+        return _read_json(self.agent_key_location(agent_name), LOCALE_ENCODING)
 
     def write_agent_key(self, agent_name: str, record: Dict[str, Any]) -> None:
         self.prepare_agent_keys()
@@ -310,7 +349,7 @@ class FileKeyStore(KeyStore):
             return
         for agent_file in agents_dir.glob("*.json"):
             try:
-                record = _read_json(agent_file)
+                record = _read_json(agent_file, LOCALE_ENCODING)
             except Exception:
                 continue
             yield agent_file, record
@@ -334,8 +373,8 @@ class FileKeyStore(KeyStore):
     def has_sdk_token(self, location: Optional[Path] = None) -> bool:
         return Path(location or self.sdk_token_location()).exists()
 
-    def read_sdk_token(self) -> Any:
-        return _read_json(self.sdk_token_location())
+    def read_sdk_token(self, location: Optional[Path] = None) -> Any:
+        return _read_json(Path(location or self.sdk_token_location()), LOCALE_ENCODING)
 
     def write_sdk_token(self, record: Dict[str, Any]) -> None:
         ensure_private_dir(Path(_names().AIM_DIR))
@@ -381,7 +420,7 @@ class FileKeyStore(KeyStore):
         for path in search_paths:
             if path.exists():
                 try:
-                    record = _read_json(path)
+                    record = _read_json(path, LOCALE_ENCODING)
                 except Exception:
                     continue
                 yield record, path
@@ -466,11 +505,22 @@ class FileKeyStore(KeyStore):
     def sdk_token_shadow_location(self, location: Optional[Path] = None) -> Path:
         return Path(location or self.sdk_token_location()).with_suffix(".encrypted")
 
-    def has_sdk_token_shadow(self, location: Optional[Path] = None) -> bool:
-        return self.sdk_token_shadow_location(location).exists()
+    def _shadow(self, shadow: Optional[Path]) -> Path:
+        return Path(shadow or self.sdk_token_shadow_location())
 
-    def delete_sdk_token_shadow(self, location: Optional[Path] = None) -> None:
-        self.sdk_token_shadow_location(location).unlink()
+    def has_sdk_token_shadow(self, shadow: Optional[Path] = None) -> bool:
+        return self._shadow(shadow).exists()
+
+    def read_sdk_token_shadow(self, shadow: Optional[Path] = None) -> bytes:
+        return self._shadow(shadow).read_bytes()
+
+    def write_sdk_token_shadow(self, data: bytes, shadow: Optional[Path] = None) -> None:
+        path = self._shadow(shadow)
+        path.write_bytes(data)
+        os.chmod(path, 0o600)
+
+    def delete_sdk_token_shadow(self, shadow: Optional[Path] = None) -> None:
+        self._shadow(shadow).unlink()
 
     # --- the legacy record ---------------------------------------------------
 
@@ -480,8 +530,8 @@ class FileKeyStore(KeyStore):
     def has_legacy(self) -> bool:
         return self.legacy_location().exists()
 
-    def read_legacy(self) -> Any:
-        return _read_json(self.legacy_location())
+    def read_legacy(self, encoding: Optional[str] = None) -> Any:
+        return _read_json(self.legacy_location(), LOCALE_ENCODING if encoding is None else encoding)
 
     def write_legacy(self, record: Dict[str, Any]) -> None:
         legacy = self.legacy_location()

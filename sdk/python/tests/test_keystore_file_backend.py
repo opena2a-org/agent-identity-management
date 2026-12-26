@@ -10,9 +10,14 @@ here check that:
 - no module of the SDK but keystore.py opens a path under the agents folder,
   the SDK credentials file or the legacy credentials file, while the SDK
   registers an agent, loads it, signs in, refreshes, reports and signs out;
+- the same holds for the encrypted copy of a credentials file, and for a
+  credentials file whose path a module was handed (secure_storage.py);
 - no module but keystore.py calls a file operation on one of those paths in
   its source, or builds one from its parts, credentials.py's definitions of
   the default paths aside;
+- each read is made in the text encoding it was made in before the key store:
+  the locale's, except the read sign-out makes of the legacy file, which is
+  UTF-8;
 - with another store in use, the same calls store everything there and
   nothing under the home directory;
 - the file backend writes the same files, at the same paths, with the same
@@ -33,7 +38,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from aim_sdk import cli, client, credentials, keystore
+from aim_sdk import cli, client, credentials, keystore, secure_storage
 from aim_sdk import oauth as oauth_module
 from aim_sdk.client import AIMClient
 from aim_sdk.keystore import FileKeyStore, KeyStore, get_key_store
@@ -236,7 +241,11 @@ def test_only_the_key_store_opens_the_agents_folder_and_the_sdk_credentials_file
 
 # --- proof 2: the same, read from the package source ---------------------------
 
-_GUARDED_NAMES = {"SDK_CREDENTIALS_FILE", "AGENTS_DIR", "LEGACY_CREDENTIALS_FILE"}
+_GUARDED_NAMES = {
+    "SDK_CREDENTIALS_FILE", "AGENTS_DIR", "LEGACY_CREDENTIALS_FILE",
+    # The path of a credentials file a module was handed, and of its encrypted copy.
+    "credentials_path", "encrypted_path",
+}
 _GUARDED_PARTS = {"sdk_credentials.json", "agents"}
 _FILE_METHODS = {
     "exists", "is_file", "is_dir", "open", "read_text", "read_bytes", "write_text", "write_bytes",
@@ -322,6 +331,244 @@ def test_the_source_check_finds_a_path_opened_outside_the_key_store(tmp_path, mo
     assert len(list(_source_offences(package / "other.py"))) == 4
 
 
+def test_the_source_check_finds_a_handed_path_opened_outside_the_key_store(tmp_path, monkeypatch):
+    package = tmp_path / "package"
+    package.mkdir()
+    (package / "other.py").write_text(
+        "import json, os\n"
+        "class Storage:\n"
+        "    def load(self):\n"
+        "        if self.encrypted_path.exists():\n"
+        "            return self.encrypted_path.read_bytes()\n"
+        "        with open(self.credentials_path, 'r') as f:\n"
+        "            return json.load(f)\n"
+        "    def delete(self):\n"
+        "        os.chmod(self.encrypted_path, 0o600)\n"
+        "        self.credentials_path.unlink()\n"
+    )
+    monkeypatch.setattr(sys.modules[__name__], "PACKAGE_DIR", package)
+
+    assert len(list(_source_offences(package / "other.py"))) == 5
+
+
+# --- the encrypted copy, and a credentials file a module is handed the path of --
+
+
+class _PlainCipher:
+    """Stands in for the key in the system keyring."""
+
+    def encrypt(self, data):
+        return b"sealed:" + data
+
+    def decrypt(self, data):
+        if not data.startswith(b"sealed:"):
+            raise ValueError("not sealed with this key")
+        return data[len(b"sealed:"):]
+
+
+@pytest.fixture
+def plain_cipher(monkeypatch):
+    monkeypatch.setattr(secure_storage, "CRYPTOGRAPHY_AVAILABLE", True)
+    monkeypatch.setattr(secure_storage, "KEYRING_AVAILABLE", True)
+    monkeypatch.setattr(secure_storage.SecureCredentialStorage, "_get_cipher", lambda self: _PlainCipher())
+    monkeypatch.setattr(oauth_module, "SECURE_STORAGE_AVAILABLE", True)
+    monkeypatch.setattr(oauth_module, "SecureCredentialStorage", secure_storage.SecureCredentialStorage, raising=False)
+
+
+def _sealed(record) -> bytes:
+    return _PlainCipher().encrypt(json.dumps(record, indent=2).encode("utf-8"))
+
+
+def _use_the_encrypted_copy(capsys):
+    """Run every route by which the SDK reads or writes an encrypted copy, or
+    a credentials file whose path it was handed."""
+    token_file = Path(credentials.SDK_CREDENTIALS_FILE)
+    shadow = token_file.with_suffix(".encrypted")
+    credentials.AIM_DIR.mkdir(mode=0o700)
+
+    # An earlier release left an encrypted copy of the SDK token: the token
+    # manager reads it into the SDK credentials file and removes it.
+    shadow.write_bytes(_sealed(_sdk_token()))
+    assert OAuthTokenManager().credentials["refreshToken"] == "refresh-1"
+    assert json.loads(token_file.read_text())["refreshToken"] == "refresh-1"
+    assert not shadow.exists()
+
+    # The storage class, handed the SDK credentials file: it seals the file it
+    # finds, in a file readable by the owner only, and removes the plain one.
+    token_file.write_text(json.dumps(_sdk_token(), indent=2))
+    storage = secure_storage.SecureCredentialStorage(str(token_file))
+    assert storage.credentials_exist() is True
+    assert storage.load_credentials() == _sdk_token()
+    assert not token_file.exists()
+    assert shadow.read_bytes() == _sealed(_sdk_token())
+    assert oct(_mode(shadow)) == oct(0o600)
+    assert storage.load_credentials() == _sdk_token()
+    assert storage.credentials_exist() is True
+
+    token_file.write_text(json.dumps(dict(_sdk_token(), refreshToken="refresh-9")))
+    assert storage.migrate_to_encrypted() is True
+    assert not token_file.exists()
+    assert storage.load_credentials()["refreshToken"] == "refresh-9"
+
+    token_file.write_text(json.dumps(_sdk_token()))
+    capsys.readouterr()
+    storage.delete_credentials()
+    assert capsys.readouterr().out.splitlines() == [
+        f"Deleted encrypted credentials at {shadow}",
+        f"Deleted plaintext credentials at {token_file}",
+    ]
+    assert not shadow.exists() and not token_file.exists()
+    assert storage.credentials_exist() is False
+    assert storage.load_credentials() is None
+    assert storage.migrate_to_encrypted() is False
+    storage.delete_credentials()
+    assert "Deleted" not in capsys.readouterr().out
+
+    # The storage class, handed no path: the legacy credentials file.
+    legacy = Path(credentials.LEGACY_CREDENTIALS_FILE)
+    agent_keys = {"agent_id": "agent-3", "private_key": "k"}
+    by_default = secure_storage.SecureCredentialStorage()
+    assert by_default.credentials_path == legacy
+    by_default.save_credentials(dict(agent_keys))
+    assert legacy.with_suffix(".encrypted").read_bytes() == _sealed(agent_keys)
+    assert by_default.load_credentials() == agent_keys
+    legacy.write_text(json.dumps(agent_keys))
+    by_default.delete_credentials()
+    assert not legacy.exists() and not legacy.with_suffix(".encrypted").exists()
+
+
+def test_only_the_key_store_opens_the_encrypted_copy_and_a_credentials_file_it_is_handed(plain_cipher, capsys):
+    token_file = os.path.abspath(credentials.SDK_CREDENTIALS_FILE)
+    legacy = os.path.abspath(credentials.LEGACY_CREDENTIALS_FILE)
+    files = {token_file, legacy} | {os.path.splitext(path)[0] + ".encrypted" for path in (token_file, legacy)}
+
+    with _watch_file_calls([os.path.abspath(credentials.AGENTS_DIR)], files) as (offences, seen):
+        _use_the_encrypted_copy(capsys)
+
+    assert {"open", "unlink", "stat", "chmod"} <= set(seen), sorted(set(seen))
+    assert offences == [], "\n".join(sorted(set(offences)))
+
+
+# --- each read is made in the encoding it was made in before the key store -----
+
+
+@contextmanager
+def _locale_encoding(name):
+    """Text files opened with no encoding given are read in ``name``, as they
+    are under a locale with that encoding."""
+    real = builtins.open
+
+    def open_under_the_locale(file, mode="r", buffering=-1, encoding=None, *args, **kwargs):
+        if "b" not in mode and encoding in (None, "locale"):
+            encoding = name
+        return real(file, mode, buffering, encoding, *args, **kwargs)
+
+    patcher = pytest.MonkeyPatch()
+    patcher.setattr(builtins, "open", open_under_the_locale)
+    patcher.setattr(io, "open", open_under_the_locale)
+    try:
+        yield
+    finally:
+        patcher.undo()
+
+
+def _write_utf8(path, record):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(json.dumps(record, indent=2, ensure_ascii=False).encode("utf-8"))
+
+
+NAME = "Zo\u00eb Fa\u00dfbender"
+# What a reader that takes UTF-8 bytes for the locale's cp1252 makes of NAME.
+NAME_READ_AS_CP1252 = NAME.encode("utf-8").decode("cp1252")
+
+
+def test_sign_out_removes_a_token_from_a_legacy_file_the_locale_cannot_decode(server):
+    # The legacy file holds a name outside ASCII, as UTF-8 text; the locale's
+    # encoding is ASCII. Sign-out has always read this file as UTF-8.
+    legacy = Path(credentials.LEGACY_CREDENTIALS_FILE)
+    _write_utf8(legacy, dict(_sdk_token(server.url), userEmail=NAME))
+    _write_utf8(credentials.SDK_CREDENTIALS_FILE, dict(_sdk_token(server.url), schemaVersion="1.0", type="sdk_oauth"))
+
+    with _locale_encoding("ascii"):
+        assert cli.logout(SimpleNamespace()) == 0
+
+    assert not Path(credentials.SDK_CREDENTIALS_FILE).exists()
+    assert not legacy.exists(), "sign-out left the refresh token in the legacy file"
+
+
+def test_sign_out_keeps_the_agent_fields_of_a_legacy_file_as_they_were_written():
+    legacy = Path(credentials.LEGACY_CREDENTIALS_FILE)
+    agent_fields = {"agent_id": "agent-3", "private_key": "k", "display_name": NAME}
+    _write_utf8(legacy, dict(agent_fields, refreshToken="refresh-1", accessToken="access-1"))
+
+    with _locale_encoding("cp1252"):
+        cli._clear_legacy_sdk_credentials()
+
+    assert json.loads(legacy.read_text(encoding="utf-8")) == agent_fields
+    assert legacy.read_text(encoding="utf-8") == json.dumps(agent_fields, indent=2)
+    assert oct(_mode(legacy)) == oct(0o600)
+
+
+def test_every_other_read_is_made_in_the_locale_encoding_as_before():
+    agent = {"agent_id": AGENT_ID, "private_key": "k", "display_name": NAME, "name": "an-agent"}
+    token = dict(_sdk_token(), userEmail=NAME, schemaVersion="1.0", type="sdk_oauth")
+    _write_utf8(credentials.get_agent_credentials_path("an-agent"), agent)
+    _write_utf8(credentials.SDK_CREDENTIALS_FILE, token)
+    _write_utf8(credentials.LEGACY_CREDENTIALS_FILE, {"legacy-agent": dict(agent, name="legacy-agent")})
+    # The working directory is the home directory here, so the files above are
+    # also the first two an SDK download would have left beside it.
+    assert Path.cwd() / ".aim" == credentials.AIM_DIR
+    store = get_key_store()
+
+    with _locale_encoding("cp1252"):
+        assert store.read_agent_key("an-agent")["display_name"] == NAME_READ_AS_CP1252
+        assert [record["display_name"] for _, record in store.agent_keys()] == [NAME_READ_AS_CP1252]
+        assert store.read_sdk_token()["userEmail"] == NAME_READ_AS_CP1252
+        assert store.read_sdk_token(credentials.SDK_CREDENTIALS_FILE)["userEmail"] == NAME_READ_AS_CP1252
+        assert store.read_legacy()["legacy-agent"]["display_name"] == NAME_READ_AS_CP1252
+        assert [record.get("userEmail") for record, _ in store.sdk_token_candidates()][0] == NAME_READ_AS_CP1252
+        # The one read that names its encoding.
+        assert store.read_legacy(encoding="utf-8")["legacy-agent"]["display_name"] == NAME
+
+        # The same, from the functions the SDK calls.
+        assert credentials.load_agent_credentials("an-agent")["display_name"] == NAME_READ_AS_CP1252
+        assert credentials.read_sdk_credentials_file()["userEmail"] == NAME_READ_AS_CP1252
+        assert credentials.load_sdk_credentials()["userEmail"] == NAME_READ_AS_CP1252
+        assert cli._unreadable_credentials() is None
+
+    with _locale_encoding("ascii"):
+        # A file the locale cannot decode is reported as not JSON, and not loaded.
+        assert cli._unreadable_credentials() == (Path(credentials.SDK_CREDENTIALS_FILE), "it is not JSON")
+        assert credentials.read_sdk_credentials_file() is None
+        assert credentials.load_agent_credentials("an-agent") is None
+        with pytest.raises(ValueError):
+            store.read_legacy()
+
+
+def test_a_text_read_in_the_key_store_names_its_encoding():
+    # No read in the key store leaves its encoding to a default: each call of
+    # the one reader passes it, so a read moved here keeps the one it had.
+    tree = ast.parse((PACKAGE_DIR / KEY_STORE_MODULE).read_text(encoding="utf-8"))
+    reads = [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "_read_json"
+    ]
+    assert len(reads) >= 5
+    for call in reads:
+        assert len(call.args) == 2 or [k.arg for k in call.keywords] == ["encoding"], f"line {call.lineno}"
+    text_reads = [
+        node.lineno for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and (getattr(node.func, "attr", None) == "read_text" or (
+            getattr(node.func, "id", None) == "open"
+            and len(node.args) > 1 and isinstance(node.args[1], ast.Constant) and node.args[1].value == "r"
+            and "encoding" not in [k.arg for k in node.keywords]
+        ))
+    ]
+    assert text_reads == [], f"a text read with no encoding named, at line {text_reads}"
+
+
 # --- with another store in use, nothing is written under the home directory ----
 
 
@@ -378,7 +625,7 @@ class MemoryKeyStore(KeyStore):
         self._called("has_sdk_token")
         return self.sdk_token is not None
 
-    def read_sdk_token(self):
+    def read_sdk_token(self, location=None):
         self._called("read_sdk_token")
         if self.sdk_token is None:
             raise FileNotFoundError("no SDK token")
@@ -413,10 +660,16 @@ class MemoryKeyStore(KeyStore):
     def sdk_token_shadow_location(self, location=None):
         return self.home / "sdk-token.encrypted"
 
-    def has_sdk_token_shadow(self, location=None):
+    def has_sdk_token_shadow(self, shadow=None):
         return False
 
-    def delete_sdk_token_shadow(self, location=None):
+    def read_sdk_token_shadow(self, shadow=None):
+        raise FileNotFoundError("no encrypted copy")
+
+    def write_sdk_token_shadow(self, data, shadow=None):
+        raise AssertionError("this release writes no encrypted copy of the SDK token")
+
+    def delete_sdk_token_shadow(self, shadow=None):
         raise FileNotFoundError("no encrypted copy")
 
     def legacy_location(self):
@@ -425,7 +678,7 @@ class MemoryKeyStore(KeyStore):
     def has_legacy(self):
         return self.legacy is not None
 
-    def read_legacy(self):
+    def read_legacy(self, encoding=None):
         if self.legacy is None:
             raise FileNotFoundError("no legacy record")
         return json.loads(self.legacy)

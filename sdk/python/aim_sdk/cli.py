@@ -1073,7 +1073,7 @@ def _clear_legacy_sdk_credentials() -> None:
 
     store = get_key_store()
     try:
-        data = store.read_legacy()
+        data = store.read_legacy(encoding="utf-8")  # UTF-8 whatever the locale, as this read has always been
     except (OSError, ValueError):
         return
     if not isinstance(data, dict) or detect_credential_type(data) != CredentialType.SDK_OAUTH:

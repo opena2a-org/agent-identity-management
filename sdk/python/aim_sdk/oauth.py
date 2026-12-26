@@ -201,7 +201,7 @@ class OAuthTokenManager:
         """
         store = get_key_store()
         encrypted_path = store.sdk_token_shadow_location(self.credentials_path)
-        if not store.has_sdk_token_shadow(self.credentials_path):
+        if not store.has_sdk_token_shadow(encrypted_path):
             return
 
         migrated = False
@@ -236,7 +236,7 @@ class OAuthTokenManager:
         should_remove = migrated or (not SECURE_STORAGE_AVAILABLE and not decrypt_failed)
         if should_remove:
             try:
-                store.delete_sdk_token_shadow(self.credentials_path)
+                store.delete_sdk_token_shadow(encrypted_path)
                 if not migrated:
                     print(
                         f"Removed deprecated encrypted credentials file at "
