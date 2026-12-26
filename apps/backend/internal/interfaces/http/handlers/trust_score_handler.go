@@ -115,9 +115,10 @@ func (h *TrustScoreHandler) CalculateTrustScore(c fiber.Ctx) error {
 		c.IP(),
 		c.Get("User-Agent"),
 		map[string]interface{}{
-			"agentName":  agent.Name,
-			"trustScore": score.Score,
-			"factors":    score.Factors,
+			"agentName":   agent.Name,
+			"trustScore":  score.PublishedScore(),
+			"scoreStatus": score.ScoreStatus,
+			"factors":     score.Factors,
 		},
 	); err != nil {
 		logAuditFailure(c, err)
@@ -125,9 +126,16 @@ func (h *TrustScoreHandler) CalculateTrustScore(c fiber.Ctx) error {
 
 	resp := fiber.Map{
 		"agentId":      agentID,
-		"score":        score.Score,
+		"score":        score.PublishedScore(),
 		"factors":      score.Factors,
 		"calculatedAt": score.LastCalculated,
+		// AIP-SPEC §6.1: sent in both states. score is null while unscored.
+		"algorithmVersion": score.AlgorithmVersion,
+		"scoreStatus":      score.ScoreStatus,
+		"includedWeight":   score.IncludedWeight,
+	}
+	if score.IsUnscored() {
+		resp["unscoredReason"] = score.UnscoredReason
 	}
 	// Fresh calculations know which factors had no data. AIP §6.1 leaves
 	// them out of the weighted mean (weights redistributed), and the cap on
@@ -189,9 +197,16 @@ func (h *TrustScoreHandler) GetTrustScore(c fiber.Ctx) error {
 	resp := fiber.Map{
 		"agentId":      agentID,
 		"agentName":    agent.Name,
-		"score":        score.Score,
+		"score":        score.PublishedScore(),
 		"factors":      score.Factors,
 		"calculatedAt": score.LastCalculated,
+		// AIP-SPEC §6.1: sent in both states. score is null while unscored.
+		"algorithmVersion": score.AlgorithmVersion,
+		"scoreStatus":      score.ScoreStatus,
+		"includedWeight":   score.IncludedWeight,
+	}
+	if score.IsUnscored() {
+		resp["unscoredReason"] = score.UnscoredReason
 	}
 	// Present when one or more factors had no data, on a stored score as on one
 	// calculated here; a score stored before migration 103 reads back with no
@@ -284,7 +299,7 @@ func (h *TrustScoreHandler) GetTrustScoreBreakdown(c fiber.Ctx) error {
 	resp := fiber.Map{
 		"agentId":   agentID,
 		"agentName": agent.Name,
-		"overall":   score.Score,
+		"overall":   score.PublishedScore(),
 		"factors": map[string]float64{
 			"verificationStatus": score.Factors.VerificationStatus,
 			"uptime":             score.Factors.Uptime,
@@ -300,6 +315,13 @@ func (h *TrustScoreHandler) GetTrustScoreBreakdown(c fiber.Ctx) error {
 		"contributions": contributions,
 		"confidence":    score.Confidence,
 		"calculatedAt":  score.LastCalculated,
+		// AIP-SPEC §6.1: sent in both states. overall is null while unscored.
+		"algorithmVersion": score.AlgorithmVersion,
+		"scoreStatus":      score.ScoreStatus,
+		"includedWeight":   score.IncludedWeight,
+	}
+	if score.IsUnscored() {
+		resp["unscoredReason"] = score.UnscoredReason
 	}
 	// Factors with no data, which AIP §6.1 leaves out of the weighted mean:
 	// their entries in factors/contributions above are neutral placeholders,

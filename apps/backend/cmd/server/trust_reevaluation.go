@@ -49,6 +49,9 @@ type trustReevaluationAgents interface {
 type trustReevaluationScores interface {
 	GetLatest(agentID uuid.UUID) (*domain.TrustScore, error)
 	Create(score *domain.TrustScore) error
+	// CreateKeepingAgentScore records an unscored score in a row whose
+	// insert leaves the agent's trust_score as it is.
+	CreateKeepingAgentScore(score *domain.TrustScore) error
 }
 
 // trustReevaluationCalculator calculates an agent's score without storing it.
@@ -73,7 +76,8 @@ type trustReevaluationWebhooks interface {
 // and the agent's trust_score, and trust_score.changed is sent to the
 // organization's webhooks. A score that has not moved since the last one on
 // record is left alone, so a pass adds no history and does not touch an
-// agent's updated_at unless something changed. Every server instance runs the
+// agent's updated_at unless something changed. An agent that went from scored
+// to unscored or back is recorded too, whatever its number did (reevaluate). Every server instance runs the
 // job; a pass that finds nothing changed writes nothing.
 type trustReevaluation struct {
 	listAgentIDs func(ctx context.Context) ([]uuid.UUID, error)
@@ -86,7 +90,7 @@ type trustReevaluation struct {
 // trustReevaluationPass is what one pass over the agents did.
 type trustReevaluationPass struct {
 	Evaluated int   // agents whose score was recalculated
-	Changed   int   // of those, scores that moved and were recorded
+	Changed   int   // of those, scores that moved or changed state and were recorded
 	Failed    int   // agents that could not be re-evaluated
 	FirstErr  error // the first failure, naming its agent
 }
@@ -133,13 +137,26 @@ func (j *trustReevaluation) run(ctx context.Context) (trustReevaluationPass, err
 	return pass, nil
 }
 
-// reevaluate recalculates one agent's score and records it if it moved. An
-// agent revoked since the listing is not evaluated.
+// reevaluate recalculates one agent's score and records it if it moved or its
+// state changed. An agent revoked since the listing is not evaluated.
 //
 // The comparison is with the last calculated score on record, not with the
 // agent row's score, so a score an administrator set by hand stays as set
 // until the calculation itself moves. Once the agent row carries the new
 // score, trust_score.changed is sent from the score the row carried before.
+//
+// A change of state is recorded whatever the number did. An agent on record as
+// unscored that now has a score gets a row with that score even when it equals
+// the number the unscored row holds, and an agent on record as measured that
+// is now unscored gets an unscored row. A row from before the unscored state
+// existed is on record as measured, so the first pass after the upgrade
+// records an unscored row for every agent with no verification events.
+//
+// An unscored result has no score to publish: its row is recorded, the agent
+// row is not written and trust_score.changed is not sent. The row is recorded
+// with CreateKeepingAgentScore, whose insert does not move the agent row
+// either, so the agent keeps the trust_score it has, set by hand or
+// calculated earlier. Two unscored results in a row record nothing.
 func (j *trustReevaluation) reevaluate(id uuid.UUID) (evaluated, changed bool, err error) {
 	agent, err := j.agents.GetByID(id)
 	if err != nil {
@@ -158,10 +175,21 @@ func (j *trustReevaluation) reevaluate(id uuid.UUID) (evaluated, changed bool, e
 	if err != nil {
 		return false, false, fmt.Errorf("read last recorded score: %w", err)
 	}
-	if latest != nil && math.Abs(score.Score-latest.Score) < trustScoreStep {
-		return true, false, nil
+	unscored := score.IsUnscored()
+	if latest != nil && latest.IsUnscored() == unscored {
+		// Same state as on record. An unscored agent has no number to move;
+		// a measured one is recorded again only when its number moved.
+		if unscored || math.Abs(score.Score-latest.Score) < trustScoreStep {
+			return true, false, nil
+		}
 	}
 
+	if unscored {
+		if err := j.scores.CreateKeepingAgentScore(score); err != nil {
+			return false, false, fmt.Errorf("record unscored state: %w", err)
+		}
+		return true, true, nil
+	}
 	if err := j.scores.Create(score); err != nil {
 		return false, false, fmt.Errorf("record score: %w", err)
 	}

@@ -156,7 +156,7 @@ export function AlertDetailPanel({
       // Fetch current trust score from agent trust breakdown
       try {
         const trustBreakdown = await api.getTrustScoreBreakdown(alert.resourceId);
-        if (trustBreakdown?.overall !== undefined) {
+        if (typeof trustBreakdown?.overall === "number") {
           setCurrentTrustScore(trustBreakdown.overall);
         }
       } catch (e) {

@@ -1650,8 +1650,9 @@ func (s *stubSnapshotRepo) GetLatest(uuid.UUID, domain.ComplianceFramework) (*do
 func (s *stubSnapshotRepo) DeleteOlderThan(uuid.UUID, time.Time) (int, error) { return 0, nil }
 
 // compositionTestAgent returns a verified agent plus base mocks producing
-// deterministic factor values: verification 1.0, uptime 0.98, success 0.95,
-// security alerts 1.0, age 1.0 (200 days), drift 1.0 (wired repo, no alerts).
+// deterministic factor values: verification 1.0, uptime 1.0, success 1.0
+// (from its verification events), security alerts 1.0, age 1.0 (200 days),
+// drift 1.0 (wired repo, no alerts).
 func compositionTestAgent(t *testing.T) (*TrustCalculator, *domain.Agent) {
 	t.Helper()
 	mockCapabilityRepo := new(MockCapabilityRepository)
@@ -1669,6 +1670,16 @@ func compositionTestAgent(t *testing.T) (*TrustCalculator, *domain.Agent) {
 		UpdatedAt:      time.Now(),
 		CreatedAt:      time.Now().Add(-200 * 24 * time.Hour),
 	}
+
+	// The agent has verification events, so its three event factors are
+	// measured and it is scored: these tests are about the composition of a
+	// measured agent. Ten of ten succeeded, the last two days ago.
+	events := new(SharedMockVerificationEventRepository)
+	events.On("GetAgentStatistics", mock.Anything, mock.Anything, mock.Anything).Return(&domain.AgentVerificationStatistics{
+		TotalVerifications: 10, SuccessCount: 10, SuccessRate: 1.0,
+		LastVerification: time.Now().Add(-48 * time.Hour),
+	}, nil).Maybe()
+	calculator.verificationEventRepo = events
 
 	// Keyed on mock.Anything so a test can run the same agent through two
 	// independently-constructed calculators (measured vs withheld).

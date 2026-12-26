@@ -45,15 +45,37 @@ Not every factor is wired to a live signal source in every AIM deployment. A fac
 
 | # | Factor | Status today | When not live |
 |---|---|---|---|
-| 1 | Verification Status | **Live**: `verificationEventRepo.GetAgentStatistics` last 30 days; falls back to `agent.Status` proxy when no events exist | Status-based 0.0-1.0 (always measured) |
-| 2 | Uptime & Availability | **Live**: derived from the same verification-event success rate, with a recency boost/penalty | Status-based 0.50-0.98 (always measured) |
-| 3 | Action Success Rate | **Live**: `verificationEventRepo.GetAgentStatistics` success rate | Status-based 0.70-0.95 (always measured) |
+| 1 | Verification Status | **Live**: `verificationEventRepo.GetAgentStatistics` last 30 days; with no events in that window the factor has no data | **Excluded**, and the agent is unscored (see [Unscored agents](#unscored-agents)); the value shown is a status-based placeholder, 0.0-1.0 |
+| 2 | Uptime & Availability | **Live**: derived from the same verification-event success rate, with a recency boost/penalty | **Excluded** with no events, as factor 1; placeholder 0.50-0.98 |
+| 3 | Action Success Rate | **Live**: `verificationEventRepo.GetAgentStatistics` success rate | **Excluded** with no events, as factor 1; placeholder 0.70-0.95 |
 | 4 | Security Alerts | **Live**: `alertRepo.GetUnacknowledgedByResourceID` + `capabilityRepo.GetViolationsByAgentID` (90-day window). Optional NanoMind TME score blends in at 30% influence when wired. | 1.0 (no penalties applied) |
 | 5 | Compliance Score | **Conditional**: requires `ComplianceSnapshotRepository` to be wired AND an AIM-framework snapshot to exist for the agent's organization | **Excluded**: left out of the weighted mean (weight redistributed) and counted at 0.5 in the cap; reported in `excludedFactors` |
 | 6 | Age & History | **Live**: bucketed from `agent.CreatedAt` (<7d: 0.30, <30d: 0.50, <90d: 0.75, 90+: 1.0) | N/A (always measured) |
 | 7 | Drift Detection | **Conditional**: requires `alertRepo`; a wired repo with zero drift alerts scores 1.0 (measured absence of drift) | **Excluded** when `alertRepo` is nil OR the agent-alert query errors |
 | 8 | User Feedback | **Conditional**: requires `UserFeedbackRepository` (wired in production `main.go`) AND at least one feedback row (`POST /api/v1/trust-score/agents/:id/feedback`) | **Excluded** when un-wired, on query error, or with zero feedback rows |
 | 9 | Execution Isolation | **Conditional**: requires `IsolationAttestationRepository` to be wired; the agent submits a runtime-isolation attestation via the SDK. An unverified report is capped at `0.65`, and any report older than 90 days scores the baseline | 0.3 low baseline when wired but no attestation, or when the attestation is stale (both deliberate scoring choices, both stay in the composite); **excluded** only when the repository is un-wired |
+
+### Unscored agents
+
+The calculator implements algorithm version 2 of AIP-SPEC §6.1, which has an unscored state. An agent with no
+verification event in the last 30 days has no data for factors 1 to 3, which weigh 0.55 together, so the factors
+that are left weigh less than 0.50 and no score is published for it. `GET /api/v1/agents/:id/trust-score` and
+`GET /api/v1/trust-score/agents/:id` then answer `"score": null`, and the breakdown answers `"overall": null`. The
+answer is a 200: unscored is a state, not an error.
+
+Every answer of those routes carries `algorithmVersion` (2), `scoreStatus` (`"measured"` or `"unscored"`) and
+`includedWeight` (the summed weight of the factors with data, 0-1). An unscored answer also carries
+`"unscoredReason": "insufficient_data"`, and its `excludedFactors` lists `verification`, `uptime` and
+`success_rate` beside any other factor with no data.
+
+The routes decide between the two states from the agent's verification events each time they read the stored
+score, so an agent whose stored score was calculated before the server had the unscored state answers unscored
+too. The re-evaluation job records the change of state on its next pass, and records a score for an unscored agent
+once it has events, also when the number is the one stored before.
+
+The number on the agent record (`trustScore` on the agent, which the agent list shows and policy thresholds read)
+is separate and is never null. For an unscored agent it still counts factors 1 to 3 at their status-based
+placeholders, and the re-evaluation job leaves it as it is while the agent is unscored.
 
 Implications:
 
