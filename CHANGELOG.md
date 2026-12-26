@@ -11,6 +11,10 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Fixed: a request the server signs for an agent verifies the first time
+
+- `POST /api/v1/a2a/agents/:id/sign` and `POST /api/v1/a2a/sign` no longer record the nonce of the signature they make. The nonce was written at signing to the table `POST /api/v1/a2a/verify` reads, so the first verification of a server-signed request was refused with `nonce already used (replay attack)`. A nonce is now recorded only by the verification that accepts the request, in the one statement that marks the request verified: the first verification succeeds, a second is refused as used, and of verifications sent at the same moment exactly one succeeds. A request an agent signs with the key it kept verifies as before. No route, caller check, signature content, nonce rule or expiry changes, and there is no migration.
+
 ### Changed: an MCP attestation states the current time, and a user's manual attestations count once
 
 - `POST /api/v1/mcp-servers/:id/attest` refuses, with its `403` `Attestation could not be verified.`, an attestation whose `timestamp` is more than one minute ahead of the server's clock, as it refuses one more than five minutes behind it; a refused attestation stores nothing and leaves its challenge unused. `POST /api/v1/mcp-servers/:id/manual-attest` stores its attestation with `signatureVerified` `false`, since nothing is signed, and `GET /api/v1/mcp-servers/:id/attestations` lists it so. In an MCP server's confidence score a user's valid manual attestations count once: only the newest takes part in the manual points (5 for each user, 25 at most), in the recency share and in `attestationCount`. Stored attestations are not rewritten; they are counted this way the next time the score is computed. The consensus thresholds are unchanged.

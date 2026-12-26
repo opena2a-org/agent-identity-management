@@ -130,7 +130,7 @@ func TestSignA2ARequestSignsWithTheServerHeldKeyAndWritesNoKey(t *testing.T) {
 	assert.True(t, ed25519.Verify(ed25519.PublicKey(publicKey), canonicalHash[:], raw), "the signature is by the agent's stored key")
 
 	require.Error(t, agentMock.ExpectationsWereMet(), "a statement that writes the agents table ran")
-	assert.NoError(t, nonceMock.ExpectationsWereMet(), "the nonce of a made signature is recorded")
+	assert.Error(t, nonceMock.ExpectationsWereMet(), "signing recorded the nonce of the signature it made: verification records it")
 }
 
 // The refusal is a value a caller can test for, with no agent ID or key in it.

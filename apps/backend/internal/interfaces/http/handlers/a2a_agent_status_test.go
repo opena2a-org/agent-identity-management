@@ -164,7 +164,7 @@ func TestA2ASignRoutesSignForAVerifiedAndAPendingAgent(t *testing.T) {
 				var got map[string]any
 				require.NoError(t, json.Unmarshal([]byte(body), &got))
 				assert.NotEmpty(t, got["signature"], "body: %s", body)
-				assert.True(t, f.ran("a2a_request_nonces"), "the nonce of a made signature is recorded")
+				assert.False(t, f.ran("a2a_request_nonces"), "signing recorded the nonce of the signature it made: verification records it")
 			})
 		}
 	}

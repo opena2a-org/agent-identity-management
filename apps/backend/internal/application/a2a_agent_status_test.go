@@ -174,7 +174,7 @@ func TestSignA2ARequestSignsForAVerifiedAndAPendingAgent(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, signature)
 			assert.NotEmpty(t, signature.Signature)
-			assert.False(t, f.unmet("a2a_request_nonces"), "the nonce of a made signature is recorded")
+			assert.True(t, f.unmet("a2a_request_nonces"), "signing recorded the nonce of the signature it made: verification records it")
 		})
 	}
 }
