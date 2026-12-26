@@ -677,6 +677,67 @@ neither.
 
 ---
 
+#### POST /api/v1/credentials/verify
+
+Check one credential another party issued, such as one the Registry signed. The route answers whether the credential
+is accepted and, if not, why. It registers no agent, issues no key and signs nobody in: a credential the route accepts
+is still not a credential for any other route of this server.
+
+The caller is a member, manager or administrator of an organization (JWT), or an API key. A viewer is answered `403`.
+The route is rate limited by address, 100 requests a minute.
+
+**Request Body:** the credential itself, as the JSON text its issuer signed. The bytes are checked as they arrive.
+
+**Response:** `200` for an accepted and for a refused credential.
+```json
+{
+  "accepted": false,
+  "reason": "UNTRUSTED_ISSUER",
+  "issuerDid": "did:opena2a:authority:opena2a.org",
+  "agentId": "agent_conformance_test_001"
+}
+```
+
+- `accepted` is `true` when every check passed, and `reason` is then `""`.
+- `reason` is one of `PARSE_ERROR`, `NOT_A_CREDENTIAL`, `UNSUPPORTED_VERSION`, `MALFORMED`, `EXPIRED`, `NOT_YET_VALID`,
+  `LIFETIME_TOO_LONG`, `REVOKED`, `REVOCATION_UNKNOWN`, `UNTRUSTED_ISSUER`, `SIGNATURE_INVALID` and
+  `SECOND_SIGNATURE_MISSING`. The credential is read first, then its life is checked, then revocation, then the
+  issuer, then the signatures; the first check that fails gives the reason.
+- `issuerDid` and `agentId` are the credential's own members. For a refused credential no signature vouches for them.
+  Each is `""` when the reason is `PARSE_ERROR` or `NOT_A_CREDENTIAL`, when the member is not a string, and when a
+  refused credential's member is longer than 256 bytes or holds a NUL character.
+
+What the route checks:
+
+- **Issuer.** The server trusts the issuers `CREDENTIAL_TRUST_ANCHORS` names and no other. The variable is unset by
+  default, and then no credential is accepted: one that passes the earlier checks is answered `UNTRUSTED_ISSUER`. Its
+  value is a JSON array of issuers with their public keys, in the form an issuer's discovery document lists keys:
+  `[{"issuerDid": "did:...", "publicKeys": [{"keyId": "did:...#key-1", "algorithm": "Ed25519", "publicKeyHex": "..."}]}]`.
+  `algorithm` is `Ed25519` (a key of 32 bytes) or `ML-DSA-65` (1952 bytes); `keyId` is optional. An issuer with a key
+  of each algorithm must sign with both. A value the server cannot read stops it at startup, and the startup line
+  `Credential check: issuers trusted: N, with keys: M (CREDENTIAL_TRUST_ANCHORS)` counts what it read.
+- **Signatures.** Every signature the credential carries must verify under a key of its issuer, and one of them must
+  be an Ed25519 signature.
+- **Life.** The credential must not be expired, must not be issued more than 30 seconds after the server's clock, and
+  must not live longer than one hour from `issuedAt` to `expiresAt`.
+- **Revocation.** The server asks the revocation list it holds whether it names the credential's `agentDid`. That is
+  the list of the authority at `REGISTRY_URL`, read in the background; the list of any other issuer is not read. When
+  `REGISTRY_URL` is unset, or the list held is missing or too old to answer from, the credential is answered
+  `REVOCATION_UNKNOWN`. The credential's own `revoked` member is not read.
+
+A check makes no network call: the keys come from `CREDENTIAL_TRUST_ANCHORS` and the revocation answer from the list
+already held.
+
+Each check writes one audit log entry in the caller's organization under the caller's user id, before the answer is
+sent: `credential_accepted` or `credential_refused`, with resource type `credential`. Its metadata is the answer's
+four members (`accepted`, `reason`, `issuerDid`, `agentId`) and nothing else; the credential and its signatures are
+not in the entry. When the entry cannot be written the route answers `500` with no verdict. A request refused before
+the check (`401`, `403`, `429`) writes no entry. Where the operator has configured SIEM forwarding, the entry is
+forwarded as every audit log entry is (`aim.audit.credential_accepted`, `aim.audit.credential_refused`, severity
+`info`).
+
+---
+
 ### Onboarding Endpoints
 
 A bootstrap token lets a signed-in user register a first agent from a terminal with one command. The token:

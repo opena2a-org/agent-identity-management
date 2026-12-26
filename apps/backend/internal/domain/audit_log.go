@@ -49,6 +49,13 @@ const (
 	// resource id is the deleted user's id.
 	AuditActionAccountDeleted AuditAction = "account_deleted"
 
+	// AuditActionCredentialAccepted and AuditActionCredentialRefused: POST
+	// /api/v1/credentials/verify checked a credential another party issued
+	// and accepted it, or refused it. The entry's metadata holds the verdict:
+	// accepted, the reason word, and the credential's issuerDid and agentId.
+	AuditActionCredentialAccepted AuditAction = "credential_accepted"
+	AuditActionCredentialRefused  AuditAction = "credential_refused"
+
 	// Agent actions
 	AuditActionCreate AuditAction = "create"
 	AuditActionUpdate AuditAction = "update"
