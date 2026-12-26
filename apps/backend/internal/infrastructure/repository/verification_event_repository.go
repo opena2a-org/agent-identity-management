@@ -82,7 +82,9 @@ func (r *VerificationEventRepositorySimple) Create(event *domain.VerificationEve
 	).Scan(&event.ID, &event.CreatedAt)
 }
 
-// GetByID retrieves a verification event by ID
+// GetByID returns the verification event with the id. An event whose
+// organization was deleted has no organization_id (migration 149) and is not
+// returned: no organization is left to read it.
 func (r *VerificationEventRepositorySimple) GetByID(id uuid.UUID) (*domain.VerificationEvent, error) {
 	query := `
 		SELECT id, organization_id, agent_id, agent_name, protocol, verification_type,
@@ -91,7 +93,7 @@ func (r *VerificationEventRepositorySimple) GetByID(id uuid.UUID) (*domain.Verif
 			initiator_type, initiator_id, initiator_name, initiator_ip,
 			action, resource_type, resource_id, location,
 			started_at, completed_at, created_at, details, metadata
-		FROM verification_events WHERE id = $1`
+		FROM verification_events WHERE id = $1 AND organization_id IS NOT NULL`
 
 	event := &domain.VerificationEvent{}
 	var agentID uuid.NullUUID

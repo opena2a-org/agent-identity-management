@@ -193,7 +193,10 @@ func (r *OrganizationRepository) ListAll() ([]*domain.Organization, error) {
 	return orgs, rows.Err()
 }
 
-// Delete deletes an organization
+// Delete deletes an organization. Its audit log rows and verification events
+// are kept: in the same statement their references to the organization and to
+// its users, agents and MCP servers become NULL and their text columns are
+// cleared (migration 149). No route reads a row with no organization.
 func (r *OrganizationRepository) Delete(id uuid.UUID) error {
 	query := `DELETE FROM organizations WHERE id = $1`
 	_, err := r.db.Exec(query, id)

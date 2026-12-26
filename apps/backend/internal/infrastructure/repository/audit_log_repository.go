@@ -147,11 +147,14 @@ func (r *AuditLogRepository) CreateBatch(entries []*domain.AuditLog) error {
 	return nil
 }
 
+// GetByID returns the audit row with the id, or nil when there is none. A row
+// whose organization was deleted has no organization_id (migration 149) and is
+// not returned: no organization is left to read it.
 func (r *AuditLogRepository) GetByID(id uuid.UUID) (*domain.AuditLog, error) {
 	query := `
 		SELECT id, organization_id, user_id, agent_id, action, resource_type, resource_id, ip_address, user_agent, metadata, timestamp
 		FROM audit_logs
-		WHERE id = $1
+		WHERE id = $1 AND organization_id IS NOT NULL
 	`
 
 	log := &domain.AuditLog{}
@@ -296,13 +299,14 @@ func (r *AuditLogRepository) GetByResource(orgID uuid.UUID, resourceType string,
 	return r.scanLogsWithNames(rows)
 }
 
+// Search leaves out the rows whose organization was deleted, as GetByID does.
 func (r *AuditLogRepository) Search(query string, limit, offset int) ([]*domain.AuditLog, error) {
 	// This would integrate with Elasticsearch for full-text search
 	// For now, implement basic SQL search
 	sqlQuery := `
 		SELECT id, organization_id, user_id, agent_id, action, resource_type, resource_id, ip_address, user_agent, metadata, timestamp
 		FROM audit_logs
-		WHERE action LIKE $1 OR resource_type LIKE $1
+		WHERE (action LIKE $1 OR resource_type LIKE $1) AND organization_id IS NOT NULL
 		ORDER BY timestamp DESC
 		LIMIT $2 OFFSET $3
 	`

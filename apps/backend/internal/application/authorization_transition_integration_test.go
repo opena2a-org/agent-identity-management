@@ -202,8 +202,9 @@ func (f *transitionFixture) insertAgent(t *testing.T, id uuid.UUID) {
 }
 
 // startTestChain writes an organization's chain genesis the way the record
-// writer's Start does. Start itself refuses while the schema still removes
-// audit rows by cascade, which the migrated test database does.
+// writer's Start does, by hand. It dates from when Start refused on the
+// migrated test database, whose foreign keys removed audit rows by cascade
+// until migration 149 replaced them.
 func startTestChain(t *testing.T, db *sql.DB, orgID uuid.UUID, keys *transitionKeys) string {
 	t.Helper()
 	ctx := context.Background()

@@ -92,8 +92,8 @@ func TestUserDeletionRequestDeactivatesTheAccountAndThePurgeDeletesItWhenDue(t *
 	assert.Equal(t, 0, userDeletionCount(t, db, ctx, `SELECT COUNT(*) FROM users WHERE id = $1`, member), "the account is deleted")
 	assert.Equal(t, 1, userDeletionCount(t, db, ctx, `SELECT COUNT(*) FROM users WHERE id = $1`, f.userID), "the admin is kept")
 	assert.Equal(t, 0, userDeletionCount(t, db, ctx, `SELECT COUNT(*) FROM api_keys WHERE id = $1`, keyID), "the API key goes with its user")
-	assert.Equal(t, 0, userDeletionCount(t, db, ctx, `SELECT COUNT(*) FROM audit_logs WHERE id = $1`, auditRow.ID),
-		"the user's own audit rows go with the user, as at the admin's delete")
+	assert.Equal(t, 1, userDeletionCount(t, db, ctx, `SELECT COUNT(*) FROM audit_logs WHERE id = $1 AND user_id IS NULL`, auditRow.ID),
+		"the user's own audit rows stay and name no user, as at the admin's delete")
 
 	agent, err := NewAgentRepository(db).GetByID(agentID)
 	require.NoError(t, err, "the agent is the organization's and is kept")

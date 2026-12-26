@@ -118,24 +118,20 @@ func TestRecordGenesisPinsTheOrganizationsRows(t *testing.T) {
 }
 
 // No chain starts while a foreign key would remove audit rows by cascade:
-// the cascade would take chained rows with it and leave no record.
+// the cascade would take chained rows with it and leave no record. The
+// writer reads the foreign keys on its own connection, which here holds the
+// tables as they were before migration 149.
 func TestRecordChainDoesNotStartWhileCascadesRemoveAuditRows(t *testing.T) {
-	db, _ := openTapped(t, 0)
+	db, _ := openTapped(t, 1)
 	plain := openPlain(t)
 	org := seedOrg(t, plain)
+	plantEarlierCascades(t, db)
 	h := newHarness(t, db, nil)
 	ctx := context.Background()
 
-	cascading, err := CascadingForeignKeys(ctx, plain)
+	cascading, err := CascadingForeignKeys(ctx, db)
 	require.NoError(t, err)
-	// The schema as shipped: these are replaced by a later migration.
-	require.Equal(t, []string{
-		"audit_logs.audit_logs_organization_id_fkey",
-		"audit_logs.audit_logs_user_id_fkey",
-		"verification_events.verification_events_agent_id_fkey",
-		"verification_events.verification_events_mcp_server_id_fkey",
-		"verification_events.verification_events_organization_id_fkey",
-	}, cascading)
+	require.Equal(t, earlierCascades, cascading)
 
 	_, err = h.w.Start(ctx, org)
 	var pre *PreChainError
@@ -145,6 +141,27 @@ func TestRecordChainDoesNotStartWhileCascadesRemoveAuditRows(t *testing.T) {
 	status, err := ReadChainState(ctx, plain, org)
 	require.NoError(t, err)
 	require.Equal(t, record.ChainNotStarted, status.State)
+}
+
+// On the shipped schema no foreign key removes audit rows by cascade
+// (migration 149), so Start does not refuse and writes the genesis.
+func TestRecordChainStartsOnTheShippedSchema(t *testing.T) {
+	db, _ := openTapped(t, 0)
+	plain := openPlain(t)
+	org := seedOrg(t, plain)
+	h := newHarness(t, db, nil)
+	ctx := context.Background()
+
+	cascading, err := CascadingForeignKeys(ctx, plain)
+	require.NoError(t, err)
+	require.Empty(t, cascading)
+
+	_, err = h.w.Start(ctx, org)
+	require.NoError(t, err)
+
+	status, err := ReadChainState(ctx, plain, org)
+	require.NoError(t, err)
+	require.NotEqual(t, record.ChainNotStarted, status.State)
 }
 
 // One reading of chain state: each planted state is what ReadChainState

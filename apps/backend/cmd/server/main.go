@@ -143,8 +143,10 @@ func main() {
 	log.Println("Database migrations completed successfully")
 
 	// The audit record path's start state: pre-chain while no chain has
-	// started and a foreign key removes audit rows by cascade. It is read once,
-	// written as one console line and served as gauges on /metrics.
+	// started and a foreign key removes audit rows by cascade. Migration 149
+	// leaves no such foreign key, so on the shipped schema the state is
+	// chained. It is read once, written as one console line and served as
+	// gauges on /metrics.
 	reportRecordPathStart(db)
 
 	// Report how AIM_PLATFORM_ADMINS was read; a mistyped entry is visible, not silent.

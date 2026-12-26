@@ -191,8 +191,10 @@ go run cmd/migrate/main.go up
 go run cmd/migrate/main.go status
 ```
 
-Migrations have no down scripts, so the tool has no `down` command. To reverse a
-change, create a migration that undoes it and run `up`. The tool refuses a
+The tool has no `down` command and runs no down script. To reverse a
+change, create a migration that undoes it and run `up`. One migration has a down
+script, `migrations/down/149_audit_rows_stay_when_a_user_or_organization_is_deleted.sql`,
+which the tool does not read; its first lines say how to apply it with `psql`. The tool refuses a
 command it does not offer, such as `down`, `force` or `drop`, with exit code 2 and
 without connecting to the database.
 

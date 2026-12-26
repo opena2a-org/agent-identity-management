@@ -19,9 +19,9 @@ import (
 )
 
 // At boot the server reads the record path's start state once, writes its
-// start line and serves its gauges on /metrics. On the shipped schema the
-// line and the gauges name each foreign key that removes audit rows by
-// cascade.
+// start line and serves its gauges on /metrics. On the shipped schema no
+// foreign key removes audit rows by cascade (migration 149), so the line
+// names none and no missing migration, and no cascading gauge is served.
 func TestServerReportsTheRecordPathStartState(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
@@ -36,16 +36,10 @@ func TestServerReportsTheRecordPathStartState(t *testing.T) {
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	reportRecordPathStart(db)
 
-	shipped := []string{
-		"audit_logs.audit_logs_organization_id_fkey",
-		"audit_logs.audit_logs_user_id_fkey",
-		"verification_events.verification_events_agent_id_fkey",
-		"verification_events.verification_events_mcp_server_id_fkey",
-		"verification_events.verification_events_organization_id_fkey",
-	}
 	line := strings.TrimSpace(logs.String())
-	assert.Contains(t, line, "record_path_start state=")
-	assert.Contains(t, line, "cascading_foreign_keys="+strings.Join(shipped, ","))
+	assert.Contains(t, line, "record_path_start state=chained")
+	assert.Contains(t, line, "cascading_foreign_keys=none")
+	assert.NotContains(t, line, "missing_migration")
 
 	app := fiber.New()
 	app.Get("/metrics", metrics.PrometheusHandler())
@@ -55,7 +49,5 @@ func TestServerReportsTheRecordPathStartState(t *testing.T) {
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	assert.Contains(t, string(body), "\naim_record_path_pre_chain ")
-	for _, name := range shipped {
-		assert.Contains(t, string(body), `aim_record_cascading_foreign_keys{constraint="`+name+`"} 1`)
-	}
+	assert.NotContains(t, string(body), "aim_record_cascading_foreign_keys{")
 }

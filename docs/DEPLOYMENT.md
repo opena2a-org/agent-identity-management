@@ -782,6 +782,31 @@ With `POSTGRES_APP_USER` and `POSTGRES_APP_PASSWORD` set, it first creates or up
 
 **Finding the agents whose stored key does not open.** The startup conversion logs the rows it cannot read only as a count. `aim-server check-agent-keys` names them: it reads every stored agent private key, with the `POSTGRES_*` variables as `aim-server migrate` does and the `KEYVAULT_MASTER_KEY` variables the server runs with, writes nothing, and prints one line for each agent whose key does not open for its own row, `agent=<id> organization=<id> key=v1` or `key=unreadable`, then logs the counts. While the conversion is not recorded complete, the next server start converts the `v1` keys it reads. Once it is recorded complete, a `v1` key stays refused like an `unreadable` one: rotate that agent's credentials with `POST /api/v1/agents/<id>/rotate-credentials`. The command refuses to run without `KEYVAULT_MASTER_KEY`, because a master key generated for the run opens no stored key.
 
+### Audit Rows When a User, an Organization, an Agent or an MCP Server Is Deleted
+
+Audit log rows (`audit_logs`) and verification events (`verification_events`) stay in the database when the user, organization, agent or MCP server they refer to is deleted. Migration `149_audit_rows_stay_when_a_user_or_organization_is_deleted.sql` gives the five foreign keys of the two tables `ON DELETE SET NULL` in place of `ON DELETE CASCADE`. The reference to what was deleted becomes `NULL`, and in the transaction of the delete the columns that can hold a name, an email address, a network address or other text about the user or the organization are cleared:
+
+| What is deleted | Rows | Set to `NULL` | Kept |
+|-----------------|------|---------------|------|
+| A user | The user's audit log rows | `user_id`, `ip_address`, `user_agent`, `metadata` | `id`, `organization_id`, `agent_id`, `action`, `resource_type`, `resource_id`, `timestamp` |
+| A user | The verification events the user started | `initiator_id`, `initiator_name`, `initiator_ip`, `location`, `details`, `metadata`, `error_reason`, `reason`, `execution_error` | Every other column, among them the agent or MCP server and its name, the protocol, type, status, result, error code and times |
+| An organization | Every audit log row of the organization | `organization_id`, `user_id`, `agent_id`, `ip_address`, `user_agent`, `metadata` | `id`, `action`, `resource_type`, `resource_id`, `timestamp` |
+| An organization | Every verification event of the organization | `organization_id`, `agent_id`, `mcp_server_id`, `agent_name`, `mcp_server_name`, and the columns cleared for a user | Every other column, among them the protocol, type, status, result, error code and times |
+| An agent or an MCP server | Its verification events | `agent_id` or `mcp_server_id` | Every other column, among them `agent_name` or `mcp_server_name` |
+
+`metadata` is cleared whole: it is JSON that many parts of the server write, with no fixed list of keys, and the sign-in rows hold the user's email in it. `resource_id` is kept. In a row about a user, such as `account_deleted`, it is the deleted user's id, with no name beside it.
+
+What this changes for an operator:
+
+- A deleted agent's or MCP server's verification events stay in the organization's verification lists and counts, with no agent or server id.
+- A row with no organization is returned by no route. It stays in the database until someone removes it with SQL; no job deletes it.
+- Rows that an earlier delete already removed are not brought back, and a backup taken before a delete still holds the rows as they were.
+- At start the server writes `record_path_start state=chained genesis=none cascading_foreign_keys=none`, and no longer `missing_migration=cascading_foreign_key_replacement`. No signed record chain is started by this change, and no record is signed.
+
+The migration rewrites and deletes no existing row. It reads `audit_logs` and `verification_events` once each, while they are locked, to check the new foreign keys and the new check and to build one index; `docs/releases/platform-v1.1.0.md` gives the measured time.
+
+To put the cascades back, apply `apps/backend/migrations/down/149_audit_rows_stay_when_a_user_or_organization_is_deleted.sql` by hand, as its first lines describe. Neither `aim-server migrate` nor the server's start reads that folder. It deletes and rewrites no row either: rows that lost a reference stay as they are, and the cleared text is not brought back. It removes the migration's row from `schema_migrations`, so a server that applies migrations at start applies migration 149 again unless it runs a build without it.
+
 ### Read Replica for the Verification Path
 
 `POSTGRES_REPLICA_URL` is the connection string of a PostgreSQL read replica. Unset or empty, the default, every read goes to the primary. When it is set, the server opens a second pool on the replica with the same `POSTGRES_POOL_ROLE`, `POSTGRES_MAX_CONNECTIONS` and `POSTGRES_CONN_MAX_LIFETIME` as the primary's, and the capability decision of each verification reads from the replica whenever the replica is current.

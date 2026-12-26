@@ -153,9 +153,12 @@ func TestUserDeleteTriggerRemovesTheRequestsOfADeletedOrganizationsUsers(t *test
 	assert.False(t, userDeleteRequestExists(t, db, ctx, approved),
 		"a request with a member's email that holds no organization must be deleted with the organization's users")
 	assert.False(t, userDeleteRequestExists(t, db, ctx, held), "a request that holds the organization must be deleted with it")
-	var rows int
-	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_logs WHERE id IN ($1, $2)`, roleChange, approval).Scan(&rows))
-	assert.Equal(t, 0, rows, "the organization's audit rows must be deleted with it")
+	var rows, named int
+	require.NoError(t, db.QueryRowContext(ctx, `
+		SELECT COUNT(*), COUNT(*) FILTER (WHERE num_nonnulls(organization_id, user_id, metadata) > 0)
+		FROM audit_logs WHERE id IN ($1, $2)`, roleChange, approval).Scan(&rows, &named))
+	assert.Equal(t, 2, rows, "the organization's audit rows stay when it is deleted (migration 149)")
+	assert.Equal(t, 0, named, "the kept rows hold no organization, no user and no metadata")
 }
 
 // Migration 137 deletes, once, the approved requests whose email no user has, and takes

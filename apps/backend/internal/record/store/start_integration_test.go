@@ -15,14 +15,44 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// shippedCascades are the foreign keys of the schema as shipped that remove
-// audit_logs and verification_events rows by cascade.
-var shippedCascades = []string{
+// earlierCascades are the five foreign keys that removed audit_logs and
+// verification_events rows by cascade until migration 149 replaced them.
+var earlierCascades = []string{
 	"audit_logs.audit_logs_organization_id_fkey",
 	"audit_logs.audit_logs_user_id_fkey",
 	"verification_events.verification_events_agent_id_fkey",
 	"verification_events.verification_events_mcp_server_id_fkey",
 	"verification_events.verification_events_organization_id_fkey",
+}
+
+// earlierCascadeTables are temporary tables named as the real ones, with the
+// five foreign keys as they were before migration 149. Created in a session,
+// they shadow the real tables for that session alone.
+var earlierCascadeTables = []string{
+	`CREATE TEMPORARY TABLE organizations (id UUID PRIMARY KEY)`,
+	`CREATE TEMPORARY TABLE users (id UUID PRIMARY KEY)`,
+	`CREATE TEMPORARY TABLE agents (id UUID PRIMARY KEY)`,
+	`CREATE TEMPORARY TABLE mcp_servers (id UUID PRIMARY KEY)`,
+	`CREATE TEMPORARY TABLE audit_logs (
+	     id UUID PRIMARY KEY,
+	     organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+	     user_id UUID REFERENCES users(id) ON DELETE CASCADE)`,
+	`CREATE TEMPORARY TABLE verification_events (
+	     id UUID PRIMARY KEY,
+	     organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+	     agent_id UUID REFERENCES agents(id) ON DELETE CASCADE,
+	     mcp_server_id UUID REFERENCES mcp_servers(id) ON DELETE CASCADE)`,
+}
+
+// plantEarlierCascades creates earlierCascadeTables in the session of q.
+func plantEarlierCascades(t *testing.T, q interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}) {
+	t.Helper()
+	for _, stmt := range earlierCascadeTables {
+		_, err := q.ExecContext(context.Background(), stmt)
+		require.NoError(t, err)
+	}
 }
 
 // session opens a transaction that is rolled back when the test ends. A
@@ -38,10 +68,12 @@ func session(t *testing.T, db *sql.DB) *sql.Tx {
 	return tx
 }
 
-// The start state as read from the database: on the shipped schema with no
-// chain started the deployment is pre-chain, and the start line and gauges
-// name the cascading foreign keys; once a chain has started each of them is
-// a finding; with the cascades replaced and no chain started it is chained.
+// The start state as read from the database. On the shipped schema, where
+// migration 149 replaced the cascades, with no chain started the deployment is
+// chained and the start line names no foreign key and no missing migration.
+// With the earlier cascades and no chain started it is pre-chain, and the
+// start line and gauges name the cascading foreign keys; once a chain has
+// started each of them is a finding.
 func TestRecordPathStartStateReadFromTheDatabase(t *testing.T) {
 	plain := openPlain(t)
 	ctx := context.Background()
@@ -58,11 +90,43 @@ func TestRecordPathStartStateReadFromTheDatabase(t *testing.T) {
 		state, err := ReportStart(ctx, tx, log.New(logs, "", 0), m)
 		require.NoError(t, err)
 
-		assert.Equal(t, StartState{Mode: ModePreChain, Cascading: shippedCascades}, state)
+		assert.Equal(t, StartState{Mode: ModeChained}, state)
+		assert.False(t, state.Finding())
+		assert.Equal(t, []string{"record_path_start state=chained genesis=none cascading_foreign_keys=none"}, logs.lines())
+		assert.NotContains(t, state.Line(), "missing_migration")
+		families, err := reg.Gather()
+		require.NoError(t, err)
+		for _, f := range families {
+			for _, series := range f.GetMetric() {
+				switch f.GetName() {
+				case "aim_record_path_pre_chain":
+					assert.Equal(t, 0.0, series.GetGauge().GetValue())
+				case "aim_record_cascading_foreign_keys":
+					t.Errorf("the shipped schema has no cascading foreign key, got %s", series.GetLabel()[0].GetValue())
+				}
+			}
+		}
+	})
+
+	t.Run("earlier cascades, no chain started", func(t *testing.T) {
+		tx := session(t, plain)
+		_, err := tx.ExecContext(ctx, `CREATE TEMPORARY TABLE record_chains (id UUID)`)
+		require.NoError(t, err)
+		plantEarlierCascades(t, tx)
+
+		reg := prometheus.NewRegistry()
+		m, err := NewStartMetrics(reg)
+		require.NoError(t, err)
+		logs := &syncBuffer{}
+		state, err := ReportStart(ctx, tx, log.New(logs, "", 0), m)
+		require.NoError(t, err)
+
+		assert.Equal(t, StartState{Mode: ModePreChain, Cascading: earlierCascades}, state)
 		assert.False(t, state.Finding())
 		assert.Equal(t, []string{state.Line()}, logs.lines())
 		assert.Contains(t, state.Line(), "state=pre_chain")
-		for _, name := range shippedCascades {
+		assert.Contains(t, state.Line(), "missing_migration=cascading_foreign_key_replacement")
+		for _, name := range earlierCascades {
 			assert.Contains(t, state.Line(), name)
 		}
 		families, err := reg.Gather()
@@ -74,30 +138,31 @@ func TestRecordPathStartStateReadFromTheDatabase(t *testing.T) {
 				case "aim_record_path_pre_chain":
 					assert.Equal(t, 1.0, series.GetGauge().GetValue())
 				case "aim_record_cascading_foreign_keys":
-					assert.Contains(t, shippedCascades, series.GetLabel()[0].GetValue())
+					assert.Contains(t, earlierCascades, series.GetLabel()[0].GetValue())
 					named++
 				}
 			}
 		}
-		assert.Equal(t, len(shippedCascades), named)
+		assert.Equal(t, len(earlierCascades), named)
 	})
 
-	t.Run("shipped schema, a chain started", func(t *testing.T) {
+	t.Run("earlier cascades, a chain started", func(t *testing.T) {
 		tx := session(t, plain)
 		_, err := tx.ExecContext(ctx, `CREATE TEMPORARY TABLE record_chains (id UUID)`)
 		require.NoError(t, err)
+		plantEarlierCascades(t, tx)
 		_, err = tx.ExecContext(ctx, `INSERT INTO record_chains (id) VALUES (gen_random_uuid())`)
 		require.NoError(t, err)
 
 		state, err := ReadStartState(ctx, tx)
 		require.NoError(t, err)
-		assert.Equal(t, StartState{Mode: ModeChained, GenesisWritten: true, Cascading: shippedCascades}, state)
+		assert.Equal(t, StartState{Mode: ModeChained, GenesisWritten: true, Cascading: earlierCascades}, state)
 		assert.True(t, state.Finding())
 		assert.Contains(t, state.Line(), "SECURITY record_path_start state=chained genesis=written")
 		assert.Contains(t, state.Line(), "finding=cascading_foreign_keys")
 	})
 
-	t.Run("cascades replaced, no chain started", func(t *testing.T) {
+	t.Run("cascades replaced by a refusal, no chain started", func(t *testing.T) {
 		tx := session(t, plain)
 		for _, stmt := range []string{
 			`CREATE TEMPORARY TABLE record_chains (id UUID)`,

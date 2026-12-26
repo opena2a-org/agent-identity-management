@@ -109,7 +109,10 @@ func (r *UserRepository) RequestDeletion(ctx context.Context, userID uuid.UUID, 
 // that has no user left (deleteOrganizationLeftWithNoUser), with the rows that
 // reference the organization by ON DELETE CASCADE and its OIDC sign-in
 // configuration in system_config, and sets OrganizationDeleted
-// on the accounts of a deleted organization. An organization whose delete a
+// on the accounts of a deleted organization. The audit log rows and
+// verification events of a deleted account or organization are kept, with the
+// reference set to NULL and their text columns cleared in this transaction
+// (migration 149). An organization whose delete a
 // reference refuses is kept, the accounts are deleted all the same, and the
 // refusal is logged once the transaction commits. Any other failure rolls the
 // whole batch back and returns no account, so the next purge takes the accounts

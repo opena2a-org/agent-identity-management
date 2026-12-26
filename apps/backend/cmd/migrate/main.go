@@ -36,8 +36,9 @@ type command struct {
 // unavailableCommands are verbs other migration tools offer that this one
 // refuses, each with the reason and what to do instead.
 var unavailableCommands = map[string]string{
-	"down": "the migrations in migrations/ have no down scripts, so there is nothing to roll back. " +
-		"To reverse a change, add a migration that undoes it (`migrate create <name>`) and run `migrate up`.",
+	"down": "the tool runs no down script. " +
+		"To reverse a change, add a migration that undoes it (`migrate create <name>`) and run `migrate up`. " +
+		"A migration that has a down script keeps it in migrations/down/, which the tool does not read; its first lines say how to apply it.",
 	"force": "applied migrations are recorded by file name in schema_migrations, not as one version number, " +
 		"so there is no version to force. `migrate status` lists the applied and pending migrations.",
 	"drop": "the tool does not delete data. To reset a development database, drop and recreate it " +
