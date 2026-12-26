@@ -176,6 +176,7 @@ type AdminServicer interface {
 	GetOrganizationSettings(ctx context.Context, orgID uuid.UUID) (*domain.Organization, error)
 	GetEnforcementSettings(ctx context.Context, orgID uuid.UUID) (*application.EnforcementSettings, error)
 	UpdateEnforcementMode(ctx context.Context, orgID uuid.UUID, mode domain.EnforcementMode) error
+	SetRegistryContribution(ctx context.Context, orgID uuid.UUID, enabled bool) (*application.RegistryContributionSettings, error)
 }
 
 // AlertServicerExtended defines extended methods from AlertService that handlers use

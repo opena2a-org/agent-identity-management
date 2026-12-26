@@ -2275,6 +2275,9 @@ func setupRoutes(v1 fiber.Router, h *Handlers, services *Services, jwtService *a
 
 	// Registry Bridge (admin only - manual trigger for OpenA2A Registry contribution)
 	admin.Post("/registry-bridge/push", h.RegistryBridge.TriggerPush)
+	// An organization's own opt-in to the Registry bridge. The bridge sends for
+	// an organization only when it runs and this setting is on.
+	admin.Put("/registry-contribution", h.Admin.UpdateRegistryContribution)
 
 	// Compliance routes (admin only)
 	// SOC 2 and HIPAA compliance features

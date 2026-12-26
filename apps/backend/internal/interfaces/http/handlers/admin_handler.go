@@ -1864,6 +1864,88 @@ func (h *AdminHandler) UpdateEnforcementSettings(c fiber.Ctx) error {
 	return c.JSON(settings)
 }
 
+// UpdateRegistryContributionRequest is the body of PUT /admin/registry-contribution.
+// Enabled is a pointer so that a body without the field is refused instead of
+// being read as "off".
+type UpdateRegistryContributionRequest struct {
+	Enabled *bool `json:"enabled"`
+}
+
+// UpdateRegistryContribution turns the caller's organization's Registry bridge
+// opt-in on or off and stores the time of consent.
+// PUT /api/v1/admin/registry-contribution
+//
+// The organization is the one in the caller's token; the request names no
+// organization, so an administrator sets only their own. The route sits in the
+// admin group. The bridge sends for an organization only when the server runs
+// it (REGISTRY_BRIDGE_ENABLED=true) and this setting is on; turning it off
+// stops sending from the next batch the bridge builds. What is sent is listed
+// in docs/DEPLOYMENT.md under "What the Registry bridge sends".
+func (h *AdminHandler) UpdateRegistryContribution(c fiber.Ctx) error {
+	orgIDValue := c.Locals("organization_id")
+	if orgIDValue == nil {
+		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+			"error": "Organization ID not found in context",
+		})
+	}
+
+	orgID, ok := orgIDValue.(uuid.UUID)
+	if !ok {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Invalid organization ID type in context",
+		})
+	}
+
+	userIDValue := c.Locals("user_id")
+	if userIDValue == nil {
+		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+			"error": "User ID not found in context",
+		})
+	}
+
+	userID, ok := userIDValue.(uuid.UUID)
+	if !ok {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Invalid user ID type in context",
+		})
+	}
+
+	var req UpdateRegistryContributionRequest
+	if err := c.Bind().JSON(&req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "Invalid request body",
+		})
+	}
+	if req.Enabled == nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "enabled is required and must be true or false",
+		})
+	}
+
+	settings, err := h.getAdminService().SetRegistryContribution(c.Context(), orgID, *req.Enabled)
+	if err != nil {
+		return respondServerError(c, fiber.StatusInternalServerError, err)
+	}
+
+	if err := h.getAuditService().LogAction(
+		c.Context(),
+		orgID,
+		userID,
+		domain.AuditActionUpdate,
+		"registry_contribution_settings",
+		orgID,
+		c.IP(),
+		c.Get("User-Agent"),
+		map[string]interface{}{
+			"enabled": settings.Enabled,
+		},
+	); err != nil {
+		logAuditFailure(c, err)
+	}
+
+	return c.JSON(settings)
+}
+
 // isSuperAdmin checks if the given user is the super admin (first admin user created in the organization)
 // Super admin is protected from deactivation and deletion to ensure system access
 func (h *AdminHandler) isSuperAdmin(ctx context.Context, userID, orgID uuid.UUID) (bool, error) {

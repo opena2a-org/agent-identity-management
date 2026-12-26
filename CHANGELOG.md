@@ -11,6 +11,34 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Changed: the Registry bridge sends only for an organization whose administrator turned its setting on, and sends a counted success rate and a typed package identity or leaves them out
+
+- With `REGISTRY_BRIDGE_ENABLED=true` the bridge builds a batch only for an active organization whose
+  `community_intelligence_enabled` setting is on. `buildOrgContribution` reads the organization each time it builds, so
+  a setting turned off is honoured from the next batch. The variable alone sends nothing. The bridge stays off unless
+  the variable is set.
+- New route `PUT /api/v1/admin/registry-contribution` (admin role) with `{"enabled": true}` or `{"enabled": false}`. It
+  sets the organization in the caller's token and no other, stores the time of consent in
+  `community_intelligence_consented_at` when the setting is turned on, clears it when the setting is turned off, and
+  writes an audit row (`update` on `registry_contribution_settings`). A body without `enabled` answers `400`.
+- `behaviorSummary.successRate` is the share of the agent's verified attestations of the tool server that reported a
+  working connection and a passed health check. It is left out of the event when the agent has no verified attestation
+  of the tool server. The agent's trust score is no longer sent in it.
+- `package.name` and `package.ecosystem` come from the tool server's package identity alone. The name an operator typed
+  for a tool server is no longer sent, and the ecosystem is no longer `npm` for every server with a URL. A tool server
+  without a package identity yields no event. A tool server has no typed `package_ecosystem` and `package_name` fields
+  yet, so `toolServerPackageIdentity` returns none for every server and the bridge sends no batch until they exist.
+- No new field is sent. `behaviorSummary.interactions` is still the number of audit rows held for the agent, at most
+  1000, and `behaviorSummary.anomalies` the agent's capability violation count; the deployment guide says so.
+- `docs/DEPLOYMENT.md` has a Registry bridge section: the three variables, the organization setting, the text an
+  administrator is told, and the batch's fields, one line per field. `docs/API.md` describes the route.
+- Tests: `apps/backend/internal/application/registry_bridge_service_test.go` runs the bridge over two organizations,
+  one opted in, against a local registry: one batch arrives, with that organization's token and events only. Further
+  tests hold that a setting turned off stops the next batch, that an inactive organization gets none, that the success
+  rate is the counted share and not the trust score, that it is absent with nothing counted, and that a tool server
+  without a package identity yields no event. `admin_service_test.go` and `admin_handler_integration_test.go` cover the
+  setting, the time of consent and the audit row.
+
 ### Added: migration 148 creates `agent_security_contexts`, the table the context check reads
 
 - Step 3 of the authorization engine reads one row per agent from `agent_security_contexts` when a policy of the agent

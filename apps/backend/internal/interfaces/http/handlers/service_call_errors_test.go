@@ -1019,7 +1019,6 @@ var knownDroppedErrors = map[droppedErrorSite]int{
 	{"application/registration_service.go", "RegistrationService.RequestPasswordReset", "SendTemplatedEmail"}:                                        1,
 	{"application/registration_service.go", "RegistrationService.ResetPassword", "GetByPasswordResetToken"}:                                          1,
 	{"application/registration_service.go", "RegistrationService.findOrCreateOrganization", "GetByDomain"}:                                           1,
-	{"application/registry_bridge_service.go", "RegistryBridgeService.buildOrgContribution", "GetByAgent"}:                                           1,
 	{"application/remediation_service.go", "RemediationService.RecordFinding", "GetByFindingAndAgent"}:                                               1,
 	{"application/sdk_token_service.go", "SDKTokenService.FamilyOf", "GetByID"}:                                                                      1,
 	{"application/sdk_token_service.go", "SDKTokenService.RevokeTokenRow", "GetByID"}:                                                                1,
