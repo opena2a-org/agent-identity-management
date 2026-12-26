@@ -8,7 +8,7 @@
 
 ## 1. The problem
 
-Today an agent has one stored number called its trust score. The number hides what it is made of. A reader of the number cannot tell which event moved it, who caused that event, or which part of the agent's set-up the event says something about. A tool server has a second number of its own.
+Today an agent has one stored number called its trust score. The number hides what it is made of. It does not say which event moved it, who caused that event, or which part of the agent's set-up the event says something about. A tool server has a second number of its own.
 
 This note replaces the number, on paper first, with an answer computed from attributed evidence. The question is always the same: may this agent do this act, here, now, for this principal? The answer shows its parts.
 
@@ -45,7 +45,7 @@ Left out of the lists below: test files and test data, mocks, and Markdown, JSON
 | The attester's score copied on an attestation | `apps/backend/migrations/068_add_a2a_attestations.sql:29` | |
 | A minimum for agent-to-agent calls, set by an organisation | `apps/backend/migrations/069_add_a2a_security_settings.sql:25` | |
 | A minimum on each capability definition | `apps/backend/migrations/075_add_min_trust_score_to_capability_definitions.sql:5` | |
-| A minimum and an attenuation on each delegation | `apps/backend/migrations/077_add_trust_attenuation_to_a2a_delegation.sql:6` | |
+| A minimum and an attenuation on each delegation | `apps/backend/migrations/077_add_trust_attenuation_to_a2a_delegation.sql:6` | The attenuation is `:5`. |
 | The agent's reported isolation, read by one factor | `apps/backend/migrations/090_add_execution_isolation.sql:5` | |
 
 ### 2.2 Where a trust value is written
@@ -57,7 +57,7 @@ The agent's score:
 | write | where | reached from |
 | --- | --- | --- |
 | The agent's row is made with a score | `apps/backend/internal/infrastructure/repository/agent_repository.go:70` | The function that creates an agent's row, `:35`. |
-| The general update of an agent's row writes the score with every other column | `apps/backend/internal/infrastructure/repository/agent_repository.go:554` | The column is `:557`. |
+| The general update of an agent's row writes the score along with the row's other columns | `apps/backend/internal/infrastructure/repository/agent_repository.go:554` | The column is `:557`. |
 | One statement sets the agent's score alone | `apps/backend/internal/infrastructure/repository/agent_repository.go:884` | The function is `:882`. The next six rows call it. |
 | A violation of the agent's capabilities subtracts a step | `apps/backend/internal/application/agent_service.go:1830` | The step is read from the violation row at `:1818`. The latest calculation record is set to the same value at `:1840`. |
 | A second violation path subtracts a step | `apps/backend/internal/application/capability_service.go:170` | The row's penalty is `:146`, the step `:159`. |
@@ -225,7 +225,7 @@ Evidence is one recorded statement about one subject. It is never a number added
 - when it was observed and when it stops counting;
 - the level it belongs to (section 5.7).
 
-Evidence is withdrawn by a second record that names the first. Nothing is edited in place.
+Evidence is written when the event it comes from is recorded, so that an answer asked afterwards is computed with it (requirement 1). Evidence is withdrawn by a second record that names the first. Nothing is edited in place.
 
 ### 5.3 The cause link (an input)
 
@@ -273,7 +273,7 @@ The question names an agent, an act, a place, a time and a principal. The answer
 
 The value of the answer is the lowest standing among those subjects. It is a bound, not a sum and not an average: a loaded component bounds the trust of the acts it shapes, and a source bounds the acts it caused. An average would let a strong element hide a weak one. A component that shapes an act and is unknown bounds the act at the value policy gives to unknown. A revoked component refuses the act.
 
-The decision is allow, refuse, or ask a person. The answer shows its parts:
+The decision is one of three. It is refuse when a part is revoked or the value is below the limit. It is allow when the value is at or above the limit. It is ask a person where policy says that an act of this risk, below the limit, may be approved by hand. The answer shows its parts:
 
 ```text
 question   agent A, act X, place P, time T, principal U
@@ -330,6 +330,7 @@ A way to use one of them against another party, or to raise one's own standing, 
 | Evidence raises a standing. | A contributor makes many identities that vouch for its own component. | Evidence from a recorder that shares an owner with the subject does not raise. A raise is capped by the strength of the subject's proof. Public evidence comes from the registry's own runs. |
 | What a subject says about itself is shown. | A subject reports a fact about itself to gain standing. | A self-report never raises (section 5.5). |
 | Unknown is not trusted. | A publisher with a poor record publishes again under a new name or a new digest. | A new thing starts unknown and bounds the acts it shapes. The publisher's own standing bounds what it publishes. |
+| A source bounds the acts it caused. | Someone feeds a poor source into a victim's session so that the victim's acts are refused. | Only the acts that source caused are bounded, and the answer names the source. Nothing held about the agent changes. The bound ends with the session. |
 | A loaded component bounds the acts it shapes. | Someone gets a poor component loaded into a victim's agent to lower it. | The bound applies to the acts that component shapes and names the component. Nothing held about the agent changes. Removing the component removes the bound. |
 | A revocation refuses. | A false revocation is made to take a publisher's component out of use. | A revocation is signed by the registry or by the publisher itself, over an exact digest. A report from anyone else becomes a revocation only after a person's review. The publisher can contest it (section 9, question 10). |
 | Evidence is about one exact thing. | A scan of one version is shown for another. | Evidence names the digest. A caller compares the digest of what it holds. |
@@ -337,6 +338,7 @@ A way to use one of them against another party, or to raise one's own standing, 
 | An answer has a validity. | A relier keeps an old answer after a revocation. | The validity is short, and a relier that cannot refresh treats the component as unknown when it ends. |
 | A facet of the environment is proven or not. | A network address is forged to raise reviews about a victim. | A network address raises a review at most (ruling 1). Reviews of one cause are joined into one. |
 | An event with no cause is refused as evidence. | A recorder leaves the cause out so that nothing is attributed. | The act is still decided by policy. Missing links are counted against the recorder, which is part of the configuration. |
+| A narrower level may lower an answer. | A member of an organisation records evidence there to block a component that others rely on. | Evidence at the organisation's level is seen in that organisation alone and names its recorder. It is withdrawn by a second record. It never reaches the registry. |
 | Matching happens on the user's machine. | The party serving evidence learns what a user has installed from the user's queries. | Section 7.5: the user's tool fetches a signed list and compares it locally. |
 
 ## 7. Serving
