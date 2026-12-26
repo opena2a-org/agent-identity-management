@@ -11,6 +11,24 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Added: an administrator manages the workload enrolment rules of their organization, more than one
+
+- `GET` and `POST /api/v1/admin/workload-enrollment-rules`, `POST .../{id}/disable` and `DELETE .../{id}` list, create,
+  disable and delete the rules of the caller's organization. They stand behind the admin role; any other role is
+  answered `403`. An organization may hold more than one rule, so one install can enrol agents by the tokens of more
+  than one outside issuer.
+- A rule made this way has the source `admin`, belongs to the administrator who made it and passes the checks every
+  stored rule passes. A create replaces no rule: a name in use answers `409`, and so does a rule whose issuer, tenant
+  claim and tenant value another organization holds. The name `environment` is kept for the rule the server writes from
+  its environment, which works as before. The enrolment route and its checks do not change, and the server still fetches
+  no key.
+- Each create, disable and delete writes an audit entry with the rule, the issuer and the acting administrator's id.
+  See [API](docs/API.md#workload-enrolment-rules).
+- Tests: `workload_enrollment_rules_integration_test.go` creates a second rule through the route on a migrated Postgres
+  and enrols a verified agent with a token of its issuer; `workload_enrollment_rule_routes_test.go`,
+  `workload_enrollment_rule_handler_test.go`, `workload_enrollment_rule_service_test.go` and
+  `workload_enrollment_rule_save_integration_test.go`.
+
 ### Added: migration 148 creates `agent_security_contexts`, the table the context check reads
 
 - Step 3 of the authorization engine reads one row per agent from `agent_security_contexts` when a policy of the agent

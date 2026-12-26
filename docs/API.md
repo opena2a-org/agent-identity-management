@@ -592,6 +592,7 @@ token, the Ed25519 public key it asks an identity for, and a proof that it holds
 route is rate limited by address, 10 requests a minute.
 
 The server accepts a token only by a rule an administrator's organisation stores (see
+[Workload enrolment rules](#workload-enrolment-rules) and
 [Workload Enrolment Rule](DEPLOYMENT.md#workload-enrolment-rule)). The rule names the issuer, holds the issuer's public
 keys, and names the claim and the value that mean this organisation. The server fetches no key and no document to check
 a token: the rule's key set is the only source of keys. The audience a token must name is the server's
@@ -674,6 +675,82 @@ The three times are read with a leeway of 30 seconds. A body that is not JSON, o
 refusal that is about one organisation's rules writes one audit entry there with the reason, the issuer and the
 subject as the token gives them; a refusal no rule is about, or about rules of two organisations, is written under
 neither.
+
+---
+
+#### Workload enrolment rules
+
+A rule decides which outside issuer's tokens can enrol an agent in an organisation through
+`POST /api/v1/workload/enroll`. These routes manage the rules of the caller's organisation, which may hold more than
+one. They require the admin role: any other role is answered `403`, and a rule of another organisation `404`, as one
+that does not exist.
+
+| Route | What it does |
+|-------|--------------|
+| `GET /api/v1/admin/workload-enrollment-rules` | Lists every rule of the organisation, enabled or not, the oldest first, as `{"rules": [...], "total": 2}`. |
+| `POST /api/v1/admin/workload-enrollment-rules` | Creates a rule and answers `201` with it. |
+| `POST /api/v1/admin/workload-enrollment-rules/{id}/disable` | Disables a rule, which then enrols nobody, and answers `200` with it. |
+| `DELETE /api/v1/admin/workload-enrollment-rules/{id}` | Deletes a rule and answers `204`. |
+
+**Request body of a create:**
+```json
+{
+  "name": "ci",
+  "issuer": "https://tokens.example.test",
+  "tenantClaim": "org_id",
+  "tenantValue": "acme",
+  "claimMatches": {"environment": "production"},
+  "keySet": {"keys": [{"kty": "RSA", "kid": "key-1", "n": "...", "e": "AQAB"}]},
+  "capabilities": ["read:files"]
+}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `name` | Required, at most 255 characters, unique in the organisation. `environment` is kept for the rule the server writes from its environment. |
+| `issuer` | Required. The `iss` of the tokens: an `https` URL with a host and without user information, a query or a fragment. |
+| `tenantClaim`, `tenantValue` | Required. The claim of the tokens that names the tenant of the issuer, and the value of it that means this organisation. |
+| `claimMatches` | Optional. Further claims a token must carry with exactly these values. |
+| `keySet` | Required. The issuer's public keys as a JWK Set, at most 64 KiB. The server fetches no key. A set with a private member or a symmetric key is refused. |
+| `capabilities` | Optional, at most 64. Of the capabilities an agent asks for, only those listed here are granted. |
+
+**A rule in an answer:**
+```json
+{
+  "id": "0b6f2a1e-3c55-4d0a-9d0e-8a5f1c2b3d4e",
+  "name": "ci",
+  "issuer": "https://tokens.example.test",
+  "tenantClaim": "org_id",
+  "tenantValue": "acme",
+  "claimMatches": {"environment": "production"},
+  "keyIds": ["key-1"],
+  "capabilities": ["read:files"],
+  "source": "admin",
+  "enabled": true,
+  "hasOwner": true,
+  "createdAt": "2026-12-26T12:00:00Z",
+  "updatedAt": "2026-12-26T12:00:00Z"
+}
+```
+
+`keyIds` names the keys of the set that have a `kid`; the set itself is not repeated. `source` is `admin` for a rule
+made here and `environment` for the one the server writes at start. A rule belongs to the administrator who created it;
+`hasOwner` is `false` once that account is deleted, and such a rule enrols nobody.
+
+A create that is refused stores nothing. A body with a field not listed above, or a rule that breaks one of the
+conditions above, answers `400` with the reason. A name the organisation already uses answers `409`, and so does a rule
+whose issuer, tenant claim and tenant value another organisation holds. A create never replaces a rule.
+
+Disabling or deleting a rule changes no agent it enrolled. No route changes a rule or enables a disabled one. An agent
+belongs to the rule that enrolled it, so a rule created after a delete does not take over the agents of the deleted
+one: an enrolment under one of their names is refused as `name_taken`. Deleting a rule also deletes the record of the
+tokens it accepted. The `environment` rule can be disabled and stays so over later starts; deleted, it is written again,
+enabled, by the next start that has its variables.
+
+Each create, disable and delete writes one audit entry, `create`, `update` or `delete` of the resource type
+`workload_enrollment_rule`: its `userId` is the acting administrator, its `resourceId` the rule, and its metadata names
+the rule (`ruleName`), the `issuer`, the tenant claim and value, the capabilities, the source and whether the rule is
+enabled.
 
 ---
 

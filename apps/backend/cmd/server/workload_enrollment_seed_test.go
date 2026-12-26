@@ -17,8 +17,10 @@ import (
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
 )
 
-// seedRules is an in-memory rule store and owner directory.
+// seedRules is an in-memory rule store and owner directory. The seed lists,
+// disables and deletes no rule, so those methods come from the nil interface.
 type seedRules struct {
+	domain.WorkloadEnrollmentRuleRepository
 	rules         []*domain.WorkloadEnrollmentRule
 	org, admin    uuid.UUID
 	hasAdmin      bool

@@ -329,3 +329,57 @@ func TestWorkloadEnrollmentRuleSaveStepsAndErrorsHoldNoKeyMember(t *testing.T) {
 		t.Errorf("%d rules of the issuer stored, want 1", total)
 	}
 }
+
+// A rule that carries a new ID is created and replaces none: of two creates of
+// one name at the same moment, with different issuers so that neither waits
+// for the other's lock, one is stored and one is refused for its name.
+func TestWorkloadEnrollmentRuleSaveOfTwoNewRulesOfOneNameStoresOne(t *testing.T) {
+	db := workloadSaveTestDB(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	svc := newWorkloadSaveService(db)
+	org := workloadSaveSeedOrg(t, db)
+
+	for round := 0; round < 20; round++ {
+		name := "round-" + uuid.NewString()[:8]
+		var errs [2]error
+		var rules [2]*domain.WorkloadEnrollmentRule
+		release := make(chan struct{})
+		var done sync.WaitGroup
+		for i := range errs {
+			rules[i] = workloadSaveRule(org, name, workloadSaveIssuer(), "acme")
+			rules[i].ID = uuid.New()
+			done.Add(1)
+			go func(i int) {
+				defer done.Done()
+				<-release
+				errs[i] = svc.SaveRule(ctx, rules[i])
+			}(i)
+		}
+		close(release)
+		done.Wait()
+
+		stored, refused := -1, 0
+		for i, err := range errs {
+			failIfKeyMember(t, "the error of a save", err)
+			switch {
+			case err == nil:
+				stored = i
+			case errors.Is(err, domain.ErrWorkloadEnrollmentRuleNameTaken):
+				refused++
+			default:
+				t.Errorf("round %d, save %d: %v", round, i, err)
+			}
+		}
+		if stored < 0 || refused != 1 {
+			t.Fatalf("round %d: %d saves refused for the name, want 1 of 2", round, refused)
+		}
+		got, err := repository.NewWorkloadEnrollmentRuleRepository(db).GetByOrganizationAndName(ctx, org, name)
+		if err != nil {
+			t.Fatalf("reading the rule: %v", err)
+		}
+		if got.ID != rules[stored].ID || got.Issuer != rules[stored].Issuer {
+			t.Errorf("round %d: the stored rule is not the one whose save succeeded", round)
+		}
+	}
+}

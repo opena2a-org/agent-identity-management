@@ -887,6 +887,8 @@ type Services struct {
 	RegChallenges *application.RegistrationChallengeService
 	// Verifies a workload from its platform's signed token by a stored rule
 	WorkloadEnrollment *application.WorkloadEnrollmentService
+	// Stores the rules that enrolment reads, and lets an administrator manage them
+	WorkloadEnrollmentRules *application.WorkloadEnrollmentRuleService
 }
 
 func initServices(cfg *config.Config, db *sql.DB, repos *Repositories, cacheService *cache.RedisCache, oauthRepo *repository.OAuthRepositoryPostgres, jwtService *auth.JWTService, emailService domain.EmailService) (*Services, *crypto.KeyVault) {
@@ -1414,6 +1416,9 @@ func initServices(cfg *config.Config, db *sql.DB, repos *Repositories, cacheServ
 		pamService = application.NewPAMService(db, telemetry.Logger("aim-pam"))
 	}
 
+	// Read by enrolment and managed by an administrator: one service for both.
+	workloadEnrollmentRules := application.NewWorkloadEnrollmentRuleService(repos.WorkloadEnrollment, repos.WorkloadEnrollment)
+
 	return &Services{
 		Auth:              authService,
 		Admin:             adminService,
@@ -1470,11 +1475,12 @@ func initServices(cfg *config.Config, db *sql.DB, repos *Repositories, cacheServ
 		// the audience comes from the configuration only.
 		WorkloadEnrollment: application.NewWorkloadEnrollmentService(
 			cfg.WorkloadEnroll.Audience,
-			application.NewWorkloadEnrollmentRuleService(repos.WorkloadEnrollment, repos.WorkloadEnrollment),
+			workloadEnrollmentRules,
 			repository.NewWorkloadEnrollmentTokenRepository(db),
 			agentService,
 			auditService,
 		),
+		WorkloadEnrollmentRules: workloadEnrollmentRules,
 	}, keyVault
 }
 
@@ -1530,6 +1536,8 @@ type Handlers struct {
 	RegChallenge       *handlers.RegistrationChallengeHandler
 	IdentityChallenge  *handlers.AgentIdentityChallengeHandler // POST /agents/:id/challenge and /challenge/verify -- the AIP section 5.1 exchange
 	WorkloadEnrollment *handlers.WorkloadEnrollmentHandler     // POST /workload/enroll -- a workload verified by its platform's signed token
+	// /admin/workload-enrollment-rules -- an administrator lists, creates, disables and deletes the organization's rules
+	WorkloadEnrollmentRules *handlers.WorkloadEnrollmentRuleHandler
 }
 
 func initHandlers(services *Services, repos *Repositories, jwtService *auth.JWTService, keyVault *crypto.KeyVault, cfg *config.Config, db *sql.DB) *Handlers {
@@ -1690,7 +1698,8 @@ func initHandlers(services *Services, repos *Repositories, jwtService *auth.JWTS
 		RegChallenge:      handlers.NewRegistrationChallengeHandler(services.RegChallenges),
 		IdentityChallenge: handlers.NewAgentIdentityChallengeHandler(services.Agent, repos.IdentityChallenge),
 
-		WorkloadEnrollment: handlers.NewWorkloadEnrollmentHandler(services.WorkloadEnrollment),
+		WorkloadEnrollment:      handlers.NewWorkloadEnrollmentHandler(services.WorkloadEnrollment),
+		WorkloadEnrollmentRules: handlers.NewWorkloadEnrollmentRuleHandler(services.WorkloadEnrollmentRules, services.Audit),
 		AccountDeletion: handlers.NewAccountDeletionHandler(
 			repos.User,
 			services.Auth, // verifies the password with the sign-in's lockout and failure records
@@ -2237,6 +2246,12 @@ func setupRoutes(v1 fiber.Router, h *Handlers, services *Services, jwtService *a
 	admin.Get("/oidc-sign-in", h.OIDCSignIn.GetConfiguration)
 	admin.Put("/oidc-sign-in", h.OIDCSignIn.PutConfiguration)
 	admin.Delete("/oidc-sign-in", h.OIDCSignIn.DeleteConfiguration)
+
+	// The organization's workload enrolment rules: which outside issuers' tokens can enrol an agent
+	admin.Get("/workload-enrollment-rules", h.WorkloadEnrollmentRules.ListRules)
+	admin.Post("/workload-enrollment-rules", h.WorkloadEnrollmentRules.CreateRule)
+	admin.Post("/workload-enrollment-rules/:id/disable", h.WorkloadEnrollmentRules.DisableRule)
+	admin.Delete("/workload-enrollment-rules/:id", h.WorkloadEnrollmentRules.DeleteRule)
 
 	// Audit logs
 	admin.Get("/audit-logs", h.Admin.GetAuditLogs)

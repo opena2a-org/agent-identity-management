@@ -34,13 +34,17 @@ var ErrWorkloadEnrollmentTenantClaimMissing = errors.New(
 	"A workload enrolment rule needs a claim that names your organisation at its issuer. " +
 		"Without it, any tenant of that issuer could enrol here.")
 
-// ErrWorkloadEnrollmentRuleNotFound is returned by GetByID and
-// GetByOrganizationAndName for a rule that does not exist.
+// ErrWorkloadEnrollmentRuleNotFound is returned by GetByID,
+// GetByOrganizationAndName, Disable and Delete for a rule that does not exist.
 var ErrWorkloadEnrollmentRuleNotFound = errors.New("workload enrolment rule not found")
 
 // ErrWorkloadEnrollmentRuleHeld is returned by Save for a rule whose issuer,
 // tenant claim and tenant value another organisation holds.
 var ErrWorkloadEnrollmentRuleHeld = errors.New("another organisation already holds a workload enrolment rule for this issuer, tenant claim and tenant value")
+
+// ErrWorkloadEnrollmentRuleNameTaken is returned by Save for a rule that
+// carries an ID while the organisation has another rule of that name.
+var ErrWorkloadEnrollmentRuleNameTaken = errors.New("the organisation already has a workload enrolment rule of this name")
 
 // WorkloadEnrollmentRuleSourceError is returned by Save for a rule that would
 // replace the rule of the same name written by another source.
@@ -109,8 +113,23 @@ type WorkloadEnrollmentRuleRepository interface {
 	// was written by another source; neither stores anything. A new rule gets
 	// an ID when it has none and now as both of its times; a replaced rule
 	// keeps its ID and creation time and gets now as its update time. Save
-	// writes these to rule.
+	// writes these to rule. A rule that carries an ID replaces only the rule
+	// with that ID: when the rule of its name has another one, Save returns
+	// ErrWorkloadEnrollmentRuleNameTaken and stores nothing, so a caller that
+	// gives a new ID creates a rule and replaces none.
 	Save(ctx context.Context, rule *WorkloadEnrollmentRule, now time.Time) error
+	// ListByOrganization returns every rule of the organisation, of either
+	// source, enabled or not, the oldest first.
+	ListByOrganization(ctx context.Context, organizationID uuid.UUID) ([]*WorkloadEnrollmentRule, error)
+	// Disable makes the organisation's rule with this ID admit nobody, with now
+	// as its update time, and returns it. A rule that is disabled stays so. It
+	// returns ErrWorkloadEnrollmentRuleNotFound when the organisation has no
+	// such rule.
+	Disable(ctx context.Context, organizationID, id uuid.UUID, now time.Time) (*WorkloadEnrollmentRule, error)
+	// Delete removes the organisation's rule with this ID and returns the rule
+	// it removed, or ErrWorkloadEnrollmentRuleNotFound when the organisation
+	// has no such rule.
+	Delete(ctx context.Context, organizationID, id uuid.UUID) (*WorkloadEnrollmentRule, error)
 }
 
 // workloadKeySetPrivateMembers are the members of a JWK that belong to a

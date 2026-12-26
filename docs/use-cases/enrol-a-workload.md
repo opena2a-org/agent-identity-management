@@ -23,7 +23,38 @@ A stored credential or an `api_key` wins, and then the `AIM_ENROLL_*` variables 
 
 ## 2. What an administrator sets up once
 
-The server believes a token only through a stored rule. In the code as it is, the way to create a rule is the environment of the server. There is no route to create one. The server writes one rule, named `environment`, at start from these variables (see [Workload Enrolment Rule](../DEPLOYMENT.md#workload-enrolment-rule)):
+The server believes a token only through a stored rule. A rule decides which outside issuer's tokens can enrol an agent in your organisation, so only an administrator should hold it: the routes below refuse every other role with `403`.
+
+An organisation may hold more than one rule, one for each issuer or tenant it accepts. A rule comes from one of two places: an administrator creates it through the API, or the server writes it from its environment. In both cases the server needs `WORKLOAD_ENROLL_AUDIENCE`, the one audience a token must carry: this server's own public address. Without it the enrolment route answers `503`.
+
+### Create a rule through the API
+
+```bash
+curl -X POST https://aim.example.test/api/v1/admin/workload-enrollment-rules \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "ci",
+    "issuer": "https://tokens.example.test",
+    "tenantClaim": "org_id",
+    "tenantValue": "acme",
+    "claimMatches": {"environment": "production"},
+    "keySet": {"keys": [{"kty": "RSA", "kid": "key-1", "n": "...", "e": "AQAB"}]},
+    "capabilities": ["read:files"]
+  }'
+```
+
+The rule belongs to your organisation and to you, and is enabled at once. `keySet` is the issuer's public keys as a JWK Set: the server fetches nothing, so put in every key the issuer signs with. `claimMatches` is optional and narrows the rule: each claim it names must be in the token with that value.
+
+- `GET /api/v1/admin/workload-enrollment-rules` lists the rules of your organisation, the `environment` rule among them.
+- `POST /api/v1/admin/workload-enrollment-rules/{id}/disable` keeps a rule and stops it from enrolling anyone.
+- `DELETE /api/v1/admin/workload-enrollment-rules/{id}` removes a rule.
+
+Disabling or deleting a rule changes no agent it enrolled: revoke or suspend those agents yourself if they should stop. An agent belongs to the rule that enrolled it, so a new rule does not take over the agents of a deleted one: their names are refused as `name_taken`. There is no route that changes a rule or enables a disabled one. Each create, disable and delete is written to the audit log with the rule, the issuer and the id of the administrator who did it. The fields and the refusals are in the [API reference](../API.md#workload-enrolment-rules).
+
+### Write one rule from the environment
+
+The server writes one rule, named `environment`, at start from these variables (see [Workload Enrolment Rule](../DEPLOYMENT.md#workload-enrolment-rule)):
 
 | Variable | Meaning |
 |----------|---------|
@@ -34,9 +65,13 @@ The server believes a token only through a stored rule. In the code as it is, th
 | `WORKLOAD_ENROLL_RULE_JWKS` | The issuer's public keys as a JWK Set, in JSON. The server fetches nothing: the rule holds the key set. A set with a private or symmetric key is refused. |
 | `WORKLOAD_ENROLL_RULE_CAPABILITIES` | Comma separated capabilities, at most 64. Of the capabilities an agent asks for, only those listed here are granted. |
 
-The rule belongs to the organisation of the first administrator and to that administrator. It is written only once the database has an administrator. A rule with no owner admits nobody.
+This rule belongs to the organisation of the first administrator and to that administrator. It is written only once the database has an administrator. Disabled through the API, it stays disabled over later starts. Deleted, it is written again, enabled, by the next start that still has the variables: to keep it off, disable it, or remove the variables before you delete it.
 
-The rule is checked against other organisations twice. It is not saved when another organisation already holds the same issuer, tenant claim and tenant value. And at enrolment a token that more than one rule, of any organisation, accepts is refused with the reason `ambiguous_rule`.
+### What holds for every rule
+
+A rule with no owner, because the owner's account was deleted, admits nobody.
+
+A rule is checked against other organisations twice. It is not saved when another organisation already holds the same issuer, tenant claim and tenant value. And at enrolment a token that more than one rule, of any organisation, accepts is refused with the reason `ambiguous_rule`. That holds for two rules of your own organisation too, so give them different issuers, tenant values or claim matches.
 
 ## 3. What the agent's environment must provide
 
