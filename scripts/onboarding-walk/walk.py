@@ -417,7 +417,10 @@ class Session:
         try:
             self.proc.wait(timeout=0 if force else 5)
         except subprocess.TimeoutExpired:
-            os.killpg(self.proc.pid, signal.SIGKILL)  # the session's own group, started above
+            try:
+                os.killpg(self.proc.pid, signal.SIGKILL)  # the session's own group, started above
+            except (ProcessLookupError, PermissionError):
+                pass  # it was ending by itself: macOS refuses a signal to a group whose processes have all ended
             self.proc.wait()
 
 

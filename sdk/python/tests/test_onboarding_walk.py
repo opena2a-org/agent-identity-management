@@ -318,6 +318,17 @@ def test_a_recorded_transcript_is_what_the_walk_writes_down(name):
                 assert walk.written_down(step, entry["asWritten"]["printed"]) == entry["asWritten"]["printed"]
 
 
+def test_a_session_that_is_ending_by_itself_is_closed_without_an_error(tmp_path, monkeypatch):
+    session = walk.Session(["bash"], {"PATH": walk.os.environ["PATH"]}, tmp_path)
+
+    def refused(group, sign):
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(walk.os, "killpg", refused)
+    session.close(force=True)
+    assert session.proc.poll() is not None
+
+
 def test_a_command_that_opens_a_browser_is_a_trip_and_one_that_waits_is_failed(tmp_path):
     (tmp_path / "PAGE.md").write_text("```bash\npython -c \"import webbrowser; webbrowser.open('https://example.com/a?code=1')\"\n"
                                       "sleep 30\n```\n", encoding="utf-8")
