@@ -122,9 +122,10 @@ func (s *ComplianceService) GenerateComplianceReport(
 
 	totalTrustScore := 0.0
 	for _, agent := range agents {
-		if agent.Status == domain.AgentStatusVerified {
+		switch agent.Status {
+		case domain.AgentStatusVerified:
 			summary.VerifiedAgents++
-		} else if agent.Status == domain.AgentStatusPending {
+		case domain.AgentStatusPending:
 			summary.PendingAgents++
 		}
 		totalTrustScore += agent.TrustScore
@@ -1231,7 +1232,8 @@ func (s *ComplianceService) evaluateCheckWithDetails(checkName string, agents []
 			pendingUsers := 0
 			activeUsers := 0
 			for _, user := range users {
-				if user.Status == domain.UserStatusPending {
+				switch user.Status {
+				case domain.UserStatusPending:
 					pendingUsers++
 					affectedAgents = append(affectedAgents, affectedItem{
 						ID:       user.ID.String(),
@@ -1239,7 +1241,7 @@ func (s *ComplianceService) evaluateCheckWithDetails(checkName string, agents []
 						Issue:    "User registration pending approval",
 						Severity: "medium",
 					})
-				} else if user.Status == domain.UserStatusActive {
+				case domain.UserStatusActive:
 					activeUsers++
 				}
 			}
@@ -2550,9 +2552,10 @@ func (s *ComplianceService) buildUserAccessReview(users []*domain.User, now time
 		}
 
 		// Count by status
-		if user.Status == domain.UserStatusActive {
+		switch user.Status {
+		case domain.UserStatusActive:
 			review.ActiveUsers++
-		} else if user.Status == domain.UserStatusPending {
+		case domain.UserStatusPending:
 			review.PendingUsers++
 		}
 
@@ -3105,13 +3108,13 @@ func (s *ComplianceService) ExportToCSV(
 	csv.WriteString("=====================\n\n")
 	csv.WriteString("Report Metadata\n")
 	csv.WriteString("Field,Value\n")
-	csv.WriteString(fmt.Sprintf("Report ID,%s\n", uuid.New().String()))
-	csv.WriteString(fmt.Sprintf("Organization ID,%s\n", orgID.String()))
-	csv.WriteString(fmt.Sprintf("Framework,%s\n", framework))
-	csv.WriteString(fmt.Sprintf("Generated At,%s\n", now.Format(time.RFC3339)))
-	csv.WriteString(fmt.Sprintf("Report Period Start,%s\n", thirtyDaysAgo.Format("2006-01-02")))
-	csv.WriteString(fmt.Sprintf("Report Period End,%s\n", now.Format("2006-01-02")))
-	csv.WriteString(fmt.Sprintf("Report Version,2.0\n"))
+	fmt.Fprintf(&csv, "Report ID,%s\n", uuid.New().String())
+	fmt.Fprintf(&csv, "Organization ID,%s\n", orgID.String())
+	fmt.Fprintf(&csv, "Framework,%s\n", framework)
+	fmt.Fprintf(&csv, "Generated At,%s\n", now.Format(time.RFC3339))
+	fmt.Fprintf(&csv, "Report Period Start,%s\n", thirtyDaysAgo.Format("2006-01-02"))
+	fmt.Fprintf(&csv, "Report Period End,%s\n", now.Format("2006-01-02"))
+	csv.WriteString("Report Version,2.0\n")
 	csv.WriteString("\n")
 
 	// ========== EXECUTIVE SUMMARY ==========
@@ -3126,19 +3129,19 @@ func (s *ComplianceService) ExportToCSV(
 		overallStatus = "Needs Attention"
 	}
 
-	csv.WriteString(fmt.Sprintf("Overall Status,%s\n", overallStatus))
-	csv.WriteString(fmt.Sprintf("Compliance Score,%.1f%%\n", overallScore))
-	csv.WriteString(fmt.Sprintf("Passed Checks,%d\n", passed))
-	csv.WriteString(fmt.Sprintf("Failed Checks,%d\n", failed))
-	csv.WriteString(fmt.Sprintf("Total Checks,%d\n", len(checks)))
-	csv.WriteString(fmt.Sprintf("Critical Findings,%d\n", criticalFindings))
-	csv.WriteString(fmt.Sprintf("High Findings,%d\n", highFindings))
-	csv.WriteString(fmt.Sprintf("Medium Findings,%d\n", mediumFindings))
-	csv.WriteString(fmt.Sprintf("Low Findings,%d\n", lowFindings))
-	csv.WriteString(fmt.Sprintf("Total Agents,%d\n", agentInventory.TotalAgents))
-	csv.WriteString(fmt.Sprintf("Verified Agents,%d\n", agentInventory.VerifiedAgents))
-	csv.WriteString(fmt.Sprintf("Average Trust Score,%.1f%%\n", agentInventory.AverageTrustScore))
-	csv.WriteString(fmt.Sprintf("Overall Risk Level,%s\n", riskAssessment.OverallRiskLevel))
+	fmt.Fprintf(&csv, "Overall Status,%s\n", overallStatus)
+	fmt.Fprintf(&csv, "Compliance Score,%.1f%%\n", overallScore)
+	fmt.Fprintf(&csv, "Passed Checks,%d\n", passed)
+	fmt.Fprintf(&csv, "Failed Checks,%d\n", failed)
+	fmt.Fprintf(&csv, "Total Checks,%d\n", len(checks))
+	fmt.Fprintf(&csv, "Critical Findings,%d\n", criticalFindings)
+	fmt.Fprintf(&csv, "High Findings,%d\n", highFindings)
+	fmt.Fprintf(&csv, "Medium Findings,%d\n", mediumFindings)
+	fmt.Fprintf(&csv, "Low Findings,%d\n", lowFindings)
+	fmt.Fprintf(&csv, "Total Agents,%d\n", agentInventory.TotalAgents)
+	fmt.Fprintf(&csv, "Verified Agents,%d\n", agentInventory.VerifiedAgents)
+	fmt.Fprintf(&csv, "Average Trust Score,%.1f%%\n", agentInventory.AverageTrustScore)
+	fmt.Fprintf(&csv, "Overall Risk Level,%s\n", riskAssessment.OverallRiskLevel)
 	csv.WriteString("\n")
 
 	// ========== COMPLIANCE CHECK RESULTS ==========
@@ -3177,7 +3180,7 @@ func (s *ComplianceService) ExportToCSV(
 		details = strings.ReplaceAll(details, "\"", "\"\"")
 		details = fmt.Sprintf("\"%s\"", details)
 
-		csv.WriteString(fmt.Sprintf("%s,%s,%s,%s,%d,%s,%s\n",
+		fmt.Fprintf(&csv, "%s,%s,%s,%s,%d,%s,%s\n",
 			checkName,
 			category,
 			status,
@@ -3185,7 +3188,7 @@ func (s *ComplianceService) ExportToCSV(
 			result["count"].(int),
 			severity,
 			actionURL,
-		))
+		)
 	}
 	csv.WriteString("\n")
 
@@ -3194,13 +3197,13 @@ func (s *ComplianceService) ExportToCSV(
 	csv.WriteString("===============\n\n")
 	csv.WriteString("Summary\n")
 	csv.WriteString("Metric,Value\n")
-	csv.WriteString(fmt.Sprintf("Total Agents,%d\n", agentInventory.TotalAgents))
-	csv.WriteString(fmt.Sprintf("Verified Agents,%d\n", agentInventory.VerifiedAgents))
-	csv.WriteString(fmt.Sprintf("Pending Agents,%d\n", agentInventory.PendingAgents))
-	csv.WriteString(fmt.Sprintf("Suspended Agents,%d\n", agentInventory.SuspendedAgents))
-	csv.WriteString(fmt.Sprintf("Revoked Agents,%d\n", agentInventory.RevokedAgents))
-	csv.WriteString(fmt.Sprintf("Average Trust Score,%.1f%%\n", agentInventory.AverageTrustScore))
-	csv.WriteString(fmt.Sprintf("High Risk Agents,%d\n", agentInventory.HighRiskAgents))
+	fmt.Fprintf(&csv, "Total Agents,%d\n", agentInventory.TotalAgents)
+	fmt.Fprintf(&csv, "Verified Agents,%d\n", agentInventory.VerifiedAgents)
+	fmt.Fprintf(&csv, "Pending Agents,%d\n", agentInventory.PendingAgents)
+	fmt.Fprintf(&csv, "Suspended Agents,%d\n", agentInventory.SuspendedAgents)
+	fmt.Fprintf(&csv, "Revoked Agents,%d\n", agentInventory.RevokedAgents)
+	fmt.Fprintf(&csv, "Average Trust Score,%.1f%%\n", agentInventory.AverageTrustScore)
+	fmt.Fprintf(&csv, "High Risk Agents,%d\n", agentInventory.HighRiskAgents)
 	csv.WriteString("\n")
 
 	csv.WriteString("Agent Details\n")
@@ -3208,7 +3211,7 @@ func (s *ComplianceService) ExportToCSV(
 	for _, agent := range agentInventory.Agents {
 		issues := strings.Join(agent.ComplianceIssues, "; ")
 		issues = strings.ReplaceAll(issues, "\"", "\"\"")
-		csv.WriteString(fmt.Sprintf("%s,%s,\"%s\",%s,%s,%.1f,%s,%d,%d,%s,%s,\"%s\"\n",
+		fmt.Fprintf(&csv, "%s,%s,\"%s\",%s,%s,%.1f,%s,%d,%d,%s,%s,\"%s\"\n",
 			agent.ID,
 			agent.Name,
 			agent.DisplayName,
@@ -3221,7 +3224,7 @@ func (s *ComplianceService) ExportToCSV(
 			agent.LastActivity,
 			agent.CreatedAt,
 			issues,
-		))
+		)
 	}
 	csv.WriteString("\n")
 
@@ -3230,14 +3233,14 @@ func (s *ComplianceService) ExportToCSV(
 	csv.WriteString("==================\n\n")
 	csv.WriteString("Summary\n")
 	csv.WriteString("Metric,Value\n")
-	csv.WriteString(fmt.Sprintf("Total Users,%d\n", userAccessReview.TotalUsers))
-	csv.WriteString(fmt.Sprintf("Admin Users,%d\n", userAccessReview.AdminUsers))
-	csv.WriteString(fmt.Sprintf("Manager Users,%d\n", userAccessReview.ManagerUsers))
-	csv.WriteString(fmt.Sprintf("Member Users,%d\n", userAccessReview.MemberUsers))
-	csv.WriteString(fmt.Sprintf("Viewer Users,%d\n", userAccessReview.ViewerUsers))
-	csv.WriteString(fmt.Sprintf("Active Users,%d\n", userAccessReview.ActiveUsers))
-	csv.WriteString(fmt.Sprintf("Inactive Users (30+ days),%d\n", userAccessReview.InactiveUsers))
-	csv.WriteString(fmt.Sprintf("Pending Users,%d\n", userAccessReview.PendingUsers))
+	fmt.Fprintf(&csv, "Total Users,%d\n", userAccessReview.TotalUsers)
+	fmt.Fprintf(&csv, "Admin Users,%d\n", userAccessReview.AdminUsers)
+	fmt.Fprintf(&csv, "Manager Users,%d\n", userAccessReview.ManagerUsers)
+	fmt.Fprintf(&csv, "Member Users,%d\n", userAccessReview.MemberUsers)
+	fmt.Fprintf(&csv, "Viewer Users,%d\n", userAccessReview.ViewerUsers)
+	fmt.Fprintf(&csv, "Active Users,%d\n", userAccessReview.ActiveUsers)
+	fmt.Fprintf(&csv, "Inactive Users (30+ days),%d\n", userAccessReview.InactiveUsers)
+	fmt.Fprintf(&csv, "Pending Users,%d\n", userAccessReview.PendingUsers)
 	csv.WriteString("\n")
 
 	csv.WriteString("User Details\n")
@@ -3247,7 +3250,7 @@ func (s *ComplianceService) ExportToCSV(
 		if user.ReviewRequired {
 			reviewRequired = "Yes"
 		}
-		csv.WriteString(fmt.Sprintf("%s,%s,\"%s\",%s,%s,%s,%d,%s,%s,%s\n",
+		fmt.Fprintf(&csv, "%s,%s,\"%s\",%s,%s,%s,%d,%s,%s,%s\n",
 			user.ID,
 			user.Email,
 			user.Name,
@@ -3258,7 +3261,7 @@ func (s *ComplianceService) ExportToCSV(
 			user.CreatedAt,
 			user.AccessLevel,
 			reviewRequired,
-		))
+		)
 	}
 	csv.WriteString("\n")
 
@@ -3267,45 +3270,45 @@ func (s *ComplianceService) ExportToCSV(
 	csv.WriteString("==============\n\n")
 	csv.WriteString("Summary\n")
 	csv.WriteString("Metric,Value\n")
-	csv.WriteString(fmt.Sprintf("Total Actions,%d\n", auditActivity.TotalActions))
-	csv.WriteString(fmt.Sprintf("Unique Users,%d\n", auditActivity.UniqueUsers))
-	csv.WriteString(fmt.Sprintf("Actions Last 24h,%d\n", auditActivity.ActionsLast24h))
-	csv.WriteString(fmt.Sprintf("Actions Last 7d,%d\n", auditActivity.ActionsLast7d))
-	csv.WriteString(fmt.Sprintf("Actions Last 30d,%d\n", auditActivity.ActionsLast30d))
+	fmt.Fprintf(&csv, "Total Actions,%d\n", auditActivity.TotalActions)
+	fmt.Fprintf(&csv, "Unique Users,%d\n", auditActivity.UniqueUsers)
+	fmt.Fprintf(&csv, "Actions Last 24h,%d\n", auditActivity.ActionsLast24h)
+	fmt.Fprintf(&csv, "Actions Last 7d,%d\n", auditActivity.ActionsLast7d)
+	fmt.Fprintf(&csv, "Actions Last 30d,%d\n", auditActivity.ActionsLast30d)
 	csv.WriteString("\n")
 
 	csv.WriteString("Action Breakdown\n")
 	csv.WriteString("Action Type,Count\n")
 	for action, count := range auditActivity.ActionBreakdown {
-		csv.WriteString(fmt.Sprintf("%s,%d\n", action, count))
+		fmt.Fprintf(&csv, "%s,%d\n", action, count)
 	}
 	csv.WriteString("\n")
 
 	csv.WriteString("Resource Breakdown\n")
 	csv.WriteString("Resource Type,Count\n")
 	for resource, count := range auditActivity.ResourceBreakdown {
-		csv.WriteString(fmt.Sprintf("%s,%d\n", resource, count))
+		fmt.Fprintf(&csv, "%s,%d\n", resource, count)
 	}
 	csv.WriteString("\n")
 
 	csv.WriteString("Top Users by Activity\n")
 	csv.WriteString("User ID,User Email,Action Count,Last Action,Last Action Time,Actor Type\n")
 	for _, user := range auditActivity.TopUsers {
-		csv.WriteString(fmt.Sprintf("%s,%s,%d,%s,%s,%s\n",
+		fmt.Fprintf(&csv, "%s,%s,%d,%s,%s,%s\n",
 			user.UserID,
 			user.UserEmail,
 			user.ActionCount,
 			user.LastAction,
 			user.LastActionTime,
 			user.ActorType,
-		))
+		)
 	}
 	csv.WriteString("\n")
 
 	csv.WriteString("Recent Actions (Last 50)\n")
 	csv.WriteString("ID,Action,Resource Type,Resource ID,User ID,User Email,IP Address,Timestamp,Actor Type\n")
 	for _, entry := range auditActivity.RecentActions {
-		csv.WriteString(fmt.Sprintf("%s,%s,%s,%s,%s,%s,%s,%s,%s\n",
+		fmt.Fprintf(&csv, "%s,%s,%s,%s,%s,%s,%s,%s,%s\n",
 			entry.ID,
 			entry.Action,
 			entry.ResourceType,
@@ -3315,7 +3318,7 @@ func (s *ComplianceService) ExportToCSV(
 			entry.IPAddress,
 			entry.Timestamp,
 			entry.ActorType,
-		))
+		)
 	}
 	csv.WriteString("\n")
 
@@ -3324,19 +3327,19 @@ func (s *ComplianceService) ExportToCSV(
 	csv.WriteString("===============\n\n")
 	csv.WriteString("Summary\n")
 	csv.WriteString("Metric,Value\n")
-	csv.WriteString(fmt.Sprintf("Total Alerts,%d\n", securityAlerts.TotalAlerts))
-	csv.WriteString(fmt.Sprintf("Critical Alerts,%d\n", securityAlerts.CriticalAlerts))
-	csv.WriteString(fmt.Sprintf("High Alerts,%d\n", securityAlerts.HighAlerts))
-	csv.WriteString(fmt.Sprintf("Medium Alerts,%d\n", securityAlerts.MediumAlerts))
-	csv.WriteString(fmt.Sprintf("Low Alerts,%d\n", securityAlerts.LowAlerts))
-	csv.WriteString(fmt.Sprintf("Unacknowledged,%d\n", securityAlerts.UnacknowledgedCount))
-	csv.WriteString(fmt.Sprintf("Acknowledged,%d\n", securityAlerts.AcknowledgedCount))
+	fmt.Fprintf(&csv, "Total Alerts,%d\n", securityAlerts.TotalAlerts)
+	fmt.Fprintf(&csv, "Critical Alerts,%d\n", securityAlerts.CriticalAlerts)
+	fmt.Fprintf(&csv, "High Alerts,%d\n", securityAlerts.HighAlerts)
+	fmt.Fprintf(&csv, "Medium Alerts,%d\n", securityAlerts.MediumAlerts)
+	fmt.Fprintf(&csv, "Low Alerts,%d\n", securityAlerts.LowAlerts)
+	fmt.Fprintf(&csv, "Unacknowledged,%d\n", securityAlerts.UnacknowledgedCount)
+	fmt.Fprintf(&csv, "Acknowledged,%d\n", securityAlerts.AcknowledgedCount)
 	csv.WriteString("\n")
 
 	csv.WriteString("Alerts by Type\n")
 	csv.WriteString("Alert Type,Count\n")
 	for alertType, count := range securityAlerts.AlertsByType {
-		csv.WriteString(fmt.Sprintf("%s,%d\n", alertType, count))
+		fmt.Fprintf(&csv, "%s,%d\n", alertType, count)
 	}
 	csv.WriteString("\n")
 
@@ -3348,7 +3351,7 @@ func (s *ComplianceService) ExportToCSV(
 			ack = "Yes"
 		}
 		description := strings.ReplaceAll(alert.Description, "\"", "\"\"")
-		csv.WriteString(fmt.Sprintf("%s,\"%s\",\"%s\",%s,%s,%s,%s,%s,%s,%s\n",
+		fmt.Fprintf(&csv, "%s,\"%s\",\"%s\",%s,%s,%s,%s,%s,%s,%s\n",
 			alert.ID,
 			alert.Title,
 			description,
@@ -3359,7 +3362,7 @@ func (s *ComplianceService) ExportToCSV(
 			ack,
 			alert.CreatedAt,
 			alert.AcknowledgedAt,
-		))
+		)
 	}
 	csv.WriteString("\n")
 
@@ -3368,16 +3371,16 @@ func (s *ComplianceService) ExportToCSV(
 	csv.WriteString("===============\n\n")
 	csv.WriteString("Summary\n")
 	csv.WriteString("Metric,Value\n")
-	csv.WriteString(fmt.Sprintf("Overall Risk Level,%s\n", riskAssessment.OverallRiskLevel))
-	csv.WriteString(fmt.Sprintf("Risk Score,%.1f\n", riskAssessment.RiskScore))
+	fmt.Fprintf(&csv, "Overall Risk Level,%s\n", riskAssessment.OverallRiskLevel)
+	fmt.Fprintf(&csv, "Risk Score,%.1f\n", riskAssessment.RiskScore)
 	csv.WriteString("\n")
 
 	csv.WriteString("Risk Distribution\n")
 	csv.WriteString("Risk Level,Agent Count\n")
-	csv.WriteString(fmt.Sprintf("Low Risk (Trust >= 80%%),%d\n", riskAssessment.RiskDistribution.LowRisk))
-	csv.WriteString(fmt.Sprintf("Medium Risk (Trust 60-79%%),%d\n", riskAssessment.RiskDistribution.MediumRisk))
-	csv.WriteString(fmt.Sprintf("High Risk (Trust 40-59%%),%d\n", riskAssessment.RiskDistribution.HighRisk))
-	csv.WriteString(fmt.Sprintf("Critical Risk (Trust < 40%%),%d\n", riskAssessment.RiskDistribution.CriticalRisk))
+	fmt.Fprintf(&csv, "Low Risk (Trust >= 80%%),%d\n", riskAssessment.RiskDistribution.LowRisk)
+	fmt.Fprintf(&csv, "Medium Risk (Trust 60-79%%),%d\n", riskAssessment.RiskDistribution.MediumRisk)
+	fmt.Fprintf(&csv, "High Risk (Trust 40-59%%),%d\n", riskAssessment.RiskDistribution.HighRisk)
+	fmt.Fprintf(&csv, "Critical Risk (Trust < 40%%),%d\n", riskAssessment.RiskDistribution.CriticalRisk)
 	csv.WriteString("\n")
 
 	csv.WriteString("High Risk Items\n")
@@ -3385,7 +3388,7 @@ func (s *ComplianceService) ExportToCSV(
 	for _, item := range riskAssessment.HighRiskItems {
 		issue := strings.ReplaceAll(item.Issue, "\"", "\"\"")
 		mitigation := strings.ReplaceAll(item.Mitigation, "\"", "\"\"")
-		csv.WriteString(fmt.Sprintf("%s,%s,\"%s\",%s,%.1f,\"%s\",\"%s\"\n",
+		fmt.Fprintf(&csv, "%s,%s,\"%s\",%s,%.1f,\"%s\",\"%s\"\n",
 			item.Type,
 			item.ID,
 			item.Name,
@@ -3393,7 +3396,7 @@ func (s *ComplianceService) ExportToCSV(
 			item.RiskScore,
 			issue,
 			mitigation,
-		))
+		)
 	}
 	csv.WriteString("\n")
 
@@ -3401,12 +3404,12 @@ func (s *ComplianceService) ExportToCSV(
 	csv.WriteString("Factor,Impact,Contribution,Description\n")
 	for _, factor := range riskAssessment.RiskFactors {
 		description := strings.ReplaceAll(factor.Description, "\"", "\"\"")
-		csv.WriteString(fmt.Sprintf("\"%s\",%s,%.1f%%,\"%s\"\n",
+		fmt.Fprintf(&csv, "\"%s\",%s,%.1f%%,\"%s\"\n",
 			factor.Factor,
 			factor.Impact,
 			factor.Contribution,
 			description,
-		))
+		)
 	}
 	csv.WriteString("\n")
 
@@ -3417,20 +3420,20 @@ func (s *ComplianceService) ExportToCSV(
 	for _, rec := range recommendations {
 		description := strings.ReplaceAll(rec.Description, "\"", "\"\"")
 		impact := strings.ReplaceAll(rec.Impact, "\"", "\"\"")
-		csv.WriteString(fmt.Sprintf("%s,%s,\"%s\",\"%s\",\"%s\",%s\n",
+		fmt.Fprintf(&csv, "%s,%s,\"%s\",\"%s\",\"%s\",%s\n",
 			rec.Priority,
 			rec.Category,
 			rec.Title,
 			description,
 			impact,
 			rec.ActionURL,
-		))
+		)
 	}
 	csv.WriteString("\n")
 
 	// ========== FOOTER ==========
 	csv.WriteString("END OF REPORT\n")
-	csv.WriteString(fmt.Sprintf("Generated by AIM Compliance Service v2.0 at %s\n", now.Format(time.RFC3339)))
+	fmt.Fprintf(&csv, "Generated by AIM Compliance Service v2.0 at %s\n", now.Format(time.RFC3339))
 
 	return csv.String(), nil
 }

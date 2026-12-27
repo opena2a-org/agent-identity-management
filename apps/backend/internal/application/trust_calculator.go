@@ -538,9 +538,10 @@ func (c *TrustCalculator) calculateUptime(agent *domain.Agent) float64 {
 	}
 
 	// Fallback: Return baseline based on agent status
-	if agent.Status == domain.AgentStatusVerified {
+	switch agent.Status {
+	case domain.AgentStatusVerified:
 		return 0.98 // Assume 98% uptime for verified agents
-	} else if agent.Status == domain.AgentStatusPending {
+	case domain.AgentStatusPending:
 		return 0.75 // Lower baseline for pending agents
 	}
 	return 0.50

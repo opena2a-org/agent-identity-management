@@ -847,7 +847,7 @@ func (s *AgentService) applyRegistrationTags(ctx context.Context, agent *domain.
 					Key:            tagIDStr,
 					Value:          tagIDStr, // Use key as value for simple tags
 					Category:       domain.TagCategoryCustom,
-					Description:    fmt.Sprintf("Auto-created tag from SDK registration"),
+					Description:    "Auto-created tag from SDK registration",
 					Color:          "#6b7280", // Gray color for auto-created tags
 					CreatedBy:      userID,
 				}
@@ -987,7 +987,7 @@ func (s *AgentService) UpdateAgent(ctx context.Context, id uuid.UUID, req *Creat
 		return nil, fmt.Errorf("failed to update agent: %w", err)
 	}
 
-	if req.Capabilities != nil && len(req.Capabilities) > 0 {
+	if len(req.Capabilities) > 0 {
 		// Get current capabilities
 		currentCaps, err := s.capabilityRepo.GetCapabilitiesByAgentID(id)
 		if err != nil {
@@ -1009,7 +1009,7 @@ func (s *AgentService) UpdateAgent(ctx context.Context, id uuid.UUID, req *Creat
 		}
 
 		// Check organization enforcement mode
-		var enforcementMode domain.EnforcementMode = domain.EnforcementModeStrict // Default to strict
+		enforcementMode := domain.EnforcementModeStrict // Default to strict
 		if s.orgRepo != nil {
 			org, orgErr := s.orgRepo.GetByID(agent.OrganizationID)
 			if orgErr == nil && org != nil {
@@ -2202,10 +2202,8 @@ func (s *AgentService) LogCapabilityResult(
 
 	// Build metadata with result details
 	metadata := make(map[string]interface{})
-	if result != nil {
-		for k, v := range result {
-			metadata[k] = v
-		}
+	for k, v := range result {
+		metadata[k] = v
 	}
 	if errorMsg != "" {
 		metadata["error"] = errorMsg
@@ -2583,7 +2581,7 @@ func (s *AgentService) GetAgentMCPServers(
 	}
 
 	// 2. If no talks_to entries, return empty list
-	if agent.TalksTo == nil || len(agent.TalksTo) == 0 {
+	if len(agent.TalksTo) == 0 {
 		return []*domain.MCPServer{}, nil
 	}
 

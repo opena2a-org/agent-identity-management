@@ -819,6 +819,76 @@ func TestEvaluateCheckWithDetails_OrphanedResources_FlagsOnlyInactiveAndLowTrust
 	}
 }
 
+// usersWithStatuses returns one user of orgID for each status given.
+func usersWithStatuses(orgID uuid.UUID, statuses ...domain.UserStatus) []*domain.User {
+	users := make([]*domain.User, 0, len(statuses))
+	for _, status := range statuses {
+		users = append(users, &domain.User{
+			ID:             uuid.New(),
+			OrganizationID: orgID,
+			Name:           "user",
+			Role:           domain.RoleMember,
+			Status:         status,
+		})
+	}
+	return users
+}
+
+// The access review counts a user as active or as pending by the user's
+// status, and a user of any other status as neither.
+func TestBuildUserAccessReview_CountsUsersByStatus(t *testing.T) {
+	now := time.Now()
+	users := usersWithStatuses(uuid.New(),
+		domain.UserStatusActive, domain.UserStatusPending, domain.UserStatusActive, domain.UserStatusSuspended)
+
+	review := (&ComplianceService{}).buildUserAccessReview(users, now, now.AddDate(0, 0, -30))
+
+	assert.Equal(t, 4, review.TotalUsers)
+	assert.Equal(t, 2, review.ActiveUsers)
+	assert.Equal(t, 1, review.PendingUsers)
+	assert.Len(t, review.Users, 4)
+}
+
+// The consent management check counts pending users as its findings and
+// active users as consented, a user of any other status as neither, and
+// fails once more than five users are pending.
+func TestEvaluateCheckWithDetails_ConsentManagement_CountsUsersByStatus(t *testing.T) {
+	pending := func(n int) []domain.UserStatus {
+		statuses := []domain.UserStatus{domain.UserStatusActive, domain.UserStatusSuspended, domain.UserStatusActive}
+		for i := 0; i < n; i++ {
+			statuses = append(statuses, domain.UserStatusPending)
+		}
+		return statuses
+	}
+
+	tests := []struct {
+		name        string
+		statuses    []domain.UserStatus
+		wantPassed  bool
+		wantCount   int
+		wantDetails string
+	}{
+		{"no user is pending", pending(0), true, 0, "Consent management active: 2 users with proper consent"},
+		{"five users are pending", pending(5), true, 5, "Consent management active: 2 active users, 5 pending approval"},
+		{"six users are pending", pending(6), false, 6, "6 users pending approval - consent management needs attention"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			orgID := uuid.New()
+			userRepo := new(SharedMockUserRepository)
+			userRepo.On("GetByOrganization", orgID).Return(usersWithStatuses(orgID, tt.statuses...), nil)
+			service := NewComplianceService(nil, nil, userRepo, nil)
+
+			result := service.evaluateCheckWithDetails("consentManagement", nil, orgID)
+
+			assert.Equal(t, tt.wantPassed, result["passed"])
+			assert.Equal(t, tt.wantCount, result["count"])
+			assert.Equal(t, tt.wantDetails, result["details"])
+		})
+	}
+}
+
 // ========================================
 // Data retention reports
 // ========================================

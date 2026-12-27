@@ -480,32 +480,6 @@ func generateValidCertificate() string {
 	return string(certPEM)
 }
 
-// Helper function to generate an expired certificate
-func generateExpiredCertificate() string {
-	privateKey, _ := rsa.GenerateKey(rand.Reader, 2048)
-
-	template := x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject: pkix.Name{
-			Organization: []string{"Test Agent"},
-		},
-		NotBefore:             time.Now().Add(-365 * 24 * time.Hour),
-		NotAfter:              time.Now().Add(-1 * time.Hour), // Expired
-		KeyUsage:              x509.KeyUsageKeyEncipherment | x509.KeyUsageDigitalSignature,
-		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		BasicConstraintsValid: true,
-	}
-
-	certBytes, _ := x509.CreateCertificate(rand.Reader, &template, &template, &privateKey.PublicKey, privateKey)
-
-	certPEM := pem.EncodeToMemory(&pem.Block{
-		Type:  "CERTIFICATE",
-		Bytes: certBytes,
-	})
-
-	return string(certPEM)
-}
-
 // ============================================================================
 // TEST: Weight Validation
 // ============================================================================
@@ -1408,11 +1382,6 @@ func TestTrustCalculator_ExecutionIsolation_WithAttestation(t *testing.T) {
 
 	assert.Equal(t, 0.72, isolation, "Should return the pre-computed attestation score")
 	assert.Empty(t, reason)
-}
-
-// Helper function for time pointer
-func timePtr(t time.Time) *time.Time {
-	return &t
 }
 
 // GetByOrganizationFiltered filters and pages GetByOrganization for tests.

@@ -1,6 +1,7 @@
 package application
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -1010,7 +1011,7 @@ func TestBehaviorAnalysisService_GetBaselineStatus_Success(t *testing.T) {
 
 	mockRepo.On("GetByAgentID", agentID).Return(expectedBaseline, nil)
 
-	result, err := service.GetBaselineStatus(nil, agentID)
+	result, err := service.GetBaselineStatus(context.Background(), agentID)
 
 	assert.NoError(t, err)
 	assert.NotNil(t, result)
@@ -1028,7 +1029,7 @@ func TestBehaviorAnalysisService_GetBaselineStatus_NotFound(t *testing.T) {
 
 	mockRepo.On("GetByAgentID", agentID).Return(nil, nil)
 
-	result, err := service.GetBaselineStatus(nil, agentID)
+	result, err := service.GetBaselineStatus(context.Background(), agentID)
 
 	assert.NoError(t, err)
 	assert.Nil(t, result)
@@ -1044,7 +1045,7 @@ func TestBehaviorAnalysisService_GetBaselineStatus_Error(t *testing.T) {
 
 	mockRepo.On("GetByAgentID", agentID).Return(nil, expectedErr)
 
-	result, err := service.GetBaselineStatus(nil, agentID)
+	result, err := service.GetBaselineStatus(context.Background(), agentID)
 
 	assert.Error(t, err)
 	assert.Nil(t, result)
@@ -1073,7 +1074,7 @@ func TestBehaviorAnalysisService_GetRecentAnomalies_Success(t *testing.T) {
 
 	mockRepo.On("GetRecentAnomalies", agentID, 10).Return(expectedAnomalies, nil)
 
-	result, err := service.GetRecentAnomalies(nil, agentID, 10)
+	result, err := service.GetRecentAnomalies(context.Background(), agentID, 10)
 
 	assert.NoError(t, err)
 	assert.Len(t, result, 2)
@@ -1089,7 +1090,7 @@ func TestBehaviorAnalysisService_GetRecentAnomalies_Empty(t *testing.T) {
 
 	mockRepo.On("GetRecentAnomalies", agentID, 10).Return([]*domain.BehavioralAnomaly{}, nil)
 
-	result, err := service.GetRecentAnomalies(nil, agentID, 10)
+	result, err := service.GetRecentAnomalies(context.Background(), agentID, 10)
 
 	assert.NoError(t, err)
 	assert.Empty(t, result)
@@ -1105,7 +1106,7 @@ func TestBehaviorAnalysisService_GetRecentAnomalies_Error(t *testing.T) {
 
 	mockRepo.On("GetRecentAnomalies", agentID, 10).Return(nil, expectedErr)
 
-	result, err := service.GetRecentAnomalies(nil, agentID, 10)
+	result, err := service.GetRecentAnomalies(context.Background(), agentID, 10)
 
 	assert.Error(t, err)
 	assert.Nil(t, result)

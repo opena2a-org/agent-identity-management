@@ -792,11 +792,12 @@ func (s *CapabilityService) capabilitiesToMap(capabilities []*domain.AgentCapabi
 
 // Helper: Calculate violation severity based on agent's history
 func (s *CapabilityService) calculateSeverity(agent *domain.Agent) string {
-	if agent.CapabilityViolationCount == 0 {
+	switch agent.CapabilityViolationCount {
+	case 0:
 		return domain.ViolationSeverityLow
-	} else if agent.CapabilityViolationCount == 1 {
+	case 1:
 		return domain.ViolationSeverityMedium
-	} else if agent.CapabilityViolationCount == 2 {
+	case 2:
 		return domain.ViolationSeverityHigh
 	}
 	return domain.ViolationSeverityCritical
