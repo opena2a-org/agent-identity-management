@@ -45,6 +45,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   still in the system key store. `aim-sdk logout` then prints that the stored credentials could not be removed and
   exits 1, and `delete_agent_credentials` returns `False` and logs the delete as failed. A later run that uses the
   system key store finds the reference and removes the record.
+- Nor does the file backend write over one: `write_sdk_token`, `write_agent_key` and `write_legacy` raise
+  `RecordInSystemKeyStore` and leave the file as it is. `save_sdk_credentials` and `save_agent_credentials` then
+  return `False` and print why, and a token a downloaded SDK carries is used for that run and not installed over the
+  reference. The message names the two ways on: delete the record in a run that uses the system key store, or, where
+  no run can reach that key store (a copy of the folder on another machine), remove the file by hand.
 - With the system key store, the message for a rejected refresh token names `aim-sdk logout`, and the message for an
   agent the server no longer has names `delete_agent_credentials`, in place of `rm` of the file: removing the file
   would remove the reference and leave the key or token in the key store. With the file backend both name `rm` as

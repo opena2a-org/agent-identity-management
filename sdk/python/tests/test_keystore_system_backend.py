@@ -30,8 +30,10 @@ test reads or writes the key store of the machine it runs on. They check that:
 - no sign-out and no revocation says a record was deleted while the key store
   still holds it;
 - the file backend keeps a reference the system backend left: a sign-out or
-  an agent delete there does not remove it and is not reported as done, and a
-  later run with the system key store still reaches the key or token;
+  an agent delete there does not remove it and is not reported as done, a
+  save there does not write over it, a token a downloaded SDK carries
+  included, and a later run with the system key store still reaches the key
+  or token;
 - with the system key store, a message that tells the user to remove a stored
   key or token names a command that removes it from the key store, not the
   file.
@@ -67,6 +69,10 @@ AGENT_ID = "550e8400-e29b-41d4-a716-446655440000"
 AGENT_NAME = "first-agent"
 SERVER = "https" + "://" + "aim.example.test"
 MESSAGE = "a message to sign"
+
+# The search for the token a downloaded SDK carries, as the SDK has it: the
+# isolated_home fixture puts a stand-in that finds nothing in its place.
+FIND_PACKAGE_CREDENTIALS = credentials._find_sdk_package_credentials
 
 
 def _made_up(label):
@@ -1757,7 +1763,8 @@ def test_sign_out_is_not_reported_when_the_key_store_keeps_the_legacy_record(iso
 # use files, finds under ~/.aim the references an earlier run left. It cannot
 # reach the records they name. It keeps each reference and says the record was
 # not deleted: a reference that was removed would leave the key or token in
-# the key store with nothing under ~/.aim that names it.
+# the key store with nothing under ~/.aim that names it. A reference that was
+# written over would leave it there the same way, so no write replaces one.
 
 
 def _stored_by_the_system_backend(monkeypatch):
@@ -1880,6 +1887,127 @@ def test_sign_out_with_the_file_backend_is_not_reported_when_the_legacy_record_i
     assert "were cleared" not in said.out + said.err
     assert "Signed out" not in said.out + said.err
     assert _is_reference_file(legacy) and _made_up("legacy") in vault.text()
+
+
+def test_the_file_backend_does_not_write_over_a_reference_and_writes_over_a_file_that_is_the_record(
+    isolated_home, monkeypatch
+):
+    aim_dir = isolated_home / ".aim"
+    vault = Vault()
+    system = _use_store(monkeypatch, SystemKeyStore(vault))
+    record = _agent_record()
+    _register(record)
+    system.write_legacy(dict(_sdk_token(), refreshToken=_made_up("legacy")))
+    files = [aim_dir / "agents" / "first-agent.json", aim_dir / "sdk_credentials.json", aim_dir / "credentials.json"]
+    references = [path.read_text(encoding="utf-8") for path in files]
+    held = dict(vault.items)
+
+    files_only = FileKeyStore()
+    later = dict(_sdk_token(), refreshToken=_made_up("later"))
+    writes = [lambda: files_only.write_agent_key(AGENT_NAME, later), lambda: files_only.write_sdk_token(later),
+              lambda: files_only.write_legacy(later)]
+    for path, write in zip(files, writes):
+        with pytest.raises(keystore.RecordInSystemKeyStore) as refused:
+            write()
+        assert "nothing was written over the reference" in str(refused.value) and str(path) in str(refused.value)
+        assert isinstance(refused.value, OSError)
+    # Each file is the reference it was, byte for byte, and names what the key store still holds.
+    assert [path.read_text(encoding="utf-8") for path in files] == references
+    assert vault.items == held
+    assert _made_up("later") not in _text_of_files(aim_dir)
+
+    # A file that is the record itself is written over, as it always was, and so is one that is not JSON.
+    for path, text in zip(files, [json.dumps(_sdk_token()), "not JSON", json.dumps(_sdk_token())]):
+        path.write_text(text, encoding="utf-8")
+    for path, write in zip(files, writes):
+        write()
+        assert json.loads(path.read_text(encoding="utf-8")) == later
+    # And a record that has no file yet is written.
+    for path in files:
+        path.unlink()
+    for path, write in zip(files, writes):
+        write()
+        assert json.loads(path.read_text(encoding="utf-8")) == later
+
+
+def test_a_save_with_the_file_backend_keeps_the_reference_and_a_later_delete_still_reaches_the_key(
+    isolated_home, monkeypatch, capsys
+):
+    vault, record = _stored_by_the_system_backend(monkeypatch)
+    aim_dir = isolated_home / ".aim"
+    agent_file = aim_dir / "agents" / "first-agent.json"
+    token_file = aim_dir / "sdk_credentials.json"
+    monkeypatch.setattr(oauth, "get_sdk_credentials_path", lambda: token_file)
+    _server_answers(monkeypatch, 200, {"revoked": {"accessToken": True, "refreshToken": True}})
+
+    # A registration and a sign-in made with the file backend under the same names are not saved.
+    _use_store(monkeypatch, FileKeyStore())
+    capsys.readouterr()
+    later = _agent_record()
+    assert credentials.save_agent_credentials(AGENT_NAME, dict(later)) is False
+    assert credentials.save_sdk_credentials(dict(_sdk_token(), refreshToken=_made_up("later"))) is False
+    said = capsys.readouterr().err
+    assert "Failed to save agent credentials" in said and "Failed to save SDK credentials" in said
+    assert said.count("nothing was written over the reference") == 2
+    assert _is_reference_file(agent_file) and _is_reference_file(token_file)
+    assert later["private_key"] not in _text_of_files(aim_dir) and _made_up("later") not in _text_of_files(aim_dir)
+
+    # So neither delete finds a file it can remove, and neither is reported as done.
+    assert credentials.delete_agent_credentials(AGENT_NAME) is False
+    assert cli.logout(SimpleNamespace()) == 1
+    said = capsys.readouterr()
+    assert "were cleared" not in said.out + said.err and "Signed out" not in said.out + said.err
+    assert record["private_key"] in vault.text() and _made_up("refresh") in vault.text()
+
+    # The references still name the first key and token: a run with the system key store removes both.
+    _use_store(monkeypatch, SystemKeyStore(vault))
+    assert credentials.delete_agent_credentials(AGENT_NAME) is True
+    assert cli.logout(SimpleNamespace()) == 0
+    assert vault.items == {} and not agent_file.exists() and not token_file.exists()
+
+
+def test_sign_out_with_the_file_backend_does_not_put_a_downloaded_token_over_the_reference(
+    isolated_home, tmp_path, monkeypatch, capsys
+):
+    vault, _record = _stored_by_the_system_backend(monkeypatch)
+    credentials.delete_agent_credentials(AGENT_NAME)
+    token_file = isolated_home / ".aim" / "sdk_credentials.json"
+    assert _is_reference_file(token_file) and _made_up("refresh") in vault.text()
+    monkeypatch.setattr(oauth, "get_sdk_credentials_path", lambda: token_file)
+    _server_answers(monkeypatch, 200, {"revoked": {"accessToken": True, "refreshToken": True}})
+
+    # The command is run from the folder of a downloaded SDK, which carries a token of its own.
+    download = tmp_path / "aim-sdk-python"
+    (download / ".aim").mkdir(parents=True)
+    carried = download / ".aim" / "sdk_credentials.json"
+    carried.write_text(json.dumps(dict(_sdk_token(), refreshToken=_made_up("carried"))), encoding="utf-8")
+    monkeypatch.chdir(download)
+    monkeypatch.setattr(credentials, "_sdk_package_root", lambda: None)
+    monkeypatch.setattr(credentials, "_find_sdk_package_credentials", FIND_PACKAGE_CREDENTIALS)
+
+    _use_store(monkeypatch, FileKeyStore())
+    capsys.readouterr()
+    assert credentials.load_sdk_credentials()["refreshToken"] == _made_up("carried")
+    said = capsys.readouterr().err
+    assert f"SDK credentials were not installed to {token_file}" in said
+    assert f"SDK credentials installed to {token_file}" not in said
+    assert _is_reference_file(token_file)
+
+    assert cli.logout(SimpleNamespace()) == 1
+
+    said = capsys.readouterr()
+    assert "were cleared" not in said.out + said.err
+    assert "Signed out" not in said.out + said.err
+    assert "could not be removed" in said.err and "system key store" in said.err
+    assert _is_reference_file(token_file)
+    assert _made_up("carried") not in token_file.read_text(encoding="utf-8")
+    assert _made_up("refresh") in vault.text()
+
+    # The reference still names the first token: a run that uses the system key store removes it.
+    _use_store(monkeypatch, SystemKeyStore(vault))
+    assert cli.logout(SimpleNamespace()) == 0
+    assert "were cleared" in capsys.readouterr().out
+    assert vault.items == {} and not token_file.exists()
 
 
 # --- what a message tells the user to remove ------------------------------------

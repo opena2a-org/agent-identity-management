@@ -40,9 +40,9 @@ line gives the reason. With ``system`` and no usable key store the SDK raises
 told to use.
 
 The file backend does not follow a reference the system backend left. A read
-of one raises ``RecordInSystemKeyStore``, and so does a delete: the reference
-is kept, because the key or token it names is still in the system key store
-and the file backend cannot remove it there.
+of one raises ``RecordInSystemKeyStore``, and so do a delete and a write: the
+reference is kept as it is, because the key or token it names is still in the
+system key store and the file backend cannot remove it there.
 
 With the system backend, a record an earlier run left in a file is moved the
 first time it is read: the file is read, the record is written to the key
@@ -372,7 +372,7 @@ class KeyNotInStore(OSError):
 class RecordInSystemKeyStore(KeyNotInStore):
     """The file a location names is a reference to a record in the system key
     store, and the file backend answers: it can neither read that record nor
-    delete it."""
+    delete it, and does not write another over the reference."""
 
 
 def _not_a_reference(data: Any, path: Path) -> Any:
@@ -413,6 +413,36 @@ def _unlink_record(path: Path) -> None:
     path.unlink()
 
 
+def _keep_reference(path: Path) -> None:
+    """Raise ``RecordInSystemKeyStore`` when the file at ``path``, which the
+    file backend is about to write a record over, is a reference to a record
+    in the system key store.
+
+    Written over, the reference would be gone as if it had been removed: the
+    key or token it names would stay in the key store with nothing under the
+    SDK's folder naming it, and a later delete would remove the new file and
+    report that as done. The reference is kept and nothing is written. A
+    file that cannot be read and one that is not JSON are written over as
+    before, and where there is no file none is opened to look.
+    """
+    if not path.exists():
+        return
+    try:
+        data = _read_json(path, LOCALE_ENCODING)
+    except (OSError, ValueError):
+        return
+    if _is_reference(data):
+        raise RecordInSystemKeyStore(
+            errno.EPERM,
+            f"it is a reference to a record in the system key store, and the file key store is in use: "
+            f"the record is still in the system key store, and nothing was written over the reference. "
+            f"Delete the record first, in a session that uses the system key store ({KEY_STORE_ENV} unset "
+            f"or set to system). Where no session can reach that key store, as with a copy of the folder "
+            f"on another machine, remove the file by hand",
+            str(path),
+        )
+
+
 def _names():
     """The module that names the paths. Imported here: it imports this module."""
     from . import credentials
@@ -444,6 +474,7 @@ class FileKeyStore(KeyStore):
 
     def write_agent_key(self, agent_name: str, record: Dict[str, Any]) -> None:
         self.prepare_agent_keys()
+        _keep_reference(self.agent_key_location(agent_name))
         _write_private_json(self.agent_key_location(agent_name), record)
 
     def delete_agent_key(self, agent_name: str) -> bool:
@@ -491,6 +522,9 @@ class FileKeyStore(KeyStore):
         ensure_private_dir(Path(_names().AIM_DIR))
         with self.sdk_token_lock():
             ensure_private_dir(self.sdk_token_location().parent)
+            # Under the lock the system backend stores the token under, so
+            # that no reference is put there between this look and the write.
+            _keep_reference(self.sdk_token_location())
             _write_private_json(self.sdk_token_location(), record)
 
     def delete_sdk_token(self, location: Optional[Path] = None) -> bool:
@@ -669,6 +703,7 @@ class FileKeyStore(KeyStore):
 
     def write_legacy(self, record: Dict[str, Any]) -> None:
         legacy = self.legacy_location()
+        _keep_reference(legacy)
         legacy.write_text(json.dumps(record, indent=2), encoding="utf-8")
         os.chmod(legacy, 0o600)
 
