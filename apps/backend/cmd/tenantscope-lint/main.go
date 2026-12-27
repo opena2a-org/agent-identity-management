@@ -60,6 +60,7 @@ var allowlist = map[string]string{
 	"A2AHandler.ListTasks":          "org-scoped in SQL: the handler passes RequireOrganizationID(c) to ListA2ATasks, and the repository query requires a row whose client or remote agent belongs to that org (a2a_tasks has no organization_id to filter on directly)",
 	"A2AHandler.GetPublicAgentCard": "intentionally public: serves /.well-known/agent.json, whose whole purpose is to be readable without credentials",
 	"APIKeyHandler.ListAPIKeys":     "org-scoped at the service layer: orgID comes from Locals and is passed to ListAPIKeys(ctx, orgID); the agent_id query parameter only filters that already-scoped result set in Go, so a foreign id yields an empty filter rather than a foreign key",
+	"A2AHandler.DeleteSkill":        "org- and agent-scoped in SQL: the handler passes RequireOrganizationID(c) and the calling agent to DeleteSkill, and the repository's one DELETE (A2ASkillRepository.DeleteOwned) requires the skill's agent to belong to that organization and, for an agent credential, to be that agent (a2a_skills has no organization_id to filter on directly); a skill outside that scope and one that does not exist both delete nothing and are answered the same 404",
 
 	// Reviewed under #358. Each passes the caller's organization_id from Locals to a
 	// DetectionService method whose first statement is an agents query requiring
@@ -90,7 +91,6 @@ var allowlist = map[string]string{
 	// TestNoAllowlistEntryAwaitsReview fails on any justification that
 	// defers the review instead of stating the mechanism.
 	// ---------------------------------------------------------------
-	"A2AHandler.DeleteSkill":                       "stub-handler: returns 204 No Content with no service dispatch. Path :id is a skill UUID; once a DeleteSkill service method exists, scope at handler layer (A3d-vii.c follow-up). Not exploitable today.",
 	"AdminHandler.AcknowledgeAlert":                "service-layer scoping: AlertService.AcknowledgeAlert performs Load → caller-org check → ErrAlertNotFound (collapses cross-tenant + not-found + uuid.Nil mismatch) and the handler maps the sentinel to a fixed 404 body (A3d-v R7 closed in PR #190).",
 	"AdminHandler.ResolveAlert":                    "service-layer scoping: AlertService.ResolveAlert mirrors AcknowledgeAlert — Load → caller-org check → ErrAlertNotFound → fixed 404 handler mapping (A3d-v R7 closed in PR #190).",
 	"SDKTokenHandler.RevokeToken":                  "service-layer scoping: SDKTokenService.RevokeToken collapses both not-found and cross-user mismatch into ErrSDKTokenNotFound; the handler maps the sentinel to a fixed 404. SDK tokens are user-scoped (not org-scoped), so the gate lives at the service layer.",

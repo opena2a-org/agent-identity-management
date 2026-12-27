@@ -43,6 +43,10 @@ type bodyWriterDouble struct {
 	consentReq        *application.RecordConsentRequest
 	updatedTask       *uuid.UUID
 	revokedConsent    *uuid.UUID
+	// deletedSkill is the skill id, organization and agent DeleteSkill was
+	// given; deleteSkillErr, when set, is what it answers.
+	deletedSkill   *[3]uuid.UUID
+	deleteSkillErr error
 	// signErr, when set, is what SignA2ARequest answers.
 	signErr error
 	// grantorOwned stands in for the service's own check of a consent's
@@ -53,6 +57,11 @@ type bodyWriterDouble struct {
 func (d *bodyWriterDouble) RegisterSkill(_ context.Context, skill *domain.A2ASkill) error {
 	d.registeredSkill = skill
 	return nil
+}
+
+func (d *bodyWriterDouble) DeleteSkill(_ context.Context, skillID, orgID, agentID uuid.UUID) error {
+	d.deletedSkill = &[3]uuid.UUID{skillID, orgID, agentID}
+	return d.deleteSkillErr
 }
 
 func (d *bodyWriterDouble) AttestSkill(_ context.Context, req application.AttestSkillRequest) (*domain.A2AAgentAttestation, error) {
@@ -103,7 +112,8 @@ func (d *bodyWriterDouble) RevokeConsent(_ context.Context, consentID uuid.UUID,
 
 func (d *bodyWriterDouble) reached() bool {
 	return d.registeredSkill != nil || d.attestReq != nil || d.securityReq != nil || d.signedAgentID != nil ||
-		d.registeredCardReq != nil || d.loggedTask != nil || d.consentReq != nil || d.updatedTask != nil || d.revokedConsent != nil
+		d.registeredCardReq != nil || d.loggedTask != nil || d.consentReq != nil || d.updatedTask != nil || d.revokedConsent != nil ||
+		d.deletedSkill != nil
 }
 
 // bodyChannelFixture: the caller's organization owns ownedAgent and

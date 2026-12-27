@@ -55,6 +55,7 @@ const (
 	a2aSkillIDNotText
 	a2aDeleteSkillIDRequired
 	a2aDeleteSkillIDNotText
+	a2aInvalidSkillID
 
 	// POST /api/v1/a2a/verify refused the request: 400 for a body or nonce
 	// it cannot read, 401 for a request that does not verify.
@@ -118,6 +119,11 @@ type a2aAnswer struct {
 	members fiber.Map
 }
 
+// invalidSkillIDMessage answers DELETE /api/v1/a2a/skills/:id for an id that
+// is not in the form a stored skill's id has. It says which of a skill's two
+// identifiers the route takes.
+const invalidSkillIDMessage = "Invalid skill ID: the route takes the id of a stored skill (a UUID), not its skillId"
+
 // agentCardURLRefusedMessage answers a card URL the server refuses to fetch.
 // It names no host or address: the card service's reason says what the URL
 // resolved to, and that stays in the server log.
@@ -180,6 +186,7 @@ var a2aAnswers = map[a2aFailure]a2aAnswer{
 	a2aSkillIDNotText:             {status: fiber.StatusBadRequest, reason: queryTextMessage("skillId")},
 	a2aDeleteSkillIDRequired:      {status: fiber.StatusBadRequest, reason: "Skill ID required"},
 	a2aDeleteSkillIDNotText:       {status: fiber.StatusBadRequest, reason: queryTextMessage("id")},
+	a2aInvalidSkillID:             {status: fiber.StatusBadRequest, reason: invalidSkillIDMessage},
 
 	a2aVerifyInvalidBody:  {status: fiber.StatusBadRequest, reason: "Invalid request body", verdict: true},
 	a2aVerifyInvalidNonce: {status: fiber.StatusBadRequest, reason: application.InvalidA2ANonceMessage, verdict: true},

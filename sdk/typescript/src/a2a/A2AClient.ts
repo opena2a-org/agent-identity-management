@@ -660,7 +660,23 @@ export class A2AClient {
   }
 
   /**
-   * Delete a skill.
+   * Delete one stored skill.
+   *
+   * `skillId` is the stored skill's `id`, the UUID `listSkills` and
+   * `getSkills` list each skill with, not the skill's own `skillId` name;
+   * the server answers any other form with 400. An agent deletes its
+   * own skills, and a user with the role member or above deletes a skill of
+   * an agent of the user's organization. The server answers 404, and this
+   * method throws, for a skill that does not exist and for one the caller
+   * does not own. Once it resolves, the skill is no longer listed, found by
+   * `searchSkills` or routed to by intent. The agent's stored card document
+   * is not changed.
+   *
+   * @example
+   * ```typescript
+   * const [skill] = await a2a.listSkills();
+   * await a2a.deleteSkill(skill.id);
+   * ```
    */
   async deleteSkill(skillId: string): Promise<void> {
     await this.delete(`${A2A_BASE_PATH}/skills/${skillId}`);

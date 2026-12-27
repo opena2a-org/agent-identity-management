@@ -1319,6 +1319,30 @@ Report the state of a task. The report is the client agent's: a user needs the r
 - The report does not change the remote agent's A2A trust score, its peer trust, or the success rate and completed count on its agent card, whichever organization the remote agent belongs to.
 - When the remote agent belongs to another organization, the task is also counted once in the table `a2a_cross_org_task_reports`, in a completed and a failed count for the remote agent. These are results only the client reported. No trust score and no agent card reads them, and no route returns them.
 
+#### DELETE /api/v1/a2a/skills/{id}
+
+Delete one stored skill of an agent. `{id}` is the `id` the skill is listed with by `GET /api/v1/a2a/agents/{id}/skills`, a UUID, and not the skill's `skillId` name. The request has no body.
+
+A user needs the role member or above and deletes a skill of an agent of the user's organization. An agent credential deletes a skill of that agent only.
+
+| Status | When |
+|---|---|
+| `204` | The skill is deleted. The answer has no body. The skill is no longer listed by `GET /api/v1/a2a/agents/{id}/skills`, found by `GET /api/v1/a2a/skills/search` or matched by `GET /api/v1/a2a/route`. |
+| `400` | `{id}` is not a UUID in its 36-character form. |
+| `403` | The user's role is below member. |
+| `404` | There is no such skill, its agent belongs to another organization, or the caller is an agent credential and the skill is another agent's. Nothing is deleted, and the body is the same in each case. |
+| `500` | The server failed. |
+
+The `404` body:
+
+```json
+{
+  "error": "not found"
+}
+```
+
+Only the stored skill is deleted. The agent card document stored for the agent and the attestations made of the skill are not changed. A card that is registered or replaced afterwards stores the skills its document lists, and `POST /api/v1/a2a/skills` stores the skill it names, so a skill deleted here is stored again by either.
+
 #### Agent status on the A2A signing, attestation and card routes
 
 Every A2A decision reads the agent's one status. A `pending` or `verified` agent is in good standing; a `suspended` or `revoked` agent is refused wherever the server would sign, attest or vouch for it.

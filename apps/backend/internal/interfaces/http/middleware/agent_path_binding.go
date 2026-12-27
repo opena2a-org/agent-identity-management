@@ -138,6 +138,30 @@ func BindAgentID(c fiber.Ctx, route string, agentID uuid.UUID) bool {
 	}
 }
 
+// OwnAgentScope is BindAgentID for a handler that does not read the row's
+// agent before it writes: it returns the agent the write must be held to, for
+// the handler to hand to a statement that changes a row of that agent only.
+// That is the agent principal, or uuid.Nil when there is none (a user JWT
+// caller, whose organization the statement still checks). The handler answers
+// a row of another agent as it answers a row that does not exist, so no 403 is
+// written here. ok is false when the principal could not be read: the 500 is
+// written and the handler must return without acting.
+//
+// The outcome recorded under route is AgentPathOutcomeSelf for an agent
+// principal, since the write can reach no other agent's row.
+func OwnAgentScope(c fiber.Ctx, route string) (agentID uuid.UUID, ok bool) {
+	principal, outcome, fault := agentPrincipal(c, route)
+	if outcome == "" {
+		outcome = AgentPathOutcomeSelf
+	}
+	recordAgentPath(c, route, outcome)
+	if outcome == AgentPathOutcomeFault {
+		_ = c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": fault})
+		return uuid.Nil, false
+	}
+	return principal, true
+}
+
 // agentPrincipal reads the authenticated agent. outcome is empty when there is
 // one; otherwise it is AgentPathOutcomeNoPrincipal, or AgentPathOutcomeFault
 // with the 500 text in fault.

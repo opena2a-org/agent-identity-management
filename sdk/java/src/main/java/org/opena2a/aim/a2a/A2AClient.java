@@ -988,10 +988,20 @@ public class A2AClient {
     }
 
     /**
-     * Delete a skill.
+     * Delete one stored skill.
      *
-     * @param skillId The skill ID to delete
-     * @throws A2AException if deletion fails
+     * <p>An agent deletes its own skills, and a user with the role member or
+     * above deletes a skill of an agent of the user's organization. Once the
+     * call returns, the skill is no longer listed, found by search or routed
+     * to by intent. The agent's stored card document is not changed.</p>
+     *
+     * @param skillId The stored skill's {@code id}, the UUID the server
+     *                lists each of the agent's skills with, not the skill's
+     *                own {@code skillId} name; the server answers any other
+     *                form with 400
+     * @throws A2AException if the server answers an error: 404 for a skill
+     *                      that does not exist and for one the caller does not
+     *                      own
      */
     public void deleteSkill(String skillId) throws A2AException {
         try {
