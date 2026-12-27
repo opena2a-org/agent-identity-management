@@ -42,7 +42,10 @@ import * as ts from 'typescript';
  * printed with the reason: a URL with a host written in it, a URL behind
  * another address whose path the backend does not register (another agent, a
  * registry), a path that is neither under /api/ nor registered, a
- * URLSearchParams sent as a request body, and a text only logged or thrown.
+ * URLSearchParams sent as a request body, and a text only logged, encoded or
+ * thrown: every use of the variable that holds it is one of these. A use that
+ * may send it, or that cannot be read (new URL(url, base), return url), is
+ * counted instead, as a request or as unresolved.
  *
  * THE ROUTE AND THE READS. Method and path are matched to the routes
  * apps/backend/cmd/server registers (a path parameter matches any one
@@ -120,6 +123,8 @@ const QUERY_OPTIONS = new Set(['params', 'searchParams', 'query', 'qs']);
 const URL_OPTIONS = new Set(['url', 'uri', 'path', 'href', 'endpoint']);
 /** Calls that send nothing: a URL handed to one of them only is not a request. */
 const NOT_SENDERS = new Set(['log', 'debug', 'info', 'warn', 'error', 'stringify', 'encodeURIComponent', 'out', 'err']);
+/** Members of a text that answer a question about it and give no text: a use of a URL through one of them sends nothing. */
+const TEXT_TESTS = new Set(['length', 'includes', 'startsWith', 'endsWith', 'indexOf']);
 
 interface SdkRequest {
   file: string;
@@ -289,6 +294,8 @@ function sdkRequests(sf: ts.SourceFile, aimFields: ReadonlySet<string>): { reque
   const leftOut: LeftOut[] = [];
   /** URLSearchParams expressions a request accounts for. */
   const consumed = new Set<ts.Node>();
+  /** URLSearchParams expressions read in a URL that is left out as not sent. */
+  const unsent = new Set<ts.Node>();
   const lineOf = (node: ts.Node) => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
 
   // --- Variables ---
@@ -659,13 +666,30 @@ function sdkRequests(sf: ts.SourceFile, aimFields: ReadonlySet<string>): { reque
     if (isPlus(p) || isOr(p) || isWrapper(p)) return wholeText(p as ts.Expression);
     if (isAnd(p)) return p.right === node ? wholeText(p) : null;
     if (ts.isConditionalExpression(p)) return p.condition === node ? null : wholeText(p);
+    // A test of the text gives none of it on: if (url), !url, url === other, typeof url.
+    if (ts.isIfStatement(p) || ts.isWhileStatement(p) || ts.isDoStatement(p) || ts.isTypeOfExpression(p)) return null;
+    if (ts.isPrefixUnaryExpression(p) && p.operator === ts.SyntaxKind.ExclamationToken) return null;
+    if (isBinary(p, ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken, ts.SyntaxKind.EqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsToken)) return null;
     if (ts.isPropertyAccessExpression(p) && p.name.text === 'toString' && ts.isCallExpression(p.parent)) return wholeText(p.parent);
     if (ts.isCallExpression(p) && ts.isIdentifier(p.expression) && p.expression.text === 'String') return wholeText(p);
     if (ts.isArrayLiteralExpression(p) && ts.isPropertyAccessExpression(p.parent) && ts.isCallExpression(p.parent.parent) && joinedText(p.parent.parent)) return wholeText(p.parent.parent);
     return node;
   };
 
-  /** Where a text ends up: the calls it is handed to, or itself where none is found. */
+  /** The logged, encoded or thrown uses of a text that another use of it may send: they are not left out. */
+  const yielded = new Set<ts.Node>();
+
+  /** Whether a text that ends up there is known not to be sent: it is logged, encoded or thrown. */
+  const isSilent = ({ expr, call }: Sink): boolean =>
+    call ? NOT_SENDERS.has(calleeName(call)) : ts.isNewExpression(expr.parent) && /Error$/.test(textOf(expr.parent.expression));
+
+  /**
+   * Where a text ends up: the calls it is handed to, or itself where none is found. Every use of a variable that holds
+   * it is one place: a use that is no call's argument (new URL(url, base), return url, this.url = url, url.trim())
+   * stands for itself, and is counted where it is read. A use known not to send the text gives way only to a use that
+   * is not known so, so a text is left out as not sent only where every use of it is known not to send it. A text
+   * written back to the variable it is read from (path = path + '&a=1') is that variable's, and has no place of its own.
+   */
   const sinksOf = (node: ts.Expression, seen: ReadonlySet<ts.Node> = new Set()): Sink[] => {
     const expr = wholeText(node);
     if (!expr) return [];
@@ -680,14 +704,17 @@ function sdkRequests(sf: ts.SourceFile, aimFields: ReadonlySet<string>): { reque
     const name = ts.isVariableDeclaration(p) && p.initializer === expr ? p.name : isWrite(p) && p.right === expr ? p.left : null;
     if (!name || !ts.isIdentifier(name)) return alone;
     const declared = declarationOf(name);
-    if (!declared || seen.has(declared.at)) return alone;
+    if (!declared) return alone;
+    if (seen.has(declared.at)) return [];
     const further = usesOf(name.text, declared)
-      .filter((u) => !(isWrite(u.parent) && u.parent.left === u) && !(ts.isPropertyAccessExpression(u.parent) && u.parent.name.text !== 'toString'))
+      .filter((u) => !(isWrite(u.parent) && u.parent.left === u) && !(ts.isPropertyAccessExpression(u.parent) && TEXT_TESTS.has(u.parent.name.text)))
       .flatMap((u) => sinksOf(u, new Set([...seen, declared.at])));
-    // The variable, with all that is added to it, stands for the text.
-    if (further.length === 0) return [{ expr: name, call: null, member: null }];
-    const handed = further.filter((s) => s.call);
-    return handed.length > 0 ? handed : further;
+    // The variable, with all that is added to it, stands for the text: once, where it is declared.
+    const own = (ts.isVariableDeclaration(declared.at) || ts.isParameter(declared.at)) && ts.isIdentifier(declared.at.name) ? declared.at.name : name;
+    if (further.length === 0) return [{ expr: own, call: null, member: null }];
+    const open = further.filter((s) => !isSilent(s));
+    if (open.length > 0) further.forEach((s) => isSilent(s) && yielded.add(s.expr));
+    return open.length > 0 ? open : further;
   };
 
   // --- The method and the address ---
@@ -826,9 +853,10 @@ function sdkRequests(sf: ts.SourceFile, aimFields: ReadonlySet<string>): { reque
   /** Calls whose query options a request accounts for. */
   const answered = new Set<ts.CallExpression>();
   for (const { expr, call, member } of sinks.values()) {
+    if (yielded.has(expr)) continue;
     const forms = formsOf(evaluate(expr));
     const options = call && (member === null || URL_OPTIONS.has(member)) ? optionNames(call) : null;
-    const silent = (call && NOT_SENDERS.has(calleeName(call))) || (!call && ts.isNewExpression(expr.parent) && /Error$/.test(textOf(expr.parent.expression)));
+    const silent = isSilent({ expr, call, member });
     const withPath = call !== null && member === null && call.arguments.some((a) => a !== expr && formsOf(evaluate(a)).some((f) => f.path.startsWith('/')));
     for (const form of forms) {
       const asked = form.asked && (form.query.names.size > 0 || form.query.unresolved.size > 0);
@@ -837,7 +865,7 @@ function sdkRequests(sf: ts.SourceFile, aimFields: ReadonlySet<string>): { reque
       const count = (why?: string) => {
         if (why) form.query.unresolved.add(why);
         if (silent) {
-          form.query.made.forEach((m) => consumed.add(m));
+          form.query.made.forEach((m) => unsent.add(m));
           leftOut.push({ file, line: lineOf(node), why: 'a URL that is logged, encoded or thrown, not sent' });
         } else add(node, form, call, options);
       };
@@ -918,6 +946,8 @@ function sdkRequests(sf: ts.SourceFile, aimFields: ReadonlySet<string>): { reque
       leftOut.push({ file, line: lineOf(node), why: 'a URLSearchParams sent as the request body (a form), not as a query string' });
       return;
     }
+    // One read in a URL that is left out goes with it only where every use of it is known not to send it.
+    if (unsent.has(node) && handed.every((u) => isBody(wholeText(u) ?? u) || sinksOf(u).every(isSilent))) return;
     const names = new Names();
     paramNames(node, names);
     requests.push({
@@ -1807,6 +1837,57 @@ ${body}
     expect(unresolved("  a() { return this.get('/api/v1/my others?limit=5'); }")).toContain('GET /api/v1/my others: the method and path match no route');
     expect(unresolved("  a() { return new URL('/api/v1/my others?limit=5', this.config.baseUrl); }")).toContain('the call that sends it cannot be found');
     expect(unresolved("  a() { return fetch('api/v1/my others?limit=5'); }")).toContain('the path is api/v1/my others, which cannot be read');
+  });
+
+  it('leaves a URL out as not sent only where every use of it is known not to send it', () => {
+    const LOGGED = { why: 'a URL that is logged, encoded or thrown, not sent' };
+    const LOST = 'sdk/made-up.ts (method?) /api/v1/others: the call that sends it cannot be found';
+    const use = (...then: string[]) => run(`  a(q: string) {\n    let url = \`/api/v1/others?q=\${q}&page=2\`;\n${then.map((t) => `    ${t};\n`).join('')}  }`);
+    // Only logged, encoded or thrown.
+    expect(use('console.log(url)')).toMatchObject({ requests: 0, unresolved: [], leftOut: [LOGGED] });
+    expect(use('if (url.length > 9) console.log(url)', 'throw new Error(url)')).toMatchObject({ requests: 0, unresolved: [], leftOut: [LOGGED, LOGGED] });
+    expect(use('const to = encodeURIComponent(url)', 'console.log(to)')).toMatchObject({ requests: 0, unresolved: [], leftOut: [LOGGED] });
+    // Logged, and used as well where the call that sends it cannot be read: counted, whichever comes first.
+    const others = [
+      'return fetch(new URL(url, this.config.baseUrl))',
+      'return url',
+      'this.url = url',
+      'return fetch(url.trim())',
+      'return { url }',
+      'const later = url; return later',
+      'return [url]',
+    ];
+    for (const other of others) {
+      const orders = other.startsWith('return') ? [['console.log(url)', other]] : [['console.log(url)', other], [other, 'console.log(url)']];
+      for (const then of orders) {
+        const found = use(...then);
+        expect([then, found.requests, found.resolved, found.unresolved.map((u) => u.id), found.leftOut]).toEqual([then, 1, 0, [LOST], []]);
+      }
+    }
+    expect(use('this.url = url', 'console.log(url)', 'throw new Error(url)')).toMatchObject({ requests: 1, resolved: 0, unresolved: [{ id: LOST }], leftOut: [] });
+    // Logged, and handed to a call that sends it: read as that request, and compared.
+    const sent = use('console.log(url)', 'return this.get(url)');
+    expect([sent.requests, sent.resolved, sent.gaps.map((g) => g.id), sent.unresolved, sent.leftOut]).toEqual([1, 1, ['sdk/made-up.ts GET /api/v1/others ?page'], [], []]);
+    // Sent, and used as well where the call that sends it cannot be read: both are counted.
+    expect(use('this.url = url', 'return this.get(url)')).toMatchObject({ requests: 2, resolved: 1, unresolved: [{ id: LOST }], leftOut: [] });
+    // Logged inside another text, and returned.
+    for (const logged of ['console.log(`${url}`)', "console.log(q ? url : '')", 'console.log(`GET ${url}`)']) {
+      expect([logged, use(logged, 'return url')]).toEqual([logged, expect.objectContaining({ requests: 1, resolved: 0, unresolved: [expect.objectContaining({ id: LOST })], leftOut: [] })]);
+    }
+    // A test of the URL sends nothing, and a text written back to its own variable is read with that variable.
+    expect(use('if (!url) return', "if (url === '' || typeof url !== 'string') return", 'console.log(url)')).toMatchObject({ requests: 0, unresolved: [], leftOut: [LOGGED] });
+    expect(use('if (!url) return', "url = url + '&size=1'", 'console.log(url)', 'return this.get(url)')).toMatchObject({ requests: 1, resolved: 1, unresolved: [], leftOut: [] });
+    expect(use("url = url + '&size=1'")).toMatchObject({ requests: 1, resolved: 0, unresolved: [{ id: LOST }], leftOut: [] });
+    expect(use("url = url + '&size=1'", 'console.log(url)', 'return fetch(new URL(url, this.config.baseUrl))')).toMatchObject({ requests: 1, resolved: 0, unresolved: [{ id: LOST }], leftOut: [] });
+    // A URLSearchParams in a logged URL, alone and handed on as well.
+    const params = (then: string) => run(`  a(q: string) { const p = new URLSearchParams({ q }); console.log(\`/api/v1/others?\${p}\`); ${then} }`);
+    expect(params('')).toMatchObject({ requests: 0, unresolved: [], leftOut: [LOGGED] });
+    expect(params("if (q) p.set('page', '2');")).toMatchObject({ requests: 0, unresolved: [], leftOut: [LOGGED] });
+    for (const then of ['return this.build(p);', 'return p;', 'this.params = p;']) {
+      const found = params(then);
+      expect([then, found.requests, found.resolved, found.unresolved.map((u) => u.id).join()]).toEqual([then, 1, 0, expect.stringContaining('a URLSearchParams whose way into a URL cannot be followed')]);
+    }
+    expect(run("  a(q: string) { console.log(`/api/v1/others?${new URLSearchParams({ q })}`); }")).toMatchObject({ requests: 0, unresolved: [], leftOut: [LOGGED] });
   });
 
   it('counts a request with a name it cannot read as unresolved, and still compares the names it can read', () => {
