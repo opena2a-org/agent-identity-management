@@ -5,7 +5,8 @@ This module handles SDK authentication tokens (refresh/access tokens) for the SD
 Note: This is NOT OAuth provider authentication (Google/Microsoft/Okta) - that was removed.
 This manages the JWT tokens embedded in downloaded SDKs for zero-config authentication.
 
-Handles automatic token refresh with token rotation and secure storage.
+Handles automatic token refresh with token rotation. The tokens are kept by the
+key store (``aim_sdk.keystore``), which says which backend it uses.
 
 Security Note:
 - JWT tokens are parsed using PyJWT library for proper structure validation
@@ -17,6 +18,7 @@ Security Note:
 import hashlib
 import json
 import os
+import sys
 import time
 from pathlib import Path
 from typing import Optional, Dict, Any
@@ -166,6 +168,9 @@ class OAuthTokenManager:
         # The refresh token the server last refused in this process. A refused
         # token stays refused, so it is not presented again.
         self._refused_refresh_token: Optional[str] = None
+        # Why the last ``revoke_token`` left the stored credentials in place,
+        # or None when it removed them.
+        self.local_credentials_not_removed: Optional[str] = None
 
         # Audit #12: the encrypted shadow file (~/.aim/sdk_credentials.encrypted)
         # used to be written alongside the JSON file by SecureCredentialStorage.
@@ -580,11 +585,16 @@ class OAuthTokenManager:
         (a refusal, an unreachable server, an older backend or one without
         revocation configured) is reported as unconfirmed, with the refresh
         token's expiry, because the token then stays usable until it expires.
-        The local file is deleted on every path. Never raises.
+        The local credentials are deleted on every path. A delete the key
+        store does not carry out is not passed over: the refresh token is then
+        still stored on this machine, which is said on stderr and kept in
+        ``local_credentials_not_removed`` as the reason (None once they are
+        removed), and nothing printed says they were deleted. Never raises.
 
         Returns:
             True only when the server confirmed the refresh token's revocation.
         """
+        self.local_credentials_not_removed = None
         has_refresh_token = 'refreshToken' in self.credentials or 'refresh_token' in self.credentials if self.credentials else False
         if not self.credentials or not has_refresh_token:
             return False
@@ -639,8 +649,9 @@ class OAuthTokenManager:
         # Delete local credentials regardless of the server's answer.
         try:
             get_key_store().delete_sdk_token(self.credentials_path)
-        except OSError:
-            pass
+        except Exception as e:  # noqa: BLE001 - logout must never raise
+            self.local_credentials_not_removed = " ".join(str(e).split()) or type(e).__name__
+        not_removed = self.local_credentials_not_removed
         self.credentials = None
         self.access_token = None
         self.access_token_expiry = None
@@ -651,8 +662,14 @@ class OAuthTokenManager:
             exp = claims.get('exp') if isinstance(claims, dict) else None
             if isinstance(exp, (int, float)):
                 expiry = "until " + time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(exp))
-            print(f"Revocation not confirmed: {reason}. The refresh token stays usable {expiry}; "
-                  f"the local credentials were deleted.")
+            if not_removed is None:
+                print(f"Revocation not confirmed: {reason}. The refresh token stays usable {expiry}; "
+                      f"the local credentials were deleted.")
+            else:
+                print(f"Revocation not confirmed: {reason}. The refresh token stays usable {expiry}.")
+        if not_removed is not None:
+            print(f"The local credentials were not removed ({not_removed}): the refresh token is "
+                  f"still stored on this machine, at {self.credentials_path}.", file=sys.stderr)
         return confirmed
 
 def load_sdk_credentials(use_secure_storage: bool = True) -> Optional[Dict[str, Any]]:

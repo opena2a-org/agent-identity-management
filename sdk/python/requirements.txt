@@ -7,7 +7,8 @@ requests>=2.31.0
 # Ed25519 cryptography (NaCl/libsodium)
 PyNaCl>=1.5.0
 
-# Secure credential storage
+# The operating system's key store (keyring), and the encrypted copy of the
+# SDK token earlier releases wrote (cryptography)
 # CVE-2023-50782, CVE-2024-0727: Update to 43.0.1+
 cryptography>=43.0.1
 keyring>=24.0.0

@@ -262,6 +262,9 @@ def run(tmp_path, closed_server):
         report = tmp_path / "report.json"
         env = {k: v for k, v in os.environ.items() if not k.startswith("AIM_")}
         env.update({
+            # The file backend, as the session's own setting names it: the
+            # states here are files, and the command reads them as files.
+            "AIM_KEY_STORE": "file",
             "PYTHONPATH": os.pathsep.join(filter(None, [str(SDK_ROOT), env.get("PYTHONPATH")])),
             "NO_PROXY": "127.0.0.1",
             "no_proxy": "127.0.0.1",
