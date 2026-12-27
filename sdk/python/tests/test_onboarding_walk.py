@@ -257,15 +257,15 @@ def test_a_step_that_printed_what_the_page_says_above_its_last_lines_is_done_and
     entries, _, _ = walk.walk_route(steps, 60, pip=False, goal=(str(SCRIPTS / "stand_ins.py"), "goal"))
     result = walk.tally(steps, entries)
     assert [r["result"] for r in result["rows"]] == ["done", "done"] and result["stepsFailed"] == 0
-    assert [f["what"] for f in result["findings"]] == [
-        "the page shows `Status: verified`, this walk printed `Status: waiting` (it may wait)"]
+    assert result["findings"] == [{"file": "PAGE.md", "line": 7, "what":
+                                   "the page shows `Status: verified`, this walk printed `Status: waiting` (it may wait)"}]
     kept = entries[0]["asWritten"]["printed"].split("\n")
     assert kept[:4] == ["Agent ready: one", "...", "Status: waiting", "..."] and kept[4:] == [str(n) for n in range(66, 81)]
 
 
 def test_what_is_written_down_of_a_step_is_judged_as_all_it_printed():
     step = {"file": "PAGE.md", "line": 1, "kind": "command", "text": "run", "expected": ["second", "  ...", "State: new", "last but one"],
-            "expectedLine": 4, "mayDiffer": {"State:": "it may be older"}}
+            "expectedLines": [4, 5, 6, 7], "mayDiffer": {"State:": "it may be older"}}
     whole = "\n".join(["first", "second", "State: old"] + [f"line {n}" for n in range(60)] + ["last but one", "last"])
     for printed in (whole, whole.replace("second", "2nd"), whole.replace("last but one", "almost"), "second\nlast but one"):
         kept = walk.written_down(step, printed)
@@ -278,6 +278,36 @@ def test_what_is_written_down_of_a_step_is_judged_as_all_it_printed():
     assert walk.judge(step, {"asWritten": {"exit": 0, "printed": walk.written_down(step, whole)}}) == ("done", None)
     assert walk.written_down({}, whole).split("\n") == ["..."] + whole.split("\n")[-15:]
     assert walk.written_down(step, "second\n\nlast but one  \n") == "second\nlast but one"
+
+
+def test_an_output_line_that_was_not_printed_is_cited_at_its_own_line_of_the_page(tmp_path):
+    (tmp_path / "PAGE.md").write_text("Run it:\n\n```bash\nprintf 'one\\nState: old\\nfour\\n'\n```\n```\none\n\n"
+                                      "State: new\n...\nthree\nfour\nfive\n```\n", encoding="utf-8")
+    plan = {"page": "PAGE.md", "routes": [{"name": "only", "read": ["PAGE.md"]}], "steps": [
+        {"text": "printf 'one\\nState: old\\nfour\\n'", "mayDiffer": {"State:": "it may be older"}}]}
+    steps, _ = walk.read_route(plan, plan["routes"][0], tmp_path)
+    assert (steps[0]["line"], steps[0]["expected"], steps[0]["expectedLines"]) == (
+        4, ["one", "State: new", "...", "three", "four", "five"], [7, 9, 10, 11, 12, 13])
+    entries, _, _ = walk.walk_route(steps, 60, pip=False, goal=(str(SCRIPTS / "stand_ins.py"), "goal"))
+    result = walk.tally(steps, entries)
+    assert result["rows"][0]["result"] == "failed"
+    assert result["rows"][0]["reason"] == "did not print what PAGE.md:11 says it prints: three | PAGE.md:13 says it prints: five"
+    assert result["findings"] == [
+        {"file": "PAGE.md", "line": 4, "what": "`printf 'one\\nState: old\\nfour\\n'`: " + result["rows"][0]["reason"]},
+        {"file": "PAGE.md", "line": 9, "what": "the page shows `State: new`, this walk printed `State: old` (it may be older)"}]
+
+
+@pytest.mark.parametrize("name", PLANS)
+def test_a_recorded_finding_cites_the_line_that_holds_its_text(name):
+    cited = 0
+    for route in _record(PLANS[name])["routes"]:
+        assert all(len(s["expectedLines"]) == len(s["expected"]) for s in route["steps"] if "expected" in s)
+        for finding in route["result"]["findings"]:
+            quoted = re.match(r"(?:the page shows )?`(.*?)`(?:,|:) ", finding["what"], re.DOTALL).group(1)
+            line = (REPO_ROOT / finding["file"]).read_text(encoding="utf-8").split("\n")[finding["line"] - 1]
+            assert quoted.split("\n")[0] in " ".join(line.split()), finding
+            cited += finding["what"].startswith("the page shows")
+    assert cited or name != "readme"
 
 
 @pytest.mark.parametrize("name", PLANS)

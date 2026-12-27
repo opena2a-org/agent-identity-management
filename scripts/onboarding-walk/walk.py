@@ -155,7 +155,7 @@ def read_items(text, anchor, file, session):
                 found = []
                 if fence in OUTPUT and awaiting is not None:
                     awaiting["expected"] = [entry.rstrip() for _, entry in body if entry.strip()]
-                    awaiting["expectedLine"] = body[0][0] if body else number
+                    awaiting["expectedLines"] = [n for n, entry in body if entry.strip()]
                     awaiting = None
             for where, n, t in found:
                 items.append({"kind": "command", "in": where, "file": file, "line": n, "text": t})
@@ -233,10 +233,11 @@ def count(steps, entries=None, choices=()):
 
 def output_read(step, lines):
     """What the page says this step prints, looked for in these printed lines: (the page's lines that fail the step,
-    those the page itself lets differ, the places of the printed lines the judgement of the step reads)."""
+    those the page itself lets differ, the places of the printed lines the judgement of the step reads). A line of
+    the page is given as (its line number in the page's file, its text)."""
     squeezed = [" ".join(line.split()) for line in lines]
     fails, differs, read, at = [], [], [], 0
-    for line in step.get("expected") or []:
+    for number, line in zip(step["expectedLines"], step["expected"]) if step.get("expected") else []:
         wanted = " ".join(line.split())
         if wanted in ("...", "…"):
             continue
@@ -245,15 +246,16 @@ def output_read(step, lines):
             at = found
             read.append(found)
         elif any(wanted.startswith(" ".join(start.split())) for start in step.get("mayDiffer", {})):
-            differs.append(wanted)
+            differs.append((number, wanted))
             read += [i for i, other in enumerate(squeezed) if other.split()[:1] == wanted.split()[:1]][:1]  # nearest reads it
         else:
-            fails.append(wanted)
+            fails.append((number, wanted))
     return fails, differs, read
 
 
 def missing_output(step, printed):
-    """The lines the page says this step prints and it did not: (those that fail it, those the page itself lets differ)."""
+    """The lines the page says this step prints and it did not, each with its line number on the page: (those that
+    fail it, those the page itself lets differ)."""
     return output_read(step, printed.split("\n"))[:2]
 
 
@@ -281,7 +283,7 @@ def judge(step, entry):
         fails, _ = missing_output(step, tried["printed"])
         if not fails:
             return "done", None
-        reason = f"did not print what {step['file']}:{step['expectedLine']} says it prints: {' | '.join(fails)}"
+        reason = "did not print what " + " | ".join(f"{step['file']}:{number} says it prints: {line}" for number, line in fails)
     if stood_in and stood_in["ok"]:
         return "stand-in", reason
     if stood_in:
@@ -306,9 +308,9 @@ def tally(steps, entries, choices=(), goal=None):
         tried = entry.get("asWritten")
         if tried and reason and not step.get("needs"):
             findings.append({"file": step["file"], "line": step["line"], "what": f"`{step['text']}`: {reason}"})
-        for line in missing_output(step, tried["printed"])[1] if tried and tried["exit"] == 0 else []:
+        for number, line in missing_output(step, tried["printed"])[1] if tried and tried["exit"] == 0 else []:
             why = next(w for start, w in step["mayDiffer"].items() if line.startswith(" ".join(start.split())))
-            findings.append({"file": step["file"], "line": step["expectedLine"], "what": f"the page shows `{line}`, this walk printed "
+            findings.append({"file": step["file"], "line": number, "what": f"the page shows `{line}`, this walk printed "
                              f"`{nearest(line, tried['printed'])}` ({why})"})
     result = count(walked, entries, choices)
     result.update({
