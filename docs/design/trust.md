@@ -85,7 +85,7 @@ Each line is a statement that writes the value, a call that sets it, a trigger t
 
 ### 2.3 Where a trust value is compared with a limit
 
-Each line is a comparison of a trust value with a limit, with a fixed number or with another trust value, or the limit itself where the code fixes one. What follows from a comparison is not written here. The lines were found in two ways. One was reading the code. The other was listing the lines of the backend's Go files and of the SDKs' sources where the search of this section finds the word beside a comparison sign, leaving out a comparison with nothing (nil, null, an empty string), and reading each line of that list. A comparison on a line without the word may be missing. The comparisons of the web application and of the migrations are in section 2.5 and are not picked out here. Row 19 of the build order turns this list into a test.
+Each line is a comparison of a trust value with a limit, with a fixed number or with another trust value, or the limit itself where the code fixes one. What follows from a comparison is not written here. The lines were found in two ways. One was reading the code. The other was listing the lines of the backend's Go files and of the SDKs' sources where the search of this section finds the word beside a comparison sign, leaving out a comparison with nothing (nil, null, an empty string), and reading each line of that list. A comparison on a line without the word may be missing. The comparisons in the web application and in the backend's SQL and shell files are in section 2.5 and are not picked out here. Row 19 of the build order turns this list into a test.
 
 | compared value | lines |
 | --- | --- |
@@ -104,11 +104,11 @@ Each line is a comparison of a trust value with a limit, with a fixed number or 
 
 ### 2.4 Where a trust value is served
 
-The routes carry the agent's score, its history, a write by an administrator, a recalculation, the trust group, the trends and the agent-to-agent values. The credential is signed over a score and a trust level. The backend calculates the score and asks the registry to issue the credential.
+The routes carry the agent's score, its history, a write by an administrator, a recalculation, the trust group, the trends, the agent-to-agent values and the verdict on a delegation chain. A route that returns a whole record, such as an agent or a tool server, carries the score that record holds. Those routes are not listed here. The fields they return are in section 2.1. The credential is signed over a score and a trust level. The backend calculates the score and asks the registry to issue the credential.
 
 | served as | lines |
 | --- | --- |
-| A route of the server | `apps/backend/cmd/server/main.go:2140`, `:2141`, `:2142`, `:2143`, `:2173`, `:2174`, `:2175`, `:2176`, `:2177`, `:2382`, `:2533`, `:2534`, `:2535`, `:2567`, `:2587`, `:2588`, `:2589`, `:2597` |
+| A route of the server | `apps/backend/cmd/server/main.go:2140`, `:2141`, `:2142`, `:2143`, `:2173`, `:2174`, `:2175`, `:2176`, `:2177`, `:2382`, `:2533`, `:2534`, `:2535`, `:2562`, `:2567`, `:2587`, `:2588`, `:2589`, `:2597` |
 | A webhook | `apps/backend/internal/application/webhook_events.go:70` |
 | A metric | `apps/backend/internal/infrastructure/metrics/prometheus.go:300` |
 | A signed credential | `apps/backend/internal/infrastructure/atx/signed_bytes.go:117`, `:118`, `apps/backend/internal/infrastructure/registry/atc_client.go:88`, `:89` |
