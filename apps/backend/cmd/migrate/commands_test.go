@@ -41,7 +41,7 @@ func TestParseArgsRefusesWhatItCannotDo(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"down", "1"}, "migrate down is not available: the migrations in migrations/ have no down scripts"},
+		{[]string{"down", "1"}, "migrate down is not available: the tool runs no down script"},
 		{[]string{"down"}, "migrate down is not available"},
 		{[]string{"force", "001"}, "migrate force is not available"},
 		{[]string{"drop"}, "migrate drop is not available: the tool does not delete data"},
