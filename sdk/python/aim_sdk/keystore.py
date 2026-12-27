@@ -46,9 +46,10 @@ system key store and the file backend cannot remove it there.
 
 A reference whose record the store in use does not give names a key or token
 that is stored and out of reach, not one that is absent. What a file is, is
-read from the file (``is_reference_file``), whichever backend answers, and
-``agent_key_out_of_reach`` says so to a caller that would otherwise register
-an agent or make it a new key.
+read from the file (``is_reference_file``), whichever backend answers:
+``agent_key_out_of_reach`` and ``sdk_token_kept_from_file_store`` say so to a
+caller that would otherwise register an agent, make it a new key or start a
+sign-in, and a message that tells the user what to remove asks the same.
 
 With the system backend, a record an earlier run left in a file is moved the
 first time it is read: the file is read, the record is written to the key
@@ -1365,13 +1366,6 @@ def get_key_store() -> KeyStore:
     return _first_need
 
 
-def system_key_store_in_use() -> bool:
-    """Whether this process keeps its records in the system key store, so
-    that removing a file under the SDK's folder removes a reference and not
-    the key or token. It decides nothing: False while no backend is chosen."""
-    return isinstance(_key_store, SystemKeyStore)
-
-
 def is_reference_file(path: Any) -> bool:
     """Whether the file at ``path`` is a reference to a record in the system
     key store. It is read from the file itself, whichever backend answers:
@@ -1409,6 +1403,22 @@ def agent_key_out_of_reach(agent_name: str) -> Optional[str]:
     except (OSError, ValueError) as e:
         return _reason(e)
     return None
+
+
+def sdk_token_kept_from_file_store() -> bool:
+    """Whether the SDK token's file is a reference to a record in the system
+    key store while the file backend answers: this session can then neither
+    read the stored token, nor remove it, nor store another in its place."""
+    store = get_key_store()
+    if not is_reference_file(store.sdk_token_location()):
+        return False
+    try:
+        store.read_sdk_token()
+    except RecordInSystemKeyStore:
+        return True
+    except (OSError, ValueError):
+        return False
+    return False
 
 
 def key_store_status() -> Dict[str, Any]:

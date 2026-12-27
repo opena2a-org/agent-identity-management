@@ -740,6 +740,27 @@ def _sign_in_failure(reason, max_wait):
     return f"Login failed: {reason}"
 
 
+def _sign_in_cannot_be_stored():
+    """
+    Why a new sign-in could not be stored by this session, or None when it
+    could: the SDK credentials file is a reference to a sign-in kept in the
+    system key store, and this session keeps keys in files, which store nothing
+    over a reference. Asked before a sign-in is started, so that the server
+    issues no token pair this machine would then lose.
+    """
+    from .credentials import SDK_CREDENTIALS_FILE
+    from .keystore import KEY_STORE_ENV, sdk_token_kept_from_file_store
+
+    if not sdk_token_kept_from_file_store():
+        return None
+    return (
+        f"{SDK_CREDENTIALS_FILE} holds a reference to a sign-in kept in the system key store, and this "
+        f"session keeps keys in files: it cannot read that sign-in and would not store a new one over "
+        f"the reference. Nothing was sent to the server. Sign in, or run aim-sdk logout first, in a "
+        f"session that uses the system key store ({KEY_STORE_ENV} unset or set to system)."
+    )
+
+
 def login(args):
     """Login to an AIM server with the OAuth 2.0 device grant (RFC 8628)."""
     from .credentials import (
@@ -791,6 +812,12 @@ def login(args):
                 print("Login cancelled.")
                 return 0
             print()
+
+    # Before any request: a sign-in this session could not store is not started.
+    not_storable = _sign_in_cannot_be_stored()
+    if not_storable:
+        print(f"Error: {not_storable}")
+        return 1
 
     # The output so far is empty, or ends with the print() after the
     # --allow-http warning or after the re-authenticate answer, so the sign-in
@@ -1002,6 +1029,11 @@ def sign_in_inline(aim_url, agent_name, out=None):
     if refusal:
         raise ConfigurationError("\n".join(refusal.lines))
     aim_url = aim_url.strip().rstrip('/')
+
+    # Before any request: a sign-in this session could not store is not started.
+    not_storable = _sign_in_cannot_be_stored()
+    if not_storable:
+        raise ConfigurationError(not_storable)
 
     device = request_device_code(aim_url)
     if isinstance(device.get('outage'), _Outage):

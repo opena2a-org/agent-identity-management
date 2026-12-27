@@ -5341,9 +5341,9 @@ def register_agent(
                 )
 
                 from .credentials import without_user_info
-                from .keystore import system_key_store_in_use
+                from .keystore import is_reference_file
 
-                if system_key_store_in_use():
+                if is_reference_file(_creds_path):
                     # The file holds a reference: removing it would leave the key in the key store.
                     _remove_cached = (
                         f"delete the stored key explicitly, in Python:\n"

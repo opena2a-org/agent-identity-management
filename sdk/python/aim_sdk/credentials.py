@@ -37,8 +37,10 @@ else:
 from .keystore import (
     SDKCredentialsLockTimeout,  # noqa: F401 - raised by sdk_credentials_lock
     ensure_private_dir as _ensure_private_dir,  # noqa: F401 - other modules import it from here
+    KEY_STORE_ENV,
     get_key_store,
-    system_key_store_in_use,
+    is_reference_file,
+    sdk_token_kept_from_file_store,
 )
 
 # Security logging for SOC monitoring
@@ -820,6 +822,16 @@ def print_token_expired_error(
     download text is printed.
     """
     origin = detect_credential_origin(credentials)
+    # What the file is decides what removes the stored sign-in, whichever key
+    # store this session uses: a reference holds no token, and removing it
+    # would leave the token in the system key store.
+    is_reference = is_reference_file(SDK_CREDENTIALS_FILE)
+    # A session that keeps keys in files does not remove that token, and does
+    # not store a new sign-in over the reference.
+    kept_from_this_session = is_reference and sdk_token_kept_from_file_store()
+    elsewhere = (
+        f"a session that uses the system key store ({KEY_STORE_ENV} unset or set to system)"
+    )
     print()
     print("=" * 72)
     print("Warning: SDK REFRESH TOKEN REJECTED")
@@ -841,6 +853,10 @@ def print_token_expired_error(
         print("TO RECOVER:")
         print("  Sign in again. This replaces the stored credential:")
         print(f"    {login_recovery_command(aim_url)}")
+        if kept_from_this_session:
+            print(f"  Run it in {elsewhere}:")
+            print(f"  {SDK_CREDENTIALS_FILE} holds a reference to a sign-in kept there,")
+            print("  and this session keeps keys in files and stores no sign-in over it.")
     else:
         print()
         print("WHAT HAPPENED:")
@@ -859,17 +875,24 @@ def print_token_expired_error(
         print("    does not extend it; a fresh download starts a new one.")
         print()
         print("TO RECOVER:")
-        if system_key_store_in_use():
+        if is_reference:
             # The file holds a reference: removing it would leave the token in the key store.
             print("  1. Remove the stale sign-in:  aim-sdk logout")
             print(f"     (it is in the system key store; {SDK_CREDENTIALS_FILE} holds a")
             print("     reference to it, and removing that file would leave it there)")
+            if kept_from_this_session:
+                print(f"     Run it in {elsewhere}:")
+                print("     this session keeps keys in files and cannot remove it.")
         else:
             print(f"  1. Remove the stale file:  rm {SDK_CREDENTIALS_FILE}")
         print(f"  2. Download a fresh SDK from {aim_url} (Developers, then SDK & docs).")
         print("  3. Extract and install: pip install -e aim-sdk-python/")
         print()
-        print("  Or sign in from this machine instead, which replaces the file:")
+        if kept_from_this_session:
+            print(f"  Or sign in instead, in {elsewhere},")
+            print("  which replaces the stored sign-in:")
+        else:
+            print("  Or sign in from this machine instead, which replaces the file:")
         print(f"    {login_recovery_command(aim_url)}")
     print()
     print("Your registered agents are not affected; only the SDK auth")

@@ -50,15 +50,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   return `False` and print why, and a token a downloaded SDK carries is used for that run and not installed over the
   reference. The message names the two ways on: delete the record in a run that uses the system key store, or, where
   no run can reach that key store (a copy of the folder on another machine), remove the file by hand.
-- With the system key store, the message for a rejected refresh token names `aim-sdk logout`, and the message for an
-  agent the server no longer has names `delete_agent_credentials`, in place of `rm` of the file: removing the file
-  would remove the reference and leave the key or token in the key store. With the file backend both name `rm` as
-  before.
+- The message for a rejected refresh token names `aim-sdk logout`, and the message for an agent the server no longer
+  has names `delete_agent_credentials`, in place of `rm` of the file, whenever the file is a reference, whichever key
+  store the run uses: removing the file would remove the reference and leave the key or token in the key store. With
+  the file backend over a reference, the first says to run it where the system key store is used. A file that holds
+  the key or token itself is named with `rm` as before.
 - A key that is stored and cannot be read is not taken for no key. When an agent's file is a reference and the run
   cannot read the record (the file backend is in use, or the key store holds no record under its name or cannot be
   read), `register_agent` and `secure` raise `ConfigurationError` before any request, with `force_new` too, and
   `AIMClient.from_credentials` says that a key is stored: the agent's public key on the server is not replaced, and no
-  agent is registered whose key could not be stored.
+  agent is registered whose key could not be stored. With the file backend over a reference to the SDK token,
+  `aim-sdk login` exits 1 and the sign-in `secure` starts raises `ConfigurationError`, before any request.
 - In the key store a record is kept in entries of at most 1000 characters, with a header that names its kind and its
   signature algorithm (`Ed25519` for a record that names none). The keys are software keys the SDK generates and
   signs with. No key is bound to hardware.

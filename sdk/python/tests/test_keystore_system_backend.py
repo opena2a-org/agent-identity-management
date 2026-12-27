@@ -34,13 +34,14 @@ test reads or writes the key store of the machine it runs on. They check that:
   save there does not write over it, a token a downloaded SDK carries
   included, and a later run with the system key store still reaches the key
   or token;
-- with the system key store, a message that tells the user to remove a stored
-  key or token names a command that removes it from the key store, not the
-  file;
+- a message that tells the user to remove a stored key or token names a
+  command that removes it from the key store, not the file, whenever the file
+  is a reference, whichever key store the session uses;
 - a key that is stored and that the session cannot read is not taken for no
   key: registering under its name stops before any request, so the agent's
   public key on the server is not replaced and no agent is registered whose
-  key could not be stored.
+  key could not be stored, and a sign-in that could not be stored is not
+  started.
 
 Every key in this file is generated when the test runs, and every token and
 address is put together from made-up parts.
@@ -2170,3 +2171,57 @@ def test_the_public_key_of_an_agent_is_not_replaced_when_its_key_is_a_reference_
         client._register_via_oauth(AGENT_NAME, SERVER, _sdk_token(), {"name": AGENT_NAME}, None, [], [])
     assert [method for method, _url, _body in sent] == ["get"]
     assert _is_reference_file(agent_file)
+
+
+@pytest.mark.parametrize("origin", ["download", "login"])
+def test_with_the_file_backend_the_rejected_token_message_does_not_name_a_reference_to_remove(
+    isolated_home, monkeypatch, capsys, origin
+):
+    vault, _record = _a_reference_this_session_cannot_follow(monkeypatch, "file")
+    token_file = isolated_home / ".aim" / "sdk_credentials.json"
+    assert _is_reference_file(token_file)
+    # The token in use is one a downloaded SDK carries, or one a sign-in elsewhere left: the
+    # file backend does not read the stored one.
+    in_use = dict(_sdk_token(), refreshToken=_made_up("carried"))
+    if origin == "login":
+        in_use["organizationId"] = "made-up-organization"
+        assert credentials.detect_credential_origin(in_use) == credentials.CredentialOrigin.LOGIN
+    capsys.readouterr()
+
+    credentials.print_token_expired_error(SERVER, in_use)
+
+    banner = capsys.readouterr().out
+    assert " rm " not in banner and "Remove the stale file" not in banner
+    assert "which replaces the file" not in banner
+    assert "a session that uses the system key store" in banner and keystore.KEY_STORE_ENV in banner
+    assert "this session keeps keys in files" in banner
+    assert str(token_file) in banner
+    if origin == "download":
+        assert "Remove the stale sign-in:  aim-sdk logout" in banner
+    assert _is_reference_file(token_file) and _made_up("refresh") in vault.text()
+
+
+def test_a_sign_in_the_file_backend_could_not_store_over_a_reference_is_not_started(
+    isolated_home, monkeypatch, capsys
+):
+    vault, _record = _a_reference_this_session_cannot_follow(monkeypatch, "file")
+    token_file = isolated_home / ".aim" / "sdk_credentials.json"
+    before = (token_file.read_text(), dict(vault.items))
+    made = _no_request_is_made(monkeypatch)
+    capsys.readouterr()
+
+    args = SimpleNamespace(url=SERVER, force=True, allow_http=False, no_browser=True)
+    assert cli.login(args) == 1
+    said = capsys.readouterr().out
+    assert "holds a reference to a sign-in kept in the system key store" in said
+    assert "Nothing was sent to the server" in said and str(token_file) in said
+
+    with pytest.raises(client.ConfigurationError, match="Nothing was sent to the server"):
+        cli.sign_in_inline(SERVER, AGENT_NAME)
+
+    assert made == []
+    assert (token_file.read_text(), dict(vault.items)) == before
+
+    # With the system key store the same sign-in is stored: nothing stops it there.
+    _use_store(monkeypatch, SystemKeyStore(vault))
+    assert cli._sign_in_cannot_be_stored() is None
