@@ -53,6 +53,13 @@ _SESSION_HOME = Path(tempfile.mkdtemp(prefix="aim-sdk-tests-home-"))
 atexit.register(shutil.rmtree, _SESSION_HOME, ignore_errors=True)
 os.environ["HOME"] = os.environ["USERPROFILE"] = str(_SESSION_HOME)
 
+# The suite keeps keys in files under that temporary home, as it did before the
+# SDK had a second key store: left to choose, the SDK would use the key store of
+# the machine the tests run on. A test of the system backend hands the SDK a
+# key store of its own (tests/test_keystore_system_backend.py). Child processes
+# inherit the setting.
+os.environ["AIM_KEY_STORE"] = "file"
+
 
 def _module(name):
     mod = types.ModuleType(name)
@@ -490,6 +497,16 @@ if _UNSHIMMED_MARKERS:
 def session_home():
     """The home directory outside a test: at collection and in wider fixtures."""
     return _SESSION_HOME
+
+
+@pytest.fixture(scope="session", autouse=True)
+def key_store_decided_before_any_test():
+    """The SDK decides its key store once in a process and says so in one line
+    on stderr. That is done here, so the line is not part of what whichever
+    test first uses the store captures."""
+    from aim_sdk import keystore
+
+    return keystore.get_key_store()
 
 
 @pytest.fixture(autouse=True)

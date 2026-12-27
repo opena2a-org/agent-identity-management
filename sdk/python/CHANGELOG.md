@@ -16,6 +16,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   caller's and `400` for any other form of id, and each is raised as `A2AError` with that `status_code`.
 - Tests: `tests/test_a2a_delete_skill.py`.
 
+### Added: agent keys and the SDK token are kept in the operating system's key store where one can be used
+
+- `aim_sdk.keystore` has a second backend, `SystemKeyStore`, behind the `KeyStore` interface. It keeps an agent's key
+  record, the SDK token (which holds the refresh token) and the legacy record in the operating system's key store,
+  through the `keyring` package, which was already a dependency. The file each had under `~/.aim` stays at the same
+  path and holds a reference and no key or token. A copy of `~/.aim` is then not a copy of the keys.
+- The backend is decided once in a process, the first time a stored record is read or a record is written, and said
+  in one line on stderr that starts `Key store:`. `aim-sdk status` prints the line and
+  `aim_sdk.keystore.key_store_status()` returns it. The system key store is used when it stores, returns and deletes a
+  probe entry. Otherwise the file backend is used, as before, and the line gives the reason. `aim-sdk status --json`
+  prints its one JSON object and not the line.
+- `AIM_KEY_STORE` names the backend: `system`, `file` or `auto` (the default). With `system` and no usable key store
+  the SDK raises `KeyStoreUnavailable` and writes nothing.
+- With the system backend, a record an earlier run left in a file is moved the first time it is read: written to the
+  key store, read back and compared, and only then is the file replaced by its reference, in one step. One line on
+  stderr names the file. A move interrupted at any step leaves the file complete or the key store complete. When the
+  key store refuses the record the file stays, and one line says so.
+- A file that was moved cannot be read with `AIM_KEY_STORE=file`, nor by a release before this one: the file backend
+  reports it as a reference to the system key store.
+- In the key store a record is kept in entries of at most 1000 characters, with a header that names its kind and its
+  signature algorithm (`Ed25519` for a record that names none). The keys are software keys the SDK generates and
+  signs with. No key is bound to hardware.
+- The tests give the backend a key store in memory. They do not read or write the Keychain, the Secret Service or the
+  Credential Manager, and the limit of 1000 characters was chosen for the Credential Manager's entry size and not
+  measured against it.
+- The header of `aim_sdk/secure_storage.py` said both that it falls back to plaintext and that it has no fallback. It
+  now says what the code does: it refuses to start without `cryptography` and `keyring`, writes the encrypted copy
+  only, and reads a plain file only when it finds one to migrate. Nothing in the SDK calls it for a new write.
+- Tests: `tests/test_keystore_system_backend.py`.
+
 ### Changed: the technique ID list is checked against the matrix's published list
 
 - `MATRIX_SNAPSHOT_VERSION` is `"1.2"` (it was `"1.1"`). `KNOWN_TECHNIQUE_IDS` holds the same 61 IDs as before: the

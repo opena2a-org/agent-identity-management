@@ -141,6 +141,9 @@ _CLI = (
 def _run_cli(home: Path, *args: str) -> subprocess.CompletedProcess:
     env = {k: v for k, v in os.environ.items() if not k.startswith("AIM_")}
     env.update({"HOME": str(home), "USERPROFILE": str(home), "PYTHONPATH": str(SDK_ROOT)})
+    # The file backend, as the session's own setting names it: the files this
+    # test writes and reads are the ones the command stores a sign-in in.
+    env["AIM_KEY_STORE"] = "file"
     return subprocess.run(
         [sys.executable, "-c", _CLI, *args],
         cwd=home, env=env, capture_output=True, text=True, timeout=60,

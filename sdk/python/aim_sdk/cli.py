@@ -1067,25 +1067,25 @@ def _clear_legacy_sdk_credentials() -> None:
     command: `aim-sdk status` migrated the legacy file again and read as signed
     in. The file is deleted when the tokens are all it holds; agent credentials
     sharing it are kept and only the token fields are dropped.
+
+    Raises OSError when the record cannot be read, replaced or deleted: the
+    tokens are then still stored, and the caller does not say they were cleared.
     """
     from .credentials import CredentialType, detect_credential_type
-    from .keystore import get_key_store
+    from .keystore import KeyNotInStore, get_key_store
 
     store = get_key_store()
     try:
         data = store.read_legacy(encoding="utf-8")  # UTF-8 whatever the locale, as this read has always been
-    except (OSError, ValueError):
+    except (FileNotFoundError, KeyNotInStore, ValueError):  # no record, none this store holds, or not JSON
         return
     if not isinstance(data, dict) or detect_credential_type(data) != CredentialType.SDK_OAUTH:
         return
     remaining = {k: v for k, v in data.items() if k not in _SDK_TOKEN_KEYS}
-    try:
-        if detect_credential_type(remaining) == CredentialType.AGENT:
-            store.write_legacy(remaining)
-        else:
-            store.delete_legacy()
-    except OSError:
-        pass
+    if detect_credential_type(remaining) == CredentialType.AGENT:
+        store.write_legacy(remaining)
+    else:
+        store.delete_legacy()
 
 
 def logout(args):
@@ -1103,8 +1103,8 @@ def logout(args):
         print("No credentials to clear")
         return 0
 
-    # revoke_token posts the server's logout route, prints why when the server
-    # did not confirm the revocation, and deletes the local file on every path.
+    # revoke_token posts the server's logout route, prints why when the server did
+    # not confirm the revocation, and deletes the local file or says it could not.
     confirmed = False
     try:
         token_manager = OAuthTokenManager()
@@ -1114,8 +1114,15 @@ def logout(args):
         confirmed = False
 
     # Belt and braces: the file must be gone whatever the token manager did.
-    store.delete_sdk_token()
-    _clear_legacy_sdk_credentials()
+    # A key store that did not remove the token still holds it, and so does
+    # the reference to it: that is said, and is not a sign-out.
+    try:
+        store.delete_sdk_token()
+        _clear_legacy_sdk_credentials()
+    except OSError as e:
+        print(f"Not signed out on this machine: the stored credentials could not be removed "
+              f"({_terminal_line(str(e))}). Run aim-sdk logout again.", file=sys.stderr)
+        return 1
     # The lock file guards the credentials file removed above.
     remove_sdk_credentials_lock()
 
@@ -1216,6 +1223,13 @@ def _unreadable_credentials():
     return None
 
 
+def _key_store_in_use():
+    """Which key store holds agent keys and the SDK token, as decided in this process."""
+    from .keystore import key_store_status
+
+    return key_store_status()
+
+
 def _print_saved_agents(signed_in):
     """
     List the agents saved under ~/.aim/agents after the sign-in verdict, which
@@ -1243,6 +1257,12 @@ def status(args):
     """Check the SDK sign-in and list the agents saved on this machine."""
     from .credentials import STORED_ADDRESS_HAS_USER_INFO, has_user_info, load_sdk_credentials, AIM_DIR
 
+    if getattr(args, 'json', False):
+        # One JSON object and nothing else, on stderr too: the line that says
+        # which key store is in use is in the text output of this command.
+        from .keystore import leave_decision_to_status
+        leave_decision_to_status()
+
     creds = load_sdk_credentials()
 
     if not creds:
@@ -1269,6 +1289,8 @@ def status(args):
             print(f"{unreadable[0]} exists but could not be read: {unreadable[1]}.")
         print()
         print("Run 'aim-sdk login' to authenticate")
+        print()
+        print(_key_store_in_use()["line"])
         _print_saved_agents(signed_in=False)
         return 1
 
@@ -1308,6 +1330,8 @@ def status(args):
     print()
     print(verdict)
     print("(Checked from the stored credentials; the server was not contacted.)")
+    print()
+    print(_key_store_in_use()["line"])
     _print_saved_agents(signed_in=authenticated)
 
     return 0 if authenticated else 1
