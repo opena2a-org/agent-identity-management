@@ -178,6 +178,8 @@ func mcpServerResponse(server *domain.MCPServer, serverTags []*domain.Tag) fiber
 		"description":         server.Description,
 		"url":                 server.URL,
 		"version":             server.Version,
+		"packageEcosystem":    server.PackageEcosystem, // "npm", "pypi" or empty
+		"packageName":         server.PackageName,
 		"publicKey":           server.PublicKey,
 		"status":              server.Status,
 		"isVerified":          server.IsVerified,
@@ -407,6 +409,9 @@ func (h *MCPHandler) registerMCPServer(c fiber.Ctx, scope mcpRegistrationScope) 
 
 		if errors.Is(err, application.ErrPublicKeyNotAccepted) {
 			return publicKeyNotAccepted(c)
+		}
+		if refusal := packageIdentityRefusal(err); refusal != "" {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": refusal})
 		}
 
 		return respondServerError(c, fiber.StatusInternalServerError, err)
@@ -648,6 +653,9 @@ func (h *MCPHandler) UpdateMCPServer(c fiber.Ctx) error {
 		if errors.Is(err, application.ErrPublicKeyNotAccepted) {
 			return publicKeyNotAccepted(c)
 		}
+		if refusal := packageIdentityRefusal(err); refusal != "" {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": refusal})
+		}
 		return respondServerError(c, fiber.StatusInternalServerError, err)
 	}
 	// The row as stored: a change of URL, public key or verification URL has
@@ -670,6 +678,20 @@ func (h *MCPHandler) UpdateMCPServer(c fiber.Ctx) error {
 	}
 
 	return c.JSON(server)
+}
+
+// packageIdentityRefusal is the line a route answers, with 400, when the
+// service refused the package ecosystem or package name of a request, and the
+// empty text for any other error. The line is one of two fixed sentences that
+// name the member; nothing the caller sent is copied into it.
+func packageIdentityRefusal(err error) string {
+	switch {
+	case errors.Is(err, domain.ErrMCPPackageEcosystemNotAccepted):
+		return domain.ErrMCPPackageEcosystemNotAccepted.Error()
+	case errors.Is(err, domain.ErrMCPPackageNameNotAccepted):
+		return domain.ErrMCPPackageNameNotAccepted.Error()
+	}
+	return ""
 }
 
 // mcpServerUpdateAuditMetadata is the metadata of the audit row of an MCP

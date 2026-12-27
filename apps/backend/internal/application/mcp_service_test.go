@@ -605,7 +605,7 @@ func TestMCPServerRepository_GetByURL_FiltersByOrganization(t *testing.T) {
 			"verification_url", "capabilities", "trust_score",
 			"registered_by_agent", "created_by", "created_at", "updated_at",
 			"verification_method", "attestation_count", "confidence_score",
-			"last_attested_at",
+			"last_attested_at", "package_ecosystem", "package_name",
 		}))
 
 	_, _ = repo.GetByURL(url, callerOrgID)

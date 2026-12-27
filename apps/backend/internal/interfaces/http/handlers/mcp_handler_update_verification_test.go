@@ -73,6 +73,7 @@ func (f *mcpUpdateFixture) expectServerRead(name, url, publicKey, verificationUR
 			"verification_method", "attestation_count", "confidence_score", "last_attested_at",
 			"created_by_name", "created_by_email", "created_by_sdk_token_id", "created_by_api_key_id",
 			"updated_by", "updated_by_name", "updated_by_email",
+			"package_ecosystem", "package_name",
 		}).AddRow(
 			f.serverID, f.orgID, name, "file access", url, "1.0.0",
 			publicKey, string(status), verified, now, verificationURL,
@@ -80,6 +81,7 @@ func (f *mcpUpdateFixture) expectServerRead(name, url, publicKey, verificationUR
 			"manual", 0, 0.0, nil,
 			"", "", nil, nil,
 			nil, "", "",
+			"", "",
 		))
 }
 
@@ -95,7 +97,8 @@ func (f *mcpUpdateFixture) expectLockedRead(newURL, newKey, newVerificationURL, 
 func (f *mcpUpdateFixture) expectServerWrite(name, url, publicKey, verificationURL string) {
 	f.mock.ExpectExec(`UPDATE mcp_servers\s+SET\s+name = \$1,(?s:.*)status = CASE(?s:.*)is_verified = CASE(?s:.*)consensus_verified_at = CASE(?s:.*)WHERE id = \$9`).
 		WithArgs(name, "file access", url, "1.0.0", publicKey, verificationURL, []byte(`["tools"]`),
-			sqlmock.AnyArg(), f.serverID, string(domain.MCPServerStatusVerified), string(domain.MCPServerStatusPending)).
+			sqlmock.AnyArg(), f.serverID, string(domain.MCPServerStatusVerified), string(domain.MCPServerStatusPending),
+			"", "").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 }
 

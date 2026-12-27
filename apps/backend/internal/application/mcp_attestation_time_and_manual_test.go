@@ -76,6 +76,7 @@ func (f *attestationFixture) expectServer(status domain.MCPServerStatus, confide
 			"verification_method", "attestation_count", "confidence_score", "last_attested_at",
 			"created_by_name", "created_by_email", "created_by_sdk_token_id", "created_by_api_key_id",
 			"updated_by", "updated_by_name", "updated_by_email",
+			"package_ecosystem", "package_name",
 		}).AddRow(
 			f.serverID, f.orgID, "files", nil, "https://files.example.com", nil,
 			nil, string(status), status == domain.MCPServerStatusVerified, nil, nil,
@@ -83,6 +84,7 @@ func (f *attestationFixture) expectServer(status domain.MCPServerStatus, confide
 			"agent_attestation", 0, confidence, nil,
 			"", "", nil, nil,
 			nil, "", "",
+			"", "",
 		))
 }
 

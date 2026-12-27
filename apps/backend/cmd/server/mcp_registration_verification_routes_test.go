@@ -137,6 +137,7 @@ func (f *mcpRegistrationFixture) expectStore() *storedServer {
 			any, any, any, // verification_url, capabilities, trust_score
 			&stored.registeredByAgent,
 			any, any, any, any, any, any, any, // created_by .. updated_at
+			any, any, // package_ecosystem, package_name
 		).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at", "updated_at"}).
 			AddRow(uuid.NewString(), time.Now(), time.Now()))

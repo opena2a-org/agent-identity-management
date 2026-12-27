@@ -129,6 +129,7 @@ func (r *statementLogServerRow) Columns() []string {
 		"verification_method", "attestation_count", "confidence_score", "last_attested_at",
 		"created_by_name", "created_by_email", "created_by_sdk_token_id", "created_by_api_key_id",
 		"updated_by", "updated_by_name", "updated_by_email",
+		"package_ecosystem", "package_name",
 	}
 }
 
@@ -147,6 +148,7 @@ func (r *statementLogServerRow) Next(dest []driver.Value) error {
 		"", int64(0), 0.0, nil,
 		"", "", nil, nil,
 		nil, "", "",
+		"", "",
 	})
 	return nil
 }
