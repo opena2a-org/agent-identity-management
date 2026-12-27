@@ -9,15 +9,18 @@ import (
 	"log"
 	"log/slog"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 
+	extconfig "github.com/opena2a-org/agent-identity-management/apps/backend/ext/config"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/ext/core"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/ext/events"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/ext/health"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/application"
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/config"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/repository"
 )
@@ -470,4 +473,78 @@ func startExtensionEvents(list []extension, cores []core.Core, webhooks *applica
 			log.Printf("Extension events: a handler was still running %s after the stop", extensionEventStopTimeout)
 		}
 	}, nil
+}
+
+// The configuration point, ext/config: an extension's section loads through
+// the server's own reader of the environment and is checked before anything
+// starts.
+
+// configSection is one section of an extension, as the server loads it.
+type configSection struct {
+	extension string // the extension's name
+	prefix    string
+	reader    *config.SectionReader
+	load      func(extconfig.Reader) error
+}
+
+// configSections returns the section of every extension of list that
+// implements extconfig.Section, in the list's order, each with a reader bound
+// to its prefix. It asks each extension for its prefix once and loads
+// nothing. It refuses, naming the extension and the prefix: a prefix of
+// another form, a prefix whose first word begins a variable the server
+// reads, and a prefix that is, or lies under, or holds the prefix of an
+// extension before it in the list, which it names too.
+func configSections(list []extension) ([]configSection, error) {
+	var sections []configSection
+	for _, ext := range list {
+		section, ok := ext.(extconfig.Section)
+		if !ok {
+			continue
+		}
+		prefix := section.ConfigPrefix()
+		refuse := func(reason string) error {
+			return fmt.Errorf("extension %q: configuration prefix %q: %s", ext.Name(), prefix, reason)
+		}
+		reader, err := config.NewSectionReader(prefix)
+		if err != nil {
+			return nil, refuse(err.Error())
+		}
+		for _, earlier := range sections {
+			switch {
+			case earlier.prefix == prefix:
+				return nil, refuse(fmt.Sprintf("extension %q already has this prefix", earlier.extension))
+			case strings.HasPrefix(prefix, earlier.prefix), strings.HasPrefix(earlier.prefix, prefix):
+				return nil, refuse(fmt.Sprintf("extension %q already has the prefix %q, and one prefix may not lie under another", earlier.extension, earlier.prefix))
+			}
+		}
+		sections = append(sections, configSection{extension: ext.Name(), prefix: prefix, reader: reader, load: section.LoadConfig})
+	}
+	return sections, nil
+}
+
+// loadExtensionSections loads the configuration section of every extension
+// of list, which must have passed checkExtensions. Every prefix is checked
+// before any section is loaded, so a refused prefix loads none. Each section
+// is then loaded once, in the list's order, and its reader is closed. The
+// first failure is returned and no later section is loaded: a read the
+// reader refused, then the section's own error. The error is one line that
+// names the extension, the section's prefix and, where the section or the
+// reader named one, the variable. With no section it reads nothing and
+// returns nil.
+func loadExtensionSections(list []extension) error {
+	sections, err := configSections(list)
+	if err != nil {
+		return err
+	}
+	for _, section := range sections {
+		loadErr := section.load(section.reader)
+		section.reader.Close()
+		if err := section.reader.Err(); err != nil {
+			return fmt.Errorf("extension %q: configuration section %q: %w", section.extension, section.prefix, err)
+		}
+		if loadErr != nil {
+			return fmt.Errorf("extension %q: configuration section %q: %w", section.extension, section.prefix, loadErr)
+		}
+	}
+	return nil
 }
