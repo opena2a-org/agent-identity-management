@@ -20,6 +20,7 @@ import (
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/repository"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/record/trace"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/record/transition"
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/telemetry"
 )
 
 // Registration errors returned by CreateAgent for known, client-correctable
@@ -1556,6 +1557,7 @@ func (s *AgentService) VerifyCapability(
 		if statusErr != nil {
 			return false, enforcementModeUnreadableReason, auditID, statusErr
 		}
+		noteStatusRule(ctx, agent, permitted)
 		if !permitted {
 			return false, statusReason, auditID, nil
 		}
@@ -1623,6 +1625,7 @@ func (s *AgentService) VerifyCapability(
 
 	// 3. Check if agent is compromised
 	if agent.IsCompromised {
+		telemetry.NoteToolCallDenied(ctx, telemetry.RuleAgentCompromised)
 		return false, "Agent is marked as compromised - all actions denied", auditID, nil
 	}
 
@@ -1749,6 +1752,7 @@ func (s *AgentService) VerifyCapability(
 				}
 			}
 
+			telemetry.NoteToolCallMonitored(ctx, telemetry.RuleCapabilityGrant)
 			return true, fmt.Sprintf(
 				"Action allowed by MONITORING mode (no capabilities registered yet) - logged for review. Policy: %s",
 				policyName,
@@ -1791,6 +1795,7 @@ func (s *AgentService) VerifyCapability(
 
 		// The handler raises the alert for this denial; it recognizes the
 		// denial by IsNoGrantedCapabilitiesDenial.
+		telemetry.NoteToolCallDenied(ctx, telemetry.RuleCapabilityGrant)
 		return false, NoGrantedCapabilitiesDenialReason(enforcementMode), auditID, nil
 	}
 
@@ -1940,12 +1945,14 @@ func (s *AgentService) VerifyCapability(
 
 		// Return enforcement decision from policy
 		if shouldBlock {
+			telemetry.NoteToolCallDenied(ctx, telemetry.RuleCapabilityGrant)
 			return false, fmt.Sprintf(
 				"Capability violation blocked by security policy '%s': Agent does not have permission for capability '%s' (allowed: %v)",
 				policyName, capability, capabilityTypes,
 			), auditID, nil
 		} else {
 			// Policy says alert-only mode - allow the action but log it
+			telemetry.NoteToolCallMonitored(ctx, telemetry.RuleCapabilityGrant)
 			fmt.Printf("Capability violation ALLOWED by policy '%s' (alert-only mode): %s attempting %s\n",
 				policyName, agent.Name, capability)
 			return true, fmt.Sprintf(
@@ -1976,8 +1983,10 @@ func (s *AgentService) VerifyCapability(
 	belowCapabilityThreshold := ""
 	if hasMinTrustScore && agent.TrustScore < minTrustScore {
 		if policyEnforcementMode != domain.EnforcementModeMonitoring {
+			telemetry.NoteToolCallDenied(ctx, telemetry.RuleCapabilityTrustThreshold)
 			return false, TrustBelowCapabilityThresholdReason(agent.TrustScore, minTrustScore, capability), auditID, nil
 		}
+		telemetry.NoteToolCallMonitored(ctx, telemetry.RuleCapabilityTrustThreshold)
 		belowCapabilityThreshold = trustBelowCapabilityThreshold(agent.TrustScore, minTrustScore, capability)
 	}
 
@@ -1998,6 +2007,7 @@ func (s *AgentService) VerifyCapability(
 			trustScorePolicyName, policyEnforcementMode)
 		trustScoreBlocked = false
 	}
+	noteSecurityPolicy(ctx, telemetry.RuleTrustScorePolicy, trustScoreBlocked, trustScoreAlert)
 	if trustScoreBlocked {
 		return false, fmt.Sprintf(
 			"Action blocked by trust score policy '%s': Agent trust score too low (%.2f)",
@@ -2023,6 +2033,7 @@ func (s *AgentService) VerifyCapability(
 			exfilPolicyName, policyEnforcementMode)
 		exfilBlocked = false
 	}
+	noteSecurityPolicy(ctx, telemetry.RuleDataExfiltrationPolicy, exfilBlocked, exfilAlert)
 	if exfilBlocked {
 		return false, fmt.Sprintf(
 			"Action blocked by data exfiltration policy '%s': Suspicious pattern detected",
@@ -2047,6 +2058,7 @@ func (s *AgentService) VerifyCapability(
 			unusualPolicyName, policyEnforcementMode)
 		unusualBlocked = false
 	}
+	noteSecurityPolicy(ctx, telemetry.RuleUnusualActivityPolicy, unusualBlocked, unusualAlert)
 	if unusualBlocked {
 		return false, fmt.Sprintf(
 			"Action blocked by unusual activity policy '%s'",
@@ -2071,6 +2083,7 @@ func (s *AgentService) VerifyCapability(
 			driftPolicyName, policyEnforcementMode)
 		driftBlocked = false
 	}
+	noteSecurityPolicy(ctx, telemetry.RuleConfigDriftPolicy, driftBlocked, driftAlert)
 	if driftBlocked {
 		return false, fmt.Sprintf(
 			"Action blocked by config drift policy '%s'",
@@ -2095,6 +2108,7 @@ func (s *AgentService) VerifyCapability(
 			unauthPolicyName, policyEnforcementMode)
 		unauthBlocked = false
 	}
+	noteSecurityPolicy(ctx, telemetry.RuleUnauthorizedAccessPolicy, unauthBlocked, unauthAlert)
 	if unauthBlocked {
 		return false, fmt.Sprintf(
 			"Action blocked by unauthorized access policy '%s'",
@@ -2107,6 +2121,17 @@ func (s *AgentService) VerifyCapability(
 		return true, "Action allowed by MONITORING mode: " + belowCapabilityThreshold, auditID, nil
 	}
 	return true, "Action matches registered capabilities and passes all security policies", auditID, nil
+}
+
+// noteSecurityPolicy names a security policy on the tool call decision event.
+// blocked is what remains of the policy's block after the monitoring mode
+// override; a policy that alerted and does not block let the call through.
+func noteSecurityPolicy(ctx context.Context, rule string, blocked, alerted bool) {
+	if blocked {
+		telemetry.NoteToolCallDenied(ctx, rule)
+	} else if alerted {
+		telemetry.NoteToolCallMonitored(ctx, rule)
+	}
 }
 
 // capabilityMinTrustScore returns the minimum trust score the definition of

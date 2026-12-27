@@ -120,6 +120,10 @@ func main() {
 			}
 		}()
 		log.Println("OpenTelemetry initialized (OTLP gRPC)")
+		if cfg.Telemetry.ToolCallDecisionEvents {
+			telemetry.SetToolCallDecisionEvents(true)
+			log.Println("OpenTelemetry: tool call decision events on (AIM_TOOL_CALL_DECISION_EVENTS)")
+		}
 	}
 
 	// Initialize database: the request pool serves requests and the

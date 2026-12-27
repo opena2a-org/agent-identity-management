@@ -19,6 +19,7 @@ import (
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/application"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/metrics"
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/telemetry"
 )
 
 // VerificationHandler handles agent action verification requests
@@ -275,6 +276,9 @@ func (h *VerificationHandler) CreateVerification(c fiber.Ctx) error {
 		// The refusal is recorded, so the organisation sees a suspended agent that keeps
 		// trying. A failed write still refuses.
 		_ = h.getAuditService().Log(c.Context(), h.statusRefusalAuditEntry(c, agent, agentID, req.Capability, req.Resource, fiber.StatusForbidden))
+		ctx, toolCall := telemetry.BeginToolCall(c.Context())
+		telemetry.NoteToolCallDenied(ctx, telemetry.RuleAgentStatus)
+		toolCall.EmitDecision(ctx, toolCallFacts(ctx, h.getAgentService(), agentID, req.Capability), telemetry.ToolCallRefused)
 		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
 			"error": fmt.Sprintf("Agent status is %s, cannot perform actions", agent.Status),
 		})
@@ -462,6 +466,11 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 	// chain checks of the agent's FGA policy for the capability, or of the
 	// default policy when it has none, and dispatches the intent check for
 	// HIGH and MEDIUM risk. Without an engine, step 1 alone decides.
+	//
+	// The engine's answer is not yet the route's: monitoring mode, the
+	// just-in-time flag and a failed read change it below. So this route, not
+	// the engine, emits the tool call decision event, once the status is set.
+	decisionCtx, toolCall := telemetry.BeginToolCall(c.Context())
 	auditIDFromVerify := uuid.New()
 	var (
 		allowed      bool
@@ -482,7 +491,7 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 	var fgaResult *application.FGAResult
 	if h.fgaEngine != nil {
 		var fgaErr error
-		fgaResult, fgaErr = h.fgaEngine.Authorize(c.Context(), fgaRequestForVerification(agentID, in, detectedRiskLevel, verifyCapability))
+		fgaResult, fgaErr = h.fgaEngine.Authorize(decisionCtx, fgaRequestForVerification(agentID, in, detectedRiskLevel, verifyCapability))
 		if fgaErr != nil && err == nil {
 			// The policy could not be read, so step 1 never ran: a verification
 			// error, denied below like a failed VerifyCapability.
@@ -491,7 +500,7 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 			denialReason = fgaPolicyUnreadableReason
 		}
 	} else {
-		_, _, _ = verifyCapability(c.Context())
+		_, _, _ = verifyCapability(decisionCtx)
 	}
 
 	// The request's context may carry the just-in-time flag, jit_access. Only
@@ -552,6 +561,22 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 		// as it is without the flag.
 		status = "denied"
 	}
+
+	answer := telemetry.ToolCallRefused
+	switch status {
+	case "approved", "auto-approved":
+		answer = telemetry.ToolCallAllowed
+		if fgaResult != nil && !fgaResult.Allowed {
+			// A later step of the engine denied and monitoring mode let it run.
+			telemetry.NoteToolCallMonitored(decisionCtx, fgaResult.DeniedBy)
+		}
+	case "pending":
+		answer = telemetry.ToolCallPending
+	}
+	if err != nil {
+		telemetry.NoteToolCallDenied(decisionCtx, telemetry.RuleDecisionFailed)
+	}
+	toolCall.EmitDecision(decisionCtx, toolCallFacts(decisionCtx, h.getAgentService(), agentID, in.capability), answer)
 
 	// A pending request keeps the reason the server did not allow it.
 	serverReason := ""

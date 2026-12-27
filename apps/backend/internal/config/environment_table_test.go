@@ -274,6 +274,8 @@ func renderSetting(cfg *Config, name string) (string, bool) {
 		return q(cfg.FGA.DaemonURL), true
 	case "FGA_REGISTRY_ASC_URL":
 		return q(cfg.FGA.RegistryASCURL), true
+	case "AIM_TOOL_CALL_DECISION_EVENTS":
+		return fmt.Sprintf("%t", cfg.Telemetry.ToolCallDecisionEvents), true
 	case "EMAIL_PROVIDER":
 		return q(cfg.Email.Provider), true
 	case "EMAIL_FROM_ADDRESS":

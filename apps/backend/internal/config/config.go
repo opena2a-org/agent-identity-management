@@ -26,6 +26,7 @@ type Config struct {
 	Registry    RegistryConfig
 	Secrets     SecretsBackendsConfig
 	FGA         FGAConfig
+	Telemetry   TelemetryConfig
 	Email       EmailConfig
 	SIEM        SIEMConfig
 	SigningKeys SigningKeysConfig
@@ -280,6 +281,14 @@ type FGAConfig struct {
 	RegistryASCURL string
 }
 
+// TelemetryConfig holds the settings of what the server exports. Where it
+// exports to is read from the OTEL_* variables by the telemetry package.
+type TelemetryConfig struct {
+	// ToolCallDecisionEvents turns the tool call decision event on. Off
+	// unless AIM_TOOL_CALL_DECISION_EVENTS is exactly "true".
+	ToolCallDecisionEvents bool
+}
+
 // EmailConfig holds the email settings the startup line names. The email
 // package reads the same two variables, with the same rule, to choose the
 // provider and the sender.
@@ -494,6 +503,9 @@ func Load() (*Config, error) {
 		FGA: FGAConfig{
 			DaemonURL:      getEnv("FGA_DAEMON_URL", ""),
 			RegistryASCURL: getEnv("FGA_REGISTRY_ASC_URL", ""),
+		},
+		Telemetry: TelemetryConfig{
+			ToolCallDecisionEvents: getEnvFlag("AIM_TOOL_CALL_DECISION_EVENTS", "true"),
 		},
 		Email: EmailConfig{
 			Provider:    getEnv("EMAIL_PROVIDER", "azure"),

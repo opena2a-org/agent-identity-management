@@ -1373,6 +1373,10 @@ Every HTTP request the backend serves, other than `/metrics`, emits a SERVER spa
 
 Every `fga.authorize` decision lands as a parent span, a child of its request's span, with one child span per FGA step it ran: up to five on `POST /api/v1/agents/:id/authorize` and on `POST /api/v1/sdk-api/verifications` (up to four when the policy's risk level is LOW), under the agent's FGA policy for the capability or the default policy when it has none; `fga.policy` on the parent says which (`stored` or `default`). 9 SemConv attributes ride the parent: `agent.id`, `agent.public_key.algorithm`, `agent.trust_score`, `agent.drift_score`, `agent.scan_verdict`, `agent.capability`, `fga.step`, `fga.outcome`, `fga.denied_by`. The attribute set is proposed to the OpenTelemetry Semantic Conventions WG. Full design notes: [`apps/backend/docs/OBSERVABILITY.md`](../apps/backend/docs/OBSERVABILITY.md).
 
+### Tool call decision events
+
+`AIM_TOOL_CALL_DECISION_EVENTS=true` makes the backend also emit one OpenTelemetry event, as a log record, for each decision on an agent's tool call: allowed, denied, let through in monitoring mode, or waiting for an admin. Unset, or any value but `true`, it is off. The event follows a proposal that may change; its names are in one dated table. It carries the decision, the rule, the tool's registered name, the capability and the agent's identifier, and none of the call's arguments. See [`OBSERVABILITY.md`](../apps/backend/docs/OBSERVABILITY.md#tool-call-decision-event-off-by-default).
+
 ### Prometheus metric names
 
 The gauge of registered MCP servers is `aim_mcp_servers`. It was `aim_mcp_servers_total`, a counter's suffix on a gauge; a query or alert on the old name matches nothing and needs the new one.

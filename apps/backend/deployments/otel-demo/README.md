@@ -82,6 +82,35 @@ one with `./gen-signal.sh`. Open Grafana (default `http://localhost:3001`) and
 inspect the `fga.authorize` trace in Tempo to see the eight attributes and
 `gen_ai.agent.id` on the span.
 
+## The tool call decision event
+
+The backend can also emit an event for each decision on an agent's tool call. It
+is off by default (`AIM_TOOL_CALL_DECISION_EVENTS=true` turns it on) and follows
+a proposal that may change; its names are in one table, dated 2026-12-27:
+[`tool_call_decision_names.go`](../../internal/telemetry/tool_call_decision_names.go).
+
+In this directory:
+
+```bash
+go run ./tool-call-decision
+```
+
+This makes three decisions with the backend's own engine over an agent held in
+memory: an allowed call, a denied one, and one let through in monitoring mode. It
+exports them over OTLP to a receiver it starts itself on a loopback port, and
+prints each event as it arrived. It needs no Docker.
+
+To send them to this stack's collector instead:
+
+```bash
+docker compose up -d
+go run ./tool-call-decision -endpoint http://localhost:4317
+```
+
+The events have `service.name` `aim-tool-call-decision-demo`; the collector's
+`debug` exporter writes what it receives to its log
+(`docker compose logs otel-collector`).
+
 ## Notes
 
 - This example emits **only** the `gen_ai.agent.*` namespace for the eight

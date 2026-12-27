@@ -20,6 +20,7 @@ import (
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/agentauth"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/metrics"
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/telemetry"
 )
 
 // Signed action-request statements on POST /api/v1/verifications and
@@ -659,6 +660,9 @@ func (h *VerificationHandler) createVerificationFromStatement(c fiber.Ctx, membe
 		// and the nonce was admitted, so a replayed statement records nothing more. A
 		// failed write still refuses.
 		_ = h.getAuditService().Log(c.Context(), h.statusRefusalAuditEntry(c, agent, stmt.agentID, stmt.actionType, stmt.resource, fiber.StatusUnauthorized))
+		ctx, toolCall := telemetry.BeginToolCall(c.Context())
+		telemetry.NoteToolCallDenied(ctx, telemetry.RuleAgentStatus)
+		toolCall.EmitDecision(ctx, toolCallFacts(ctx, h.getAgentService(), stmt.agentID, stmt.actionType), telemetry.ToolCallRefused)
 		return (&actionRequestRefusal{
 			status:     fiber.StatusUnauthorized,
 			reasonCode: actionRequestStatusDeniedCode,
