@@ -309,7 +309,7 @@ client = AIMClient(
     agent_id="...", api_key="aim_abc123", aim_url="https://aim.opena2a.org",
     telemetry={
         "enabled": True,                       # stage 1: capture records locally
-        "relay": {                             # stage 2: share anonymized indicators
+        "relay": {                             # stage 2: share indicators
             "enabled": True,                   #   (separate, explicit opt-in)
             "package_name": "my-service",      #   self-declared sensor label
         },
@@ -333,14 +333,17 @@ client.close()  # stops the managed joiner/relay threads (or use a `with` block)
 ```
 
 **Two tiers, by design.** The full correlated record is authoritative and stays
-on the machine (`~/.opena2a/correlated-events.jsonl`). Only an anonymized
-**indicator** (event type, Threat-Matrix technique ID, confidence, runtime,
-and an anonymous per-device sensor token) may leave, and only when relay
-sharing is opted in. Identifiers (agent ID, resource, capability, credential
-references, payloads, the correlation key) are never shared, and the relay
-egress-validates technique fields before transmission. Only
-`denied_injection_attempt` indicators are uploaded, to the Registry's public,
-count-only endpoint.
+on the machine (`~/.opena2a/correlated-events.jsonl`). Only an **indicator**
+may leave, and only when relay sharing is opted in. Its fields are
+`schemaVersion`, `sensorToken`, `eventType`, `packageName`, `runtimeEnv`,
+`triggeredAt`, `daySinceInstall`, `enforcementOutcome` and `agentCategory`, and
+when set `packageVersion`, `techniqueId`, `techniqueSource` and
+`detectionConfidence`. `sensorToken` is a hash of the host name, the user name
+and a salt kept on the machine: it is the same on every report from one
+install. Identifiers (agent ID, resource, capability, credential references,
+payloads, the correlation key) are never shared, and the relay egress-validates
+technique fields before transmission. Only `denied_injection_attempt`
+indicators are uploaded, to the Registry's public, count-only endpoint.
 
 **Producer only, never on the deny path.** Detection output is an inference the
 seam records; it never enters `verify_action` or any policy-decision deny path,
