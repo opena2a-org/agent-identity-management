@@ -194,6 +194,12 @@ func startupLine(t *testing.T, name string, cfg *config.Config) string {
 			return "error: " + err.Error()
 		}
 		return line
+	case "CREDENTIAL_TRUST_ANCHORS":
+		_, line, err := credentialTrustAnchors(cfg.Registry)
+		if err != nil {
+			return "error: " + err.Error()
+		}
+		return line
 	case "DRIFT_MONITOR_INTERVAL":
 		return logLines(name, func() {
 			_, warning := driftMonitorInterval(cfg.Jobs.Value)

@@ -228,6 +228,8 @@ func renderSetting(cfg *Config, name string) (string, bool) {
 		return q(cfg.Registry.URL), true
 	case "ATC_CRL_ENDPOINT":
 		return q(cfg.Registry.ATCCRLEndpoint), true
+	case "CREDENTIAL_TRUST_ANCHORS":
+		return q(cfg.Registry.CredentialTrustAnchors), true
 	case "VAULT_ADDR":
 		return q(cfg.Secrets.Vault.Addr), true
 	case "VAULT_MOUNT_PATH":

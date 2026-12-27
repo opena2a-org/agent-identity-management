@@ -1745,6 +1745,41 @@
       "line": "Revocation list: not read (REGISTRY_URL is not set; ATC_CRL_ENDPOINT is read only with it)"
     },
     {
+      "variable": "CREDENTIAL_TRUST_ANCHORS",
+      "input": "unset",
+      "value": null,
+      "setting": "\"\"",
+      "line": "Credential check: no issuer is trusted (CREDENTIAL_TRUST_ANCHORS names none)"
+    },
+    {
+      "variable": "CREDENTIAL_TRUST_ANCHORS",
+      "input": "empty",
+      "value": "",
+      "setting": "\"\"",
+      "line": "Credential check: no issuer is trusted (CREDENTIAL_TRUST_ANCHORS names none)"
+    },
+    {
+      "variable": "CREDENTIAL_TRUST_ANCHORS",
+      "input": "whitespace",
+      "value": "   ",
+      "setting": "\"   \"",
+      "line": "error: CREDENTIAL_TRUST_ANCHORS is not a JSON array of issuers"
+    },
+    {
+      "variable": "CREDENTIAL_TRUST_ANCHORS",
+      "input": "valid",
+      "value": "[{\"issuerDid\":\"did:opena2a:authority:opena2a.org\",\"publicKeys\":[{\"keyId\":\"did:opena2a:authority:opena2a.org#key-1\",\"algorithm\":\"Ed25519\",\"publicKeyHex\":\"d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a\"}]}]",
+      "setting": "\"[{\\\"issuerDid\\\":\\\"did:opena2a:authority:opena2a.org\\\",\\\"publicKeys\\\":[{\\\"keyId\\\":\\\"did:opena2a:authority:opena2a.org#key-1\\\",\\\"algorithm\\\":\\\"Ed25519\\\",\\\"publicKeyHex\\\":\\\"d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a\\\"}]}]\"",
+      "line": "Credential check: issuers trusted: 1, with keys: 1 (CREDENTIAL_TRUST_ANCHORS)"
+    },
+    {
+      "variable": "CREDENTIAL_TRUST_ANCHORS",
+      "input": "invalid",
+      "value": "did:opena2a:authority:opena2a.org",
+      "setting": "\"did:opena2a:authority:opena2a.org\"",
+      "line": "error: CREDENTIAL_TRUST_ANCHORS is not a JSON array of issuers"
+    },
+    {
       "variable": "VAULT_ADDR",
       "input": "unset",
       "value": null,
