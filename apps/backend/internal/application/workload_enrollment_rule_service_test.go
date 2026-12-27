@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/config"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
 )
 
@@ -108,9 +109,44 @@ func (f *fakeWorkloadRules) Save(ctx context.Context, r *domain.WorkloadEnrollme
 	if existing.Source != r.Source {
 		return &domain.WorkloadEnrollmentRuleSourceError{Name: r.Name, StoredSource: existing.Source, Source: r.Source}
 	}
+	if r.ID != uuid.Nil && r.ID != existing.ID {
+		return domain.ErrWorkloadEnrollmentRuleNameTaken
+	}
 	r.ID, r.CreatedAt, r.UpdatedAt = existing.ID, existing.CreatedAt, now
 	f.updates--
 	return f.Update(ctx, r)
+}
+
+func (f *fakeWorkloadRules) ListByOrganization(_ context.Context, org uuid.UUID) ([]*domain.WorkloadEnrollmentRule, error) {
+	out := make([]*domain.WorkloadEnrollmentRule, 0)
+	for _, r := range f.rules {
+		if r.OrganizationID == org {
+			c := *r
+			out = append(out, &c)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeWorkloadRules) Disable(_ context.Context, org, id uuid.UUID, now time.Time) (*domain.WorkloadEnrollmentRule, error) {
+	for _, r := range f.rules {
+		if r.OrganizationID == org && r.ID == id {
+			r.Enabled, r.UpdatedAt = false, now
+			c := *r
+			return &c, nil
+		}
+	}
+	return nil, domain.ErrWorkloadEnrollmentRuleNotFound
+}
+
+func (f *fakeWorkloadRules) Delete(_ context.Context, org, id uuid.UUID) (*domain.WorkloadEnrollmentRule, error) {
+	for i, r := range f.rules {
+		if r.OrganizationID == org && r.ID == id {
+			f.rules = append(f.rules[:i], f.rules[i+1:]...)
+			return r, nil
+		}
+	}
+	return nil, domain.ErrWorkloadEnrollmentRuleNotFound
 }
 
 type noWorkloadOwners struct{}
@@ -382,4 +418,135 @@ func TestWorkloadEnrollmentRuleService_HeldRefusalKeepsItsTextAndNoKeyMember(t *
 		t.Errorf("error = %q, want exactly %q", err.Error(), want)
 	}
 	failIfRepeated(t, "the error", err.Error(), aX, bX)
+}
+
+func workloadTestRuleInput(t *testing.T, name, issuer string) (WorkloadEnrollmentRuleInput, string) {
+	t.Helper()
+	set, x := workloadTestKeySet(t)
+	return WorkloadEnrollmentRuleInput{
+		Name: name, Issuer: issuer, TenantClaim: "org_id", TenantValue: "acme",
+		KeySet: set, Capabilities: []string{"read:files"},
+	}, x
+}
+
+// An organisation holds more than one rule an administrator created. Each is
+// enabled, has the source admin and belongs to the administrator who asked.
+func TestWorkloadEnrollmentRuleService_AnAdministratorCreatesMoreThanOneRule(t *testing.T) {
+	ctx := context.Background()
+	svc, repo := newWorkloadRuleService()
+	org, admin := uuid.New(), uuid.New()
+	for _, name := range []string{"ci", " cluster "} {
+		in, _ := workloadTestRuleInput(t, name, "https://"+strings.TrimSpace(name)+".example.test")
+		rule, err := svc.CreateAdminRule(ctx, org, admin, in)
+		if err != nil {
+			t.Fatalf("creating %q: %v", name, err)
+		}
+		if rule.Name != strings.TrimSpace(name) || rule.Source != domain.WorkloadEnrollmentSourceAdmin || !rule.Enabled ||
+			rule.OrganizationID != org || rule.OwnerUserID == nil || *rule.OwnerUserID != admin {
+			t.Errorf("the rule %q is not an enabled admin rule of the organisation and the administrator", name)
+		}
+		if named, err := svc.RulesForIssuer(ctx, rule.Issuer); err != nil || len(named) != 1 {
+			t.Errorf("%d rules named for the issuer of %q (error %v), want 1", len(named), name, err)
+		}
+	}
+	if rules, err := svc.ListRules(ctx, org); err != nil || len(rules) != 2 {
+		t.Errorf("%d rules listed (error %v), want 2", len(rules), err)
+	}
+	if rules, err := svc.ListRules(ctx, uuid.New()); err != nil || len(rules) != 0 {
+		t.Errorf("%d rules listed for another organisation (error %v), want 0", len(rules), err)
+	}
+	if repo.saves != 2 || repo.creates != 0 || repo.updates != 0 {
+		t.Errorf("%d calls of Save, %d of Create and %d of Update outside it; want 2, 0 and 0", repo.saves, repo.creates, repo.updates)
+	}
+}
+
+// A create replaces no rule: a name in use, the name of the environment's
+// rule and a rule refused for what it says store nothing.
+func TestWorkloadEnrollmentRuleService_ACreateReplacesNoRule(t *testing.T) {
+	ctx := context.Background()
+	svc, repo := newWorkloadRuleService()
+	org, admin := uuid.New(), uuid.New()
+	first, _ := workloadTestRuleInput(t, "ci", "https://ci.example.test")
+	if _, err := svc.CreateAdminRule(ctx, org, admin, first); err != nil {
+		t.Fatal(err)
+	}
+
+	again, x := workloadTestRuleInput(t, "ci", "https://other.example.test")
+	_, err := svc.CreateAdminRule(ctx, org, admin, again)
+	if !errors.Is(err, domain.ErrWorkloadEnrollmentRuleNameTaken) {
+		t.Fatalf("a name in use: error = %v, want ErrWorkloadEnrollmentRuleNameTaken", err)
+	}
+	failIfRepeated(t, "the error", err.Error(), x)
+
+	for what, edit := range map[string]func(*WorkloadEnrollmentRuleInput){
+		"the environment's name": func(in *WorkloadEnrollmentRuleInput) { in.Name = " environment" },
+		"a name too long": func(in *WorkloadEnrollmentRuleInput) {
+			in.Name = strings.Repeat("n", MaxWorkloadEnrollmentRuleNameLength+1)
+		},
+		"no name":         func(in *WorkloadEnrollmentRuleInput) { in.Name = "  " },
+		"no tenant claim": func(in *WorkloadEnrollmentRuleInput) { in.TenantClaim = "" },
+		"an http issuer":  func(in *WorkloadEnrollmentRuleInput) { in.Issuer = "http://ci.example.test" },
+		"no key set":      func(in *WorkloadEnrollmentRuleInput) { in.KeySet = nil },
+	} {
+		in, _ := workloadTestRuleInput(t, "second", "https://second.example.test")
+		edit(&in)
+		_, err := svc.CreateAdminRule(ctx, org, admin, in)
+		var invalid *WorkloadEnrollmentRuleInvalidError
+		if !errors.As(err, &invalid) {
+			t.Errorf("%s: error = %v, want a *WorkloadEnrollmentRuleInvalidError", what, err)
+		}
+	}
+	if len(repo.rules) != 1 || repo.rules[0].Issuer != "https://ci.example.test" {
+		t.Errorf("the stored rule changed: %d rules", len(repo.rules))
+	}
+}
+
+// A disabled rule of the environment stays disabled when the server starts
+// again with the same settings, and a deleted one is written again, enabled.
+func TestWorkloadEnrollmentRuleService_DisableAndDeleteOfTheEnvironmentRule(t *testing.T) {
+	ctx := context.Background()
+	repo := &fakeWorkloadRules{}
+	org, admin := uuid.New(), uuid.New()
+	svc := NewWorkloadEnrollmentRuleService(repo, oneWorkloadOwner{org: org, admin: admin})
+	set, _ := workloadTestKeySet(t)
+	cfg := config.WorkloadEnrollConfig{
+		Audience: "https://aim.example.test", Issuer: "https://tokens.example.test",
+		TenantClaim: "org_id", TenantValue: "acme", JWKS: string(set),
+	}
+	start := func() *domain.WorkloadEnrollmentRule {
+		t.Helper()
+		rule, err := svc.SeedFromEnvironment(ctx, cfg, "example.test")
+		if err != nil {
+			t.Fatalf("a start: %v", err)
+		}
+		return rule
+	}
+
+	first := start()
+	if _, err := svc.DisableRule(ctx, uuid.New(), first.ID); !errors.Is(err, domain.ErrWorkloadEnrollmentRuleNotFound) {
+		t.Errorf("another organisation's disable: error = %v, want ErrWorkloadEnrollmentRuleNotFound", err)
+	}
+	if rule, err := svc.DisableRule(ctx, org, first.ID); err != nil || rule.Enabled {
+		t.Fatalf("the rule was not disabled: %v", err)
+	}
+	if again := start(); again.Enabled || again.ID != first.ID {
+		t.Errorf("the disabled rule is not the one kept by a later start")
+	}
+
+	if _, err := svc.DeleteRule(ctx, uuid.New(), first.ID); !errors.Is(err, domain.ErrWorkloadEnrollmentRuleNotFound) {
+		t.Errorf("another organisation's delete: error = %v, want ErrWorkloadEnrollmentRuleNotFound", err)
+	}
+	if rule, err := svc.DeleteRule(ctx, org, first.ID); err != nil || rule.ID != first.ID {
+		t.Fatalf("the rule was not deleted: %v", err)
+	}
+	if again := start(); !again.Enabled || again.ID == first.ID {
+		t.Errorf("a start after the delete did not write a new, enabled rule")
+	}
+}
+
+// oneWorkloadOwner is a directory with one organisation and its administrator.
+type oneWorkloadOwner struct{ org, admin uuid.UUID }
+
+func (o oneWorkloadOwner) FirstAdministrator(context.Context, string) (uuid.UUID, uuid.UUID, error) {
+	return o.org, o.admin, nil
 }
