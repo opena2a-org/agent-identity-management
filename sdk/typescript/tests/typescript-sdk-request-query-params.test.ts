@@ -63,7 +63,11 @@ import * as ts from 'typescript';
  * parameters and cannot be read: one after a parameter's value
  * (`?q=${q}${more}`), at the end of a path's segment (`/tasks${query}`), or
  * handed to a GET beside its path (get(path, options)). An expression that is
- * a whole segment, or a whole value, stands for one.
+ * a whole segment, or a whole value, stands for one. A text with a query that
+ * does not start as a path (new URL('api/v1/x?a=1', base)) is counted too,
+ * whether or not a call that sends it is found. Only words ('Did it work?
+ * yes=1') and a regular expression's source ('(?:a|b)') are no request, and
+ * only where they neither start as a path nor are handed to a sending call.
  * Floors on the requests and parameters resolved keep the test from passing by
  * finding nothing. Nothing is run and nothing is sent.
  */
@@ -168,6 +172,8 @@ interface Form {
   tail: ts.Expression | null;
   /** Whether a blank stands where a parameter's name would: the mark of words, not of a URL. */
   blank: boolean;
+  /** Whether its ? opens a group, as in (?:a|b): the mark of a regular expression's source, not of a URL. */
+  group: boolean;
   query: Names;
 }
 
@@ -563,7 +569,7 @@ function sdkRequests(sf: ts.SourceFile, aimFields: ReadonlySet<string>): { reque
     const forms = new Map<string, Form>();
     const formOf = (s: State): Form => {
       const key = `${s.base ? textOf(s.base) : ''} ${s.path}`;
-      if (!forms.has(key)) forms.set(key, { base: s.base, path: s.path, asked: false, tail: null, blank: false, query: new Names() });
+      if (!forms.has(key)) forms.set(key, { base: s.base, path: s.path, asked: false, tail: null, blank: false, group: false, query: new Names() });
       return forms.get(key)!;
     };
     const commit = (s: State) => {
@@ -590,7 +596,10 @@ function sdkRequests(sf: ts.SourceFile, aimFields: ReadonlySet<string>): { reque
           s.filled = true;
         }
         if (stop === '') continue;
-        if (stop === '?') formOf(s).asked = true;
+        if (stop === '?') {
+          formOf(s).asked = true;
+          if (s.path.endsWith('(') && /^[:=!<]/.test(rest)) formOf(s).group = true;
+        }
         else if (stop === '#' && s.mode === 'path') formOf(s).tail = s.tail;
         s.mode = stop === '#' ? 'end' : stop === '=' ? 'value' : 'name';
         s.name = '';
@@ -832,15 +841,18 @@ function sdkRequests(sf: ts.SourceFile, aimFields: ReadonlySet<string>): { reque
           leftOut.push({ file, line: lineOf(node), why: 'a URL that is logged, encoded or thrown, not sent' });
         } else add(node, form, call, options);
       };
-      // Words with a ? in them, such as 'Did it work? yes=1': a blank where a name would stand, in a text that does not
-      // start as a path and is not handed to a call that sends it. A name that cannot be read otherwise ($top, a:b) is
-      // counted with its request, as unresolved.
-      const words = form.blank && !/^(?:\/|https?:\/\/)/.test(form.path) && !(call !== null && sends(call));
+      // Words with a ? in them, such as 'Did it work? yes=1', and a regular expression's source, such as '(?:a|b)': a
+      // blank in the path or where a name would stand, or a ? that opens a group, in a text that does not start as a
+      // path and is not handed to a call that sends it. A name that cannot be read otherwise ($top, a:b) is counted
+      // with its request, as unresolved.
+      const words = (form.blank || form.group || /\s/.test(form.path)) && !/^(?:\/|https?:\/\/)/.test(form.path) && !(call !== null && sends(call));
       if (options && url && (form.path !== '' || form.base)) {
         answered.add(call!);
         count();
       } else if (asked && url && !words) count();
-      else if (asked && !words && !/\s/.test(form.path) && call && sends(call)) count();
+      // A URL that does not start as a path, whether or not a call that sends it is found (new URL('api/v1/x?a=1',
+      // base)): its query is read, its path cannot be, and it is counted.
+      else if (asked && !words) count();
       else if (form.asked) continue;
       else if (new RegExp(`^[^\\s<>]*&${WRITTEN}=`).test(form.path)) {
         if (member === 'body') leftOut.push({ file, line: lineOf(node), why: 'a form written as the request body, not a query string' });
@@ -1782,6 +1794,19 @@ ${body}
     expect(unresolved('  a(id: string) { return `/api/v1/others?q=${id}`; }')).toContain('the call that sends it cannot be found');
     expect(unresolved('  a(root: string) { return fetch(`${root}/others?q=1`); }')).toContain('its URL starts with root, which the source does not show');
     expect(unresolved('  a(agentUrl: string) { return fetch(`${agentUrl}/api/v1/others?q=1`); }')).toContain('its URL starts with agentUrl, which the source does not show');
+    // A URL written without a leading slash, handed to no call that sends it.
+    const bare = [
+      "  a() { return fetch(new URL('api/v1/others?limit=5', this.config.baseUrl)); }",
+      "  a() { return fetch(new URL('api/v1/others?flag', this.config.baseUrl)); }",
+      "  a() { const url = new URL('api/v1/others?limit=5&$top=1', this.config.baseUrl); return fetch(url); }",
+      "  a(q: string) { return fetch(new URL(`api/v1/others?limit=${q}`, this.config.baseUrl)); }",
+    ];
+    for (const body of bare) expect([body, unresolved(body)]).toEqual([body, expect.stringContaining('(path?): the path is api/v1/others, which cannot be read')]);
+    expect(unresolved('  a(a: string, b: string) { return fetch(new URL(`${a}${b}?limit=5`)); }')).toContain('the path is ${a}${...}, which cannot be read');
+    // A blank in the path, where the text starts as a path or is handed to a call that sends it.
+    expect(unresolved("  a() { return this.get('/api/v1/my others?limit=5'); }")).toContain('GET /api/v1/my others: the method and path match no route');
+    expect(unresolved("  a() { return new URL('/api/v1/my others?limit=5', this.config.baseUrl); }")).toContain('the call that sends it cannot be found');
+    expect(unresolved("  a() { return fetch('api/v1/my others?limit=5'); }")).toContain('the path is api/v1/my others, which cannot be read');
   });
 
   it('counts a request with a name it cannot read as unresolved, and still compares the names it can read', () => {
@@ -1816,8 +1841,14 @@ ${body}
     const inside = run('  a(q: string, t: string[]) { return this.get(`/api/v1/others?q=${join(q, t.map((x) => `a&$tag=${x}`))}`); }');
     expect(inside).toMatchObject({ resolved: 0, leftOut: [] });
     expect(inside.unresolved.map((u) => u.id)).toContain("sdk/made-up.ts GET /api/v1/others: join(q, t.map((x) => `a&$tag=${x}`)), in a parameter's value, may add parameters");
-    // Words with a ? in them are no request; a URL that is only logged is left out with the reason.
+    // Words with a ? in them are no request, nor is a regular expression's source; a URL that is only logged is left
+    // out with the reason.
     expect(run('  a(q: string) { return this.rl.question(`${q}? (y/n)`); }\n  b() { return `Is it $top? a:b`; }')).toMatchObject({ requests: 0, unresolved: [], leftOut: [] });
+    expect(run("  a() { return 'Did it work?yes=1'; }\n  b(q: string) { return new Error(`No such thing?${q}`); }")).toMatchObject({ requests: 0, unresolved: [], leftOut: [] });
+    for (const source of ['`^${stop}:\\\\s*((?:-.+\\\\n?)*)`', '`(?:(?!${stop}).)*?`', "'x(?=a|b)'", "'x(?!a|b)'", "'x(?<n>a|b)'", "'(?:mcp|tool)' + stop"]) {
+      expect([source, run(`  a(stop: string) { return new RegExp(${source}); }\n  b(stop: string) { return ${source}; }`)]).toEqual([source, expect.objectContaining({ requests: 0, unresolved: [], leftOut: [] })]);
+    }
+    expect(run("  a() { console.log('api/v1/others?limit=1'); }")).toMatchObject({ requests: 0, unresolved: [], leftOut: [{ why: 'a URL that is logged, encoded or thrown, not sent' }] });
     expect(run("  a() { console.log('/api/v1/others?$top=1'); }")).toMatchObject({ requests: 0, unresolved: [], leftOut: [{ why: 'a URL that is logged, encoded or thrown, not sent' }] });
   });
 });
