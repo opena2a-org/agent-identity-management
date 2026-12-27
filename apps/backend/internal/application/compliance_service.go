@@ -413,7 +413,44 @@ func (s *ComplianceService) GetComplianceMetrics(
 	return metrics, nil
 }
 
-// GetAccessReview returns user access review data
+// accessReviewEvidenceCheck is the check whose collected evidence is an access
+// review: CollectEvidence stores it with the type EvidenceTypeAccessReview.
+const accessReviewEvidenceCheck = "admin_access_review"
+
+// lastAccessReviewDate returns the UTC date the organization's newest access
+// review was collected, read from its compliance evidence, and nil when it
+// holds none. It reads no clock: the date is the stored row's.
+func (s *ComplianceService) lastAccessReviewDate(orgID uuid.UUID) (*string, error) {
+	if s.evidenceRepo == nil {
+		return nil, nil
+	}
+	rows, err := s.evidenceRepo.GetByCheckName(orgID, accessReviewEvidenceCheck)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read access review evidence: %w", err)
+	}
+
+	var newest *domain.ComplianceEvidence
+	for _, row := range rows {
+		// A collection that could not read the users is stored under the same
+		// check with another type and no review in it.
+		if row == nil || row.EvidenceType != domain.EvidenceTypeAccessReview {
+			continue
+		}
+		if newest == nil || row.CollectedAt.After(newest.CollectedAt) {
+			newest = row
+		}
+	}
+	if newest == nil {
+		return nil, nil
+	}
+	date := newest.CollectedAt.UTC().Format("2006-01-02")
+	return &date, nil
+}
+
+// GetAccessReview returns the organization's users and, as lastReviewDate, the
+// date its newest access review was collected as compliance evidence, nil when
+// none was. nextReviewDate is always nil: no review interval is configured
+// anywhere, so no record says when the next review is due.
 func (s *ComplianceService) GetAccessReview(ctx context.Context, orgID uuid.UUID) (interface{}, error) {
 	// Get users
 	users, err := s.userRepo.GetByOrganization(orgID)
@@ -449,12 +486,17 @@ func (s *ComplianceService) GetAccessReview(ctx context.Context, orgID uuid.UUID
 		usersList = append(usersList, userData)
 	}
 
+	lastReviewDate, err := s.lastAccessReviewDate(orgID)
+	if err != nil {
+		return nil, err
+	}
+
 	review := map[string]interface{}{
 		"totalUsers":      len(users),
 		"totalAgents":     len(agents),
 		"usersWithAccess": len(users),
-		"lastReviewDate":  time.Now().AddDate(0, 0, -30).Format("2006-01-02"),
-		"nextReviewDate":  time.Now().AddDate(0, 0, 30).Format("2006-01-02"),
+		"lastReviewDate":  lastReviewDate,
+		"nextReviewDate":  nil,
 		"users":           usersList,
 	}
 
@@ -1936,7 +1978,7 @@ func (s *ComplianceService) CollectEvidence(
 			}
 		}
 
-	case "admin_access_review":
+	case accessReviewEvidenceCheck:
 		users, err := s.userRepo.GetByOrganization(orgID)
 		if err == nil {
 			adminUsers := []map[string]interface{}{}
