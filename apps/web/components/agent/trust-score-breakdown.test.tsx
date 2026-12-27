@@ -45,3 +45,43 @@ describe('TrustScoreBreakdown missing factors', () => {
     });
   });
 });
+
+describe('TrustScoreBreakdown unscored agent', () => {
+  const nine = (value: number) => ({
+    verificationStatus: value,
+    uptime: value,
+    successRate: value,
+    securityAlerts: value,
+    compliance: value,
+    age: value,
+    driftDetection: value,
+    userFeedback: value,
+    executionIsolation: value,
+  });
+
+  it('says Unscored, shows no percentage for the overall score and passes no score on', async () => {
+    vi.mocked(api.getTrustScoreBreakdown).mockResolvedValue({
+      agentId: 'agent-1',
+      agentName: 'billing-agent',
+      overall: null,
+      scoreStatus: 'unscored',
+      unscoredReason: 'insufficient_data',
+      algorithmVersion: 2,
+      includedWeight: 0.33,
+      factors: nine(0.5),
+      weights: nine(0.1),
+      contributions: nine(0.05),
+      confidence: 0.4,
+      calculatedAt: '2026-12-24T10:00:00Z',
+    } as never);
+    const onTrustScoreUpdate = vi.fn();
+    render(<TrustScoreBreakdown agentId="agent-1" onTrustScoreUpdate={onTrustScoreUpdate} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Unscored')).toBeTruthy();
+    });
+    expect(screen.queryByText('0%')).toBeNull();
+    expect(screen.queryByText(/^Confidence:/)).toBeNull();
+    expect(onTrustScoreUpdate).not.toHaveBeenCalled();
+  });
+});

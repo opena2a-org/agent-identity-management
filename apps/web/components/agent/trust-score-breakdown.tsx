@@ -30,7 +30,10 @@ interface TrustScoreBreakdownProps {
 interface TrustScoreBreakdown {
   agentId: string;
   agentName: string;
-  overall: number;
+  // null while the agent is unscored (scoreStatus "unscored"): the factors
+  // that have data weigh too little for a score to be published.
+  overall: number | null;
+  scoreStatus?: "measured" | "unscored";
   factors: {
     verificationStatus: number;
     uptime: number;
@@ -175,7 +178,8 @@ export function TrustScoreBreakdown({ agentId, userRole = "viewer", onTrustScore
         const data = await api.getTrustScoreBreakdown(agentId);
         setBreakdown(data);
         // Notify parent of the fresh trust score for consistency
-        if (onTrustScoreUpdate && data?.overall !== undefined) {
+        // An unscored agent has no score to pass on: overall is null.
+        if (onTrustScoreUpdate && typeof data?.overall === "number") {
           onTrustScoreUpdate(data.overall);
         }
       } catch (err: any) {
@@ -271,22 +275,35 @@ export function TrustScoreBreakdown({ agentId, userRole = "viewer", onTrustScore
           <CardContent>
             <div className="flex items-center justify-between mb-4">
               <div>
-                <div className={`text-3xl font-bold ${getScoreColor(breakdown.overall)}`}>
-                  {Math.round(breakdown.overall * 100)}%
-                </div>
-                <p className="text-sm text-ink-secondary mt-1">
-                  Confidence: {Math.round(breakdown.confidence * 100)}%
-                </p>
+                {breakdown.overall === null ? (
+                  <>
+                    <div className="text-3xl font-bold text-ink-secondary">Unscored</div>
+                    <p className="text-sm text-ink-secondary mt-1">
+                      Not enough data for a score yet. The agent has no verification events in the last 30 days.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <div className={`text-3xl font-bold ${getScoreColor(breakdown.overall)}`}>
+                      {Math.round(breakdown.overall * 100)}%
+                    </div>
+                    <p className="text-sm text-ink-secondary mt-1">
+                      Confidence: {Math.round(breakdown.confidence * 100)}%
+                    </p>
+                  </>
+                )}
               </div>
               <div className="text-right text-sm text-ink-secondary">
                 <p>Last calculated:</p>
                 <p>{new Date(breakdown.calculatedAt).toLocaleString()}</p>
               </div>
             </div>
-            <Progress
-              value={breakdown.overall * 100}
-              className="h-3"
-            />
+            {breakdown.overall !== null && (
+              <Progress
+                value={breakdown.overall * 100}
+                className="h-3"
+              />
+            )}
           </CardContent>
         </Card>
 

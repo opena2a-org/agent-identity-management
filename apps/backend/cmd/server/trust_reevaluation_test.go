@@ -25,9 +25,14 @@ type reevaluationFixture struct {
 	agents     map[uuid.UUID]*domain.Agent
 	latest     map[uuid.UUID]*domain.TrustScore
 	calculated map[uuid.UUID]float64
-	calcErr    map[uuid.UUID]error
-	listErr    error
-	updateErr  error
+	// unscored names the agents whose calculation is unscored.
+	unscored map[uuid.UUID]bool
+	// keptAgentScore holds the unscored rows recorded with
+	// CreateKeepingAgentScore, which leaves the agent's trust_score alone.
+	keptAgentScore []*domain.TrustScore
+	calcErr        map[uuid.UUID]error
+	listErr        error
+	updateErr      error
 	// listing, when set, answers the listing in place of order and listErr.
 	listing     func(ctx context.Context) ([]uuid.UUID, error)
 	onCalculate func(id uuid.UUID)
@@ -50,6 +55,7 @@ func newReevaluationFixture() *reevaluationFixture {
 		agents:     map[uuid.UUID]*domain.Agent{},
 		latest:     map[uuid.UUID]*domain.TrustScore{},
 		calculated: map[uuid.UUID]float64{},
+		unscored:   map[uuid.UUID]bool{},
 		calcErr:    map[uuid.UUID]error{},
 		updated:    map[uuid.UUID]float64{},
 	}
@@ -122,6 +128,11 @@ func (f *reevaluationFixture) Create(score *domain.TrustScore) error {
 	return nil
 }
 
+func (f *reevaluationFixture) CreateKeepingAgentScore(score *domain.TrustScore) error {
+	f.keptAgentScore = append(f.keptAgentScore, score)
+	return nil
+}
+
 func (f *reevaluationFixture) Calculate(agent *domain.Agent) (*domain.TrustScore, error) {
 	f.calculations = append(f.calculations, agent.ID)
 	if f.onCalculate != nil {
@@ -130,7 +141,18 @@ func (f *reevaluationFixture) Calculate(agent *domain.Agent) (*domain.TrustScore
 	if err := f.calcErr[agent.ID]; err != nil {
 		return nil, err
 	}
-	return &domain.TrustScore{AgentID: agent.ID, Score: f.calculated[agent.ID]}, nil
+	score := &domain.TrustScore{AgentID: agent.ID, Score: f.calculated[agent.ID]}
+	if f.unscored[agent.ID] {
+		score.ExcludedFactors = unscoredRowFactors()
+	}
+	score.RestoreState()
+	return score, nil
+}
+
+// unscoredRowFactors is what an unscored row lists as excluded: the three
+// factors read from verification events, which the agent has none of.
+func unscoredRowFactors() []string {
+	return []string{"success_rate", "uptime", "verification"}
 }
 
 // awaitSignal waits for ch, failing with otherwise after 10 seconds.

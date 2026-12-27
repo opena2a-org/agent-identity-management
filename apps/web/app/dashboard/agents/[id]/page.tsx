@@ -194,7 +194,7 @@ export default function AgentDetailsPage({
         ]);
 
         // Process trust score breakdown
-        if (trustBreakdownResult.status === "fulfilled" && trustBreakdownResult.value?.overall !== undefined) {
+        if (trustBreakdownResult.status === "fulfilled" && typeof trustBreakdownResult.value?.overall === "number") {
           agentData.trustScore = trustBreakdownResult.value.overall;
         }
 
