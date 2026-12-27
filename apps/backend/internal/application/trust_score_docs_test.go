@@ -129,7 +129,11 @@ func TestTrustScoreDocs_PagesQuoteTheNineFactorScore(t *testing.T) {
 		agent.Status = domain.AgentStatusPending
 		pending, err := calculator.Calculate(agent)
 		require.NoError(t, err)
-		require.Equal(t, []string{"compliance", "user_feedback"}, pending.ExcludedFactors)
+		// With no events the agent is unscored: the three event factors are
+		// excluded too and no score is published. The page quotes the number
+		// on the agent record, which is still set from Score in that state.
+		require.Equal(t, []string{"compliance", "success_rate", "uptime", "user_feedback", "verification"}, pending.ExcludedFactors)
+		require.True(t, pending.IsUnscored())
 		pct := fmt.Sprintf("%.0f%%", pending.Score*100)
 
 		values := docsFactorValues(pending)

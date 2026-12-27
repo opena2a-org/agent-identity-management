@@ -89,7 +89,10 @@ func newUnscoredFixture(t *testing.T) *unscoredFixture {
 	webhooks := application.NewWebhookService(repository.NewWebhookRepository(db))
 	webhooks.SetEventListener(func(e events.Event) { f.events <- e })
 
-	calculator := application.NewTrustCalculator(f.scores, nil, nil, noViolations{}, f.agents, noAlerts{})
+	// The agent has verification events, so its score is measured: an agent
+	// with none is unscored and is answered null (AIP-SPEC §6.1).
+	calculator := application.NewTrustCalculatorWithVerification(
+		f.scores, nil, nil, noViolations{}, f.agents, noAlerts{}, &agentEventCount{total: 3})
 	calculator.SetWebhookService(webhooks)
 	f.handler = NewTrustScoreHandlerWithInterfaces(calculator, &MockAgentServiceImpl{
 		GetAgentFunc: func(_ context.Context, id uuid.UUID) (*domain.Agent, error) { return f.agents.GetByID(id) },
