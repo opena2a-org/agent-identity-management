@@ -139,6 +139,37 @@ Attributes: `agent.id`, `agent.capability`, `fga.outcome`, `fga.denied_by`, `fga
 
 In Loki, structured metadata for `trace.id`, `span.id`, `agent.id`, `fga.outcome`, `fga.denied_by`, `fga.step` is indexed (see `loki-config.yaml`).
 
+### Tool call decision event (off by default)
+
+With `AIM_TOOL_CALL_DECISION_EVENTS=true` the backend also emits one OpenTelemetry event, a log record with an event name, for each decision it makes on an agent's tool call. Any other value leaves it off, and nothing else the backend exports differs between the two.
+
+The event follows a proposal that may change. Its name, its attribute names and the decision values are in one table, [`internal/telemetry/tool_call_decision_names.go`](../internal/telemetry/tool_call_decision_names.go), dated 2026-12-27. Each row says where the name was taken from, on which day, and whether it was confirmed there; the names the server chose itself, because no upstream name was read, say so. They are not repeated here, so read them there.
+
+| The event carries | Value |
+|---|---|
+| the decision | allowed; denied; monitored: a rule objected and the call was let through, because the organization is in monitoring mode or the policy only alerts; pending: denied for now, and an admin is asked |
+| the rule that decided | a fixed identifier, one of the `Rule` constants in [`tool_call_decision.go`](../internal/telemetry/tool_call_decision.go) or the engine step that denied (`attribute_check`, `context_check`, `chain_check`). The name an admin gave a policy is not exported |
+| the tool's name as registered | the entry equal to the requested capability among the agent's grants, the capabilities it was registered with, or the capability definitions. Left out when there is none, as when only a wildcard grant covers the call |
+| the capability | as requested. Left out when it does not have the form of a name (letters, digits and `_ . * -`, in parts joined by colons, at most 128 characters), since a caller can send any text there |
+| the agent | its AIP identifier, `did:aip:aim_<uuid>` |
+
+It carries no resource, context, metadata or argument of the call, no reason text, no credential, and no person's name or address.
+
+| Route | Emitted for |
+|---|---|
+| `POST /api/v1/agents/:id/authorize` | every decision |
+| `POST /api/v1/agents/:id/verify-capability` | every decision |
+| `POST /api/v1/sdk-api/verifications` and `POST /api/v1/verifications` | the answer the route gives, which monitoring mode or the just-in-time flag can make differ from `fga.outcome`; and the refusal of an authenticated agent whose status does not permit it to act |
+
+On a route that runs the engine, the event has the trace and span id of the `fga.authorize` span. A request answered with a 500 because the decision failed emits none, and neither does a request refused before its agent is authenticated. An admin's later answer to a pending request emits none: a person decides it.
+
+To see the event arrive, with no Docker and no collector:
+
+```bash
+cd apps/backend
+go run ./deployments/otel-demo/tool-call-decision
+```
+
 ### Refused signed agent requests
 
 An agent request signed with Ed25519, ML-DSA or both is checked by the request-signature middleware before any handler runs. A request it refuses gets a 401 (400 for an unsupported algorithm) and is recorded in two places. Both come from the backend process itself, not through the OTLP pipeline above.

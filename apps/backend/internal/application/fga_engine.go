@@ -507,12 +507,16 @@ func (e *FGAEngine) Authorize(ctx context.Context, req *FGARequest) (result *FGA
 		StepsTriggered: make([]string, 0, 5),
 	}
 
+	// Nil when the event is off, and when the caller answers the agent itself
+	// and so emits it.
+	ctx, toolCall := telemetry.BeginToolCall(ctx)
 	ctx, span := e.tracer.Start(ctx, "fga.authorize",
 		trace.WithAttributes(
 			attribute.String("agent.id", req.AgentID.String()),
 			attribute.String("agent.capability", req.Capability),
 		),
 	)
+	telemetry.NoteToolCallSpan(ctx, span)
 	defer func() {
 		// Error-return paths (loadPolicy / HasCapability failures) leave
 		// result.Outcome empty AND may set the named return to nil via
@@ -594,6 +598,24 @@ func (e *FGAEngine) Authorize(ctx context.Context, req *FGARequest) (result *FGA
 		telemetry.SetGenAIAgentAttributes(span, genaiSignals)
 
 		e.emitDecisionTelemetry(ctx, req, result)
+		// A denial after step 1 is by the step itself; step 1 names its own rule.
+		if result.DeniedBy != "" && result.DeniedBy != "capability_check" {
+			telemetry.NoteToolCallDenied(ctx, result.DeniedBy)
+		}
+		// An error is no decision: the route answers 500.
+		if result.Outcome != "" && result.Outcome != "ERROR" {
+			answer := telemetry.ToolCallRefused
+			if result.Allowed {
+				answer = telemetry.ToolCallAllowed
+			}
+			toolCall.EmitDecision(ctx, telemetry.ToolCallFacts{
+				AgentID:    genaiSignals.AgentID,
+				Capability: req.Capability,
+				ToolName: func() string {
+					return e.agentSvc.RegisteredToolName(ctx, req.AgentID, req.Capability)
+				},
+			}, answer)
+		}
 		if e.decisionObserver != nil {
 			e.decisionObserver(FGADecision{
 				Time:           time.Now().UTC(),
@@ -944,6 +966,9 @@ func (e *FGAEngine) checkCapability(ctx context.Context, req *FGARequest) (allow
 		allowed, reason, err = e.agentSvc.DecisionPermitted(ctx, req.AgentID)
 		if err == nil && allowed {
 			allowed, err = e.agentSvc.HasCapability(ctx, req.AgentID, req.Capability, req.Resource)
+			if !allowed {
+				telemetry.NoteToolCallDenied(ctx, telemetry.RuleCapabilityGrant)
+			}
 		}
 	}
 	if err != nil {

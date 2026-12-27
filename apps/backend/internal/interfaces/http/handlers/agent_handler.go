@@ -17,6 +17,7 @@ import (
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/interfaces/http/middleware"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/record/transition"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/sdkgen"
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/telemetry"
 )
 
 type AgentHandler struct {
@@ -782,8 +783,9 @@ func (h *AgentHandler) VerifyCapability(c fiber.Ctx) error {
 	startTime := time.Now()
 
 	// Fetch agent and verify capabilities
+	decisionCtx, toolCall := telemetry.BeginToolCall(c.Context())
 	decision, reason, auditID, err := h.agentService.VerifyCapability(
-		c.Context(),
+		decisionCtx,
 		agentID,
 		req.Capability,
 		req.Resource,
@@ -799,6 +801,12 @@ func (h *AgentHandler) VerifyCapability(c fiber.Ctx) error {
 
 	// Calculate duration
 	durationMs := int(time.Since(startTime).Milliseconds())
+
+	answer := telemetry.ToolCallRefused
+	if decision {
+		answer = telemetry.ToolCallAllowed
+	}
+	toolCall.EmitDecision(decisionCtx, toolCallFacts(decisionCtx, h.agentService, agentID, req.Capability), answer)
 
 	// 1. LOG AUDIT ENTRY (for all verification attempts)
 	auditMetadata := map[string]interface{}{

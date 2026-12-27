@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/telemetry"
 )
 
 // agentNotVerifiedReason is the denial a decision route gives for an agent that
@@ -37,7 +38,19 @@ func (s *AgentService) DecisionPermitted(ctx context.Context, agentID uuid.UUID)
 	if agent == nil {
 		return false, "", fmt.Errorf("read the status of agent %s: no agent", agentID)
 	}
-	return s.decisionPermittedFor(reads.Organization, agent)
+	permitted, reason, err = s.decisionPermittedFor(reads.Organization, agent)
+	noteStatusRule(ctx, agent, permitted)
+	return permitted, reason, err
+}
+
+// noteStatusRule names the status rule on the tool call decision event: it
+// refused the call, or it let a pending agent through in monitoring mode.
+func noteStatusRule(ctx context.Context, agent *domain.Agent, permitted bool) {
+	if !permitted {
+		telemetry.NoteToolCallDenied(ctx, telemetry.RuleAgentStatus)
+	} else if agent.Status != domain.AgentStatusVerified {
+		telemetry.NoteToolCallMonitored(ctx, telemetry.RuleAgentStatus)
+	}
 }
 
 // decisionPermittedFor is DecisionPermitted for an agent already read. orgRepo
