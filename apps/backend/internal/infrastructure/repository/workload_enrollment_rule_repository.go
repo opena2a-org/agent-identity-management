@@ -33,6 +33,10 @@ var _ domain.WorkloadEnrollmentRuleRepository = (*WorkloadEnrollmentRuleReposito
 const workloadEnrollmentRuleColumns = `id, organization_id, name, issuer, tenant_claim, tenant_value,
 	claim_matches, key_set, capabilities, owner_user_id, source, enabled, created_at, updated_at`
 
+// workloadEnrollmentRuleNameConstraint is the name PostgreSQL gives the
+// UNIQUE (organization_id, name) of migration 143.
+const workloadEnrollmentRuleNameConstraint = "workload_enrollment_rules_organization_id_name_key"
+
 type workloadEnrollmentRuleScanner interface {
 	Scan(dest ...any) error
 }
@@ -95,6 +99,12 @@ func insertWorkloadEnrollmentRule(ctx context.Context, db workloadEnrollmentRule
 	`, rule.ID, rule.OrganizationID, rule.Name, rule.Issuer, rule.TenantClaim, rule.TenantValue,
 		claimMatches, []byte(rule.KeySet), capabilitiesArg(rule), owner, rule.Source, rule.Enabled, rule.CreatedAt, rule.UpdatedAt)
 	if err != nil {
+		// Two creates of one name at the same moment: the second waits for the
+		// first at the index of organisation and name, and is refused by it.
+		var pqErr *pq.Error
+		if errors.As(err, &pqErr) && pqErr.Code == "23505" && pqErr.Constraint == workloadEnrollmentRuleNameConstraint {
+			return domain.ErrWorkloadEnrollmentRuleNameTaken
+		}
 		return fmt.Errorf("insert workload enrolment rule: %w", sanitizeWorkloadEnrollmentError(err))
 	}
 	return nil
@@ -157,6 +167,53 @@ func (r *WorkloadEnrollmentRuleRepository) ListEnabledByIssuer(ctx context.Conte
 	if err != nil {
 		return nil, fmt.Errorf("list workload enrolment rules: %w", err)
 	}
+	return collectWorkloadEnrollmentRules(rows)
+}
+
+// ListByOrganization returns every rule of the organisation, the oldest first.
+func (r *WorkloadEnrollmentRuleRepository) ListByOrganization(ctx context.Context, organizationID uuid.UUID) ([]*domain.WorkloadEnrollmentRule, error) {
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT `+workloadEnrollmentRuleColumns+` FROM workload_enrollment_rules
+		 WHERE organization_id = $1 ORDER BY created_at, id`, organizationID)
+	if err != nil {
+		return nil, fmt.Errorf("list workload enrolment rules: %w", err)
+	}
+	return collectWorkloadEnrollmentRules(rows)
+}
+
+// Disable makes the organisation's rule with this ID admit nobody and returns
+// it. Only enabled and updated_at change.
+func (r *WorkloadEnrollmentRuleRepository) Disable(ctx context.Context, organizationID, id uuid.UUID, now time.Time) (*domain.WorkloadEnrollmentRule, error) {
+	return r.changeOne(ctx, "disable workload enrolment rule", `
+		UPDATE workload_enrollment_rules SET enabled = FALSE, updated_at = $3
+		WHERE id = $1 AND organization_id = $2
+		RETURNING `+workloadEnrollmentRuleColumns, id, organizationID, now)
+}
+
+// Delete removes the organisation's rule with this ID and returns it. The
+// rows of the tokens it accepted go with it (migration 144).
+func (r *WorkloadEnrollmentRuleRepository) Delete(ctx context.Context, organizationID, id uuid.UUID) (*domain.WorkloadEnrollmentRule, error) {
+	return r.changeOne(ctx, "delete workload enrolment rule", `
+		DELETE FROM workload_enrollment_rules
+		WHERE id = $1 AND organization_id = $2
+		RETURNING `+workloadEnrollmentRuleColumns, id, organizationID)
+}
+
+// changeOne runs a statement that changes at most one rule and returns it, or
+// domain.ErrWorkloadEnrollmentRuleNotFound when it changed none.
+func (r *WorkloadEnrollmentRuleRepository) changeOne(ctx context.Context, what, statement string, args ...any) (*domain.WorkloadEnrollmentRule, error) {
+	rule, err := scanWorkloadEnrollmentRule(r.db.QueryRowContext(ctx, statement, args...))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, domain.ErrWorkloadEnrollmentRuleNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", what, sanitizeWorkloadEnrollmentError(err))
+	}
+	return rule, nil
+}
+
+// collectWorkloadEnrollmentRules reads every row and closes rows.
+func collectWorkloadEnrollmentRules(rows *sql.Rows) ([]*domain.WorkloadEnrollmentRule, error) {
 	defer rows.Close()
 	rules := make([]*domain.WorkloadEnrollmentRule, 0)
 	for rows.Next() {
@@ -240,7 +297,9 @@ func WorkloadEnrollmentRuleLockKey(issuer, tenantClaim, tenantValue string) int6
 // returns domain.ErrWorkloadEnrollmentRuleHeld when one does; and else creates
 // the rule or replaces the one of that name, which keeps its ID and creation
 // time. A rule of that name written by another source is not replaced: Save
-// returns a *domain.WorkloadEnrollmentRuleSourceError. The lock ends with the
+// returns a *domain.WorkloadEnrollmentRuleSourceError. Nor is one with another
+// ID than the one rule carries: Save returns
+// domain.ErrWorkloadEnrollmentRuleNameTaken. The lock ends with the
 // transaction, and the transaction makes no call but to the database.
 func (r *WorkloadEnrollmentRuleRepository) Save(ctx context.Context, rule *domain.WorkloadEnrollmentRule, now time.Time) error {
 	tx, err := r.db.BeginTx(ctx, nil)
@@ -277,6 +336,8 @@ func (r *WorkloadEnrollmentRuleRepository) Save(ctx context.Context, rule *domai
 		return fmt.Errorf("read workload enrolment rule: %w", sanitizeWorkloadEnrollmentError(err))
 	case existing.Source != rule.Source:
 		return &domain.WorkloadEnrollmentRuleSourceError{Name: rule.Name, StoredSource: existing.Source, Source: rule.Source}
+	case rule.ID != uuid.Nil && rule.ID != existing.ID:
+		return domain.ErrWorkloadEnrollmentRuleNameTaken
 	default:
 		rule.ID, rule.CreatedAt, rule.UpdatedAt = existing.ID, existing.CreatedAt, now
 		if err := updateWorkloadEnrollmentRule(ctx, tx, rule); err != nil {
