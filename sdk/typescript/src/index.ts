@@ -309,6 +309,8 @@ export {
   type DetectionInference,
   type BuildCorrelatedRecordInput,
   type SharedIndicatorContext,
+  type RuntimePromptDetection,
+  type RuntimeDetectionSource,
   type TechniqueSource,
   type Completeness,
   type JoinerOptions,
@@ -317,6 +319,7 @@ export {
   type DetectionEvent,
   type RelayConfig,
   type FlushResult,
+  type RuntimeDetectionGate,
 } from './telemetry';
 
 // Version (single source of truth: src/version.ts)

@@ -234,6 +234,88 @@ import {
   resolveRegistryUrl,
 } from './telemetry/signature/config';
 import { maybeShowDisclosure } from './telemetry/signature/disclosure';
+import type { ScanResult } from './patterns/ai-threats';
+import { isCorrelationId } from '../telemetry/correlation';
+import { isValidTechniqueId } from '../telemetry/technique-mapping';
+import type { RuntimeDetectionSource, RuntimePromptDetection } from '../telemetry/correlated-record';
+
+/**
+ * Confidence of a prompt-source detection, by the severity of the pattern
+ * that matched. A pattern match has no score of its own, so these three
+ * numbers are a choice and not a measurement. UNMEASURED DEFAULT.
+ */
+const PROMPT_DETECTION_CONFIDENCE: Readonly<Record<'medium' | 'high' | 'critical', number>> = {
+  medium: 0.5,
+  high: 0.7,
+  critical: 0.9,
+};
+
+/** Most correlation IDs whose prompt-source detection is kept; the oldest is dropped first. */
+const MAX_PROMPT_DETECTIONS = 1000;
+
+/**
+ * Which of two prompt-source detections is kept when both are for one
+ * correlation ID: a flagged one before a clean one; of two flagged ones, the
+ * one with a technique id, since the relay reports only a detection that has
+ * one; then the more confident. On a tie the first is kept.
+ */
+function strongerDetection(a: RuntimePromptDetection, b: RuntimePromptDetection): RuntimePromptDetection {
+  if (a.injectionDetected !== b.injectionDetected) return a.injectionDetected ? a : b;
+  const aNamed = a.techniqueId !== undefined;
+  const bNamed = b.techniqueId !== undefined;
+  if (aNamed !== bNamed) return aNamed ? a : b;
+  return b.confidence > a.confidence ? b : a;
+}
+
+/**
+ * A scan result reduced to the three values that may be handed to the AIM
+ * client: whether a pattern matched, a confidence and a technique id. The
+ * matched text, the pattern id and its description are not carried.
+ *
+ * Of several matches one is taken, by `strongerDetection`: a match whose
+ * pattern names a technique the snapshot lists before one whose pattern names
+ * none, then the more severe. A clean scan is `injectionDetected: false` with
+ * confidence 0.
+ */
+function promptDetectionOf(result: ScanResult): RuntimePromptDetection {
+  let best: RuntimePromptDetection = { injectionDetected: false, confidence: 0 };
+  for (const { pattern } of result.matches) {
+    const confidence = PROMPT_DETECTION_CONFIDENCE[pattern.severity];
+    if (typeof confidence !== 'number') continue;
+    best = strongerDetection(
+      best,
+      isValidTechniqueId(pattern.techniqueId)
+        ? { injectionDetected: true, confidence, techniqueId: pattern.techniqueId }
+        : { injectionDetected: true, confidence },
+    );
+  }
+  return best;
+}
+
+/**
+ * Prompt-source detections by correlation ID, held in memory only. Several
+ * prompt sources may be scanned under one ID (a user message, then a fetched
+ * document): `keep` holds on to the strongest of them, so a later clean source
+ * does not erase an earlier flagged one. At most `MAX_PROMPT_DETECTIONS` IDs
+ * are held; the one least recently scanned is dropped first.
+ */
+class PromptDetectionStore {
+  private readonly byId = new Map<string, RuntimePromptDetection>();
+
+  keep(correlationId: string, detection: RuntimePromptDetection): void {
+    const held = this.byId.get(correlationId);
+    this.byId.delete(correlationId);
+    if (this.byId.size >= MAX_PROMPT_DETECTIONS) {
+      const oldest = this.byId.keys().next().value;
+      if (oldest !== undefined) this.byId.delete(oldest);
+    }
+    this.byId.set(correlationId, held ? strongerDetection(held, detection) : detection);
+  }
+
+  get(correlationId: string): RuntimePromptDetection | undefined {
+    return this.byId.get(correlationId);
+  }
+}
 
 /**
  * Agent Runtime Protection — the main entry point.
@@ -249,7 +331,7 @@ import { maybeShowDisclosure } from './telemetry/signature/disclosure';
  *   // ... agent runs ...
  *   await arp.stop();
  */
-export class AgentRuntimeProtection {
+export class AgentRuntimeProtection implements RuntimeDetectionSource {
   private readonly config: ARPConfig;
   private readonly engine: EventEngine;
   private readonly intelligence: IntelligenceCoordinator;
@@ -259,6 +341,14 @@ export class AgentRuntimeProtection {
   /** Whether each entry of `monitors` is a polling monitor or an application-level interceptor. */
   private readonly monitorKinds = new Map<Monitor, MonitorKind>();
   private gtinForwarder: GTINForwarder | null = null;
+  /** The prompt interceptor, when `aiLayer.prompt.enabled` is set. */
+  private promptInterceptor: PromptInterceptor | null = null;
+  /**
+   * Prompt-source detections by correlation ID, for an AIM client this
+   * instance is attached to. Three values each; see `promptDetectionOf`.
+   * Filled by `scanPromptSource`, handed out by `promptDetection` alone.
+   */
+  private readonly promptDetections = new PromptDetectionStore();
   /**
    * Structural signature producer (G2/G4/G5/G7). OFF by default, opt-in — distinct
    * from the legacy opt-in GTIN runtime channel. Null only when the customer has
@@ -377,7 +467,8 @@ export class AgentRuntimeProtection {
     // Create AI-layer interceptors
     const al = this.config.aiLayer;
     if (al?.prompt?.enabled) {
-      this.addMonitor('interceptor', new PromptInterceptor(this.engine));
+      this.promptInterceptor = new PromptInterceptor(this.engine);
+      this.addMonitor('interceptor', this.promptInterceptor);
     }
     if (al?.mcp?.enabled) {
       this.addMonitor('interceptor', new MCPProtocolInterceptor(this.engine, al.mcp.allowedTools));
@@ -403,6 +494,15 @@ export class AgentRuntimeProtection {
     // causal-denial channel with its own switch, default off. That exclusion is
     // deliberate and documented in README.md; telemetry-egress-census.test.ts
     // pins the whole set so a new channel cannot join it silently.
+    //
+    // It DOES govern what this module hands to that channel: `promptDetection`
+    // below answers nothing while opted out, and `optedOut` below tells the
+    // client so, which the relay asks through the client each time it is about
+    // to send a record that holds a detection of this module. Both read the
+    // opt-out again on each call, so a record already in the local log is not
+    // sent while the opt-out is active. The relay asks only when its timer
+    // reads the log: a record it did not reach while the opt-out was active is
+    // still waiting when the opt-out is lifted (see maySend in relay.ts).
     const optedOut = isOptedOut(this.config.signatureTelemetry);
 
     // Create GTIN forwarder if opted in AND not globally opted out. GTIN remains
@@ -612,6 +712,60 @@ export class AgentRuntimeProtection {
   /** The runtime twin instance, or null when disabled. */
   getRuntimeTwin(): RuntimeTwin | null {
     return this.runtimeTwin;
+  }
+
+  /**
+   * Scan one prompt source (text the agent is about to act on) with the prompt
+   * interceptor, as `PromptInterceptor.scanInput` does, and keep the outcome
+   * under `correlationId` for an AIM client this instance is attached to.
+   *
+   * Pass the same ID, from `mintCorrelationId()`, to `verifyAction` as
+   * `telemetry.correlationId`. What is kept is three values: whether a pattern
+   * matched, a confidence and a technique id. Of several prompt sources
+   * scanned under one ID the strongest is kept (`strongerDetection`): a clean
+   * one does not replace a flagged one. Nothing is kept when the ID is
+   * malformed, when nothing was scanned, or while the master opt-out is active.
+   *
+   * Needs `aiLayer.prompt.enabled` and a started instance. Without them
+   * nothing is scanned and the result says so (`scanned: false`).
+   */
+  scanPromptSource(content: string, correlationId: string): ScanResult {
+    if (!this.promptInterceptor) {
+      return { detected: false, matches: [], scanned: false, scope: { set: 'input', patternIds: [] } };
+    }
+    const result = this.promptInterceptor.scanInput(content);
+    if (
+      result.scanned !== false &&
+      isCorrelationId(correlationId) &&
+      !isOptedOut(this.config.signatureTelemetry)
+    ) {
+      this.promptDetections.keep(correlationId, promptDetectionOf(result));
+    }
+    return result;
+  }
+
+  /**
+   * The prompt-source detection kept for `correlationId`, or undefined when
+   * there is none. Undefined for every ID while the master opt-out is active.
+   *
+   * An AIM client this instance is attached to (`AIMClient.attachRuntime`)
+   * calls this, and only while both of its telemetry switches are on. Calling
+   * it sends nothing.
+   */
+  promptDetection(correlationId: string): RuntimePromptDetection | undefined {
+    if (isOptedOut(this.config.signatureTelemetry)) return undefined;
+    const kept = this.promptDetections.get(correlationId);
+    return kept ? { ...kept } : undefined;
+  }
+
+  /**
+   * Whether the master opt-out (environment, marker file or config) is active
+   * now. Read again on each call. An AIM client this instance is attached to
+   * asks before it takes a detection, and its relay asks through it each time
+   * it is about to send a record that holds one of this module's detections.
+   */
+  optedOut(): boolean {
+    return isOptedOut(this.config.signatureTelemetry);
   }
 }
 

@@ -72,6 +72,33 @@ describe('CorrelationJoiner', () => {
     expect(isHighConfidence(h.records[0])).toBe(true);
   });
 
+  it('a second enforcement fact under one correlation ID does not replace the first', () => {
+    const h = harness();
+    const allowed = enforcement();
+    allowed.enforcement = { ...allowed.enforcement, decision: 'allow', outcome: 'ALLOW' };
+
+    h.joiner.ingestEnforcement(enforcement());
+    h.joiner.ingestDetection(detection());
+    h.joiner.ingestEnforcement(allowed);
+
+    // The first fact is emitted with the parts it had, as its own record.
+    expect(h.records).toHaveLength(1);
+    expect(h.records[0].enforcement.decision).toBe('deny');
+    expect(h.records[0].detection?.injectionDetected).toBe(true);
+    expect(h.records[0].assembly.completeness).toBe('partial-missing-intent');
+    expect(h.records[0].assembly.joinedBy).toBe('fallback:next-enforcement');
+    expect(isHighConfidence(h.records[0])).toBe(false);
+    expect(h.joiner.pending).toBe(1);
+
+    // The second waits for its own parts and its own window.
+    h.advance(5000);
+    h.joiner.flushExpired();
+    expect(h.records).toHaveLength(2);
+    expect(h.records[1].enforcement.decision).toBe('allow');
+    expect(h.records[1].detection).toBeUndefined();
+    expect(h.records[1].recordId).not.toBe(h.records[0].recordId);
+  });
+
   it('does not emit before the window when parts are missing', () => {
     const h = harness();
     h.joiner.ingestEnforcement(enforcement());

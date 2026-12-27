@@ -7,6 +7,57 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added: an attached runtime module's prompt-source detection is recorded with the verification that shares its correlation ID
+
+- `AIMClient.attachRuntime(runtime)` attaches a runtime module instance, for example `AgentRuntimeProtection` from
+  `@opena2a/aim-sdk/arp`. Attaching sends nothing and switches nothing on. While both `telemetry.enabled` and
+  `telemetry.relay.enabled` are true, each verification asks the module, after the decision is known, for its
+  prompt-source detection under the verification's correlation ID and records it as that verification's detection. Both
+  switches keep their defaults, off, and with either one off the module is not asked.
+- With that detection in the record, the relay reports a denied verification whose prompt source the module flagged as
+  `denied_injection_attempt`, with a technique id and a confidence. The relay's request has the same fields as before.
+- The relay asks again each time it is about to send such a record (`maySend` in `telemetry/relay.ts`, through the
+  second constructor argument of `CorrelatedRelay`, a `RuntimeDetectionGate`). It sends the record only while both
+  switches are on, a module is attached and the module's `optedOut()` answers `false`, and only when the record's
+  technique id is in the list. So while you are opted out or have no module attached, no flagged record is sent, a
+  record already in the local log included. A `CorrelatedRelay` built without a gate sends no record of this kind.
+- The relay asks only when its timer reads the local log (`intervalMs`, 60 seconds unless set). A client with both
+  switches on starts the timer at the first verification that is answered with allow or deny; the relay does not read
+  the log when the process starts or when it ends. A flagged record the timer reaches while you are opted out or have no module attached is passed over: the
+  relay moves its place in the log, kept in `correlated-relay-cursor.json` beside the log, past the record and does
+  not go back to it while that file stays. A flagged record the timer did not reach in that time is still waiting:
+  when the opt-out is lifted or a module is attached again before the next reading, or the process ends before it, a
+  later reading with both switches on, a module attached and no opt-out sends it. Deleting the local log
+  (`correlated-events.jsonl`) drops every waiting record, and every other record in it.
+- `RuntimeDetectionSource` has two methods, `promptDetection(correlationId)` and `optedOut()`. A module that throws
+  from `optedOut()`, or answers anything but `false`, is treated as opted out.
+- A flagged prompt source with no technique id from the list is not reported; it stays in the local log. The built-in
+  input pattern `CM-001` names no technique, so a prompt source that only it matched is not reported.
+- Three values cross from the module to the client: a boolean, a confidence from 0 to 1, and a technique id that
+  `isValidTechniqueId` accepts. `runtimeDetectionInput` reads no other, and leaves out a technique id that is not in
+  the list. No content and no names.
+- `AgentRuntimeProtection.scanPromptSource(content, correlationId)` scans one prompt source with the prompt interceptor
+  (`aiLayer.prompt.enabled`) and keeps the outcome in memory under the correlation ID. `promptDetection(correlationId)`
+  returns it. The confidence is a fixed number for the severity of the pattern that matched (0.5 medium, 0.7 high, 0.9
+  critical), not a measured probability. Of several prompt sources scanned under one correlation ID the module keeps
+  one result: a flagged source before a clean one, then one with a technique id, then the higher confidence. While the
+  runtime module's master opt-out is active, nothing is kept, `promptDetection` returns undefined and `optedOut()`
+  returns true.
+- `verifyAction` takes `telemetry.correlationId`: a well-formed ID from `mintCorrelationId()` is used for the
+  verification in place of a minted one, so a prompt scan and a verification can share it. A `telemetry.detection` the
+  caller passes is used in place of the module's, and the module's opt-out does not apply to it.
+- Two verifications may now share a correlation ID. `CorrelationJoiner.ingestEnforcement` writes one record per
+  enforcement fact: when a fact arrives for an ID that already holds one, the held parts are emitted first as their own
+  record (`assembly.joinedBy` is `fallback:next-enforcement`), so a later allowed verification does not replace an
+  earlier denied one.
+- The detection is not part of the verification request, and no allow or deny decision reads it.
+- The first-run disclosure of the runtime module and the README's opt-out paragraph say that the opt-out does not
+  switch the causal-denial relay off and that, while it is active, the relay reports none of the module's
+  prompt-source detections.
+- Tests: `src/client/AIMClient.runtime-detection.test.ts` reads the relay's request bodies with a stub module and with
+  the runtime module itself. `src/telemetry-egress-census.test.ts` fails when either switch or the opt-out is removed
+  from the path, at the hand-over or at the relay's send.
+
 ## [1.4.0] - 2026-12-24
 
 1.4.0 changes defaults and refuses configs that 1.3.1 accepted: L2 is off unless the config turns it on and names an

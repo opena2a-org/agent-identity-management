@@ -29,13 +29,18 @@ const REGISTRY_HOST = 'api.oa2a.org';
  *
  * Listing one here is a claim that its exclusion is disclosed to the user. Both
  * README.md and the first-run disclosure state that the causal-denial relay has
- * its own switch and is not governed by this opt-out.
+ * its own switch, that this opt-out does not switch it off, and that while the
+ * opt-out is active the relay reports none of the runtime module's
+ * prompt-source detections. The last test in this file reads both texts.
  */
 const EXCLUDED: Record<string, string> = {
   'telemetry/relay.ts':
     'AIM client causal-denial relay. Own switch (telemetry.enabled + relay.enabled), ' +
     'default off. Exclusion is stated in README.md and in the first-run disclosure. ' +
-    'Tracked for review as a joint DPO/CA question.',
+    'Tracked for review as a joint DPO/CA question. The runtime module feeds this ' +
+    'channel one input, its prompt-source detection, and the master opt-out does ' +
+    'reach that input, when it is handed over and again when the relay sends it: ' +
+    'see RUNTIME_DETECTION_SEAM below.',
 
   // --- Caller-initiated functional clients -------------------------------------
   //
@@ -95,6 +100,63 @@ const GATED_AT_CALLSITE: Record<string, { site: string; guard: RegExp }> = {
     site: 'arp/index.ts',
     // The forwarder is never constructed while opted out.
     guard: /this\.config\.gtin\?\.enabled\s*&&\s*!optedOut/,
+  },
+};
+
+/**
+ * The path of a runtime module's detection into and out of the causal-denial
+ * channel.
+ *
+ * The client records a runtime module's prompt-source detection only through
+ * `runtimeDetection` in `client/AIMClient.ts`, and the module answers only
+ * through `promptDetection` in `arp/index.ts`. `telemetry/relay.ts` sends what
+ * the client recorded, and for a record that holds such a detection it asks
+ * the client again, at its one send, through `maySend`. Both client checks are
+ * the one function `runtimeDetectionAllowed`, which asks the module's
+ * `optedOut`. Each guard below is asserted to still exist, so deleting a
+ * switch or the opt-out from this path fails this test.
+ */
+const RUNTIME_DETECTION_SEAM = {
+  client: {
+    site: 'client/AIMClient.ts',
+    // Both switches, each exactly `true`, an attached module, and the module
+    // answering exactly `false` to "opted out?". The order is pinned.
+    allowed:
+      /private runtimeDetectionAllowed\(\): boolean \{\s*if\s*\(\s*!this\.telemetryEnabled\s*\|\|\s*this\.relayConfig\?\.enabled\s*!==\s*true\s*\|\|\s*!this\.runtime\s*\)\s*return false;\s*try\s*\{\s*return this\.runtime\.optedOut\(\)\s*===\s*false;\s*\}\s*catch\s*\{\s*return false;\s*\}/,
+    // That check comes before the module is asked for a detection.
+    guard:
+      /if\s*\(\s*!this\.runtimeDetectionAllowed\(\)\s*\|\|\s*!this\.runtime\s*\)\s*return undefined;\s*return runtimeDetectionInput\(this\.runtime\.promptDetection\(/,
+    // The client's relay is built with the same check as its gate.
+    relayGate: /new CorrelatedRelay\(\s*\{[^}]*\},\s*\(\)\s*=>\s*this\.runtimeDetectionAllowed\(\)\s*\)/,
+    // Every relay the client builds: one.
+    relays: /new CorrelatedRelay\s*\(/g,
+    // `telemetryEnabled` is the capture switch and nothing else.
+    captureSwitch: /this\.telemetryEnabled\s*=\s*telemetry\.enabled\s*===\s*true;/,
+    // The module is asked at this one site.
+    ask: /\.promptDetection\s*\(/g,
+  },
+  relay: {
+    site: 'telemetry/relay.ts',
+    // The check is made for each record immediately before its request.
+    guard:
+      /if\s*\(\s*indicator\.eventType\s*===\s*RELAY_EVENT_TYPE\s*&&\s*this\.maySend\(rec\)\s*\)\s*\{\s*const outcome = await this\.post\(indicator\);/,
+    // A record with a runtime module's detection goes out only with a technique
+    // id from the list and a gate that answers exactly `true`.
+    maySend:
+      /private maySend\(rec: CorrelatedRecord\): boolean \{\s*if\s*\(rec\.detection\?\.detector\s*!==\s*RUNTIME_PROMPT_DETECTOR\)\s*return true;\s*if\s*\(!isValidTechniqueId\(rec\.detection\.techniqueId\)\)\s*return false;\s*try\s*\{\s*return this\.runtimeDetectionGate\?\.\(\)\s*===\s*true;\s*\}\s*catch\s*\{\s*return false;\s*\}/,
+    // The relay sends at this one site, and requests at one site inside it.
+    posts: /this\.post\s*\(/g,
+    requests: /this\.fetchImpl\s*\(/g,
+  },
+  runtime: {
+    site: 'arp/index.ts',
+    // The master opt-out is read first, on every call, before anything is answered.
+    guard:
+      /promptDetection\(correlationId: string\): RuntimePromptDetection \| undefined \{\s*if\s*\(isOptedOut\(this\.config\.signatureTelemetry\)\)\s*return undefined;/,
+    // What the module tells the client and, through it, the relay.
+    optedOut: /optedOut\(\): boolean \{\s*return isOptedOut\(this\.config\.signatureTelemetry\);\s*\}/,
+    // The kept detections are handed out at this one site.
+    read: /this\.promptDetections\.get\s*\(/g,
   },
 };
 
@@ -258,6 +320,160 @@ describe('telemetry egress census', () => {
         'only vouch for the gated one. Route every construction through ' +
         '`resolveL2Adapter`, or this channel is ungated on the extra path.',
     ).toBe(1);
+  });
+
+  it('a runtime module detection reaches the relay only behind both switches and the master opt-out', () => {
+    const { client, relay, runtime } = RUNTIME_DETECTION_SEAM;
+
+    const clientSrc = stripComments(readFileSync(join(SRC, client.site), 'utf-8'));
+    expect(
+      client.allowed.test(clientSrc),
+      `${client.site}: runtimeDetectionAllowed() no longer needs telemetry.enabled, telemetry.relay.enabled, ` +
+        'an attached module and the module answering that it is not opted out. Restore all four.',
+    ).toBe(true);
+    expect(
+      client.guard.test(clientSrc),
+      `${client.site} no longer asks the runtime module for a detection only after ` +
+        'runtimeDetectionAllowed(). Restore the guard in runtimeDetection().',
+    ).toBe(true);
+    expect(
+      client.captureSwitch.test(clientSrc),
+      `${client.site}: telemetryEnabled is no longer exactly telemetry.enabled === true, so the guard ` +
+        'above no longer means the capture switch is on.',
+    ).toBe(true);
+    const asks = clientSrc.match(client.ask) ?? [];
+    expect(
+      asks.length,
+      `${client.site} asks the runtime module at ${asks.length} sites. The guard vouches for one: ` +
+        'route every read through runtimeDetection().',
+    ).toBe(1);
+    expect(
+      client.relayGate.test(clientSrc),
+      `${client.site} no longer builds its relay with runtimeDetectionAllowed() as the gate, so the relay ` +
+        'would send a runtime module detection without asking at the time of sending.',
+    ).toBe(true);
+    const relays = clientSrc.match(client.relays) ?? [];
+    expect(
+      relays.length,
+      `${client.site} builds a relay at ${relays.length} sites. The gate above vouches for one.`,
+    ).toBe(1);
+
+    const relaySrc = stripComments(readFileSync(join(SRC, relay.site), 'utf-8'));
+    expect(
+      relay.guard.test(relaySrc),
+      `${relay.site}: flushOnce() no longer calls maySend() for each record immediately before its request.`,
+    ).toBe(true);
+    expect(
+      relay.maySend.test(relaySrc),
+      `${relay.site}: maySend() no longer holds back a runtime module detection that has no technique id ` +
+        'from the list, or one the gate does not allow at the time of sending.',
+    ).toBe(true);
+    for (const [name, pattern] of [['post', relay.posts], ['fetchImpl', relay.requests]] as const) {
+      const sites = relaySrc.match(pattern) ?? [];
+      expect(
+        sites.length,
+        `${relay.site} calls ${name} at ${sites.length} sites. maySend() vouches for one send.`,
+      ).toBe(1);
+    }
+
+    const runtimeSrc = stripComments(readFileSync(join(SRC, runtime.site), 'utf-8'));
+    expect(
+      runtime.guard.test(runtimeSrc),
+      `${runtime.site}: promptDetection() no longer reads the master opt-out before it answers.`,
+    ).toBe(true);
+    expect(
+      runtime.optedOut.test(runtimeSrc),
+      `${runtime.site}: optedOut() no longer answers with the master opt-out.`,
+    ).toBe(true);
+    const reads = runtimeSrc.match(runtime.read) ?? [];
+    expect(
+      reads.length,
+      `${runtime.site} reads the kept prompt detections at ${reads.length} sites. The guard vouches ` +
+        'for one: promptDetection().',
+    ).toBe(1);
+  });
+
+  it('the disclosure and the README say what the master opt-out does to the causal-denial relay', () => {
+    const disclosure = readFileSync(join(SRC, 'arp/telemetry/signature/disclosure.ts'), 'utf-8');
+    const readme = readFileSync(join(SRC, '..', 'README.md'), 'utf-8').replace(/\s+/g, ' ');
+
+    // Neither text says the opt-out leaves the relay untouched.
+    expect(disclosure).not.toContain('does not govern it');
+    expect(readme).not.toContain('controlled solely by its own');
+
+    expect(disclosure).toContain('This opt-out does not switch that relay off.');
+    expect(disclosure).toContain("the relay reports none of this module\\'s prompt-source");
+    expect(readme).toContain(
+      "This opt-out does not switch that channel off. While it is active, the relay reports none of the " +
+        "runtime module's prompt-source detections, including one recorded before you opted out.",
+    );
+    // The statement of the event names the case that is not reported.
+    expect(readme).toContain('A flagged prompt source with no technique id on the list is not reported');
+  });
+
+  it('no text says a flagged record is dropped for good by the opt-out alone', () => {
+    // The relay asks whether a runtime module's detection may be sent only
+    // when its timer reads the local log (maySend, inside flushOnce). A record
+    // the timer did not reach while the operator was opted out, or had no
+    // module attached, is still waiting. Every text that says what happens to
+    // such a record says so; AIMClient.runtime-detection.test.ts holds the
+    // behaviour itself.
+    const flat = (...parts: string[]) => readFileSync(join(SRC, ...parts), 'utf-8').replace(/\s+/g, ' ');
+    const comments = (text: string) => text.replace(/ \* /g, ' ').replace(/ \/\/ /g, ' ');
+    const texts: Record<string, string> = {
+      'README.md': flat('..', 'README.md'),
+      'CHANGELOG.md': flat('..', 'CHANGELOG.md'),
+      'src/client/AIMClient.ts': comments(flat('client/AIMClient.ts')),
+      'src/telemetry/relay.ts': comments(flat('telemetry/relay.ts')),
+      'src/telemetry/correlated-record.ts': comments(flat('telemetry/correlated-record.ts')),
+      'src/types/index.ts': comments(flat('types/index.ts')),
+      'src/arp/index.ts': comments(flat('arp/index.ts')),
+      'src/arp/telemetry/signature/disclosure.ts': flat('arp/telemetry/signature/disclosure.ts'),
+    };
+    const unconditional = [
+      'it is not sent later',
+      'is not sent after you opt out',
+      'is not sent after the operator opts out',
+      'After the module is detached or opted out, a record already in the local log is not sent',
+      'the record is not sent later',
+      'is passed over and is not sent later. So',
+      'is not sent once the opt-out is active',
+    ];
+    for (const [file, text] of Object.entries(texts)) {
+      for (const phrase of unconditional) {
+        expect(text.includes(phrase), `${file} says "${phrase}" without the condition that the timer reached the record.`).toBe(
+          false,
+        );
+      }
+    }
+
+    for (const file of ['README.md', 'CHANGELOG.md']) {
+      expect(texts[file], file).toContain(
+        'A flagged record the timer reaches while you are opted out or have no module attached is passed over',
+      );
+      expect(texts[file], file).toContain('A flagged record the timer did not reach in that time is still waiting');
+      expect(texts[file], file).toContain('correlated-relay-cursor.json');
+    }
+    expect(texts['README.md']).toContain('it does not read the log when the process starts or when it ends');
+    expect(texts['README.md']).toContain(
+      'a client with both switches on starts at the first verification that is answered with allow or deny',
+    );
+    expect(texts['README.md']).toContain(
+      'One the relay did not reach while the opt-out was active can be sent after you lift it',
+    );
+    expect(texts['src/client/AIMClient.ts']).toContain('is still waiting');
+    expect(texts['src/telemetry/relay.ts']).toContain('is still waiting');
+
+    // The code the texts describe: the question is asked in one place, inside
+    // the timed reading, and the client starts the relay from a verification.
+    const relaySrc = readFileSync(join(SRC, 'telemetry/relay.ts'), 'utf-8');
+    expect(relaySrc.match(/this\.maySend\(/g) ?? []).toHaveLength(1);
+    expect(relaySrc.match(/this\.flushOnce\(\)/g) ?? []).toHaveLength(1);
+    expect(relaySrc).toMatch(/setInterval\(\(\) => \{\s*void this\.flushOnce\(\);\s*\}, this\.intervalMs\)/);
+    const clientSrc = readFileSync(join(SRC, 'client/AIMClient.ts'), 'utf-8');
+    expect(clientSrc.match(/this\.ensureRelay\(\)/g) ?? []).toHaveLength(1);
+    expect(clientSrc.match(/this\.getJoiner\(\)/g) ?? []).toHaveLength(1);
+    expect(clientSrc.match(/\.flushOnce\(/g) ?? []).toHaveLength(0);
   });
 
   it('every EXCLUDED entry still exists and still sends — stale exemptions do not linger', () => {

@@ -69,7 +69,9 @@ export function disclosureText(config?: SignatureTelemetryConfig): string {
     'do not delete; run `aim-arp telemetry purge` for that. Fleet gradients',
     'carry no identifier, so there is nothing about them to purge.',
     'The AIM client has a separate causal-denial relay with its own switch,',
-    'off unless you enabled it; this opt-out does not govern it.',
+    'off unless you enabled it. This opt-out does not switch that relay off.',
+    'While it is active, the relay reports none of this module\'s prompt-source',
+    'detections, including one recorded before you opted out.',
   ].join('\n');
 }
 

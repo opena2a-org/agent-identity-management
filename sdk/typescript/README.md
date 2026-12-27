@@ -385,6 +385,57 @@ opt-ins:
    `sensorToken`, a stable per-device pseudonym (`sha256(host+user+local salt)`)
    that lets the Registry de-duplicate without identifying you.
 
+   Added after 1.4.0, so in a source build of this repository and not in the
+   published 1.4.0: `client.attachRuntime`, `arp.scanPromptSource` and the
+   `telemetry.correlationId` option of `verifyAction`, and with them the event
+   this paragraph describes.
+   With both switches on and a runtime module attached to the client
+   (`client.attachRuntime(arp)`), a denied verification whose prompt source the
+   runtime module flagged is reported as `denied_injection_attempt` with a
+   technique id from the published list (the Threat Matrix `technique-ids.json`
+   snapshot the SDK carries) and a confidence. No content and no names are
+   sent: the runtime module hands the client three values (flagged or not, the
+   confidence, the technique id) and no text, pattern id, agent name or
+   resource name. A flagged prompt source with no technique id on the list is
+   not reported: it stays in the local log. One built-in pattern, `CM-001`,
+   names no technique, so a prompt source that only it matched is not reported.
+   The relay's request is the one described above: beside those fields it carries
+   `schemaVersion`, `eventType` and, when you set one, `packageVersion`, and
+   the only labels in it are the `packageName` and `agentCategory` you declared
+   yourself. The module flags a prompt source in
+   `arp.scanPromptSource(text, correlationId)`, which needs the prompt
+   interceptor (`aiLayer.prompt.enabled`) and a started module; pass the same
+   `correlationId`, from `mintCorrelationId()`, to `verifyAction` as
+   `telemetry.correlationId`. When you scan several prompt sources under one
+   `correlationId`, the module keeps one result: a flagged source before a
+   clean one, then one with a technique id, then the higher confidence. The
+   confidence is a fixed number for the severity of the pattern that matched
+   (0.5 medium, 0.7 high, 0.9 critical), not a measured probability. The module
+   is asked after the allow or deny decision is made, and the verification
+   request does not carry the detection. A `detection` you pass to
+   `verifyAction` yourself is used in the module's place, and the module's
+   opt-out does not apply to it. With either switch off the module is not
+   asked. While the runtime module's master opt-out (see Runtime Protection) is
+   active it hands over nothing, and the relay asks again each time it is about
+   to send: while you are opted out, or have no module attached (after
+   `client.attachRuntime(null)`, or after a restart without attaching one), no
+   flagged record is sent, a record already in the local log included.
+   Whether such a record is dropped for good depends on the relay's timer. The
+   relay reads the local log on a timer (`intervalMs`, 60 seconds unless you
+   set it) that a client with both switches on starts at the first verification
+   that is answered with allow or deny; it does not read the log when the
+   process starts or when it ends. A
+   flagged record the timer reaches while you are opted out or have no module
+   attached is passed over: the relay moves its place in the log, kept in
+   `correlated-relay-cursor.json` beside the log, past the record and does not
+   go back to it while that file stays. A flagged record the timer did not
+   reach in that time is still waiting: when you lift the opt-out or attach a
+   module again before the next reading, or the process ends before it, a later
+   reading with both switches on, a module attached and no opt-out sends it.
+   To drop every waiting record, delete the local log
+   (`correlated-events.jsonl`) before you opt back in or attach a module
+   again; that removes every record in it, sent or not.
+
 ```typescript
 const client = new AIMClient({
   baseUrl: 'https://aim.example.com',
@@ -771,8 +822,12 @@ Turn it off again (an opt-out always wins over an opt-in) with any one of:
 Any one of these is the runtime-protection module's master switch: it disables
 every telemetry channel the module can produce (structural signatures, the
 opt-in legacy GTIN runtime channel, and fleet behavioral gradients). The causal-denial channel above is
-controlled solely by its own `telemetry` client config and is off unless you
-enabled it. To also delete signatures this sensor already shared, run
+switched on and off by its own `telemetry` client config and is off unless you
+enabled it. This opt-out does not switch that channel off. While it is active,
+the relay reports none of the runtime module's prompt-source detections,
+including one recorded before you opted out. One the relay did not reach while
+the opt-out was active can be sent after you lift it; the causal-denial section
+above says when. To also delete signatures this sensor already shared, run
 `aim-arp telemetry purge` (or call `purgeRemoteSignatures()`): right-to-delete;
 best-effort, never blocks the local opt-out.
 
