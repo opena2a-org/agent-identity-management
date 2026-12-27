@@ -166,6 +166,8 @@ interface Form {
   asked: boolean;
   /** The expression the path ends with, straight after other text of its last segment. */
   tail: ts.Expression | null;
+  /** Whether a blank stands where a parameter's name would: the mark of words, not of a URL. */
+  blank: boolean;
   query: Names;
 }
 
@@ -559,12 +561,13 @@ function sdkRequests(sf: ts.SourceFile, aimFields: ReadonlySet<string>): { reque
     const forms = new Map<string, Form>();
     const formOf = (s: State): Form => {
       const key = `${s.base ? textOf(s.base) : ''} ${s.path}`;
-      if (!forms.has(key)) forms.set(key, { base: s.base, path: s.path, asked: false, tail: null, query: new Names() });
+      if (!forms.has(key)) forms.set(key, { base: s.base, path: s.path, asked: false, tail: null, blank: false, query: new Names() });
       return forms.get(key)!;
     };
     const commit = (s: State) => {
       if (s.name === '') return;
       const query = formOf(s).query;
+      if (/\s/.test(s.name)) formOf(s).blank = true;
       if (NAME.test(s.name) && !/%(?![0-9a-f]{2})/i.test(s.name)) query.names.add(decodeURIComponent(s.name));
       else query.unresolved.add(`${JSON.stringify(s.name)} is not a parameter's name`);
     };
@@ -827,8 +830,10 @@ function sdkRequests(sf: ts.SourceFile, aimFields: ReadonlySet<string>): { reque
           leftOut.push({ file, line: lineOf(node), why: 'a URL that is logged, encoded or thrown, not sent' });
         } else add(node, form, call, options);
       };
-      // Words with a ? in them, such as 'Did it work? yes=1'.
-      const words = [...form.query.unresolved].some((u) => u.endsWith("is not a parameter's name"));
+      // Words with a ? in them, such as 'Did it work? yes=1': a blank where a name would stand, in a text that does not
+      // start as a path and is not handed to a call that sends it. A name that cannot be read otherwise ($top, a:b) is
+      // counted with its request, as unresolved.
+      const words = form.blank && !/^(?:\/|https?:\/\/)/.test(form.path) && !(call !== null && sends(call));
       if (options && url && (form.path !== '' || form.base)) {
         answered.add(call!);
         count();
@@ -1775,6 +1780,32 @@ ${body}
     expect(unresolved('  a(id: string) { return `/api/v1/others?q=${id}`; }')).toContain('the call that sends it cannot be found');
     expect(unresolved('  a(root: string) { return fetch(`${root}/others?q=1`); }')).toContain('its URL starts with root, which the source does not show');
     expect(unresolved('  a(agentUrl: string) { return fetch(`${agentUrl}/api/v1/others?q=1`); }')).toContain('its URL starts with agentUrl, which the source does not show');
+  });
+
+  it('counts a request with a name it cannot read as unresolved, and still compares the names it can read', () => {
+    const others = (method: string, name: string) => `sdk/made-up.ts ${method} /api/v1/others: ${JSON.stringify(name)} is not a parameter's name`;
+    const cases: [string, string, string][] = [
+      ["  a() { return this.get('/api/v1/others?$top=5&q=1&page=2'); }", '$top', 'GET'],
+      ['  a(x: string) { return this.get(`/api/v1/others?q=${x}&a:b=${x}&page=2`); }', 'a:b', 'GET'],
+      ['  a() { return this.get(`/api/v1/others?%zz=5&q=1&page=2`); }', '%zz', 'GET'],
+      ['  a(n: number) { const query = `$top=${n}&page=1`; return this.get(`/api/v1/others?${query}`); }', '$top', 'GET'],
+      ["  a(q: string) { let path = `/api/v1/others?page=${q}`; if (q) path += '&$top=5'; return this.get(path); }", '$top', 'GET'],
+      ['  a() { return fetch(`${this.config.baseUrl}/api/v1/others?$top=5&page=2`); }', '$top', 'GET'],
+      ["  a() { return this.host.request('GET', '/api/v1/others?my name=1&page=2'); }", 'my name', 'GET'],
+    ];
+    for (const [body, name, method] of cases) {
+      const found = run(body);
+      expect([body, found.requests, found.resolved, unread(body), found.unresolved.map((u) => u.id), found.leftOut]).toEqual([body, 1, 0, ['page'], [others(method, name)], []]);
+    }
+    // Where no call sends it, it is counted all the same.
+    expect(run('  a(id: string) { return `/api/v1/others?$top=${id}`; }')).toMatchObject({
+      requests: 1,
+      resolved: 0,
+      unresolved: [{ id: 'sdk/made-up.ts (method?) /api/v1/others: the call that sends it cannot be found' }, { id: others('(method?)', '$top') }],
+    });
+    // Words with a ? in them are no request; a URL that is only logged is left out with the reason.
+    expect(run('  a(q: string) { return this.rl.question(`${q}? (y/n)`); }\n  b() { return `Is it $top? a:b`; }')).toMatchObject({ requests: 0, unresolved: [], leftOut: [] });
+    expect(run("  a() { console.log('/api/v1/others?$top=1'); }")).toMatchObject({ requests: 0, unresolved: [], leftOut: [{ why: 'a URL that is logged, encoded or thrown, not sent' }] });
   });
 });
 
