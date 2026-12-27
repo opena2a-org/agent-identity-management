@@ -1389,8 +1389,9 @@ def agent_key_out_of_reach(agent_name: str) -> Optional[str]:
     The agent's file is then a reference to a record in the system key store
     that the store in use does not give: the file backend follows no
     reference, a key store that is not the one the record was put in holds
-    nothing under its name, and a key store can refuse to be read. The key is
-    present and out of reach. A caller that would make a new key when the
+    nothing under its name, a key store can refuse to be read, and the key
+    store the SDK was told to use can be unusable. The key is present and out
+    of reach. A caller that would make a new key when the
     agent has none must not take this for an agent with no key.
     """
     store = get_key_store()
@@ -1400,7 +1401,7 @@ def agent_key_out_of_reach(agent_name: str) -> Optional[str]:
         store.read_agent_key(agent_name)
     except RecordInSystemKeyStore:
         return "the file key store is in use, which reads no record of the system key store"
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, KeyStoreUnavailable) as e:
         return _reason(e)
     return None
 
@@ -1416,8 +1417,8 @@ def sdk_token_kept_from_file_store() -> bool:
         store.read_sdk_token()
     except RecordInSystemKeyStore:
         return True
-    except (OSError, ValueError):
-        return False
+    except (OSError, ValueError, KeyStoreUnavailable):
+        return False  # no file backend answers: the key store named cannot be used, or did not give the token
     return False
 
 

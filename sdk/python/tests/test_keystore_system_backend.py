@@ -2225,3 +2225,29 @@ def test_a_sign_in_the_file_backend_could_not_store_over_a_reference_is_not_star
     # With the system key store the same sign-in is stored: nothing stops it there.
     _use_store(monkeypatch, SystemKeyStore(vault))
     assert cli._sign_in_cannot_be_stored() is None
+
+
+def test_told_to_use_a_key_store_that_cannot_be_used_a_stored_key_is_still_not_taken_for_no_key(
+    isolated_home, monkeypatch, capsys
+):
+    vault, record = _stored_by_the_system_backend(monkeypatch)
+    agent_file = isolated_home / ".aim" / "agents" / "first-agent.json"
+    before = (agent_file.read_text(), dict(vault.items))
+    made = _no_request_is_made(monkeypatch)
+
+    # The next session is told to use the system key store, and has none it can use.
+    _decide_again(monkeypatch, "system")
+    monkeypatch.setattr(keystore, "_system_vault", lambda: (None, None, "this session has no key store"))
+
+    with pytest.raises(client.ConfigurationError, match="this session cannot read") as stopped:
+        client.register_agent(AGENT_NAME, aim_url=SERVER)
+    assert "no system key store is available" in str(stopped.value)
+    assert made == []
+
+    # The messages are still printed: neither asks a key store that cannot be used and fails.
+    assert keystore.sdk_token_kept_from_file_store() is False
+    capsys.readouterr()
+    credentials.print_token_expired_error(SERVER, dict(_sdk_token(), refreshToken=_made_up("carried")))
+    banner = capsys.readouterr().out
+    assert " rm " not in banner and "Remove the stale sign-in:  aim-sdk logout" in banner
+    assert (agent_file.read_text(), dict(vault.items)) == before
