@@ -249,6 +249,55 @@ func TestNoSectionReadsANameTheServerBuilds(t *testing.T) {
 	}
 }
 
+// The variables that code the server is built with reads itself, by the
+// package that reads each, at the versions go.mod pins. No scan of the
+// server's source finds them, so they are named here. The first rows are the
+// variables of the Azure sign-in the Key Vault backend makes
+// (azidentity.NewDefaultAzureCredential): its managed-identity sign-in reads
+// an address and a secret under IDENTITY_, IMDS_ and MSI_.
+func TestNoSectionReadsAVariableOfLinkedCode(t *testing.T) {
+	names := []string{
+		// azidentity, managed_identity_client.go, and the sign-in library
+		// beneath it, apps/managedidentity.
+		"IDENTITY_ENDPOINT", "IDENTITY_HEADER", "IDENTITY_SERVER_THUMBPRINT",
+		"IMDS_ENDPOINT",
+		"MSI_ENDPOINT", "MSI_SECRET",
+		"DEFAULT_IDENTITY_CLIENT_ID",
+		// azidentity, the environment, workload and pipelines credentials.
+		"AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET", "AZURE_TENANT_ID",
+		"AZURE_CLIENT_CERTIFICATE_PATH", "AZURE_CLIENT_CERTIFICATE_PASSWORD",
+		"AZURE_FEDERATED_TOKEN_FILE", "AZURE_AUTHORITY_HOST",
+		"AZURE_TOKEN_CREDENTIALS", "AZURE_USERNAME", "AZURE_PASSWORD",
+		"SYSTEM_OIDCREQUESTURI",
+		// The sign-in library's region.
+		"MSAL_FORCE_REGION", "REGION_NAME",
+		// The Google clients' transport.
+		"S2A_ACCESS_TOKEN", "S2A_TIMEOUT", "EXPERIMENTAL_GOOGLE_API_USE_S2A",
+		"GCE_METADATA_HOST",
+		// The tracing client that telemetry's packages bring.
+		"JAEGER_ENDPOINT", "JAEGER_USER", "JAEGER_PASSWORD", "JAEGER_AGENT_HOST",
+		// The database driver, the web framework, the wire format.
+		"PGCONNECT_TIMEOUT", "FIBER_PREFORK_CHILD", "GOLANG_PROTOBUF_REGISTRATION_CONFLICT",
+		// Go's standard library and its HTTP/2 transport.
+		"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "REQUEST_METHOD",
+		"SSL_CERT_FILE", "SSL_CERT_DIR", "RES_OPTIONS", "ASR_CONFIG",
+		"XDG_CONFIG_HOME", "XDG_CACHE_HOME", "DEBUG_HTTP2_GOROUTINES",
+	}
+	for _, name := range names {
+		requireUnreadable(t, name)
+	}
+
+	// A value set under such a word is never looked up for a section: the
+	// prefix gets no reader to ask with.
+	t.Setenv("MSI_SECRET", "a-sign-in-secret-no-section-reads")
+	t.Setenv("IDENTITY_HEADER", "a-sign-in-header-no-section-reads")
+	for _, prefix := range []string{"IDENTITY_", "IMDS_", "MSI_", "IDENTITY_SERVER_", "MSI_ANYTHING_ELSE_"} {
+		if reader, err := NewSectionReader(prefix); err == nil || reader != nil {
+			t.Errorf("NewSectionReader(%q) gave a reader, want it refused", prefix)
+		}
+	}
+}
+
 // No section reads a variable of the environment table, the variables Load
 // reads.
 func TestNoSectionReadsAVariableOfTheEnvironmentTable(t *testing.T) {

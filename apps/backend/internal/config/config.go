@@ -840,23 +840,45 @@ func getEnvRequired(key string) string {
 var serverVariableWords = map[string]bool{
 	"A2A": true, "ADMIN": true, "AIM": true, "ALLOWED": true, "APP": true,
 	"ATC": true, "AUTH": true, "AWS": true, "AZURE": true, "CONTAINER": true,
-	"CORS": true, "CYBERARK": true, "DATABASE": true, "DEFAULT": true,
-	"DRIFT": true, "EMAIL": true, "ENVIRONMENT": true, "FGA": true,
-	"FRONTEND": true, "GCP": true, "GOOGLE": true, "HOST": true, "JWT": true,
-	"KEYVAULT": true, "KUBERNETES": true, "LOG": true, "MCP": true,
-	"METRICS": true, "MICROSOFT": true, "OKTA": true, "OP": true, "OTEL": true,
-	"PAM": true, "POSTGRES": true, "RATE": true, "REDIS": true,
+	"CORS": true, "CREDENTIAL": true, "CYBERARK": true, "DATABASE": true,
+	"DEFAULT": true, "DRIFT": true, "EMAIL": true, "ENVIRONMENT": true,
+	"FGA": true, "FRONTEND": true, "GCP": true, "GOOGLE": true, "HOST": true,
+	"JWT": true, "KEYVAULT": true, "KUBERNETES": true, "LOG": true,
+	"MCP": true, "METRICS": true, "MICROSOFT": true, "OKTA": true, "OP": true,
+	"OTEL": true, "PAM": true, "POSTGRES": true, "RATE": true, "REDIS": true,
 	"REGISTRY": true, "SDK": true, "SIEM": true, "SMTP": true, "SUPPORT": true,
 	"TRUST": true, "TRUSTED": true, "VAULT": true, "WORKLOAD": true,
 
-	// Words of variables that code the server links reads itself, kept by
-	// hand: the proxy and certificate variables of Go's standard library
-	// (HTTP_PROXY, HTTPS_PROXY, NO_PROXY, REQUEST_METHOD, SSL_CERT_FILE,
-	// SSL_CERT_DIR), and those of the gRPC and metadata clients in go.mod
-	// (GRPC_, GCE_). The client libraries of the secrets backends and of
-	// telemetry read under AWS_, AZURE_, GOOGLE_, VAULT_ and OTEL_, above.
-	"GCE": true, "GRPC": true, "HTTP": true, "HTTPS": true, "NO": true,
-	"REQUEST": true, "SSL": true,
+	// Words of variables that code the server is built with reads itself.
+	// No test reads that code, so these are kept by hand: they are the names
+	// the packages of the server's build pass to the environment, at the
+	// versions go.mod pins, and a change of go.mod may add one.
+	// TestNoSectionReadsAVariableOfLinkedCode names the variables.
+	//
+	// Go's standard library: the proxy and certificate variables (HTTP_PROXY,
+	// HTTPS_PROXY, NO_PROXY, REQUEST_METHOD, SSL_CERT_FILE, SSL_CERT_DIR),
+	// the resolver's (RES_OPTIONS, ASR_CONFIG), the user folders
+	// (XDG_CONFIG_HOME, XDG_CACHE_HOME) and DEBUG_HTTP2_GOROUTINES.
+	"ASR": true, "DEBUG": true, "HTTP": true, "HTTPS": true, "NO": true,
+	"REQUEST": true, "RES": true, "SSL": true, "XDG": true,
+
+	// The Azure sign-in of the Key Vault backend, azidentity's default
+	// credential. Beside AZURE_ and DEFAULT_IDENTITY_CLIENT_ID, above, its
+	// managed-identity sign-in reads IDENTITY_ENDPOINT, IDENTITY_HEADER,
+	// IDENTITY_SERVER_THUMBPRINT, IMDS_ENDPOINT, MSI_ENDPOINT and MSI_SECRET;
+	// the library beneath it reads MSAL_FORCE_REGION and REGION_NAME, and its
+	// pipelines credential SYSTEM_OIDCREQUESTURI.
+	"IDENTITY": true, "IMDS": true, "MSAL": true, "MSI": true, "REGION": true,
+	"SYSTEM": true,
+
+	// The other clients in go.mod. The secrets backends and telemetry read
+	// under AWS_, GOOGLE_, VAULT_ and OTEL_, above; the Google clients read
+	// GCE_, S2A_ and EXPERIMENTAL_GOOGLE_API_USE_S2A too, gRPC reads GRPC_,
+	// the tracing client JAEGER_, the database driver PGCONNECT_TIMEOUT, the
+	// web framework FIBER_PREFORK_CHILD and the wire format
+	// GOLANG_PROTOBUF_REGISTRATION_CONFLICT.
+	"EXPERIMENTAL": true, "FIBER": true, "GCE": true, "GOLANG": true,
+	"GRPC": true, "JAEGER": true, "PGCONNECT": true, "S2A": true,
 }
 
 // firstWord returns the text of name before its first underscore, and name

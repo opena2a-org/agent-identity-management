@@ -25,8 +25,9 @@ type Reader interface {
 //
 // The prefix is upper-case letters and digits in words that each end in one
 // underscore, such as "SAMPLE_". The server refuses at startup a prefix whose
-// first word begins a variable of the server, and a prefix that is, or lies
-// under, the prefix of another extension; the line names both.
+// first word begins a variable of the server or of a library the server is
+// built with, and a prefix that is, or lies under, the prefix of another
+// extension; the line names both.
 type Section interface {
 	// ConfigPrefix is the prefix of every variable the section reads.
 	ConfigPrefix() string

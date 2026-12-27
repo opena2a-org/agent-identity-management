@@ -173,6 +173,10 @@ func serverWithTheSample(t *testing.T, batchSize string) (output string, failed 
 		"POSTGRES_DB=aim",
 		"OTEL_EXPORTER_OTLP_ENDPOINT=",
 		sample.BatchSizeVariable + "=" + batchSize,
+		// A test binary built to measure coverage writes its counts as it
+		// ends, and with no folder for them it writes a warning after the
+		// server's last line. The server reads no such variable.
+		"GOCOVERDIR=" + t.TempDir(),
 	}
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
@@ -314,6 +318,48 @@ func TestExtensionCannotClaimAPrefixOfTheServer(t *testing.T) {
 			assert.Zero(t, shapeless.loads)
 		}
 	})
+}
+
+// An extension cannot claim a prefix that code the server is built with
+// reads under. The rows are the words of the Azure sign-in the Key Vault
+// backend makes: its managed-identity sign-in reads an address and a secret
+// under IDENTITY_, IMDS_ and MSI_. The refusal names the extension and the
+// server, and the section is never loaded and never handed a reader, so the
+// values set here are not read for it.
+func TestExtensionCannotClaimAPrefixOfTheAzureSignIn(t *testing.T) {
+	t.Setenv("IDENTITY_ENDPOINT", "http://127.0.0.1:1/no-section-reads-this")
+	t.Setenv("IDENTITY_HEADER", "a-sign-in-header-no-section-reads")
+	t.Setenv("IMDS_ENDPOINT", "http://127.0.0.1:1/no-section-reads-this")
+	t.Setenv("MSI_ENDPOINT", "http://127.0.0.1:1/no-section-reads-this")
+	t.Setenv("MSI_SECRET", "a-sign-in-secret-no-section-reads")
+
+	rows := []struct{ prefix, word, variable string }{
+		{"IDENTITY_", "IDENTITY", "IDENTITY_ENDPOINT"},
+		{"IDENTITY_", "IDENTITY", "IDENTITY_HEADER"},
+		{"IMDS_", "IMDS", "IMDS_ENDPOINT"},
+		{"MSI_", "MSI", "MSI_ENDPOINT"},
+		{"MSI_", "MSI", "MSI_SECRET"},
+	}
+	for _, row := range rows {
+		t.Run(row.variable, func(t *testing.T) {
+			var read string
+			grasping := &sectionExtension{name: "grasping", prefix: row.prefix, load: func(r extconfig.Reader) error {
+				read = r.String(row.variable, "")
+				return nil
+			}}
+			honest := sample.New()
+			err := loadExtensionSections([]extension{honest, grasping})
+			require.Error(t, err)
+			assert.Equal(t, `extension "grasping": configuration prefix "`+row.prefix+`": the server reads variables of its own that begin with "`+row.word+`"`, err.Error())
+			assert.Zero(t, grasping.loads, "the section was not loaded")
+			assert.Nil(t, grasping.reader, "the section was handed no reader")
+			assert.Empty(t, read, "the variable was not read for the section")
+
+			sections, err := configSections([]extension{grasping})
+			require.Error(t, err)
+			assert.Empty(t, sections)
+		})
+	}
 }
 
 // Each section is loaded once, in the list's order. The first that fails
