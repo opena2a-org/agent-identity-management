@@ -141,6 +141,33 @@ type VerificationRequest struct {
 	PublicKey  string                 `json:"publicKey" validate:"required"`
 }
 
+// legacyStatedCause reads the optional cause member of the older body form:
+// where the attempt came from, as the caller states it, beside the signed
+// members and not among them. It is read from the body's members and is not a
+// field of VerificationRequest, which stays the members every SDK sends; the
+// SDKs do not state a cause yet. A body without the member, or with null,
+// states none.
+func legacyStatedCause(members *jsonMembers) (*StatedCauseBody, error) {
+	raw, ok := members.values["cause"]
+	if !ok || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		if members.dup == "cause" {
+			return nil, errors.New("the body repeats cause")
+		}
+		return nil, nil
+	}
+	if members.dup == "cause" {
+		return nil, errors.New("the body repeats cause")
+	}
+	var cause StatedCauseBody
+	if err := json.Unmarshal(raw, &cause); err != nil {
+		return nil, err
+	}
+	if err := checkStatedCause(&cause); err != nil {
+		return nil, err
+	}
+	return &cause, nil
+}
+
 // verificationTypeForRequest records what this endpoint checked. A request
 // that names a capability is a capability check: the signature proves who is
 // asking, and the grant decides whether it is allowed. The type used to be
@@ -171,7 +198,7 @@ type VerificationResponse struct {
 
 // CreateVerification handles POST /api/v1/verifications
 // @Summary Request verification for an agent action
-// @Description Verify agent identity and approve/deny action based on trust score. The risk level recorded and answered is the higher of the level the server detects from the capability and the level the request names (riskLevel in the body, risk_level in a signed statement): the named level can raise the detected one and cannot lower it. A named level that is empty or not low, medium, high or critical is ignored.
+// @Description Verify agent identity and approve/deny action based on trust score. The optional cause member (cause in the body, cause in a signed statement's payload) states where the attempt came from (kind: agent_plan, read_content, tool_result, tool_server, other_agent or human_session; ref: a reference to it) and is kept on the violation record of a refused or alerted request, marked unproven unless it names an identity this request's credential verified; a ref that is or holds a machine or network address is answered 400. The risk level recorded and answered is the higher of the level the server detects from the capability and the level the request names (riskLevel in the body, risk_level in a signed statement): the named level can raise the detected one and cannot lower it. A named level that is empty or not low, medium, high or critical is ignored.
 // @Tags verifications
 // @Accept json
 // @Produce json
@@ -187,6 +214,7 @@ func (h *VerificationHandler) CreateVerification(c fiber.Ctx) error {
 	// (action_request_statement.go). Any other body is the original form,
 	// handled exactly as before, except that it may not carry the members only
 	// a signed statement defines.
+	var statedCause *StatedCauseBody
 	if members, err := readJSONObjectMembers(c.Body()); err == nil {
 		if members.has("signedBytes") {
 			return h.createVerificationFromStatement(c, members)
@@ -194,6 +222,16 @@ func (h *VerificationHandler) CreateVerification(c fiber.Ctx) error {
 		if members.has("nonce") || members.has("delegationDigests") {
 			return invalidStatement("%s", legacyFreshMemberLine).send(c)
 		}
+		// A stated cause is the request's shape: an unknown kind, or a
+		// reference that is a machine or network address, is refused before
+		// any agent is read.
+		cause, causeErr := legacyStatedCause(members)
+		if causeErr != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+				"error": statedCauseRefusedLine,
+			})
+		}
+		statedCause = cause
 	}
 
 	var req VerificationRequest
@@ -288,6 +326,9 @@ func (h *VerificationHandler) CreateVerification(c fiber.Ctx) error {
 		// Outside the signed message, and sent by the SDKs that use this form: a
 		// hint that can raise the level detected from the capability, never lower it.
 		riskLevel: req.RiskLevel,
+		// Outside the signed message as well: a statement of where the attempt
+		// came from, kept as stated on the violation record of a refusal.
+		cause:     statedCause,
 		signature: req.Signature,
 		publicKey: req.PublicKey,
 	})
@@ -304,6 +345,9 @@ type verificationInput struct {
 	// riskLevel is the level the request named, as sent. It can raise the level
 	// detected from the capability and never lowers it.
 	riskLevel string
+	// cause is where the attempt came from, as the request stated it; nil
+	// when it stated none. The violation the decision records carries it.
+	cause     *StatedCauseBody
 	signature string
 	publicKey string
 	// metadata is added to the audit entry and the verification event.
@@ -439,6 +483,15 @@ const pendingServerReasonKey = "serverReason"
 // decideAndRecord makes the capability decision for an authenticated request
 // and writes its audit entry, alert and verification event.
 func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, agentID uuid.UUID, in verificationInput) error {
+	// Both body forms checked the stated cause with the request's shape. It is
+	// checked again here, where every form arrives, so no decision is made
+	// with a cause the service does not accept.
+	if err := checkStatedCause(in.cause); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": statedCauseRefusedLine,
+		})
+	}
+
 	// The risk level is the server's: the higher of the level detected from the
 	// capability and the level the request named. The named level can raise the
 	// detected one and never lowers it. riskAutoDetected is false only when the
@@ -469,8 +522,17 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 		err          error
 	)
 	verifyCapability := func(ctx context.Context) (bool, string, error) {
+		// The violation this decision records carries the stated cause, with
+		// the identities this request's credential verified. The signature
+		// proves the agent the record is written against, which is never
+		// "another agent".
+		causeCtx, causeErr := contextWithStatedCause(c, ctx, in.cause)
+		if causeErr != nil {
+			allowed, denialReason, err = false, "", causeErr
+			return allowed, denialReason, err
+		}
 		allowed, denialReason, auditIDFromVerify, err = h.getAgentService().VerifyCapability(
-			ctx,
+			causeCtx,
 			agentID,
 			in.capability,
 			in.resource,

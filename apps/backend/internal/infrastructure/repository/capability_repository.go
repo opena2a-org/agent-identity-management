@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -339,9 +340,22 @@ func (r *CapabilityRepositoryPostgres) DeleteCapability(id uuid.UUID) error {
 }
 
 // CreateViolation creates a new capability violation record
+//
+// What the request supplied is written as the columns can hold it, so a
+// request cannot have its action decided and leave no record by naming
+// something the insert refuses: see storableViolationText.
 func (r *CapabilityRepositoryPostgres) CreateViolation(violation *domain.CapabilityViolation) error {
-	registeredJSON, _ := json.Marshal(violation.RegisteredCapabilities)
-	metadataJSON, _ := json.Marshal(violation.RequestMetadata)
+	registeredJSON, _ := json.Marshal(storableViolationValue(violation.RegisteredCapabilities))
+	metadataJSON, _ := json.Marshal(storableViolationValue(violation.RequestMetadata))
+	attemptedCapability := storableViolationText(violation.AttemptedCapability)
+	if runes := []rune(attemptedCapability); len(runes) > attemptedCapabilityColumnWidth {
+		attemptedCapability = string(runes[:attemptedCapabilityColumnWidth])
+	}
+	var sourceIP *string
+	if violation.SourceIP != nil {
+		held := storableViolationText(*violation.SourceIP)
+		sourceIP = &held
+	}
 
 	query := `
 		INSERT INTO capability_violations (
@@ -360,7 +374,7 @@ func (r *CapabilityRepositoryPostgres) CreateViolation(violation *domain.Capabil
 	var causeKind, causeRef, causeStanding sql.NullString
 	if violation.Cause.Stated() {
 		causeKind = sql.NullString{String: violation.Cause.Kind, Valid: true}
-		causeRef = sql.NullString{String: violation.Cause.Ref, Valid: true}
+		causeRef = sql.NullString{String: storableViolationText(violation.Cause.Ref), Valid: true}
 		causeStanding = sql.NullString{String: violation.Cause.Standing, Valid: true}
 	}
 	if violation.AppliedPenalty == nil {
@@ -371,12 +385,12 @@ func (r *CapabilityRepositoryPostgres) CreateViolation(violation *domain.Capabil
 	_, err := r.db.Exec(query,
 		violation.ID,
 		violation.AgentID,
-		violation.AttemptedCapability,
+		attemptedCapability,
 		registeredJSON,
 		violation.Severity,
 		violation.TrustScoreImpact,
 		violation.IsBlocked,
-		violation.SourceIP,
+		sourceIP,
 		metadataJSON,
 		violation.CreatedAt,
 		causeKind,
@@ -386,6 +400,59 @@ func (r *CapabilityRepositoryPostgres) CreateViolation(violation *domain.Capabil
 	)
 
 	return err
+}
+
+// attemptedCapabilityColumnWidth is the width of
+// capability_violations.attempted_capability (migration 017).
+const attemptedCapabilityColumnWidth = 100
+
+// storableViolationText returns s as a PostgreSQL text or JSONB string can
+// hold it: a NUL byte, which neither holds, and bytes that are not UTF-8 are
+// written as U+FFFD, the replacement character. Any other text is returned
+// as it is.
+func storableViolationText(s string) string {
+	if !strings.ContainsRune(s, 0) && utf8.ValidString(s) {
+		return s
+	}
+	return strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "\uFFFD")
+}
+
+// storableViolationValue returns a JSON value with every string in it, member
+// names included, as storableViolationText returns it. JSONB refuses a
+// document that holds the escape of a NUL byte.
+func storableViolationValue(v interface{}) interface{} {
+	switch value := v.(type) {
+	case string:
+		return storableViolationText(value)
+	case map[string]interface{}:
+		if value == nil {
+			return value
+		}
+		out := make(map[string]interface{}, len(value))
+		for name, member := range value {
+			out[storableViolationText(name)] = storableViolationValue(member)
+		}
+		return out
+	case []interface{}:
+		out := make([]interface{}, len(value))
+		for i, member := range value {
+			out[i] = storableViolationValue(member)
+		}
+		return out
+	case []string:
+		out := make([]string, len(value))
+		for i, member := range value {
+			out[i] = storableViolationText(member)
+		}
+		return out
+	case map[string]string:
+		out := make(map[string]string, len(value))
+		for name, member := range value {
+			out[storableViolationText(name)] = storableViolationText(member)
+		}
+		return out
+	}
+	return v
 }
 
 // RecordViolationAppliedPenalty stores the change the handling of a violation

@@ -161,6 +161,9 @@ type actionRequestStatement struct {
 	nonce             []byte
 	delegationDigests []string
 	riskLevel         string
+	// cause is where the attempt came from, as the payload states it; nil
+	// when the payload has no cause member.
+	cause *StatedCauseBody
 }
 
 // jsonMembers is a JSON object's top-level members, read without decoding
@@ -382,7 +385,7 @@ func scanStatementPayload(payload []byte) (payloadScan, bool) {
 // run.
 var statementMemberOrder = []string{
 	"action_type", "agent_id", "resource", "context", "timestamp", "nonce",
-	"delegation_digests", "risk_level",
+	"delegation_digests", "risk_level", "cause",
 }
 
 var statementRequiredMembers = []string{"action_type", "agent_id", "resource", "timestamp", "nonce"}
@@ -592,6 +595,18 @@ func (s *actionRequestStatement) setMember(name string, raw json.RawMessage) *ac
 			return statementFormRefusal(name)
 		}
 		s.riskLevel = v
+	case "cause":
+		// Optional, and signed with the rest of the payload: an object with
+		// kind and, when there is one, ref. It is refused here, at step 1,
+		// so a cause the service does not accept spends no nonce.
+		var cause StatedCauseBody
+		if err := json.Unmarshal(raw, &cause); err != nil {
+			return statementFormRefusal(name)
+		}
+		if err := checkStatedCause(&cause); err != nil {
+			return invalidStatement("%s", statedCauseRefusedLine)
+		}
+		s.cause = &cause
 	}
 	return nil
 }
@@ -676,6 +691,7 @@ func (h *VerificationHandler) createVerificationFromStatement(c fiber.Ctx, membe
 		resource:   stmt.resource,
 		context:    stmt.context,
 		riskLevel:  stmt.riskLevel,
+		cause:      stmt.cause,
 		signature:  stmt.signatureText,
 		publicKey:  stmt.publicKeyText,
 		metadata:   extra,

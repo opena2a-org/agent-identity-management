@@ -1922,21 +1922,21 @@ func (s *AgentService) VerifyCapability(
 		}
 
 		// Update agent's trust score in database
+		// The record shows the penalty that landed: the change this write
+		// made to the stored score, as the store reports it. That is less
+		// than the named deduction when the score stopped at zero or another
+		// request wrote first, and nothing when the score was not stored.
 		scoreStored := false
-		if err := s.agentRepo.UpdateTrustScore(agentID, newScore); err != nil {
+		recordedViolation := violation
+		if !violationRecorded {
+			recordedViolation = nil
+		}
+		if err := storeTrustScoreForViolation(s.agentRepo, s.capabilityRepo, recordedViolation, agentID, newScore); err != nil {
 			fmt.Printf("Warning: failed to update agent trust score: %v\n", err)
 		} else {
 			scoreStored = true
 			fmt.Printf("Trust score updated after violation: %.2f%% → %.2f%% (impact: %d%%) for agent %s\n",
 				agent.TrustScore*100, newScore*100, violation.TrustScoreImpact, agent.Name)
-		}
-
-		// The record shows the penalty that landed: the change from the score
-		// read for this request to the score just stored, which is less than
-		// the named deduction when the score stopped at zero, and nothing
-		// when the score was not stored.
-		if scoreStored && violationRecorded {
-			recordAppliedPenalty(s.capabilityRepo, violation, agent.TrustScore, newScore)
 		}
 
 		// Also update trust_scores table to keep it in sync with agents.trust_score

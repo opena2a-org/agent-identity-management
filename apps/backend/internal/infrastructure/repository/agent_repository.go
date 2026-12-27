@@ -907,6 +907,25 @@ func (r *AgentRepository) UpdateTrustScore(id uuid.UUID, newScore float64) error
 	return err
 }
 
+var _ domain.TrustScoreChangeWriter = (*AgentRepository)(nil)
+
+// UpdateTrustScoreReturningChange writes the same value UpdateTrustScore
+// writes and returns the stored score immediately before the write and after
+// it. The row is locked while the earlier value is read, so two writers never
+// both report the same fall: the second one sees what the first one stored.
+// An agent that does not exist is sql.ErrNoRows.
+func (r *AgentRepository) UpdateTrustScoreReturningChange(id uuid.UUID, newScore float64) (before, after float64, err error) {
+	query := `
+		UPDATE agents
+		SET trust_score = $1, updated_at = $2
+		FROM (SELECT id, trust_score FROM agents WHERE id = $3 FOR UPDATE) held
+		WHERE agents.id = held.id
+		RETURNING COALESCE(held.trust_score, 0), COALESCE(agents.trust_score, 0)
+	`
+	err = r.db.QueryRow(query, newScore, time.Now(), id).Scan(&before, &after)
+	return before, after, err
+}
+
 // MarkAsCompromised marks an agent as potentially compromised by setting status to suspended.
 // Like SuspendAgentsWithExpiredKeys it leaves an agent that is already suspended or revoked
 // alone, in the statement itself: a revoked agent moved to suspended is one reactivate accepts.

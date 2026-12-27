@@ -78,19 +78,36 @@ func noPenaltyApplied() *float64 {
 	return &none
 }
 
-// recordAppliedPenalty writes, on the violation record, the change its
-// handling made to the stored score from before to after. It is called only
-// after the new score was stored, so a record never shows a penalty that did
-// not land. A violation that was not written (no id) has no record to carry
-// it. A failure leaves the record showing no penalty and is logged.
-func recordAppliedPenalty(repo domain.CapabilityRepository, violation *domain.CapabilityViolation, before, after float64) {
-	applied := domain.AppliedPenaltyBetween(before, after)
-	if violation == nil || violation.ID == uuid.Nil {
-		return
+// storeTrustScoreForViolation writes newScore as the agent's stored score for
+// the violation just recorded and writes, on the record, the change that
+// write made to the stored score. It is the only place an applied penalty is
+// taken from, and it takes it from the store: the score before the write and
+// the score after it, as the statement that wrote it read them. The score the
+// request read before deciding is not used, so a score another request
+// lowered in between is not counted on this record again.
+//
+// The value written is the one the caller worked out, as before. The error is
+// the score write's. A store that does not report what its write changed, a
+// violation that was not written (nil, or no id) and a change that could not
+// be written on the record leave the record showing no penalty: it never
+// shows one that did not land.
+func storeTrustScoreForViolation(agents domain.AgentRepository, violations domain.CapabilityRepository, violation *domain.CapabilityViolation, agentID uuid.UUID, newScore float64) error {
+	reporting, ok := agents.(domain.TrustScoreChangeWriter)
+	if !ok {
+		return agents.UpdateTrustScore(agentID, newScore)
 	}
-	if err := repo.RecordViolationAppliedPenalty(violation.ID, applied); err != nil {
+	before, after, err := reporting.UpdateTrustScoreReturningChange(agentID, newScore)
+	if err != nil {
+		return err
+	}
+	if violation == nil || violation.ID == uuid.Nil {
+		return nil
+	}
+	applied := domain.AppliedPenaltyBetween(before, after)
+	if err := violations.RecordViolationAppliedPenalty(violation.ID, applied); err != nil {
 		fmt.Printf("Warning: the applied penalty of violation %s was not recorded: %v\n", violation.ID, err)
-		return
+		return nil
 	}
 	violation.AppliedPenalty = &applied
+	return nil
 }

@@ -2,6 +2,9 @@ package handlers
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -15,14 +18,62 @@ import (
 // of agent_plan, read_content, tool_result, tool_server, other_agent and
 // human_session; ref is a reference to that source. The address of a machine
 // or a network is not accepted as ref.
+//
+// It is read the same way wherever a request states a cause: the body of
+// verify-capability, the older body of the verification routes and the
+// payload of a signed statement. The value must be an object whose only
+// members are kind and ref, both text.
 type StatedCauseBody struct {
 	Kind string `json:"kind"`
 	Ref  string `json:"ref"`
 }
 
+// UnmarshalJSON reads a cause and refuses a value that is not an object, a
+// member other than kind and ref, a repeated member, and a kind or a ref that
+// is not text. A member a cause does not have is refused, not dropped: a
+// caller that sends "standing" is told the service decides it.
+func (b *StatedCauseBody) UnmarshalJSON(raw []byte) error {
+	members, err := readJSONObjectMembers(raw)
+	if err != nil {
+		return errors.New("cause must be an object with the members kind and ref")
+	}
+	if members.dup != "" {
+		return errors.New("cause repeats a member name")
+	}
+	read := StatedCauseBody{}
+	for _, name := range members.names {
+		text, ok := jsonStringValue(members.values[name])
+		switch {
+		case name == "kind" && ok:
+			read.Kind = text
+		case name == "ref" && ok:
+			read.Ref = text
+		case name == "kind" || name == "ref":
+			return fmt.Errorf("cause.%s must be text", name)
+		default:
+			return errors.New("cause has only the members kind and ref")
+		}
+	}
+	*b = read
+	return nil
+}
+
 // statedCauseRefusedLine is the 400 answer to a cause the service does not
 // accept.
-const statedCauseRefusedLine = "cause.kind must be one of agent_plan, read_content, tool_result, tool_server, other_agent, human_session, and cause.ref must not be the address of a machine or a network"
+const statedCauseRefusedLine = "cause.kind must be one of agent_plan, read_content, tool_result, tool_server, other_agent, human_session, and cause.ref must be text of at most 512 bytes with no control character that is not, and does not hold, the address of a machine or a network"
+
+// checkStatedCause reports whether the service accepts the cause a request
+// stated, with an error wrapping domain.ErrViolationCauseRefused when it does
+// not. It reads nothing but the cause, so a route calls it with the rest of
+// the request's shape, before any agent is read. No cause, and a cause whose
+// kind and ref are both blank, states nothing and is accepted.
+func checkStatedCause(cause *StatedCauseBody) error {
+	if cause == nil || (strings.TrimSpace(cause.Kind) == "" && strings.TrimSpace(cause.Ref) == "") {
+		return nil
+	}
+	_, err := domain.NewViolationCause(cause.Kind, cause.Ref, nil)
+	return err
+}
 
 // credentialVerifiedIdentities are the identities this request's credential
 // verified, read from what the authentication middleware set and from nothing

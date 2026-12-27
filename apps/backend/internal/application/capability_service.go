@@ -171,12 +171,12 @@ func (s *CapabilityService) VerifyAction(
 		// newViolationCount mirrors what the trigger just wrote and is
 		// used below for the compromised-threshold check.
 		newViolationCount := agent.CapabilityViolationCount + 1
-		if err := s.agentRepo.UpdateTrustScore(agentID, newTrustScore); err != nil {
+		// The record shows the penalty that landed: the change this write
+		// made to the stored score, which is less than the named deduction
+		// when the score stopped at zero or another request wrote first.
+		if err := storeTrustScoreForViolation(s.agentRepo, s.capabilityRepo, violation, agentID, newTrustScore); err != nil {
 			return nil, err
 		}
-		// The record shows the penalty that landed: less than the named
-		// deduction when the score stopped at zero.
-		recordAppliedPenalty(s.capabilityRepo, violation, agent.TrustScore, newTrustScore)
 		sendStoredTrustScoreChange(s.webhooks, agent, agent.TrustScore, newTrustScore)
 
 		// Check if agent should be marked as compromised

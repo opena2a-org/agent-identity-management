@@ -889,7 +889,6 @@ var knownDroppedErrors = map[droppedErrorSite]int{
 	{"application/agent_service.go", "AgentService.VerifyCapability", "CreateViolation"}:                                                             4,
 	{"application/agent_service.go", "AgentService.VerifyCapability", "Create"}:                                                                      1,
 	{"application/agent_service.go", "AgentService.VerifyCapability", "UpdateScore"}:                                                                 1,
-	{"application/agent_service.go", "AgentService.VerifyCapability", "UpdateTrustScore"}:                                                            1,
 	{"application/agent_service.go", "AgentService.applyRegistrationTags", "AddTagsToAgent"}:                                                         1,
 	{"application/agent_service.go", "AgentService.applyRegistrationTags", "Create"}:                                                                 1,
 	{"application/agent_service.go", "AgentService.applyRegistrationTags", "SearchTags"}:                                                             1,

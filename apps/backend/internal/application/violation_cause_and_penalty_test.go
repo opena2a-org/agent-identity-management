@@ -251,10 +251,10 @@ func TestCapabilityService_VerifyAction_RecordsTheCauseAndTheAppliedPenalty(t *t
 			mockCapRepo := new(MockCapabilityRepoForService)
 			mockAgentRepo := new(MockAgentRepoForCapability)
 			mockAuditRepo := new(MockAuditRepoForCapability)
-			service := NewCapabilityService(mockCapRepo, mockAgentRepo, mockAuditRepo, nil, nil, nil)
+			stored := tc.score
+			service := NewCapabilityService(mockCapRepo, changeReportingAgentRepo{AgentRepository: mockAgentRepo, stored: &stored}, mockAuditRepo, nil, nil, nil)
 
 			agent := &domain.Agent{ID: uuid.New(), OrganizationID: uuid.New(), DisplayName: "Test Agent", TrustScore: tc.score}
-			stored := tc.score
 			var recorded *domain.CapabilityViolation
 
 			mockAgentRepo.On("GetByID", agent.ID).Return(agent, nil)

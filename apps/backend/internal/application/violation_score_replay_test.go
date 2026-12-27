@@ -58,7 +58,7 @@ func newViolationStore(t *testing.T, status domain.AgentStatus, score float64, g
 
 	store := &violationStore{
 		service: &AgentService{
-			agentRepo:      mockAgentRepo,
+			agentRepo:      nil, // set below: the store that reports what a write changed
 			trustCalc:      mockTrustCalc,
 			trustScoreRepo: mockTrustScoreRepo,
 			alertRepo:      mockAlertRepo,
@@ -72,6 +72,8 @@ func newViolationStore(t *testing.T, status domain.AgentStatus, score float64, g
 		agents:  mockAgentRepo,
 		stored:  score,
 	}
+
+	store.service.agentRepo = changeReportingAgentRepo{AgentRepository: mockAgentRepo, stored: &store.stored}
 
 	capabilities := make([]*domain.AgentCapability, 0, len(granted))
 	for _, capabilityType := range granted {
@@ -111,6 +113,23 @@ func newViolationStore(t *testing.T, status domain.AgentStatus, score float64, g
 	mockAgentRepo.On("Update", mock.AnythingOfType("*domain.Agent")).Return(nil)
 
 	return store
+}
+
+// changeReportingAgentRepo is an agent store that reports what a write of
+// the score changed, as the PostgreSQL repository does: the stored score
+// before the write and after it. The write itself is the wrapped store's
+// UpdateTrustScore, which keeps *stored.
+type changeReportingAgentRepo struct {
+	domain.AgentRepository
+	stored *float64
+}
+
+func (r changeReportingAgentRepo) UpdateTrustScoreReturningChange(id uuid.UUID, newScore float64) (float64, float64, error) {
+	before := *r.stored
+	if err := r.AgentRepository.UpdateTrustScore(id, newScore); err != nil {
+		return 0, 0, err
+	}
+	return before, *r.stored, nil
 }
 
 // verify runs one VerifyCapability call for the store's agent with the
