@@ -5299,6 +5299,19 @@ def register_agent(
                 )
 
                 from .credentials import without_user_info
+                from .keystore import system_key_store_in_use
+
+                if system_key_store_in_use():
+                    # The file holds a reference: removing it would leave the key in the key store.
+                    _remove_cached = (
+                        f"delete the stored key explicitly, in Python:\n"
+                        f"       from aim_sdk.credentials import delete_agent_credentials\n"
+                        f"       delete_agent_credentials({name!r})\n"
+                        f"     (the key is in the system key store; {_creds_path} holds a "
+                        f"reference to it, and removing that file would leave the key there)"
+                    )
+                else:
+                    _remove_cached = f"remove the cached file explicitly:\n       rm {_creds_path}"
 
                 shown_aim_url = without_user_info(cached_aim_url)
                 raise StaleCredentialsError(
@@ -5317,8 +5330,7 @@ def register_agent(
                     f"  1. Confirm the AIM URL is correct: {shown_aim_url}\n"
                     f"  2. Check the dashboard to see if the agent was deleted.\n"
                     f"  3. If you intend to register a new agent under this "
-                    f"name, remove the cached file explicitly:\n"
-                    f"       rm {_creds_path}\n"
+                    f"name, {_remove_cached}\n"
                     f"     then re-run your script.\n"
                 )
 

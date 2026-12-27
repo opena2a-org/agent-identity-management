@@ -28,7 +28,13 @@ test reads or writes the key store of the machine it runs on. They check that:
   two processes that first use it together make one move and leave one whole
   record, and with the lock taken away both write it;
 - no sign-out and no revocation says a record was deleted while the key store
-  still holds it.
+  still holds it;
+- the file backend keeps a reference the system backend left: a sign-out or
+  an agent delete there does not remove it and is not reported as done, and a
+  later run with the system key store still reaches the key or token;
+- with the system key store, a message that tells the user to remove a stored
+  key or token names a command that removes it from the key store, not the
+  file.
 
 Every key in this file is generated when the test runs, and every token and
 address is put together from made-up parts.
@@ -1743,3 +1749,179 @@ def test_sign_out_is_not_reported_when_the_key_store_keeps_the_legacy_record(iso
     assert _made_up("legacy") not in vault.text()
     assert not legacy.exists() and not token_file.exists()
 
+
+
+# --- the file backend and a reference the system backend left ------------------
+#
+# A run with no key store (a container, a job with no session), or one told to
+# use files, finds under ~/.aim the references an earlier run left. It cannot
+# reach the records they name. It keeps each reference and says the record was
+# not deleted: a reference that was removed would leave the key or token in
+# the key store with nothing under ~/.aim that names it.
+
+
+def _stored_by_the_system_backend(monkeypatch):
+    """An agent and a sign-in stored by a run that used the system key store."""
+    vault = Vault()
+    _use_store(monkeypatch, SystemKeyStore(vault))
+    record = _agent_record()
+    _register(record)
+    return vault, record
+
+
+def test_sign_out_with_the_file_backend_keeps_the_reference_and_does_not_say_the_token_was_cleared(
+    isolated_home, monkeypatch, capsys
+):
+    vault, _record = _stored_by_the_system_backend(monkeypatch)
+    token_file = isolated_home / ".aim" / "sdk_credentials.json"
+    assert _is_reference_file(token_file) and _made_up("refresh") in vault.text()
+    monkeypatch.setattr(oauth, "get_sdk_credentials_path", lambda: token_file)
+    _server_answers(monkeypatch, 200, {"revoked": {"accessToken": True, "refreshToken": True}})
+
+    _use_store(monkeypatch, FileKeyStore())
+    capsys.readouterr()
+    assert cli.logout(SimpleNamespace()) == 1
+
+    said = capsys.readouterr()
+    assert "were cleared" not in said.out + said.err
+    assert "Signed out" not in said.out + said.err
+    assert "could not be removed" in said.err and "system key store" in said.err
+    assert _is_reference_file(token_file)
+    assert _made_up("refresh") in vault.text()
+
+    # The reference is still there, so a run that uses the system key store
+    # reaches the token and removes it.
+    _use_store(monkeypatch, SystemKeyStore(vault))
+    assert cli.logout(SimpleNamespace()) == 0
+    assert "were cleared" in capsys.readouterr().out
+    assert _made_up("refresh") not in vault.text() and not token_file.exists()
+
+
+def test_an_agent_delete_with_the_file_backend_keeps_the_reference_and_is_not_logged_as_done(
+    isolated_home, monkeypatch
+):
+    vault, record = _stored_by_the_system_backend(monkeypatch)
+    agent_file = isolated_home / ".aim" / "agents" / "first-agent.json"
+    assert _is_reference_file(agent_file) and record["private_key"] in vault.text()
+    logged = []
+    monkeypatch.setattr(
+        credentials.security_logger, "log_credential_event",
+        lambda event, **said: logged.append((event, said.get("success"))),
+    )
+
+    _use_store(monkeypatch, FileKeyStore())
+    assert credentials.delete_agent_credentials(AGENT_NAME) is False
+
+    assert logged == [(credentials.CredEventType.CREDENTIAL_DELETED, False)]
+    assert _is_reference_file(agent_file)
+    assert record["private_key"] in vault.text()
+
+    # A later delete with the system key store reaches the key.
+    del logged[:]
+    _use_store(monkeypatch, SystemKeyStore(vault))
+    assert credentials.delete_agent_credentials(AGENT_NAME) is True
+    assert logged == [(credentials.CredEventType.CREDENTIAL_DELETED, True)]
+    assert record["private_key"] not in vault.text() and not agent_file.exists()
+
+
+def test_the_file_backend_deletes_a_file_that_is_the_record_and_keeps_one_that_is_a_reference(
+    isolated_home, monkeypatch
+):
+    aim_dir = isolated_home / ".aim"
+    vault = Vault()
+    system = _use_store(monkeypatch, SystemKeyStore(vault))
+    _register(_agent_record())
+    system.write_legacy(dict(_sdk_token(), refreshToken=_made_up("legacy")))
+    files = [aim_dir / "agents" / "first-agent.json", aim_dir / "sdk_credentials.json", aim_dir / "credentials.json"]
+    held = dict(vault.items)
+
+    files_only = FileKeyStore()
+    deletes = [lambda: files_only.delete_agent_key(AGENT_NAME), files_only.delete_sdk_token, files_only.delete_legacy]
+    for path, delete in zip(files, deletes):
+        with pytest.raises(keystore.RecordInSystemKeyStore) as refused:
+            delete()
+        assert "still in the system key store" in str(refused.value) and str(path) in str(refused.value)
+        assert isinstance(refused.value, OSError)
+        assert _is_reference_file(path)
+    assert vault.items == held
+
+    # A file that is the record itself is deleted, as it always was.
+    for path in files:
+        path.write_text(json.dumps(_sdk_token()), encoding="utf-8")
+    assert files_only.delete_agent_key(AGENT_NAME) is True
+    assert files_only.delete_sdk_token() is True
+    files_only.delete_legacy()
+    assert not any(path.exists() for path in files)
+    assert files_only.delete_agent_key(AGENT_NAME) is False and files_only.delete_sdk_token() is False
+
+
+def test_sign_out_with_the_file_backend_is_not_reported_when_the_legacy_record_is_a_reference(
+    isolated_home, monkeypatch, capsys
+):
+    vault = Vault()
+    system = _use_store(monkeypatch, SystemKeyStore(vault))
+    aim_dir = isolated_home / ".aim"
+    aim_dir.mkdir(exist_ok=True)
+    legacy = aim_dir / "credentials.json"
+    token_file = aim_dir / "sdk_credentials.json"
+    system.write_legacy(dict(_sdk_token(), refreshToken=_made_up("legacy")))
+    monkeypatch.setattr(oauth, "get_sdk_credentials_path", lambda: token_file)
+    _server_answers(monkeypatch, 200, {"revoked": {"accessToken": True, "refreshToken": True}})
+
+    # A sign-in made since with the file backend: its token is a file.
+    files_only = _use_store(monkeypatch, FileKeyStore())
+    files_only.write_sdk_token(_sdk_token())
+    capsys.readouterr()
+
+    assert cli.logout(SimpleNamespace()) == 1
+
+    said = capsys.readouterr()
+    assert "could not be removed" in said.err and "system key store" in said.err
+    assert "were cleared" not in said.out + said.err
+    assert "Signed out" not in said.out + said.err
+    assert _is_reference_file(legacy) and _made_up("legacy") in vault.text()
+
+
+# --- what a message tells the user to remove ------------------------------------
+
+
+def _stale_agent_message(monkeypatch, record):
+    """What registering under a stored agent's name says when the server no longer has that agent."""
+    monkeypatch.setattr(client, "_validate_cached_credentials", lambda **asked: (False, "the agent was not found"))
+    with pytest.raises(client.StaleCredentialsError) as stale:
+        client.register_agent(AGENT_NAME)
+    return str(stale.value)
+
+
+def test_with_the_system_key_store_no_message_tells_the_user_to_remove_a_file(isolated_home, monkeypatch, capsys):
+    vault, record = _stored_by_the_system_backend(monkeypatch)
+    aim_dir = isolated_home / ".aim"
+    capsys.readouterr()
+
+    # The sign-in the server no longer accepts: sign-out removes it from the key store.
+    credentials.print_token_expired_error(SERVER, credentials.load_sdk_credentials())
+    banner = capsys.readouterr().out
+    assert " rm " not in banner
+    assert "Remove the stale sign-in:  aim-sdk logout" in banner
+    assert "system key store" in banner and str(aim_dir / "sdk_credentials.json") in banner
+
+    # The agent the server no longer has: the SDK's own delete removes its key.
+    message = _stale_agent_message(monkeypatch, record)
+    assert " rm " not in message
+    assert "system key store" in message and str(aim_dir / "agents" / "first-agent.json") in message
+    assert "delete_agent_credentials('first-agent')" in message
+    assert record["private_key"] in vault.text()
+    assert credentials.delete_agent_credentials("first-agent") is True
+    assert record["private_key"] not in vault.text()
+
+
+def test_with_the_file_backend_the_messages_name_the_file_to_remove(isolated_home, monkeypatch, capsys):
+    _use_store(monkeypatch, FileKeyStore())
+    record = _agent_record()
+    _register(record)
+    aim_dir = isolated_home / ".aim"
+    capsys.readouterr()
+
+    credentials.print_token_expired_error(SERVER, credentials.load_sdk_credentials())
+    assert f"Remove the stale file:  rm {aim_dir / 'sdk_credentials.json'}" in capsys.readouterr().out
+    assert f"rm {aim_dir / 'agents' / 'first-agent.json'}" in _stale_agent_message(monkeypatch, record)

@@ -38,6 +38,7 @@ from .keystore import (
     SDKCredentialsLockTimeout,  # noqa: F401 - raised by sdk_credentials_lock
     ensure_private_dir as _ensure_private_dir,  # noqa: F401 - other modules import it from here
     get_key_store,
+    system_key_store_in_use,
 )
 
 # Security logging for SOC monitoring
@@ -858,7 +859,13 @@ def print_token_expired_error(
         print("    does not extend it; a fresh download starts a new one.")
         print()
         print("TO RECOVER:")
-        print(f"  1. Remove the stale file:  rm {SDK_CREDENTIALS_FILE}")
+        if system_key_store_in_use():
+            # The file holds a reference: removing it would leave the token in the key store.
+            print("  1. Remove the stale sign-in:  aim-sdk logout")
+            print(f"     (it is in the system key store; {SDK_CREDENTIALS_FILE} holds a")
+            print("     reference to it, and removing that file would leave it there)")
+        else:
+            print(f"  1. Remove the stale file:  rm {SDK_CREDENTIALS_FILE}")
         print(f"  2. Download a fresh SDK from {aim_url} (Developers, then SDK & docs).")
         print("  3. Extract and install: pip install -e aim-sdk-python/")
         print()

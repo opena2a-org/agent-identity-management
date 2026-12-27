@@ -39,6 +39,11 @@ line gives the reason. With ``system`` and no usable key store the SDK raises
 ``KeyStoreUnavailable``: it does not write files in place of the store it was
 told to use.
 
+The file backend does not follow a reference the system backend left. A read
+of one raises ``RecordInSystemKeyStore``, and so does a delete: the reference
+is kept, because the key or token it names is still in the system key store
+and the file backend cannot remove it there.
+
 With the system backend, a record an earlier run left in a file is moved the
 first time it is read: the file is read, the record is written to the key
 store, it is read back and compared, and only then is the file replaced by
@@ -364,16 +369,49 @@ class KeyNotInStore(OSError):
     """The record a location names is not in the key store that answers."""
 
 
+class RecordInSystemKeyStore(KeyNotInStore):
+    """The file a location names is a reference to a record in the system key
+    store, and the file backend answers: it can neither read that record nor
+    delete it."""
+
+
 def _not_a_reference(data: Any, path: Path) -> Any:
     """``data`` as read from ``path`` by the file backend, unless it is a
     reference to the system key store, which the file backend cannot follow."""
     if _is_reference(data):
-        raise KeyNotInStore(
+        raise RecordInSystemKeyStore(
             errno.ENOENT,
             "it is a reference to a record in the system key store, and the file key store is in use",
             str(path),
         )
     return data
+
+
+def _unlink_record(path: Path) -> None:
+    """Remove the file at ``path`` for the file backend, unless it is a
+    reference to a record in the system key store.
+
+    The file backend cannot remove that record. Were the reference removed,
+    the key or token would stay in the key store and nothing under the SDK's
+    folder would name it, so no later delete would reach it. The reference is
+    kept and ``RecordInSystemKeyStore`` is raised: the caller does not report
+    as deleted a record that is still stored. A file that cannot be read, or
+    is not JSON, is removed as before.
+    """
+    try:
+        data = _read_json(path, LOCALE_ENCODING)
+    except (OSError, ValueError):
+        data = None
+    if _is_reference(data):
+        raise RecordInSystemKeyStore(
+            errno.EPERM,
+            f"it is a reference to a record in the system key store, and the file key store is in use: "
+            f"the record is still in the system key store and the reference was kept. Delete it in a "
+            f"session that uses the system key store ({KEY_STORE_ENV} unset or set to system)",
+            str(path),
+        )
+    path.unlink()
+
 
 def _names():
     """The module that names the paths. Imported here: it imports this module."""
@@ -412,7 +450,7 @@ class FileKeyStore(KeyStore):
         agent_file = self.agent_key_location(agent_name)
         if not agent_file.exists():
             return False
-        agent_file.unlink()
+        _unlink_record(agent_file)
         return True
 
     def agent_keys(self) -> Iterator[Tuple[Path, Any]]:
@@ -459,7 +497,7 @@ class FileKeyStore(KeyStore):
         token_file = Path(location or self.sdk_token_location())
         if not token_file.exists():
             return False
-        token_file.unlink()
+        _unlink_record(token_file)
         return True
 
     def sdk_token_is_owner_only(self) -> bool:
@@ -635,7 +673,7 @@ class FileKeyStore(KeyStore):
         os.chmod(legacy, 0o600)
 
     def delete_legacy(self) -> None:
-        self.legacy_location().unlink()
+        _unlink_record(self.legacy_location())
 
 
 # =============================================================================
@@ -1284,6 +1322,13 @@ def get_key_store() -> KeyStore:
     if os.environ.get(KEY_STORE_ENV, "").strip().lower() == "file":
         return _decide_now()
     return _first_need
+
+
+def system_key_store_in_use() -> bool:
+    """Whether this process keeps its records in the system key store, so
+    that removing a file under the SDK's folder removes a reference and not
+    the key or token. It decides nothing: False while no backend is chosen."""
+    return isinstance(_key_store, SystemKeyStore)
 
 
 def key_store_status() -> Dict[str, Any]:

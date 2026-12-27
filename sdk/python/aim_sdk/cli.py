@@ -1062,21 +1062,21 @@ _SDK_TOKEN_KEYS = ("refreshToken", "refresh_token", "accessToken", "access_token
 def _clear_legacy_sdk_credentials() -> None:
     """Remove SDK OAuth tokens from the legacy ~/.aim/credentials.json.
 
-    load_sdk_credentials() copies that file to sdk_credentials.json and leaves
-    it in place, so a logout that deleted only the copy was undone by the next
-    command: `aim-sdk status` migrated the legacy file again and read as signed
-    in. The file is deleted when the tokens are all it holds; agent credentials
-    sharing it are kept and only the token fields are dropped.
+    load_sdk_credentials() copies that file to sdk_credentials.json and leaves it in place, so a logout that
+    deleted only the copy was undone by the next command: `aim-sdk status` migrated the legacy file again and read as
+    signed in. The file is deleted when the tokens are all it holds; agent credentials sharing it lose only the tokens.
 
-    Raises OSError when the record cannot be read, replaced or deleted: the
-    tokens are then still stored, and the caller does not say they were cleared.
+    Raises OSError when the record cannot be read, replaced or deleted, or is in the system key store
+    while files are in use: the tokens are then still stored, and the caller does not say they were cleared.
     """
     from .credentials import CredentialType, detect_credential_type
-    from .keystore import KeyNotInStore, get_key_store
+    from .keystore import KeyNotInStore, RecordInSystemKeyStore, get_key_store
 
     store = get_key_store()
     try:
         data = store.read_legacy(encoding="utf-8")  # UTF-8 whatever the locale, as this read has always been
+    except RecordInSystemKeyStore:  # a record the file backend cannot reach: it may hold the tokens
+        raise
     except (FileNotFoundError, KeyNotInStore, ValueError):  # no record, none this store holds, or not JSON
         return
     if not isinstance(data, dict) or detect_credential_type(data) != CredentialType.SDK_OAUTH:

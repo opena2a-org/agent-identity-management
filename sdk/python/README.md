@@ -256,6 +256,10 @@ Where the agent keys and the SDK token in those files are kept depends on the ke
 
 With the system key store, a key or token that an earlier run left in a file is moved the first time it is read: the SDK writes it to the key store, reads it back, and only then replaces the file with the reference, and prints one line on stderr that names the file. If the key store refuses it, the file stays as it was and one line says so. A file moved this way cannot be read with `AIM_KEY_STORE=file` afterwards, nor by an SDK release that has no system key store.
 
+The Java SDK reads `~/.aim/sdk_credentials.json` and `~/.aim/agents/<name>.json` as files, and the TypeScript SDK reads `~/.aim/sdk_credentials.json`. Neither reads the records the Python SDK keeps in the system key store. Once the Python SDK has moved a file, which any command that reads a stored key or token does (`aim-sdk status` too), those SDKs find a reference there with no token or key, so the sign-in and the agent's key are no longer theirs to read. To share one home folder with them, set `AIM_KEY_STORE=file` before the Python SDK first runs there, and on every run after. This release has no command that writes a moved record back to a file.
+
+With the file key store, a file that holds a reference is not deleted, because the key or token it names is still in the system key store: `aim-sdk logout` prints that the stored credentials could not be removed and exits 1, and `delete_agent_credentials` returns `False`. A run that uses the system key store removes both the record and the reference. Removing a reference by hand leaves the key or token in the key store, so with the system key store the SDK's recovery messages name `aim-sdk logout` and `delete_agent_credentials` in place of `rm`.
+
 The keys are software keys in both key stores: the SDK generates them and signs with them, and the key store keeps them. In the system key store each record is kept with the name of its signature algorithm. No key is bound to hardware.
 
 The private key is returned **once** at registration. The SDK saves it locally. Losing the private key means rotating credentials via the dashboard.

@@ -35,6 +35,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   key store refuses the record the file stays, and one line says so.
 - A file that was moved cannot be read with `AIM_KEY_STORE=file`, nor by a release before this one: the file backend
   reports it as a reference to the system key store.
+- The Java SDK reads `~/.aim/sdk_credentials.json` and `~/.aim/agents/<name>.json` as files, and the TypeScript SDK
+  reads `~/.aim/sdk_credentials.json`. Neither reads the records this SDK keeps in the system key store. Once this SDK
+  has moved a file, which any command that reads a stored key or token does (`aim-sdk status` too), they find a
+  reference there with no token or key. To share one home folder with them, set `AIM_KEY_STORE=file` before this SDK
+  first runs there, and on every run after. No command writes a moved record back to a file.
+- The file backend does not delete a file that holds a reference: `delete_sdk_token`, `delete_agent_key` and
+  `delete_legacy` raise `RecordInSystemKeyStore` (an `OSError`) and keep it, because the key or token it names is
+  still in the system key store. `aim-sdk logout` then prints that the stored credentials could not be removed and
+  exits 1, and `delete_agent_credentials` returns `False` and logs the delete as failed. A later run that uses the
+  system key store finds the reference and removes the record.
+- With the system key store, the message for a rejected refresh token names `aim-sdk logout`, and the message for an
+  agent the server no longer has names `delete_agent_credentials`, in place of `rm` of the file: removing the file
+  would remove the reference and leave the key or token in the key store. With the file backend both name `rm` as
+  before.
 - In the key store a record is kept in entries of at most 1000 characters, with a header that names its kind and its
   signature algorithm (`Ed25519` for a record that names none). The keys are software keys the SDK generates and
   signs with. No key is bound to hardware.
