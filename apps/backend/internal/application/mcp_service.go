@@ -123,6 +123,8 @@ type CreateMCPServerRequest struct {
 	Description       string   `json:"description"`
 	URL               string   `json:"url" validate:"required,url"`
 	Version           string   `json:"version"`
+	PackageEcosystem  string   `json:"packageEcosystem"` // Optional: "npm" or "pypi", the ecosystem the server's package is published in
+	PackageName       string   `json:"packageName"`      // Optional: the package's name in that ecosystem
 	PublicKey         string   `json:"publicKey"`
 	VerificationURL   string   `json:"verificationUrl"`
 	Capabilities      []string `json:"capabilities"`
@@ -139,6 +141,11 @@ type UpdateMCPServerRequest struct {
 	PublicKey       string   `json:"publicKey"`
 	VerificationURL string   `json:"verificationUrl"`
 	Capabilities    []string `json:"capabilities"`
+	// PackageEcosystem and PackageName are pointers because the empty text is
+	// a value here: an absent member leaves the stored value as it is, and ""
+	// clears it.
+	PackageEcosystem *string `json:"packageEcosystem,omitempty"`
+	PackageName      *string `json:"packageName,omitempty"`
 }
 
 // AddPublicKeyRequest represents the request to add a public key
@@ -163,6 +170,14 @@ func (s *MCPService) CreateMCPServer(ctx context.Context, req *CreateMCPServerRe
 		if _, err := ed25519key.Decode(req.PublicKey, false); err != nil {
 			return nil, ErrPublicKeyNotAccepted
 		}
+	}
+
+	// The package identity is stored as stated, so it is checked first: the
+	// ecosystem against the closed list, the name against its length. Nothing
+	// is looked up and nothing is derived from the URL.
+	packageEcosystem, packageName, err := domain.NormalizeMCPPackageIdentity(req.PackageEcosystem, req.PackageName)
+	if err != nil {
+		return nil, err
 	}
 
 	// Check if THIS organization already has an MCP server at this URL.
@@ -308,6 +323,8 @@ func (s *MCPService) CreateMCPServer(ctx context.Context, req *CreateMCPServerRe
 		Description:         req.Description,
 		URL:                 strings.TrimSpace(req.URL), // ✅ Trim spaces from URL
 		Version:             req.Version,
+		PackageEcosystem:    packageEcosystem,
+		PackageName:         packageName,
 		PublicKey:           publicKey, // ✅ Auto-generated if not provided
 		Status:              status,
 		IsVerified:          isVerified,
@@ -487,11 +504,28 @@ func (s *MCPService) UpdateMCPServer(ctx context.Context, id uuid.UUID, req *Upd
 // calculated again, as it is after a verification, so it no longer counts the
 // server as verified. An invalid public key is refused before anything is
 // read or written.
+//
+// The package ecosystem and package name are the exception to the first
+// sentence: an absent member leaves the column as it is and an empty one
+// clears it. Neither has any effect on the verification. An ecosystem outside
+// the closed list, or a name that is too long, is refused before anything is
+// read or written.
 func (s *MCPService) UpdateMCPServerWithOutcome(ctx context.Context, id uuid.UUID, req *UpdateMCPServerRequest) (*domain.MCPServerUpdateOutcome, error) {
 	if req.PublicKey != "" {
 		if _, err := ed25519key.Decode(req.PublicKey, false); err != nil {
 			return nil, ErrPublicKeyNotAccepted
 		}
+	}
+	var statedEcosystem, statedName string
+	if req.PackageEcosystem != nil {
+		statedEcosystem = *req.PackageEcosystem
+	}
+	if req.PackageName != nil {
+		statedName = *req.PackageName
+	}
+	packageEcosystem, packageName, err := domain.NormalizeMCPPackageIdentity(statedEcosystem, statedName)
+	if err != nil {
+		return nil, err
 	}
 
 	server, err := s.mcpRepo.GetByID(id)
@@ -520,6 +554,12 @@ func (s *MCPService) UpdateMCPServerWithOutcome(ctx context.Context, id uuid.UUI
 	}
 	if len(req.Capabilities) > 0 {
 		server.Capabilities = req.Capabilities
+	}
+	if req.PackageEcosystem != nil {
+		server.PackageEcosystem = packageEcosystem
+	}
+	if req.PackageName != nil {
+		server.PackageName = packageName
 	}
 
 	outcome, err := s.mcpRepo.UpdateWithdrawingVerification(ctx, server)

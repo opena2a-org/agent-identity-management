@@ -2,7 +2,10 @@ package domain
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -17,6 +20,52 @@ const (
 	MCPServerStatusRevoked   MCPServerStatus = "revoked"
 )
 
+// The ecosystems a tool server's package can be named in. The list is closed:
+// the empty text, for a server that names no package, is the only other value
+// mcp_servers.package_ecosystem holds.
+const (
+	MCPPackageEcosystemNPM  = "npm"
+	MCPPackageEcosystemPyPI = "pypi"
+)
+
+// MCPPackageNameMaxLength is the most characters a tool server's package name
+// may have. It is the longest name npm accepts, and the limit of
+// mcp_servers.package_name.
+const MCPPackageNameMaxLength = 214
+
+// The refusals of a package identity. Each names the member by the JSON name
+// the routes bind and is written for the caller; a route answers it with 400.
+var (
+	ErrMCPPackageEcosystemNotAccepted = errors.New(`packageEcosystem must be "npm", "pypi" or empty`)
+	ErrMCPPackageNameNotAccepted      = errors.New("packageName must be UTF-8 text of at most 214 characters without a control character")
+)
+
+// NormalizeMCPPackageIdentity returns the ecosystem and package name as they
+// are stored: each with the spaces around it removed. It refuses an ecosystem
+// that is not "npm", "pypi" or empty, and a name that is longer than
+// MCPPackageNameMaxLength characters, is not UTF-8 or holds a control
+// character. Both are optional and neither is derived from anything else: an
+// empty value stays empty.
+func NormalizeMCPPackageIdentity(ecosystem, name string) (string, string, error) {
+	ecosystem = strings.TrimSpace(ecosystem)
+	switch ecosystem {
+	case "", MCPPackageEcosystemNPM, MCPPackageEcosystemPyPI:
+	default:
+		return "", "", ErrMCPPackageEcosystemNotAccepted
+	}
+
+	name = strings.TrimSpace(name)
+	if !utf8.ValidString(name) || utf8.RuneCountInString(name) > MCPPackageNameMaxLength {
+		return "", "", ErrMCPPackageNameNotAccepted
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f {
+			return "", "", ErrMCPPackageNameNotAccepted
+		}
+	}
+	return ecosystem, name, nil
+}
+
 // MCPServer represents a Model Context Protocol server
 type MCPServer struct {
 	ID                   uuid.UUID       `json:"id"`
@@ -25,6 +74,12 @@ type MCPServer struct {
 	Description          string          `json:"description"`
 	URL                  string          `json:"url"`
 	Version              string          `json:"version"`
+	// PackageEcosystem and PackageName name the package the server is
+	// published as: the ecosystem ("npm" or "pypi") and the name in it. Both
+	// are what the registering caller stated, and both are empty for a server
+	// that names no package.
+	PackageEcosystem     string          `json:"packageEcosystem"`
+	PackageName          string          `json:"packageName"`
 	PublicKey            string          `json:"publicKey"`
 	Status               MCPServerStatus `json:"status"`
 	IsVerified           bool            `json:"isVerified"`

@@ -1018,11 +1018,24 @@ Content-Type: application/json
 }
 ```
 
+A registration may name the package the server is published as, with two optional members:
+
+```json
+{
+  "name": "files",
+  "url": "https://mcp.example.com",
+  "packageEcosystem": "npm",
+  "packageName": "@example/files-server"
+}
+```
+
+`packageEcosystem` is `npm`, `pypi` or empty; any other value is answered `400` with `packageEcosystem must be "npm", "pypi" or empty` and nothing is stored. `packageName` is the package's name in that ecosystem: at most 214 characters, with no control character; a longer one is answered `400`. The spaces around either are removed. Both are stored as stated: the server looks nothing up and derives neither from the name or the URL. A registration without them stores both empty, and the answer carries `packageEcosystem` and `packageName` either way.
+
 ---
 
 #### GET /api/v1/mcp-servers
 
-List all MCP servers.
+List all MCP servers. Each server carries `packageEcosystem` and `packageName`, as does `GET /api/v1/mcp-servers/{id}`; both are the empty text for a server that names no package.
 
 **Headers:**
 ```
@@ -1067,11 +1080,15 @@ Content-Type: application/json
   "version": "1.2.0",
   "publicKey": "BASE64_ED25519_PUBLIC_KEY",
   "verificationUrl": "https://mcp.example.com/.well-known/mcp/verify",
-  "capabilities": ["tools"]
+  "capabilities": ["tools"],
+  "packageEcosystem": "pypi",
+  "packageName": "example-files-server"
 }
 ```
 
 Every member is optional, and an empty or absent member leaves that value as it is. The answer is the server as stored.
+
+`packageEcosystem` and `packageName` name the package the server is published as, under the rules of `POST /api/v1/mcp-servers`: an ecosystem other than `npm`, `pypi` or empty, or a name longer than 214 characters, is answered `400` and nothing is written. For these two members an absent member leaves the stored value as it is and an empty one clears it. Changing either has no effect on the server's verification.
 
 The name, description, version and capabilities are edited with no effect on the server's verification. A `url`, `publicKey` or `verificationUrl` that differs from the stored value returns the server to pending, however it was verified (a manager's check, consensus, or registration by an agent): `status` is `pending` and `isVerified` is `false` in the answer, every attestation of the server stops being valid, and the trust score is calculated again. A value equal to the stored one, after the spaces around a URL are removed, is not a change. The server is verified again by a manager's check or by new attestations of the endpoint it now has.
 

@@ -2,6 +2,8 @@ package domain
 
 import (
 	"encoding/json"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -332,6 +334,60 @@ func TestMCPServer_AllStatuses(t *testing.T) {
 
 			assert.Equal(t, status, server.Status)
 			assert.NotEmpty(t, string(status))
+		})
+	}
+}
+
+func TestNormalizeMCPPackageIdentity(t *testing.T) {
+	longest := strings.Repeat("é", MCPPackageNameMaxLength)
+
+	accepted := []struct {
+		name                          string
+		ecosystem, packageName        string
+		wantEcosystem, wantPackage    string
+	}{
+		{"neither", "", "", "", ""},
+		{"npm with a scoped name", "npm", "@example/files-server", "npm", "@example/files-server"},
+		{"pypi", "pypi", "example-files", "pypi", "example-files"},
+		{"the spaces around each are removed", " npm ", "\tfiles-server\n", "npm", "files-server"},
+		{"a name with no ecosystem", "", "files-server", "", "files-server"},
+		{"an ecosystem with no name", "pypi", "", "pypi", ""},
+		{"the limit counts characters, not bytes", "npm", longest, "npm", longest},
+	}
+	for _, tc := range accepted {
+		t.Run(tc.name, func(t *testing.T) {
+			ecosystem, packageName, err := NormalizeMCPPackageIdentity(tc.ecosystem, tc.packageName)
+			if err != nil {
+				t.Fatalf("refused: %v", err)
+			}
+			if ecosystem != tc.wantEcosystem || packageName != tc.wantPackage {
+				t.Fatalf("got (%q, %q), want (%q, %q)", ecosystem, packageName, tc.wantEcosystem, tc.wantPackage)
+			}
+		})
+	}
+
+	refused := []struct {
+		name                   string
+		ecosystem, packageName string
+		want                   error
+	}{
+		{"an ecosystem outside the list", "foo", "files-server", ErrMCPPackageEcosystemNotAccepted},
+		{"a listed ecosystem in another case", "PyPI", "files-server", ErrMCPPackageEcosystemNotAccepted},
+		{"an ecosystem the list does not hold", "cargo", "", ErrMCPPackageEcosystemNotAccepted},
+		{"a name one character over the limit", "npm", longest + "a", ErrMCPPackageNameNotAccepted},
+		{"a name with a NUL character", "npm", "files\x00server", ErrMCPPackageNameNotAccepted},
+		{"a name with a line break inside", "npm", "files\nserver", ErrMCPPackageNameNotAccepted},
+		{"a name that is not UTF-8", "npm", "files\xff", ErrMCPPackageNameNotAccepted},
+	}
+	for _, tc := range refused {
+		t.Run(tc.name, func(t *testing.T) {
+			ecosystem, packageName, err := NormalizeMCPPackageIdentity(tc.ecosystem, tc.packageName)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("got error %v, want %v", err, tc.want)
+			}
+			if ecosystem != "" || packageName != "" {
+				t.Fatalf("a refusal returns no value, got (%q, %q)", ecosystem, packageName)
+			}
 		})
 	}
 }

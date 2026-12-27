@@ -54,6 +54,7 @@ func TestMCPAttestationHandler_AttestMCP_StatedTimeOutsideTheBoundsIsTheFixedRef
 					"verification_method", "attestation_count", "confidence_score", "last_attested_at",
 					"created_by_name", "created_by_email", "created_by_sdk_token_id", "created_by_api_key_id",
 					"updated_by", "updated_by_name", "updated_by_email",
+					"package_ecosystem", "package_name",
 				}).AddRow(
 					serverID, orgID, "files", nil, "https://files.example.com", nil,
 					nil, string(domain.MCPServerStatusPending), false, nil, nil,
@@ -61,6 +62,7 @@ func TestMCPAttestationHandler_AttestMCP_StatedTimeOutsideTheBoundsIsTheFixedRef
 					"agent_attestation", 0, 0.0, nil,
 					"", "", nil, nil,
 					nil, "", "",
+					"", "",
 				))
 			mock.ExpectQuery(`FROM agents\s+WHERE id = \$1`).WithArgs(a2aAgent).
 				WillReturnRows(a2aAgentRow(orgID, domain.AgentStatusVerified))
