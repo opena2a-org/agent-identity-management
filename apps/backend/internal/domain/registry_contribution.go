@@ -33,10 +33,11 @@ type ScanSummary struct {
 }
 
 // BehaviorSummary captures aggregate behavioral data for an MCP.
+// SuccessRate is nil, and left out of the JSON, when no outcome was counted.
 type BehaviorSummary struct {
-	Interactions int     `json:"interactions"`
-	SuccessRate  float64 `json:"successRate"`
-	Anomalies    int     `json:"anomalies"`
+	Interactions int      `json:"interactions"`
+	SuccessRate  *float64 `json:"successRate,omitempty"`
+	Anomalies    int      `json:"anomalies"`
 }
 
 // ContributionBatch is the top-level payload sent to the OpenA2A Registry.
