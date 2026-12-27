@@ -20,6 +20,12 @@
  *     telemetry capture. Sharing is a second, explicit opt-in.
  *   - D-R5: only `denied_injection_attempt` indicators are uploaded.
  *
+ * A record whose detection came from a runtime module (`detector` is
+ * {@link RUNTIME_PROMPT_DETECTOR}) is uploaded only when, at the moment of
+ * sending, the relay's owner says the module's detections may be sent (both
+ * switches on, a module attached, its master opt-out not active) and the
+ * record's technique id is in the snapshot list. See `maySend`.
+ *
  * Everything here is opt-in, consent-gated, off the enforcement critical path,
  * and best-effort: a failure is swallowed and never affects verifyAction.
  */
@@ -29,12 +35,14 @@ import { hostname, userInfo, homedir } from 'os';
 import { join, isAbsolute, resolve } from 'path';
 import {
   toSharedIndicator,
+  RUNTIME_PROMPT_DETECTOR,
   TELEMETRY_SCHEMA_VERSION,
   type CorrelatedRecord,
   type SharedIndicator,
   type SharedIndicatorContext,
 } from './correlated-record';
 import { readCorrelatedRecords } from './local-writer';
+import { isValidTechniqueId } from './technique-mapping';
 import { SDK_VERSION } from '../version';
 
 /** Default Registry base URL (shared with hackmyagent's GTIN forwarder). */
@@ -99,6 +107,15 @@ export interface RelayConfig {
   /** Optional sink for swallowed errors (best-effort observability). */
   onError?: (err: unknown) => void;
 }
+
+/**
+ * Asked by the relay each time it is about to send a record whose detection
+ * came from a runtime module: may that module's detections be sent now? The
+ * AIM client answers true only while both switches are on, a module is
+ * attached and the module says its master opt-out is not active. A relay
+ * given no such function sends no record of that kind.
+ */
+export type RuntimeDetectionGate = () => boolean;
 
 /** Outcome of a single flush, for tests/observability. Never thrown. */
 export interface FlushResult {
@@ -252,11 +269,13 @@ export class CorrelatedRelay {
   private readonly sensorToken: string;
   private readonly fetchImpl: typeof fetch;
   private readonly onError: (err: unknown) => void;
+  private readonly runtimeDetectionGate: RuntimeDetectionGate | undefined;
 
   private timer: ReturnType<typeof setInterval> | undefined;
   private flushing = false;
 
-  constructor(config: RelayConfig = {}) {
+  constructor(config: RelayConfig = {}, runtimeDetectionGate?: RuntimeDetectionGate) {
+    this.runtimeDetectionGate = runtimeDetectionGate;
     this.enabled = config.enabled === true;
     this.url = (config.registryUrl ?? DEFAULT_REGISTRY_URL).replace(/\/+$/, '') + RUNTIME_TELEMETRY_PATH;
     this.packageName = config.packageName?.trim() || SENTINEL_PACKAGE_NAME;
@@ -318,7 +337,7 @@ export class CorrelatedRelay {
         if (result.uploaded >= this.batchSize) break;
 
         const indicator = toSharedIndicator(rec, ctx);
-        if (indicator.eventType === RELAY_EVENT_TYPE) {
+        if (indicator.eventType === RELAY_EVENT_TYPE && this.maySend(rec)) {
           const outcome = await this.post(indicator);
           if (outcome === 'failed') {
             // Transient failure: leave this record (and the rest) for the next
@@ -354,6 +373,28 @@ export class CorrelatedRelay {
       this.flushing = false;
     }
     return result;
+  }
+
+  /**
+   * Whether this record may be sent now. Read for each record immediately
+   * before its request, so it holds for a record that waited in the local log:
+   * one not yet flushed, one being retried, one left from an earlier process.
+   *
+   * A record whose detection did not come from a runtime module is not
+   * affected. One that did is sent only when the gate answers exactly `true`
+   * now and its technique id is in the snapshot list. Otherwise it is passed
+   * over like any record that is not eligible: the cursor moves on and the
+   * record is not sent later. A relay without a gate, and a gate that throws,
+   * count as "no".
+   */
+  private maySend(rec: CorrelatedRecord): boolean {
+    if (rec.detection?.detector !== RUNTIME_PROMPT_DETECTOR) return true;
+    if (!isValidTechniqueId(rec.detection.techniqueId)) return false;
+    try {
+      return this.runtimeDetectionGate?.() === true;
+    } catch {
+      return false;
+    }
   }
 
   /**

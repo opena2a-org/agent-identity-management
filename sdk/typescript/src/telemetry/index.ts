@@ -23,6 +23,8 @@ export {
   buildCorrelatedRecord,
   assertObservedInvariant,
   toSharedIndicator,
+  RUNTIME_PROMPT_DETECTOR,
+  runtimeDetectionInput,
 } from './correlated-record';
 
 export type {
@@ -38,6 +40,8 @@ export type {
   SharedIndicator,
   BuildCorrelatedRecordInput,
   SharedIndicatorContext,
+  RuntimePromptDetection,
+  RuntimeDetectionSource,
 } from './correlated-record';
 
 export type {
@@ -88,4 +92,4 @@ export {
   daysSinceInstall,
 } from './relay';
 
-export type { RelayConfig, FlushResult } from './relay';
+export type { RelayConfig, FlushResult, RuntimeDetectionGate } from './relay';

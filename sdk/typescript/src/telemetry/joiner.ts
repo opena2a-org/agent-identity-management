@@ -4,7 +4,8 @@
  * Buffers the three parts of a denied action (enforcement fact, intent
  * inference, detection inference) keyed by correlation ID, and emits one
  * assembled record when they meet — fully when all parts arrive, or as a
- * partial when the join window elapses.
+ * partial when the join window elapses or when a second enforcement fact
+ * arrives under the same correlation ID.
  *
  * The joiner runs OFF the enforcement path. It holds parts in memory and emits
  * via a sink callback (default: the local writer). It is deterministic: time is
@@ -119,7 +120,18 @@ export class CorrelationJoiner {
     return this.buffers.size;
   }
 
+  /**
+   * One record per enforcement fact. Two verifications may share a correlation
+   * ID (one prompt, two actions): when a fact arrives for an ID that already
+   * holds one, the held parts are emitted as their own record first, so the
+   * later fact does not replace the earlier one.
+   */
   ingestEnforcement(event: EnforcementEvent): void {
+    const held = this.buffers.get(event.correlationId);
+    if (held?.enforcement) {
+      this.emit(event.correlationId, held, 'fallback:next-enforcement');
+      this.buffers.delete(event.correlationId);
+    }
     const buf = this.bufferFor(event.correlationId);
     buf.enforcement = event.enforcement;
     buf.agentId = event.agentId;
