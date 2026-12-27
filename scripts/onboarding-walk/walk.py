@@ -231,10 +231,11 @@ def count(steps, entries=None, choices=()):
             "trips": trips, "people": sorted({s.get("role", "developer") for s in steps})}
 
 
-def missing_output(step, printed):
-    """The lines the page says this step prints and it did not: (those that fail it, those the page itself lets differ)."""
-    squeezed = [" ".join(line.split()) for line in printed.split("\n")]
-    fails, differs, at = [], [], 0
+def output_read(step, lines):
+    """What the page says this step prints, looked for in these printed lines: (the page's lines that fail the step,
+    those the page itself lets differ, the places of the printed lines the judgement of the step reads)."""
+    squeezed = [" ".join(line.split()) for line in lines]
+    fails, differs, read, at = [], [], [], 0
     for line in step.get("expected") or []:
         wanted = " ".join(line.split())
         if wanted in ("...", "…"):
@@ -242,11 +243,29 @@ def missing_output(step, printed):
         found = next((i for i in range(at, len(squeezed)) if wanted in squeezed[i]), None)
         if found is not None:
             at = found
+            read.append(found)
         elif any(wanted.startswith(" ".join(start.split())) for start in step.get("mayDiffer", {})):
             differs.append(wanted)
+            read += [i for i, other in enumerate(squeezed) if other.split()[:1] == wanted.split()[:1]][:1]  # nearest reads it
         else:
             fails.append(wanted)
-    return fails, differs
+    return fails, differs, read
+
+
+def missing_output(step, printed):
+    """The lines the page says this step prints and it did not: (those that fail it, those the page itself lets differ)."""
+    return output_read(step, printed.split("\n"))[:2]
+
+
+def written_down(step, printed, most=15):
+    """What is kept of what a step printed: every line its judgement reads and its last lines, `...` where lines are
+    left out. Judged again, what is kept gives what all of it gave."""
+    lines = [line.rstrip() for line in printed.split("\n") if line.strip()]
+    keep = sorted(set(output_read(step, lines)[2]) | set(range(max(0, len(lines) - most), len(lines))))
+    kept = []
+    for before, place in zip([-1] + keep, keep):
+        kept += ([] if place == before + 1 else ["..."]) + [lines[place]]
+    return "\n".join(kept)
 
 
 def judge(step, entry):
@@ -431,16 +450,19 @@ class Walk:
         self.shell = Session(["bash"], self.env, self.folder)
         self.python = None
 
-    def clean(self, text):
-        """What may be written down of what was printed: no secret given or captured, no path of this machine."""
+    def named(self, text):
+        """What was printed with no secret given or captured and no path of this machine in it."""
         for name, value in self.given.items():
             if SECRET_NAME.search(name):
                 text = text.replace(value, "***")
         text = JWT.sub("***", text)
         for path, name in ((self.work, "<walk>"), (REPO_ROOT, "<repository>"), (Path.home(), "~")):
             text = text.replace(str(path), name).replace(re.sub(r"^/private", "", str(path)), name)
-        lines = [line.rstrip() for line in text.split("\n") if line.strip()]
-        return "\n".join((["..."] if len(lines) > 15 else []) + lines[-15:])
+        return text
+
+    def clean(self, text):
+        """What may be written down of what a stand-in said: named, and its end only."""
+        return written_down({}, self.named(text))
 
     def helper(self, argv):
         """One stand-in's answer."""
@@ -482,13 +504,11 @@ class Walk:
             entry["asWritten"] = tried
             if tried["exit"] == 0:
                 self.given.update(step.get("gives", {}))
-        # The page's lines are looked for in all that was printed; only its end is written down.
-        result, _ = judge(step, entry)
+        # Not all that was printed is written down, and a step is judged from what is: the walk, its table and a later
+        # reading of its record judge one text, in which every line the page asks for that was printed is kept.
         if entry.get("asWritten"):
-            kept = self.clean(entry["asWritten"]["printed"])
-            if result == "done" and step.get("expected"):
-                kept = self.clean("\n".join(line for line in entry["asWritten"]["printed"].split("\n") if line.strip()))
-            entry["asWritten"]["printed"] = kept
+            entry["asWritten"]["printed"] = written_down(step, self.named(entry["asWritten"]["printed"]))
+        result, _ = judge(step, entry)
         stand_in = step.get("standIn")
         if result != "done" and stand_in:
             started = time.monotonic()

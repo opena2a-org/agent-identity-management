@@ -235,6 +235,59 @@ def test_a_page_with_no_file_of_its_own_is_walked_with_no_stand_in(page):
     assert reached is None and [r["result"] for r in result["rows"]] == ["failed"]
 
 
+LONG = """```bash
+echo "Agent ready: one"; seq 1 40; echo "Status: waiting"; seq 41 80
+```
+```
+Agent ready: one
+  ...
+Status: verified
+```
+```bash
+echo after
+```
+"""
+
+
+def test_a_step_that_printed_what_the_page_says_above_its_last_lines_is_done_and_the_walk_goes_on(tmp_path):
+    (tmp_path / "PAGE.md").write_text(LONG, encoding="utf-8")
+    plan = {"page": "PAGE.md", "routes": [{"name": "only", "read": ["PAGE.md"]}], "steps": [
+        {"text": 'echo "Agent ready: one"; seq 1 40; echo "Status: waiting"; seq 41 80', "mayDiffer": {"Status:": "it may wait"}}]}
+    steps, _ = walk.read_route(plan, plan["routes"][0], tmp_path)
+    entries, _, _ = walk.walk_route(steps, 60, pip=False, goal=(str(SCRIPTS / "stand_ins.py"), "goal"))
+    result = walk.tally(steps, entries)
+    assert [r["result"] for r in result["rows"]] == ["done", "done"] and result["stepsFailed"] == 0
+    assert [f["what"] for f in result["findings"]] == [
+        "the page shows `Status: verified`, this walk printed `Status: waiting` (it may wait)"]
+    kept = entries[0]["asWritten"]["printed"].split("\n")
+    assert kept[:4] == ["Agent ready: one", "...", "Status: waiting", "..."] and kept[4:] == [str(n) for n in range(66, 81)]
+
+
+def test_what_is_written_down_of_a_step_is_judged_as_all_it_printed():
+    step = {"file": "PAGE.md", "line": 1, "kind": "command", "text": "run", "expected": ["second", "  ...", "State: new", "last but one"],
+            "expectedLine": 4, "mayDiffer": {"State:": "it may be older"}}
+    whole = "\n".join(["first", "second", "State: old"] + [f"line {n}" for n in range(60)] + ["last but one", "last"])
+    for printed in (whole, whole.replace("second", "2nd"), whole.replace("last but one", "almost"), "second\nlast but one"):
+        kept = walk.written_down(step, printed)
+        assert walk.written_down(step, kept) == kept and len(kept.split("\n")) <= 19
+        assert walk.missing_output(step, kept) == walk.missing_output(step, printed)
+        assert walk.nearest("State: new", kept) == walk.nearest("State: new", printed)
+        for code in (0, 1):
+            assert walk.judge(step, {"asWritten": {"exit": code, "printed": kept}}) == \
+                walk.judge(step, {"asWritten": {"exit": code, "printed": printed}})
+    assert walk.judge(step, {"asWritten": {"exit": 0, "printed": walk.written_down(step, whole)}}) == ("done", None)
+    assert walk.written_down({}, whole).split("\n") == ["..."] + whole.split("\n")[-15:]
+    assert walk.written_down(step, "second\n\nlast but one  \n") == "second\nlast but one"
+
+
+@pytest.mark.parametrize("name", PLANS)
+def test_a_recorded_transcript_is_what_the_walk_writes_down(name):
+    for route in _record(PLANS[name])["routes"]:
+        for step, entry in zip(route["steps"], route["transcript"]):
+            if "asWritten" in entry:
+                assert walk.written_down(step, entry["asWritten"]["printed"]) == entry["asWritten"]["printed"]
+
+
 def test_a_command_that_opens_a_browser_is_a_trip_and_one_that_waits_is_failed(tmp_path):
     (tmp_path / "PAGE.md").write_text("```bash\npython -c \"import webbrowser; webbrowser.open('https://example.com/a?code=1')\"\n"
                                       "sleep 30\n```\n", encoding="utf-8")
