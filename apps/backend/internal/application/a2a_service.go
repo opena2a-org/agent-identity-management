@@ -483,6 +483,8 @@ var ErrAgentNoServerSigningKey = errors.New("the agent has no server-held signin
 // server-held private key is refused with ErrAgentNoServerSigningKey, and no
 // key is generated or stored for it. An agent whose status does not permit is
 // refused with ErrAgentStatusNotPermitted before its key is read or opened.
+// It writes nothing to the request-nonce table either: the nonce it makes is
+// unused until VerifyA2ARequest accepts the request and records it.
 func (s *A2AService) SignA2ARequest(
 	ctx context.Context,
 	agentID uuid.UUID,
@@ -537,18 +539,10 @@ func (s *A2AService) SignA2ARequest(
 	signature := ed25519.Sign(privateKey, canonicalHash[:])
 	signatureB64 := base64.StdEncoding.EncodeToString(signature)
 
-	// Record nonce for replay protection
-	nonceRecord := &domain.A2ARequestNonce{
-		Nonce:       nonce,
-		AgentID:     agentID,
-		UsedAt:      time.Now().UTC(),
-		ExpiresAt:   time.Now().UTC().Add(time.Duration(getNonceExpiryMinutes()) * time.Minute),
-		RequestHash: hex.EncodeToString(canonicalHash[:]),
-	}
-	if err := s.nonceRepo.Create(ctx, nonceRecord); err != nil {
-		// Log but don't fail - nonce recording is for replay protection
-	}
-
+	// The nonce is not recorded here. A nonce is marked used by the party
+	// that accepts a request, in VerifyA2ARequest, never by the party that
+	// makes it: a nonce recorded at signing is refused as used the first time
+	// the request is verified.
 	return &domain.A2ARequestSignature{
 		AgentID:   agentID,
 		Timestamp: timestamp,
