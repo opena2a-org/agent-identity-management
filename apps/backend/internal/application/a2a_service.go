@@ -1248,6 +1248,33 @@ func (s *A2AService) RegisterSkill(ctx context.Context, skill *domain.A2ASkill) 
 	return s.skillRepo.Create(ctx, skill)
 }
 
+// ErrA2ASkillNotFound is DeleteSkill's answer for a skill the caller cannot
+// delete: one that does not exist, one of an agent of another organization and
+// one of another agent. The three are one error, so a caller cannot tell which
+// it met.
+var ErrA2ASkillNotFound = errors.New("a2a skill not found")
+
+// DeleteSkill deletes the stored skill skillID, the id an agent's skills are
+// listed with, for a caller of orgID. agentID is the calling
+// agent when the caller is an agent credential, which deletes only its own
+// skills; uuid.Nil is a user, who deletes a skill of any agent of orgID. The
+// ownership is checked by the statement that deletes, and a skill outside it
+// is left as it is and answered ErrA2ASkillNotFound.
+//
+// Only the row of a2a_skills is deleted: the skill is no longer listed, found
+// by search or routed to by intent. The stored agent card document and the
+// attestations made of the skill are not changed.
+func (s *A2AService) DeleteSkill(ctx context.Context, skillID, orgID, agentID uuid.UUID) error {
+	deleted, err := s.skillRepo.DeleteOwned(ctx, skillID, orgID, agentID)
+	if err != nil {
+		return err
+	}
+	if !deleted {
+		return ErrA2ASkillNotFound
+	}
+	return nil
+}
+
 // GetAgentSkills returns all skills for an agent
 func (s *A2AService) GetAgentSkills(ctx context.Context, agentID uuid.UUID) ([]*domain.A2ASkill, error) {
 	return s.skillRepo.GetByAgentID(ctx, agentID)

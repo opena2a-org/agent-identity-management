@@ -30,7 +30,9 @@ type A2AHandler struct {
 	// resolve the ACTING agent out of the body (RegisterSkill, AttestSkill,
 	// CheckSecurity, SignRequestAlt, LogTask, RecordConsent,
 	// RegisterAgentCardAlt) or out of the row the request names
-	// (UpdateTaskState, RevokeConsent), and behind SignRequest. Defaults to
+	// (UpdateTaskState, RevokeConsent), and behind SignRequest and
+	// DeleteSkill, whose write carries the caller's organization and agent.
+	// Defaults to
 	// a2aService in NewA2AHandler; tests swap a double so an agent acting as
 	// itself can be shown to reach the service and an agent naming another
 	// agent, or a caller naming another organization's, shown never to.
@@ -2207,18 +2209,62 @@ func (h *A2AHandler) ListPeerTrusts(c fiber.Ctx) error {
 	})
 }
 
-// DeleteSkill deletes a registered skill
+// deleteSkillRoute names the route in the agent binding record.
+const deleteSkillRoute = "DELETE /api/v1/a2a/skills/:id"
+
+// storedSkillID reads a skill id in the form it is stored and listed in:
+// the 36 characters of a UUID with its hyphens. The other spellings uuid.Parse
+// reads (braces, a urn: prefix, no hyphens) are not that form.
+func storedSkillID(raw string) (uuid.UUID, bool) {
+	if len(raw) != 36 {
+		return uuid.Nil, false
+	}
+	id, err := uuid.Parse(raw)
+	if err != nil {
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+// DeleteSkill deletes the one stored skill the path names: the `id` a skill
+// is listed with by GET /api/v1/a2a/agents/:id/skills, not its `skillId`
+// name.
 // DELETE /api/v1/a2a/skills/:id
+//
+// A user deletes a skill of an agent of the user's organization; an agent
+// credential deletes a skill of that agent itself. The service's statement
+// holds the delete to that owner, so a skill that does not exist, one of
+// another organization and one of another agent are each left as they are
+// and answered the same 404.
 func (h *A2AHandler) DeleteSkill(c fiber.Ctx) error {
-	skillID := c.Params("id")
-	if skillID == "" {
+	rawID := c.Params("id")
+	if rawID == "" {
 		return respondA2AFailure(c, a2aDeleteSkillIDRequired)
 	}
-	if queryTextError("id", skillID) != nil {
+	if queryTextError("id", rawID) != nil {
 		return respondA2AFailure(c, a2aDeleteSkillIDNotText)
 	}
+	skillID, ok := storedSkillID(rawID)
+	if !ok {
+		return respondA2AFailure(c, a2aInvalidSkillID)
+	}
 
-	// For now, return success (proper implementation needs DeleteSkill service method)
+	orgID, err := RequireOrganizationID(c)
+	if err != nil {
+		return err
+	}
+	callerAgentID, ok := middleware.OwnAgentScope(c, deleteSkillRoute)
+	if !ok {
+		return nil
+	}
+
+	if err := h.a2aWriter.DeleteSkill(c.Context(), skillID, orgID, callerAgentID); err != nil {
+		if errors.Is(err, application.ErrA2ASkillNotFound) {
+			return respondA2AFailure(c, a2aNotFound)
+		}
+		return respondA2AFailureCause(c, a2aServerError, err)
+	}
+
 	return c.SendStatus(fiber.StatusNoContent)
 }
 

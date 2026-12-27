@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed: `A2AClient.delete_skill` returns when the server has deleted the skill
+
+- `delete_skill` returns `{}` for the `204` with no body that `DELETE /api/v1/a2a/skills/:id` answers. It read that
+  empty answer as JSON, so a call the server answered `204` raised a JSON decoding error.
+- Its argument is the stored skill's `id`, the UUID `list_skills()` and `get_skills()` list each skill with, not the
+  `skillId` name. The server deletes that skill; it answers `404` for a skill that does not exist or is not the
+  caller's and `400` for any other form of id, and each is raised as `A2AError` with that `status_code`.
+- Tests: `tests/test_a2a_delete_skill.py`.
+
 ### Changed: the technique ID list is checked against the matrix's published list
 
 - `MATRIX_SNAPSHOT_VERSION` is `"1.2"` (it was `"1.1"`). `KNOWN_TECHNIQUE_IDS` holds the same 61 IDs as before: the

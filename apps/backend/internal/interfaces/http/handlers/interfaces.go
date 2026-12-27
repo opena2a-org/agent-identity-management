@@ -149,9 +149,12 @@ type A2AReader interface {
 // calls reached by the handlers whose acting agent comes from the request
 // body, or from the row the request names, and is bound to an agent
 // credential and scoped to the caller's organization before the call.
+// DeleteSkill is given the caller's organization and agent and holds its
+// statement to them.
 // *application.A2AService satisfies it implicitly.
 type A2ABodyWriter interface {
 	RegisterSkill(ctx context.Context, skill *domain.A2ASkill) error
+	DeleteSkill(ctx context.Context, skillID, orgID, agentID uuid.UUID) error
 	AttestSkill(ctx context.Context, req application.AttestSkillRequest) (*domain.A2AAgentAttestation, error)
 	CheckA2ASecurity(ctx context.Context, req *domain.A2ASecurityCheckRequest) (*domain.A2ASecurityCheckResult, error)
 	SignA2ARequest(ctx context.Context, agentID uuid.UUID, method, path string, body []byte) (*domain.A2ARequestSignature, error)

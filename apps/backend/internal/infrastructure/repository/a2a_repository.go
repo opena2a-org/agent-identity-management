@@ -524,6 +524,44 @@ func (r *A2ASkillRepository) Delete(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
+// deleteOwnedSkillSQL deletes one skill row only while its agent belongs to
+// the organization in $2 and, when $3 is not NULL, is the agent in $3. The
+// ownership is part of the statement, so a row of another organization or of
+// another agent is not deleted and is counted as no row, the count a missing
+// row gets.
+const deleteOwnedSkillSQL = `
+		DELETE FROM a2a_skills s
+		USING agents a
+		WHERE s.id = $1
+		  AND a.id = s.agent_id
+		  AND a.organization_id = $2
+		  AND ($3::uuid IS NULL OR s.agent_id = $3::uuid)
+	`
+
+// DeleteOwned deletes the skill row id for a caller of orgID and reports
+// whether a row was deleted. agentID holds the delete to the skills of that
+// one agent; uuid.Nil holds it to the organization only. A row that does not
+// exist, a row of an agent of another organization and a row of another agent
+// are all reported as false, with nothing deleted.
+func (r *A2ASkillRepository) DeleteOwned(ctx context.Context, id, orgID, agentID uuid.UUID) (bool, error) {
+	if orgID == uuid.Nil {
+		return false, nil
+	}
+	var onlyAgent interface{}
+	if agentID != uuid.Nil {
+		onlyAgent = agentID
+	}
+	result, err := r.db.ExecContext(ctx, deleteOwnedSkillSQL, id, orgID, onlyAgent)
+	if err != nil {
+		return false, fmt.Errorf("failed to delete A2A skill: %w", err)
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("failed to delete A2A skill: %w", err)
+	}
+	return rows > 0, nil
+}
+
 func (r *A2ASkillRepository) DeleteByAgentID(ctx context.Context, agentID uuid.UUID) error {
 	query := `DELETE FROM a2a_skills WHERE agent_id = $1`
 	_, err := r.db.ExecContext(ctx, query, agentID)

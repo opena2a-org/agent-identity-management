@@ -246,6 +246,10 @@ class A2AClient:
                 pass
             raise A2AError(f"A2A request failed: {error_msg}", status_code=response.status_code)
 
+        # 204 has no body to read: DELETE /api/v1/a2a/skills/:id answers it.
+        if response.status_code == 204:
+            return {}
+
         return response.json()
 
     # =========================================================================
@@ -1535,16 +1539,31 @@ class A2AClient:
 
     def delete_skill(self, skill_id: str) -> Dict[str, Any]:
         """
-        Delete a skill.
+        Delete one stored skill.
+
+        An agent deletes its own skills, and a user with the role member or
+        above deletes a skill of an agent of the user's organization. Once
+        the call returns, the skill is no longer listed, found by
+        search_skills() or routed to by intent. The agent's stored card
+        document is not changed.
 
         Args:
-            skill_id: ID of the skill to delete
+            skill_id: The stored skill's ``id``, the UUID list_skills() and
+                get_skills() list each skill with, not the skill's own
+                ``skillId`` name. The server answers any other form with 400.
 
         Returns:
-            Deletion confirmation
+            An empty dict: the server answers 204 with no body.
+
+        Raises:
+            A2AError: The server answered an error. Its status_code is 404
+                for a skill that does not exist and for one the caller does
+                not own.
 
         Example:
-            >>> a2a.delete_skill("skill-123")
+            >>> skill = a2a.list_skills()[0]
+            >>> a2a.delete_skill(skill["id"])
+            {}
         """
         return self._make_request("DELETE", f"/api/v1/a2a/skills/{skill_id}")
 

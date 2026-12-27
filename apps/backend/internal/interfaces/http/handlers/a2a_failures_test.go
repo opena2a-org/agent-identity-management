@@ -70,6 +70,7 @@ var (
 	a2aPeer      = uuid.MustParse("0a000000-0000-4000-8000-0000000000a2")
 	a2aConsent   = uuid.MustParse("0a000000-0000-4000-8000-0000000000c1")
 	a2aTask      = uuid.MustParse("0a000000-0000-4000-8000-0000000000d1")
+	a2aSkill     = uuid.MustParse("0a000000-0000-4000-8000-0000000000f1")
 	a2aUser      = uuid.MustParse("0a000000-0000-4000-8000-0000000000e1")
 )
 
@@ -783,10 +784,13 @@ func a2aFailureRoutes() []a2aFailureRoute {
 			cells:  one(a2aNoAgentPrincipal("no agent", ""), a2aStored(a2aStoreFails)),
 		},
 		{
-			method: "DELETE", path: "/api/v1/a2a/skills/:id", target: "/api/v1/a2a/skills/summarize",
+			method: "DELETE", path: "/api/v1/a2a/skills/:id", target: "/api/v1/a2a/skills/" + a2aSkill.String(),
 			handle: func(h *A2AHandler) fiber.Handler { return h.DeleteSkill },
 			cells: one(
+				a2aNoOrg(),
 				a2aAt("id not UTF-8", "/api/v1/a2a/skills/\xff"),
+				a2aAt("id not a stored skill id", "/api/v1/a2a/skills/summarize"),
+				a2aStored(a2aStoreFails),
 			),
 		},
 		{
@@ -1247,7 +1251,10 @@ var a2aFailureAnswers = map[string]string{
 	"POST /api/v1/a2a/cards/:id/attestation | repository fails":                            `500 {"error":"An internal error occurred. Please try again later."}`,
 	"GET /api/v1/a2a/peers | no agent":                                                     `401 {"error":"Agent ID required"}`,
 	"GET /api/v1/a2a/peers | repository fails":                                             `500 {"error":"An internal error occurred. Please try again later."}`,
+	"DELETE /api/v1/a2a/skills/:id | no organization in context":                           `401 {"error":true,"message":"Organization ID not found in context"}`,
 	"DELETE /api/v1/a2a/skills/:id | id not UTF-8":                                         `400 {"error":"id must be UTF-8 text without a NUL character"}`,
+	"DELETE /api/v1/a2a/skills/:id | id not a stored skill id":                             `400 {"error":"Invalid skill ID: the route takes the id of a stored skill (a UUID), not its skillId"}`,
+	"DELETE /api/v1/a2a/skills/:id | repository fails":                                     `500 {"error":"An internal error occurred. Please try again later."}`,
 	"GET /api/v1/a2a/security/violations | no organization in context":                     `401 {"error":"Organization ID required"}`,
 	"GET /api/v1/a2a/security/violations | repository fails":                               `500 {"error":"Failed to get security violations"}`,
 	"GET /api/v1/a2a/agents/:id/attestations | no organization in context":                 `401 {"error":true,"message":"Organization ID not found in context"}`,
