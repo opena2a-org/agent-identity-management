@@ -113,7 +113,6 @@ const KNOWN_GAPS: readonly Gap[] = [
   { doc: QUICK_START, message: 'No recent history of this action', source: 'an illustrative alert in a code comment; the server raises no alert of this title' },
   { doc: QUICK_START, message: 'Trust score: 0.95 → 0.12 (SUSPICIOUS!)', source: 'an illustrative alert in a code comment; the server\'s trust alerts are titled "Trust Score Drop Detected for" and "Critical Trust Score Drop for"' },
   { doc: QUICK_START, message: 'Connection refused', source: 'the client\'s operating system error when nothing listens on the backend\'s port' },
-  { doc: QUICK_START, message: 'Invalid private key', source: 'the Python SDK\'s "Invalid private key length" and "Invalid private key format" errors (sdk/python/aim_sdk/client.py), not the server\'s' },
 
   // docs/server-features.md: the log line with its counts in place of (...).
   { doc: SERVER_FEATURES, message: "Issuer revocation list: over the list client's bound (...). It is served whole.", source: 'printed by log.Printf in apps/backend/internal/application/issuer_revocation_list.go with the counts and bounds in place of (...); both fixed parts are checked above' },
