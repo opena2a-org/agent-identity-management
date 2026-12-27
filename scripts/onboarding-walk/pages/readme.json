@@ -1,0 +1,178 @@
+{
+  "page": "README.md",
+  "record": "docs/captures/readme-quick-start-walk.json",
+  "routes": [
+    {
+      "name": "hosted",
+      "read": [
+        "README.md#quick-start"
+      ],
+      "choices": [
+        "the hosted service or a server of one's own"
+      ]
+    },
+    {
+      "name": "self-hosted",
+      "read": [
+        "README.md#install-aim-self-hosted",
+        "README.md#quick-start"
+      ],
+      "choices": [
+        "the hosted service or a server of one's own"
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "text": "curl -sSLO https://raw.githubusercontent.com/opena2a-org/agent-identity-management/main/scripts/quickstart.sh",
+      "role": "server operator"
+    },
+    {
+      "text": "bash quickstart.sh",
+      "role": "server operator",
+      "needs": "a running Docker daemon, as the page says",
+      "capture": {
+        "ADMIN_PASSWORD": "Login:\\s+\\S+ / (\\S+)"
+      },
+      "gives": {
+        "AIM_URL": "http://localhost:8080",
+        "ADMIN_EMAIL": "admin@opena2a.org"
+      },
+      "undo": "cd aim && docker compose -f docker-compose.quickstart.yml down -v",
+      "standIn": {
+        "prepare": [
+          "stand_ins.py",
+          "build"
+        ],
+        "run": [
+          "stand_ins.py",
+          "start"
+        ],
+        "undo": [
+          "stand_ins.py",
+          "stop"
+        ]
+      }
+    },
+    {
+      "text": "Dashboard at `localhost:3000`, API at `localhost:8080`.",
+      "trip": false,
+      "why": "gives the addresses the install answers at"
+    },
+    {
+      "text": "pip install \"aim-sdk[rich]\"",
+      "on": [
+        "self-hosted"
+      ],
+      "skip": "the page has a self-hosted reader install the dashboard's download instead"
+    },
+    {
+      "text": "aim-sdk login",
+      "on": [
+        "self-hosted"
+      ],
+      "skip": "signs in to the hosted service; the page has a self-hosted reader use the dashboard's download instead"
+    },
+    {
+      "text": "aim-sdk login",
+      "on": [
+        "hosted"
+      ],
+      "trip": true,
+      "notRun": "signs in to the hosted service with a real account, which this walk does not have and may not use; no stand-in is given, because the server it signs in to is the service itself"
+    },
+    {
+      "text": "Self-hosted: [install the SDK download in your dashboard] instead.",
+      "on": [
+        "hosted"
+      ],
+      "trip": false,
+      "why": "for a self-hosted reader"
+    },
+    {
+      "text": "Self-hosted: [install the SDK download in your dashboard] instead.",
+      "on": [
+        "self-hosted"
+      ],
+      "trip": false,
+      "why": "points at the section that has the steps, which is read here",
+      "follow": "docs/quick-start.md#sign-in-from-your-dashboard"
+    },
+    {
+      "text": "aim-sdk login --url http://localhost:8080",
+      "skip": "for later sign-ins, as the page says"
+    },
+    {
+      "text": "**Sign in** to the dashboard (`http://localhost:3000` on a quickstart stack)",
+      "role": "administrator",
+      "copies": [
+        "the administrator's email, from the terminal to the sign-in page",
+        "the generated password, from the terminal to the sign-in page"
+      ],
+      "choices": [
+        "the new password the first sign-in asks for"
+      ],
+      "standIn": {
+        "run": [
+          "stand_ins.py",
+          "sign-in"
+        ]
+      }
+    },
+    {
+      "text": "The dashboard's SDK download is a ZIP of the SDK from the `sdk/python` tree its server image was built with, and it carries your sign-in, so you skip `aim-sdk login`:",
+      "trip": false,
+      "why": "says what the download is"
+    },
+    {
+      "text": "**Open** Developers, then SDK & docs (`/dashboard/sdk`)",
+      "trip": false,
+      "why": "a page inside the same trip; the stand-in for the click calls the API that page calls"
+    },
+    {
+      "text": "**Click** \"Download Python SDK\"",
+      "role": "administrator",
+      "standIn": {
+        "run": [
+          "stand_ins.py",
+          "sdk-download"
+        ]
+      }
+    },
+    {
+      "text": "cd ~/projects",
+      "nth": 1,
+      "choices": [
+        "a folder to unzip in: the page's own or another"
+      ],
+      "standIn": {
+        "type": "mkdir -p ~/projects && cd ~/projects"
+      }
+    },
+    {
+      "text": "agent = secure(\"my-first-agent\", capabilities=[\"db:read\"])",
+      "mayDiffer": {
+        "Status:": "README.md says further down that a server can verify the agent at registration"
+      }
+    },
+    {
+      "text": "`aim-sdk login` prints a code you approve on your dashboard's `/device` page; the PyPI release does not yet ([self-hosted sign-in], [#789]).",
+      "trip": false,
+      "why": "says what `aim-sdk login` does"
+    },
+    {
+      "text": "The agent starts `pending` until an administrator verifies it under Agents in the dashboard, unless the server verified it at registration (next paragraph).",
+      "role": "administrator",
+      "standIn": {
+        "run": [
+          "stand_ins.py",
+          "verify-agent"
+        ]
+      }
+    },
+    {
+      "text": "The refusal below needs strict mode (dashboard: Security, then Policies, Global Enforcement Mode: Strict); in the default monitoring mode, `db:write` runs and deletes the record.",
+      "role": "administrator"
+    }
+  ]
+}
