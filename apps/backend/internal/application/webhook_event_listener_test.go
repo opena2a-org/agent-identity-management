@@ -260,7 +260,7 @@ func TestWebhookEventListener_IsHeardWhateverTheReadOfTheWebhooksGives(t *testin
 		t.Run(cell.name, func(t *testing.T) {
 			// trigger raises one agent.created through a service of its own
 			// with the listener given and returns TriggerEvent's result.
-			trigger := func(t *testing.T, listener func(events.Event)) (error, uuid.UUID) {
+			trigger := func(t *testing.T, listener func(events.Event)) (uuid.UUID, error) {
 				t.Helper()
 				webhookService, sqlMock := listenerWebhookService(t)
 				if listener != nil {
@@ -270,10 +270,10 @@ func TestWebhookEventListener_IsHeardWhateverTheReadOfTheWebhooksGives(t *testin
 				cell.read(sqlMock, orgID)
 				err := webhookService.TriggerEvent(context.Background(), orgID, domain.WebhookEventAgentCreated, nestedEventData())
 				require.NoError(t, sqlMock.ExpectationsWereMet(), "the read of the webhooks ran")
-				return err, orgID
+				return orgID, err
 			}
 
-			withNone, _ := trigger(t, nil)
+			_, withNone := trigger(t, nil)
 			if cell.want == nil {
 				require.NoError(t, withNone)
 			} else {
@@ -281,7 +281,7 @@ func TestWebhookEventListener_IsHeardWhateverTheReadOfTheWebhooksGives(t *testin
 			}
 
 			heard := &heardByListener{}
-			withListener, orgID := trigger(t, heard.listen)
+			orgID, withListener := trigger(t, heard.listen)
 			assert.Equal(t, withNone, withListener, "the result is the one with no listener")
 			told := heard.all()
 			require.Len(t, told, 1, "the listener is heard once")
@@ -289,7 +289,7 @@ func TestWebhookEventListener_IsHeardWhateverTheReadOfTheWebhooksGives(t *testin
 			assert.Equal(t, orgID, told[0].OrganizationID)
 			assert.Equal(t, nestedEventData(), told[0].Data)
 
-			withPanic, _ := trigger(t, func(events.Event) { panic("the listener's own panic") })
+			_, withPanic := trigger(t, func(events.Event) { panic("the listener's own panic") })
 			assert.Equal(t, withNone, withPanic, "a listener that panics changes no result and stops no read")
 		})
 	}

@@ -849,11 +849,3 @@ func TestEmptyConsent(t *testing.T) {
 	assert.Nil(t, consent.Scope)
 	assert.Nil(t, consent.RevokedAt)
 }
-
-// ========================================
-// Helper Functions
-// ========================================
-
-func stringPtr(s string) *string {
-	return &s
-}

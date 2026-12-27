@@ -535,11 +535,9 @@ func (s *AuthService) ValidateAPIKey(ctx context.Context, apiKey string) (*Valid
 		return nil, fmt.Errorf("organization not found for API key")
 	}
 
-	// Update last_used_at timestamp
-	if err := s.apiKeyRepo.UpdateLastUsed(key.ID); err != nil {
-		// Log error but don't fail the request - this is non-critical
-		// Note: In production, this should use proper structured logging
-	}
+	// Update last_used_at timestamp. A failed update is dropped: the key is
+	// valid either way, and the request is not failed for a timestamp.
+	_ = s.apiKeyRepo.UpdateLastUsed(key.ID)
 
 	return &ValidateAPIKeyResponse{
 		User:         user,

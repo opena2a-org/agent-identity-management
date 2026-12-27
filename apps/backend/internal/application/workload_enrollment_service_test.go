@@ -762,7 +762,7 @@ func workloadScenarioSignature(t *testing.T, recorder *workloadRecorder) {
 	der, err := x509.MarshalPKIXPublicKey(&f.key.PublicKey)
 	require.NoError(t, err)
 	publicPEM := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})
-	for _, secret := range [][]byte{publicPEM, der, f.key.PublicKey.N.Bytes()} {
+	for _, secret := range [][]byte{publicPEM, der, f.key.N.Bytes()} {
 		symmetric := jwt.NewWithClaims(jwt.SigningMethodHS256, f.claims(nil))
 		symmetric.Header["kid"] = workloadTestKeyID
 		signed, err := symmetric.SignedString(secret)

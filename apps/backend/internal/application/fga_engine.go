@@ -1305,11 +1305,11 @@ func (e *FGAEngine) checkIntentSync(ctx context.Context, req *FGARequest) *Inten
 	// answer" ("abstain", attackClass ""), which previously both read as abstain.
 	// The status is telemetry only; no status or attack class blocks.
 	var status string
-	switch {
-	case inferResp.Classification == intentStatusClassified:
+	switch inferResp.Classification {
+	case intentStatusClassified:
 		// A usable verdict — a confident benign or a non-empty attack class.
 		status = intentStatusClassified
-	case inferResp.Classification == intentStatusAbstain:
+	case intentStatusAbstain:
 		// The model could not produce a usable verdict.
 		status = intentStatusAbstain
 	default:

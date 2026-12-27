@@ -136,14 +136,14 @@ func (s *DriftDetectionService) createDriftAlert(
 	message := fmt.Sprintf("Agent '%s' is deviating from registered configuration.", agent.Name)
 
 	if len(mcpDrift) > 0 {
-		message += fmt.Sprintf("\n\n**Unauthorized MCP Server Communication:**\n")
+		message += "\n\n**Unauthorized MCP Server Communication:**\n"
 		for _, mcp := range mcpDrift {
 			message += fmt.Sprintf("- `%s` (not registered)\n", mcp)
 		}
 	}
 
 	if len(capabilityDrift) > 0 {
-		message += fmt.Sprintf("\n\n**Undeclared Capability Usage:**\n")
+		message += "\n\n**Undeclared Capability Usage:**\n"
 		for _, cap := range capabilityDrift {
 			message += fmt.Sprintf("- `%s` (not declared)\n", cap)
 		}

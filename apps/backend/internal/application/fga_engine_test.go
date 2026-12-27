@@ -1,6 +1,7 @@
 package application
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -100,13 +101,13 @@ func TestCheckContext_DriftScore(t *testing.T) {
 	// Can't test with real ASC fetch, but test that empty context rules pass
 	emptyPolicy := &FGAPolicy{ContextRules: json.RawMessage(`{}`)}
 	req := &FGARequest{AgentID: uuid.New()}
-	denied, _, _ := engine.checkContext(nil, req, emptyPolicy)
+	denied, _, _ := engine.checkContext(context.Background(), req, emptyPolicy)
 	assert.False(t, denied)
 
 	// Non-empty rules with no ASC data = fail closed by default (AIM-08:
 	// pre-AIM-08 this path failed open; contextRules.onUnavailable now
 	// decides, with deny as the default).
-	denied, _, _ = engine.checkContext(nil, req, policy)
+	denied, _, _ = engine.checkContext(context.Background(), req, policy)
 	assert.True(t, denied)
 }
 
@@ -115,7 +116,7 @@ func TestCheckChain_EmptyRules(t *testing.T) {
 
 	policy := &FGAPolicy{ChainRules: json.RawMessage(`{}`)}
 	req := &FGARequest{AgentID: uuid.New()}
-	denied, _ := engine.checkChain(nil, req, policy)
+	denied, _ := engine.checkChain(context.Background(), req, policy)
 	assert.False(t, denied)
 }
 

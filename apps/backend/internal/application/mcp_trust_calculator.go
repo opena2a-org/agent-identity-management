@@ -143,7 +143,9 @@ func (c *MCPTrustCalculator) CalculateFactors(server *domain.MCPServer) (*domain
 
 // Factor 1: Attestation Consensus (25% weight)
 // Measures multi-agent verification strength
-// Requires 3+ unique agents and 2+ unique owners for full score
+// Full score takes 3+ unique attesting agents and a 60%+ confidence score.
+// The number of distinct owners is not read here: the consensus check of
+// MCPAttestationService is what requires independent owners.
 func (c *MCPTrustCalculator) calculateAttestationConsensus(server *domain.MCPServer) float64 {
 	// Use existing attestation data from server
 	// This is populated via joins when fetching the server
@@ -152,7 +154,6 @@ func (c *MCPTrustCalculator) calculateAttestationConsensus(server *domain.MCPSer
 
 	// Thresholds for full verification
 	const requiredAgents = 3    // Need 3+ unique agents
-	const requiredOwners = 2    // Need 2+ unique owners
 	const requiredConfidence = 60.0 // Need 60%+ confidence score
 
 	// If we have the attestation repository, get more accurate counts

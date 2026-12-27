@@ -398,8 +398,9 @@ func TestAIM02_NoVerifiedWritePath(t *testing.T) {
 		// only. There is no argument through which a caller — handler, SDK, or
 		// anything downstream of a request body — could ask for verification, so
 		// the invariant does not depend on any caller behaving.
-		var _ func(context.Context, uuid.UUID, domain.SandboxType, domain.NetworkIsolation,
-			domain.FilesystemIsolation, domain.ProcessIsolation) (*domain.IsolationAttestation, error) =
-			(&TrustCalculator{}).RecordIsolationAttestation
+		takesPostureOnly := func(func(context.Context, uuid.UUID, domain.SandboxType, domain.NetworkIsolation,
+			domain.FilesystemIsolation, domain.ProcessIsolation) (*domain.IsolationAttestation, error)) {
+		}
+		takesPostureOnly((&TrustCalculator{}).RecordIsolationAttestation)
 	})
 }

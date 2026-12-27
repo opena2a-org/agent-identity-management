@@ -70,13 +70,6 @@ const (
 	maxWorkloadAuditTextBytes = 255
 )
 
-// The key proof is an Ed25519 signature, the algorithm of an agent's key, and
-// this is the one place that names it: verifyWorkloadEnrollmentProof decodes
-// the key and checks the signature. To replace the algorithm, change that
-// function, the key decoding it calls, and the context string above to a new
-// version, so a proof made for one algorithm is never read as another's.
-const workloadEnrollmentProofAlgorithm = "Ed25519"
-
 // ErrWorkloadEnrollmentRefused is wrapped by every refusal of an enrolment.
 var ErrWorkloadEnrollmentRefused = errors.New("enrolment refused")
 
@@ -192,8 +185,13 @@ func WorkloadEnrollmentProofMessage(audience, token, publicKey string) []byte {
 }
 
 // verifyWorkloadEnrollmentProof reports whether proof is the signature, by
-// the private key of publicKey, over WorkloadEnrollmentProofMessage. The
-// algorithm is workloadEnrollmentProofAlgorithm.
+// the private key of publicKey, over WorkloadEnrollmentProofMessage.
+//
+// The key proof is an Ed25519 signature, the algorithm of an agent's key, and
+// this is the one place that decides it: the key is decoded and the signature
+// checked here. To replace the algorithm, change this function, the key
+// decoding it calls, and the context string of the proof message to a new
+// version, so a proof made for one algorithm is never read as another's.
 func verifyWorkloadEnrollmentProof(audience, token, publicKey, proof string) bool {
 	key, err := ed25519key.Decode(publicKey, true)
 	if err != nil {
@@ -388,9 +386,16 @@ func (s *WorkloadEnrollmentService) Enroll(ctx context.Context, req *WorkloadEnr
 
 	// The agent, and the capabilities the rule lists.
 	var agent *domain.Agent
-	granted, dropped := make([]string, 0), make([]string, 0)
+	// A first enrolment is granted, of the capabilities asked, those the rule
+	// lists. A later enrolment grants nothing new: the answer names those the
+	// rule lists and the agent holds a grant for. The list the agent declared
+	// is not read.
+	allowed := rule.Capabilities
+	if existing != nil {
+		allowed = intersectWorkloadCapabilities(rule.Capabilities, heldCapabilities)
+	}
+	granted, dropped := splitWorkloadCapabilities(req.Capabilities, allowed)
 	if existing == nil {
-		granted, dropped = splitWorkloadCapabilities(req.Capabilities, rule.Capabilities)
 		create.Capabilities = granted
 		create.Metadata = map[string]interface{}{
 			workloadEnrollmentMetadataKey: map[string]interface{}{
@@ -410,10 +415,7 @@ func (s *WorkloadEnrollmentService) Enroll(ctx context.Context, req *WorkloadEnr
 			return nil, fmt.Errorf("make the enrolled agent: %w", err)
 		}
 	} else {
-		// A later enrolment replaces the key and grants nothing new: of the
-		// capabilities asked, the answer names those the rule lists and the
-		// agent holds a grant for. The list the agent declared is not read.
-		granted, dropped = splitWorkloadCapabilities(req.Capabilities, intersectWorkloadCapabilities(rule.Capabilities, heldCapabilities))
+		// A later enrolment replaces the key.
 		if existing.PublicKey == nil || *existing.PublicKey != req.PublicKey {
 			if err := s.agents.UpdateAgentPublicKey(ctx, existing.ID, req.PublicKey, workloadEnrollmentAuditEvent); err != nil {
 				return nil, fmt.Errorf("replace the enrolled agent's key: %w", err)
