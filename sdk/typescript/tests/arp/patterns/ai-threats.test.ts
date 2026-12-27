@@ -477,29 +477,14 @@ describe('AI Threat Patterns', () => {
     // quadratic one takes seconds on a full window. The sizes grow so that a
     // pattern that is not linear fails on a small text, not after minutes.
     const budgetMs = (length: number) => 50 + length / 256;
-    // The time of one scan. A scan that is over the budget is timed again, up
-    // to five times in all, and the fastest counts: a pattern that is not
-    // linear is over the budget every time, and a scan that was slow once
-    // because the process was paused (the machine runs other work, the engine
-    // collects) is not. Each scan starts where the first one started.
-    const TIMED_SCANS = 5;
-    const fastestScanMs = (regex: RegExp, text: string, budget: number): number => {
-      const from = regex.lastIndex;
-      let fastest = Number.POSITIVE_INFINITY;
-      for (let scan = 0; scan < TIMED_SCANS && fastest >= budget; scan++) {
-        regex.lastIndex = from;
-        const start = performance.now();
-        regex.exec(text);
-        fastest = Math.min(fastest, performance.now() - start);
-      }
-      return fastest;
-    };
 
     for (const pattern of ALL_PATTERNS) {
       it(`scans ${SCAN_WINDOW_LENGTH.toLocaleString('en-US')} adversarial characters within budget (${pattern.id})`, () => {
         for (const length of [4096, 16384, SCAN_WINDOW_LENGTH]) {
           for (const [name, text] of texts(length)) {
-            const ms = fastestScanMs(pattern.pattern, text, budgetMs(length));
+            const start = performance.now();
+            pattern.pattern.exec(text);
+            const ms = performance.now() - start;
             expect(ms, `${pattern.id} on ${name} (${length} characters) took ${ms.toFixed(1)} ms`).toBeLessThan(
               budgetMs(length),
             );
@@ -507,37 +492,6 @@ describe('AI Threat Patterns', () => {
         }
       });
     }
-
-    it('a scan slow once is timed again, and one slow every time is over the budget', () => {
-      // A stand-in for a pattern: exec takes the next of the given times.
-      const scripted = (times: number[]) => {
-        let calls = 0;
-        const regex = {
-          lastIndex: 0,
-          exec: () => {
-            const until = performance.now() + (times[Math.min(calls, times.length - 1)] ?? 0);
-            calls++;
-            while (performance.now() < until) {
-              // spend the time
-            }
-            return null;
-          },
-        } as unknown as RegExp;
-        return { regex, calls: () => calls };
-      };
-
-      const fast = scripted([0]);
-      expect(fastestScanMs(fast.regex, 'x', 20)).toBeLessThan(20);
-      expect(fast.calls()).toBe(1);
-
-      const pausedOnce = scripted([30, 0]);
-      expect(fastestScanMs(pausedOnce.regex, 'x', 20)).toBeLessThan(20);
-      expect(pausedOnce.calls()).toBe(2);
-
-      const alwaysSlow = scripted([30]);
-      expect(fastestScanMs(alwaysSlow.regex, 'x', 20)).toBeGreaterThanOrEqual(20);
-      expect(alwaysSlow.calls()).toBe(TIMED_SCANS);
-    });
   });
 
   describe('the linear-time patterns detect what the backtracking ones did', () => {
