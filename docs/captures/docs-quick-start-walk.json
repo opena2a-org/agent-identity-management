@@ -1,0 +1,719 @@
+{
+  "schema": "onboarding-walk/1",
+  "page": "docs/quick-start.md",
+  "command": "python3 scripts/onboarding-walk/walk.py docs/quick-start.md --python python3.14",
+  "commit": "9e7a907b2c5a8efb70ca8ebc029b971c1ee7907f",
+  "uncommittedChanges": false,
+  "date": "2026-12-27T17:33:14Z",
+  "machine": {
+    "system": "Darwin 27.2.0",
+    "processor": "arm64",
+    "docker": "no daemon answers",
+    "go": "go version go1.26.8 darwin/arm64",
+    "bash": "3.2.57(1)-release"
+  },
+  "given": [
+    "a new, empty home folder and an empty working folder in it",
+    "a new Python virtual environment, first on PATH, so that `pip` and `python` are commands",
+    "AIM_KEY_STORE=file and a null keyring, so that the walk writes nothing to this machine's own key store",
+    "BROWSER set to a program that notes the address it is given and opens nothing"
+  ],
+  "clock": "the sum of the steps' wall seconds; building the server a stand-in starts, and asking the server after each step whether the agent is registered and bound, are outside it",
+  "routes": [
+    {
+      "name": "self-hosted",
+      "reads": [
+        "docs/quick-start.md#step-1-run-aim-2-minutes",
+        "docs/quick-start.md#step-2-sign-in-30-seconds",
+        "docs/quick-start.md#step-3-install-the-aim-sdk-15-seconds",
+        "docs/quick-start.md#step-4-secure-your-agent-3-lines-of-code"
+      ],
+      "choices": [
+        "the hosted service or a server of one's own"
+      ],
+      "versions": {
+        "python": "Python 3.14.10",
+        "installed": {
+          "PyJWT": "2.15.1",
+          "PyNaCl": "1.6.2",
+          "Pygments": "2.21.1",
+          "aim-sdk": "2.0.3",
+          "certifi": "2026.11.20",
+          "cffi": "2.1.1",
+          "charset-normalizer": "3.5.3",
+          "cryptography": "51.0.1",
+          "idna": "3.22",
+          "jaraco.classes": "3.4.0",
+          "jaraco.context": "6.1.2",
+          "jaraco.functools": "4.6.0",
+          "keyring": "25.7.0",
+          "markdown-it-py": "4.4.0",
+          "mdurl": "0.1.2",
+          "more-itertools": "11.2.1",
+          "pip": "26.2.2",
+          "pycparser": "3.12",
+          "requests": "2.34.2",
+          "rich": "15.0.0",
+          "urllib3": "2.8.1"
+        }
+      },
+      "result": {
+        "acts": 18,
+        "commands": 13,
+        "copies": 2,
+        "choices": 3,
+        "trips": 1,
+        "people": [
+          "administrator",
+          "developer",
+          "server operator"
+        ],
+        "stepsDone": 11,
+        "stepsByStandIn": 4,
+        "stepsFailed": 0,
+        "seconds": 14.0,
+        "secondsInStandIns": 4.8,
+        "reached": true,
+        "goal": "weather-agent is verified and holds weather:read; enforcement mode monitoring; security policies in force: Critical Trust Score Block, Data Exfiltration Detection, Capability Violation Detection, Failed Authentication Monitoring, Low Trust Score Alert, Unusual Activity Monitoring",
+        "firstStepNotDoneAsWritten": "docs/quick-start.md:24 bash quickstart.sh",
+        "stoppedAt": "docs/quick-start.md:107",
+        "rows": [
+          {
+            "file": "docs/quick-start.md",
+            "line": 23,
+            "text": "curl -sSLO https://raw.githubusercontent.com/opena2a-org/agent-identity-management/main/scripts/quickstart.sh",
+            "kind": "command",
+            "role": "server operator",
+            "result": "done",
+            "seconds": 0.1,
+            "reason": null,
+            "standIn": null
+          },
+          {
+            "file": "docs/quick-start.md",
+            "line": 24,
+            "text": "bash quickstart.sh",
+            "kind": "command",
+            "role": "server operator",
+            "result": "stand-in",
+            "seconds": 2.7,
+            "reason": "exit 1: [AIM] Docker daemon is not running",
+            "standIn": "the server built from this checkout, on a scratch PostgreSQL, with no Redis and no dashboard, and a seeded administrator"
+          },
+          {
+            "file": "docs/quick-start.md",
+            "line": 44,
+            "text": "**Sign in** with the login the script printed",
+            "kind": "away",
+            "role": "administrator",
+            "result": "stand-in",
+            "seconds": 1.9,
+            "reason": "a step outside the terminal: no program does it as the page gives it",
+            "standIn": "signed in through the API as the seeded administrator, chose the new password it asks for"
+          },
+          {
+            "file": "docs/quick-start.md",
+            "line": 69,
+            "text": "**Click** \"Download Python SDK\"",
+            "kind": "away",
+            "role": "administrator",
+            "result": "stand-in",
+            "seconds": 0.2,
+            "reason": "a step outside the terminal: no program does it as the page gives it",
+            "standIn": "saved ~/Downloads/aim-sdk-python-v2.0.3.zip from the API the page calls"
+          },
+          {
+            "file": "docs/quick-start.md",
+            "line": 73,
+            "text": "cd ~/projects",
+            "kind": "command",
+            "role": "developer",
+            "result": "stand-in",
+            "seconds": 0.0,
+            "reason": "exit 1: bash: line 7: cd: <walk>/home/projects: No such file or directory",
+            "standIn": "typed `mkdir -p ~/projects && cd ~/projects` instead"
+          },
+          {
+            "file": "docs/quick-start.md",
+            "line": 75,
+            "text": "unzip \"$(ls -t ~/Downloads/aim-sdk-python-v*.zip | head -n 1)\"",
+            "kind": "command",
+            "role": "developer",
+            "result": "done",
+            "seconds": 0.0,
+            "reason": null,
+            "standIn": null
+          },
+          {
+            "file": "docs/quick-start.md",
+            "line": 76,
+            "text": "mkdir -p ~/.aim && cp aim-sdk-python/.aim/sdk_credentials.json ~/.aim/sdk_credentials.json",
+            "kind": "command",
+            "role": "developer",
+            "result": "done",
+            "seconds": 0.0,
+            "reason": null,
+            "standIn": null
+          },
+          {
+            "file": "docs/quick-start.md",
+            "line": 77,
+            "text": "chmod 600 ~/.aim/sdk_credentials.json",
+            "kind": "command",
+            "role": "developer",
+            "result": "done",
+            "seconds": 0.0,
+            "reason": null,
+            "standIn": null
+          },
+          {
+            "file": "docs/quick-start.md",
+            "line": 85,
+            "text": "cd ~/projects",
+            "kind": "command",
+            "role": "developer",
+            "result": "done",
+            "seconds": 0.0,
+            "reason": null,
+            "standIn": null
+          },
+          {
+            "file": "docs/quick-start.md",
+            "line": 86,
+            "text": "cd aim-sdk-python",
+            "kind": "command",
+            "role": "developer",
+            "result": "done",
+            "seconds": 0.0,
+            "reason": null,
+            "standIn": null
+          },
+          {
+            "file": "docs/quick-start.md",
+            "line": 87,
+            "text": "pip install -e \".[rich]\"",
+            "kind": "command",
+            "role": "developer",
+            "result": "done",
+            "seconds": 7.9,
+            "reason": null,
+            "standIn": null
+          },
+          {
+            "file": "docs/quick-start.md",
+            "line": 92,
+            "text": "python -c \"from aim_sdk import secure; print('✅ AIM SDK installed!')\"",
+            "kind": "command",
+            "role": "developer",
+            "result": "done",
+            "seconds": 0.7,
+            "reason": null,
+            "standIn": null
+          },
+          {
+            "file": "docs/quick-start.md",
+            "line": 104,
+            "text": "python",
+            "kind": "command",
+            "role": "developer",
+            "result": "done",
+            "seconds": 0.1,
+            "reason": null,
+            "standIn": null
+          },
+          {
+            "file": "docs/quick-start.md",
+            "line": 104,
+            "text": "from aim_sdk import secure",
+            "kind": "command",
+            "role": "developer",
+            "result": "done",
+            "seconds": 0.3,
+            "reason": null,
+            "standIn": null
+          },
+          {
+            "file": "docs/quick-start.md",
+            "line": 107,
+            "text": "agent = secure(\"weather-agent\", capabilities=[\"weather:read\"])",
+            "kind": "command",
+            "role": "developer",
+            "result": "done",
+            "seconds": 0.1,
+            "reason": null,
+            "standIn": null
+          }
+        ],
+        "findings": [
+          {
+            "file": "docs/quick-start.md",
+            "line": 73,
+            "what": "`cd ~/projects`: exit 1: bash: line 7: cd: <walk>/home/projects: No such file or directory"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "acts": 18,
+          "trips": 1,
+          "stepsDone": 11,
+          "stepsByStandIn": 4,
+          "stepsFailed": 0,
+          "reached": true,
+          "seconds": 14.0,
+          "secondsInStandIns": 4.8
+        },
+        {
+          "acts": 18,
+          "trips": 1,
+          "stepsDone": 11,
+          "stepsByStandIn": 4,
+          "stepsFailed": 0,
+          "reached": true,
+          "seconds": 15.7,
+          "secondsInStandIns": 5.5
+        }
+      ],
+      "wholeRoute": {
+        "acts": 26,
+        "commands": 20,
+        "copies": 3,
+        "choices": 3,
+        "trips": 2,
+        "people": [
+          "administrator",
+          "developer",
+          "server operator"
+        ]
+      },
+      "steps": [
+        {
+          "kind": "command",
+          "in": "shell",
+          "file": "docs/quick-start.md",
+          "line": 23,
+          "text": "curl -sSLO https://raw.githubusercontent.com/opena2a-org/agent-identity-management/main/scripts/quickstart.sh",
+          "role": "server operator"
+        },
+        {
+          "kind": "command",
+          "in": "shell",
+          "file": "docs/quick-start.md",
+          "line": 24,
+          "text": "bash quickstart.sh",
+          "role": "server operator",
+          "needs": "a running Docker daemon, as the page says",
+          "capture": {
+            "ADMIN_PASSWORD": "Login:\\s+\\S+ / (\\S+)"
+          },
+          "gives": {
+            "AIM_URL": "http://localhost:8080",
+            "ADMIN_EMAIL": "admin@opena2a.org"
+          },
+          "undo": "cd aim && docker compose -f docker-compose.quickstart.yml down -v",
+          "standIn": {
+            "prepare": [
+              "stand_ins.py",
+              "build"
+            ],
+            "run": [
+              "stand_ins.py",
+              "start"
+            ],
+            "undo": [
+              "stand_ins.py",
+              "stop"
+            ]
+          }
+        },
+        {
+          "kind": "away",
+          "file": "docs/quick-start.md",
+          "line": 44,
+          "text": "**Sign in** with the login the script printed",
+          "role": "administrator",
+          "copies": [
+            "the administrator's email, from the terminal to the sign-in page",
+            "the generated password, from the terminal to the sign-in page"
+          ],
+          "choices": [
+            "the new password the first sign-in asks for"
+          ],
+          "standIn": {
+            "run": [
+              "stand_ins.py",
+              "sign-in"
+            ]
+          }
+        },
+        {
+          "kind": "away",
+          "file": "docs/quick-start.md",
+          "line": 69,
+          "text": "**Click** \"Download Python SDK\"",
+          "role": "administrator",
+          "standIn": {
+            "run": [
+              "stand_ins.py",
+              "sdk-download"
+            ]
+          }
+        },
+        {
+          "kind": "command",
+          "in": "shell",
+          "file": "docs/quick-start.md",
+          "line": 73,
+          "text": "cd ~/projects",
+          "choices": [
+            "a folder to unzip in: the page's own or another"
+          ],
+          "standIn": {
+            "type": "mkdir -p ~/projects && cd ~/projects"
+          }
+        },
+        {
+          "kind": "command",
+          "in": "shell",
+          "file": "docs/quick-start.md",
+          "line": 75,
+          "text": "unzip \"$(ls -t ~/Downloads/aim-sdk-python-v*.zip | head -n 1)\""
+        },
+        {
+          "kind": "command",
+          "in": "shell",
+          "file": "docs/quick-start.md",
+          "line": 76,
+          "text": "mkdir -p ~/.aim && cp aim-sdk-python/.aim/sdk_credentials.json ~/.aim/sdk_credentials.json"
+        },
+        {
+          "kind": "command",
+          "in": "shell",
+          "file": "docs/quick-start.md",
+          "line": 77,
+          "text": "chmod 600 ~/.aim/sdk_credentials.json"
+        },
+        {
+          "kind": "command",
+          "in": "shell",
+          "file": "docs/quick-start.md",
+          "line": 85,
+          "text": "cd ~/projects"
+        },
+        {
+          "kind": "command",
+          "in": "shell",
+          "file": "docs/quick-start.md",
+          "line": 86,
+          "text": "cd aim-sdk-python"
+        },
+        {
+          "kind": "command",
+          "in": "shell",
+          "file": "docs/quick-start.md",
+          "line": 87,
+          "text": "pip install -e \".[rich]\""
+        },
+        {
+          "kind": "command",
+          "in": "shell",
+          "file": "docs/quick-start.md",
+          "line": 92,
+          "text": "python -c \"from aim_sdk import secure; print('✅ AIM SDK installed!')\""
+        },
+        {
+          "kind": "command",
+          "in": "shell",
+          "file": "docs/quick-start.md",
+          "line": 104,
+          "text": "python",
+          "implied": "the page asks for a Python session"
+        },
+        {
+          "kind": "command",
+          "in": "python",
+          "file": "docs/quick-start.md",
+          "line": 104,
+          "text": "from aim_sdk import secure"
+        },
+        {
+          "kind": "command",
+          "in": "python",
+          "file": "docs/quick-start.md",
+          "line": 107,
+          "text": "agent = secure(\"weather-agent\", capabilities=[\"weather:read\"])"
+        },
+        {
+          "kind": "away",
+          "file": "docs/quick-start.md",
+          "line": 117,
+          "text": "If its status is pending, **Click** \"Verify agent\"",
+          "role": "administrator",
+          "standIn": {
+            "run": [
+              "stand_ins.py",
+              "verify-agent"
+            ]
+          }
+        },
+        {
+          "kind": "command",
+          "in": "python",
+          "file": "docs/quick-start.md",
+          "line": 124,
+          "text": "import requests"
+        },
+        {
+          "kind": "command",
+          "in": "python",
+          "file": "docs/quick-start.md",
+          "line": 127,
+          "text": "@agent.perform_action(capability=\"weather:read\", risk_level=\"low\")\ndef get_weather(city: str):\n    \"\"\"Fetch weather data for a city\"\"\"\n    # LINE 3: Your normal code - AIM verifies BEFORE this runs\n    response = requests.get(\n        f\"https://api.openweathermap.org/data/2.5/weather\",\n        params={\n            \"q\": city,\n            \"appid\": \"your-openweather-api-key\",  # Get free key: https://openweathermap.org/api\n            \"units\": \"imperial\"\n        }\n    )\n    return response.json()",
+          "copies": [
+            "your-openweather-api-key"
+          ]
+        },
+        {
+          "kind": "command",
+          "in": "python",
+          "file": "docs/quick-start.md",
+          "line": 143,
+          "text": "weather = get_weather(\"San Francisco\")"
+        },
+        {
+          "kind": "command",
+          "in": "python",
+          "file": "docs/quick-start.md",
+          "line": 145,
+          "text": "print(f\"🌤️  Weather in San Francisco:\")"
+        },
+        {
+          "kind": "command",
+          "in": "python",
+          "file": "docs/quick-start.md",
+          "line": 146,
+          "text": "print(f\"   Temperature: {weather['main']['temp']}°F\")"
+        },
+        {
+          "kind": "command",
+          "in": "python",
+          "file": "docs/quick-start.md",
+          "line": 147,
+          "text": "print(f\"   Conditions: {weather['weather'][0]['description']}\")"
+        },
+        {
+          "kind": "command",
+          "in": "python",
+          "file": "docs/quick-start.md",
+          "line": 148,
+          "text": "print(f\"   Humidity: {weather['main']['humidity']}%\")",
+          "expected": [
+            "🌤️  Weather in San Francisco:",
+            "   Temperature: 62.5°F",
+            "   Conditions: clear sky",
+            "   Humidity: 65%"
+          ],
+          "expectedLines": [
+            156,
+            157,
+            158,
+            159
+          ]
+        }
+      ],
+      "passedOver": [
+        {
+          "file": "docs/quick-start.md",
+          "line": 32,
+          "text": "- 🌐 Dashboard: http://localhost:3000",
+          "why": "gives an address or points at steps that are read further on"
+        },
+        {
+          "file": "docs/quick-start.md",
+          "line": 41,
+          "text": "The login prints at the end of the script's first run: the email `admin@opena2a.org` and a generated password, with a note to change the password on first login.",
+          "why": "says where the sign-in is printed"
+        },
+        {
+          "file": "docs/quick-start.md",
+          "line": 43,
+          "text": "**Open** the dashboard at http://localhost:3000",
+          "why": "a page inside the same trip"
+        },
+        {
+          "file": "docs/quick-start.md",
+          "line": 50,
+          "text": "Self-hosted, such as the AIM you started in Step 1: install the SDK download in your dashboard, with the steps in [Sign in from your dashboard].",
+          "why": "gives an address or points at steps that are read further on"
+        },
+        {
+          "file": "docs/quick-start.md",
+          "line": 55,
+          "text": "pip install aim-sdk",
+          "why": "for the hosted service, as the page says"
+        },
+        {
+          "file": "docs/quick-start.md",
+          "line": 56,
+          "text": "aim-sdk login",
+          "why": "for the hosted service, as the page says"
+        },
+        {
+          "file": "docs/quick-start.md",
+          "line": 61,
+          "text": "The SDK in this repository signs in with a code: `aim-sdk login --url http://localhost:8080` prints it, and you approve it on your dashboard's `/device` page.",
+          "why": "gives an address or points at steps that are read further on"
+        },
+        {
+          "file": "docs/quick-start.md",
+          "line": 65,
+          "text": "The dashboard's SDK download is a ZIP of the SDK from the `sdk/python` tree its server image was built with, and it carries your sign-in, so you skip `aim-sdk login`:",
+          "why": "says what the download is"
+        },
+        {
+          "file": "docs/quick-start.md",
+          "line": 67,
+          "text": "**Sign in** to the dashboard (`http://localhost:3000` on a quickstart stack)",
+          "why": "the reader signed in one step before"
+        },
+        {
+          "file": "docs/quick-start.md",
+          "line": 68,
+          "text": "**Open** Developers, then SDK & docs (`/dashboard/sdk`)",
+          "why": "a page inside the same trip; the stand-in for the click calls the API that page calls"
+        },
+        {
+          "file": "docs/quick-start.md",
+          "line": 114,
+          "text": "The agent starts `pending` until an administrator verifies it under Agents in the dashboard, unless the server verified it at registration ([See it work] says what a pending agent's call does in each mode).",
+          "why": "says when the steps under it are needed"
+        },
+        {
+          "file": "docs/quick-start.md",
+          "line": 116,
+          "text": "**Open** Agents in the dashboard, then `weather-agent`",
+          "why": "a page inside the same trip"
+        }
+      ],
+      "transcript": [
+        {
+          "asWritten": {
+            "exit": 0,
+            "printed": ""
+          },
+          "seconds": 0.1
+        },
+        {
+          "asWritten": {
+            "exit": 1,
+            "printed": "[AIM] Docker daemon is not running"
+          },
+          "standIn": {
+            "ok": true,
+            "detail": "the server built from this checkout, on a scratch PostgreSQL, with no Redis and no dashboard, and a seeded administrator",
+            "seconds": 2.7
+          },
+          "seconds": 2.7
+        },
+        {
+          "standIn": {
+            "ok": true,
+            "detail": "signed in through the API as the seeded administrator, chose the new password it asks for",
+            "seconds": 1.9
+          },
+          "seconds": 1.9
+        },
+        {
+          "standIn": {
+            "ok": true,
+            "detail": "saved ~/Downloads/aim-sdk-python-v2.0.3.zip from the API the page calls",
+            "seconds": 0.2
+          },
+          "seconds": 0.2
+        },
+        {
+          "asWritten": {
+            "exit": 1,
+            "printed": "bash: line 7: cd: <walk>/home/projects: No such file or directory"
+          },
+          "standIn": {
+            "ok": true,
+            "detail": "typed `mkdir -p ~/projects && cd ~/projects` instead",
+            "seconds": 0.0
+          },
+          "seconds": 0.0
+        },
+        {
+          "asWritten": {
+            "exit": 0,
+            "printed": "...\n  inflating: aim-sdk-python/demo_agent.py\n  inflating: aim-sdk-python/docs/CREWAI_INTEGRATION.md\n  inflating: aim-sdk-python/docs/ENV_CONFIG.md\n  inflating: aim-sdk-python/docs/LANGCHAIN_INTEGRATION.md\n  inflating: aim-sdk-python/docs/MCP_INTEGRATION.md\n  inflating: aim-sdk-python/docs/README.md\n  inflating: aim-sdk-python/docs/VERSIONING.md\n  inflating: aim-sdk-python/examples/README.md\n  inflating: aim-sdk-python/examples/example.py\n  inflating: aim-sdk-python/examples/example_auto_detection.py\n  inflating: aim-sdk-python/examples/example_one_line_setup.py\n  inflating: aim-sdk-python/requirements.txt\n  inflating: aim-sdk-python/setup.py\n  inflating: aim-sdk-python/.aim/sdk_credentials.json\n  inflating: aim-sdk-python/QUICKSTART.md"
+          },
+          "seconds": 0.0
+        },
+        {
+          "asWritten": {
+            "exit": 0,
+            "printed": ""
+          },
+          "seconds": 0.0
+        },
+        {
+          "asWritten": {
+            "exit": 0,
+            "printed": ""
+          },
+          "seconds": 0.0
+        },
+        {
+          "asWritten": {
+            "exit": 0,
+            "printed": ""
+          },
+          "seconds": 0.0
+        },
+        {
+          "asWritten": {
+            "exit": 0,
+            "printed": ""
+          },
+          "seconds": 0.0
+        },
+        {
+          "asWritten": {
+            "exit": 0,
+            "printed": "...\nDownloading jaraco.classes-3.4.0-py3-none-any.whl (6.8 kB)\nDownloading jaraco_context-6.1.2-py3-none-any.whl (7.9 kB)\nDownloading jaraco_functools-4.6.0-py3-none-any.whl (11 kB)\nDownloading more_itertools-11.2.1-py3-none-any.whl (74 kB)\nDownloading pycparser-3.12-py3-none-any.whl (62 kB)\nBuilding wheels for collected packages: aim-sdk\n  Building editable for aim-sdk (pyproject.toml): started\n  Building editable for aim-sdk (pyproject.toml): finished with status 'done'\n  Created wheel for aim-sdk: filename=aim_sdk-2.0.3-0.editable-py3-none-any.whl size=23664 sha256=17bfa63ab0a6e0a4d2ea78f82e1847e2abc5e69e4b3eee1fa1c15fb4d5d3487b\n  Stored in directory: ~/tmp/pip-ephem-wheel-cache-pphp607b/wheels/9f/11/1f/e0f441092ecc3bd1fe06840239ed8f47e4ffff9f0227b317bd\nSuccessfully built aim-sdk\nInstalling collected packages: urllib3, PyJWT, pygments, pycparser, more-itertools, mdurl, jaraco.context, idna, charset_normalizer, certifi, requests, markdown-it-py, jaraco.functools, jaraco.classes, cffi, rich, PyNaCl, keyring, cryptography, aim-sdk\nSuccessfully installed PyJWT-2.15.1 PyNaCl-1.6.2 aim-sdk-2.0.3 certifi-2026.11.20 cffi-2.1.1 charset_normalizer-3.5.3 cryptography-51.0.1 idna-3.22 jaraco.classes-3.4.0 jaraco.context-6.1.2 jaraco.functools-4.6.0 keyring-25.7.0 markdown-it-py-4.4.0 mdurl-0.1.2 more-itertools-11.2.1 pycparser-3.12 pygments-2.21.1 requests-2.34.2 rich-15.0.0 urllib3-2.8.1\n[notice] A new release of pip is available: 26.2.2 -> 26.3.1\n[notice] To update, run: pip install --upgrade pip"
+          },
+          "seconds": 7.9
+        },
+        {
+          "asWritten": {
+            "exit": 0,
+            "printed": "✅ AIM SDK installed!"
+          },
+          "seconds": 0.7
+        },
+        {
+          "asWritten": {
+            "exit": 0,
+            "printed": ""
+          },
+          "seconds": 0.1
+        },
+        {
+          "asWritten": {
+            "exit": 0,
+            "printed": ""
+          },
+          "seconds": 0.3
+        },
+        {
+          "asWritten": {
+            "exit": 0,
+            "printed": "Key store: files under <walk>/home/.aim, because AIM_KEY_STORE=file. Agent keys and the SDK token are JSON files there that only their owner can read.\n  ○ Agent Type: using default 'ai_agent'\nChanged the mode of <walk>/home/.aim from 0755 to 0700, removing its group and other permissions.\nToken rotated successfully. Old refresh token revoked (new id: 644ef245...)\n[OK] Agent registered: weather-agent\n  ID: 72a19189...b8a1  Type: ai_agent  Version: 1.0.0\n  Status: ● verified  Trust: 84%\n  Capabilities: weather:read"
+          },
+          "seconds": 0.1
+        }
+      ]
+    }
+  ]
+}

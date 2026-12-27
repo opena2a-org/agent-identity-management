@@ -1,0 +1,156 @@
+{
+  "page": "docs/quick-start.md",
+  "record": "docs/captures/docs-quick-start-walk.json",
+  "routes": [
+    {
+      "name": "self-hosted",
+      "read": [
+        "docs/quick-start.md#step-1-run-aim-2-minutes",
+        "docs/quick-start.md#step-2-sign-in-30-seconds",
+        "docs/quick-start.md#step-3-install-the-aim-sdk-15-seconds",
+        "docs/quick-start.md#step-4-secure-your-agent-3-lines-of-code"
+      ],
+      "choices": [
+        "the hosted service or a server of one's own"
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "text": "curl -sSLO https://raw.githubusercontent.com/opena2a-org/agent-identity-management/main/scripts/quickstart.sh",
+      "role": "server operator"
+    },
+    {
+      "text": "bash quickstart.sh",
+      "role": "server operator",
+      "needs": "a running Docker daemon, as the page says",
+      "capture": {
+        "ADMIN_PASSWORD": "Login:\\s+\\S+ / (\\S+)"
+      },
+      "gives": {
+        "AIM_URL": "http://localhost:8080",
+        "ADMIN_EMAIL": "admin@opena2a.org"
+      },
+      "undo": "cd aim && docker compose -f docker-compose.quickstart.yml down -v",
+      "standIn": {
+        "prepare": [
+          "stand_ins.py",
+          "build"
+        ],
+        "run": [
+          "stand_ins.py",
+          "start"
+        ],
+        "undo": [
+          "stand_ins.py",
+          "stop"
+        ]
+      }
+    },
+    {
+      "text": "The login prints at the end of the script's first run: the email `admin@opena2a.org` and a generated password, with a note to change the password on first login.",
+      "trip": false,
+      "why": "says where the sign-in is printed"
+    },
+    {
+      "text": "**Open** the dashboard at http://localhost:3000",
+      "trip": false,
+      "why": "a page inside the same trip"
+    },
+    {
+      "text": "**Sign in** with the login the script printed",
+      "role": "administrator",
+      "copies": [
+        "the administrator's email, from the terminal to the sign-in page",
+        "the generated password, from the terminal to the sign-in page"
+      ],
+      "choices": [
+        "the new password the first sign-in asks for"
+      ],
+      "standIn": {
+        "run": [
+          "stand_ins.py",
+          "sign-in"
+        ]
+      }
+    },
+    {
+      "text": "pip install aim-sdk",
+      "skip": "for the hosted service, as the page says"
+    },
+    {
+      "text": "aim-sdk login",
+      "skip": "for the hosted service, as the page says"
+    },
+    {
+      "text": "**Sign in** to the dashboard (`http://localhost:3000` on a quickstart stack)",
+      "trip": false,
+      "why": "the reader signed in one step before"
+    },
+    {
+      "text": "The dashboard's SDK download is a ZIP of the SDK from the `sdk/python` tree its server image was built with, and it carries your sign-in, so you skip `aim-sdk login`:",
+      "trip": false,
+      "why": "says what the download is"
+    },
+    {
+      "text": "**Open** Developers, then SDK & docs (`/dashboard/sdk`)",
+      "trip": false,
+      "why": "a page inside the same trip; the stand-in for the click calls the API that page calls"
+    },
+    {
+      "text": "**Click** \"Download Python SDK\"",
+      "role": "administrator",
+      "standIn": {
+        "run": [
+          "stand_ins.py",
+          "sdk-download"
+        ]
+      }
+    },
+    {
+      "text": "cd ~/projects",
+      "nth": 1,
+      "choices": [
+        "a folder to unzip in: the page's own or another"
+      ],
+      "standIn": {
+        "type": "mkdir -p ~/projects && cd ~/projects"
+      }
+    },
+    {
+      "text": "The agent starts `pending` until an administrator verifies it under Agents in the dashboard, unless the server verified it at registration ([See it work] says what a pending agent's call does in each mode).",
+      "trip": false,
+      "why": "says when the steps under it are needed"
+    },
+    {
+      "text": "**Open** Agents in the dashboard, then `weather-agent`",
+      "trip": false,
+      "why": "a page inside the same trip"
+    },
+    {
+      "text": "If its status is pending, **Click** \"Verify agent\"",
+      "role": "administrator",
+      "standIn": {
+        "run": [
+          "stand_ins.py",
+          "verify-agent"
+        ]
+      }
+    },
+    {
+      "text": "- 🌐 Dashboard: http://localhost:3000",
+      "trip": false,
+      "why": "gives an address or points at steps that are read further on"
+    },
+    {
+      "text": "Self-hosted, such as the AIM you started in Step 1: install the SDK download in your dashboard, with the steps in [Sign in from your dashboard].",
+      "trip": false,
+      "why": "gives an address or points at steps that are read further on"
+    },
+    {
+      "text": "The SDK in this repository signs in with a code: `aim-sdk login --url http://localhost:8080` prints it, and you approve it on your dashboard's `/device` page.",
+      "trip": false,
+      "why": "gives an address or points at steps that are read further on"
+    }
+  ]
+}
