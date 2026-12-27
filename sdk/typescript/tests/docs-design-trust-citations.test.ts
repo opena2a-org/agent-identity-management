@@ -54,6 +54,22 @@ import { join } from 'path';
  * A read of a trust value that the page left out fails by name. A clone that
  * holds the commit runs the search. A clone that does not holds the table to
  * RECORDED_SEARCH, the count and the digest of that result.
+ *
+ * What a picked place is. The tables before the census pick out, by reading,
+ * the places where a value is stored, written, compared and served. A line
+ * that exists is not yet a line that shows what its row says: a comment was
+ * once cited as a comparison. So each picked line is read at the commit. It is
+ * code and not a comment, the word of the search stands on it or just after
+ * it, and a line of the table of comparisons holds a comparison sign or fixes
+ * a number. A clone that does not hold the commit holds the picked places to
+ * RECORDED_PICKED.
+ *
+ * What the build order owes the Data section. Every field the model adds
+ * names the row that adds it. A row that adds a field which is or can be
+ * personal data has a question in its `waits` cell, a row that adds a field
+ * kept in the organisation's database holds a new migration, and a row that
+ * changes an SDK's client names the handler and the routes that receive the
+ * call. The two sentences that count rows are held to the table.
  */
 
 const REPO_ROOT = join(__dirname, '..', '..', '..');
@@ -62,13 +78,21 @@ const PAGE = 'docs/design/trust.md';
 /** The line count of every file the section cites, at the commit it names. */
 const LINES_AT_COMMIT: Readonly<Record<string, number>> = {
   'apps/backend/cmd/backfill_policies/main.go': 190,
+  'apps/backend/cmd/issuer-check/main.go': 346,
+  'apps/backend/cmd/server/agent_bound_routes.go': 152,
   'apps/backend/cmd/server/main.go': 3406,
+  'apps/backend/cmd/server/metrics_wiring.go': 222,
+  'apps/backend/cmd/server/sdk_api_routes.go': 324,
+  'apps/backend/cmd/server/status_route.go': 62,
   'apps/backend/cmd/server/trust_reevaluation.go': 249,
   'apps/backend/cmd/tenantscope-lint/main.go': 920,
+  'apps/backend/deployments/otel-demo/gen-signal.sh': 165,
   'apps/backend/deployments/otel-demo/smoke-backend.sh': 436,
   'apps/backend/internal/application/a2a_delegation_service.go': 229,
   'apps/backend/internal/application/a2a_service.go': 1971,
+  'apps/backend/internal/application/agent_identity_challenge_service.go': 208,
   'apps/backend/internal/application/agent_registration_verification.go': 289,
+  'apps/backend/internal/application/agent_registry_revocation.go': 142,
   'apps/backend/internal/application/agent_service.go': 3334,
   'apps/backend/internal/application/alert_service.go': 764,
   'apps/backend/internal/application/atc_issuance_service.go': 471,
@@ -79,6 +103,8 @@ const LINES_AT_COMMIT: Readonly<Record<string, number>> = {
   'apps/backend/internal/application/drift_detection_service.go': 265,
   'apps/backend/internal/application/fga_engine.go': 1511,
   'apps/backend/internal/application/mcp_attestation_service.go': 1634,
+  'apps/backend/internal/application/mcp_capability_service.go': 394,
+  'apps/backend/internal/application/mcp_manifest_service.go': 291,
   'apps/backend/internal/application/mcp_policy_evaluator.go': 502,
   'apps/backend/internal/application/mcp_service.go': 1049,
   'apps/backend/internal/application/mcp_trust_calculator.go': 533,
@@ -90,62 +116,106 @@ const LINES_AT_COMMIT: Readonly<Record<string, number>> = {
   'apps/backend/internal/application/trust_calculator.go': 1003,
   'apps/backend/internal/application/verification_event_service.go': 361,
   'apps/backend/internal/application/webhook_events.go': 92,
+  'apps/backend/internal/config/config.go': 818,
+  'apps/backend/internal/crypto/signing_keys.go': 352,
   'apps/backend/internal/domain/a2a.go': 968,
   'apps/backend/internal/domain/a2a_delegation_chain.go': 198,
   'apps/backend/internal/domain/agent.go': 248,
   'apps/backend/internal/domain/alert.go': 106,
+  'apps/backend/internal/domain/atc/verifier.go': 185,
+  'apps/backend/internal/domain/audit_log.go': 193,
   'apps/backend/internal/domain/capability.go': 280,
+  'apps/backend/internal/domain/community_intelligence.go': 66,
   'apps/backend/internal/domain/compliance.go': 335,
+  'apps/backend/internal/domain/declared_purpose.go': 363,
   'apps/backend/internal/domain/detection.go': 215,
   'apps/backend/internal/domain/email.go': 146,
+  'apps/backend/internal/domain/isolation.go': 266,
   'apps/backend/internal/domain/mcp_attestation.go': 255,
   'apps/backend/internal/domain/mcp_server.go': 84,
   'apps/backend/internal/domain/mcp_trust_score.go': 90,
+  'apps/backend/internal/domain/registry_atc_revocation.go': 24,
+  'apps/backend/internal/domain/risk_detector.go': 341,
   'apps/backend/internal/domain/security.go': 209,
   'apps/backend/internal/domain/security_policy.go': 303,
   'apps/backend/internal/domain/trust_score.go': 93,
+  'apps/backend/internal/domain/user_feedback.go': 54,
   'apps/backend/internal/domain/verification_event.go': 226,
   'apps/backend/internal/domain/webhook.go': 185,
+  'apps/backend/internal/infrastructure/atc/atc_verifier.go': 338,
+  'apps/backend/internal/infrastructure/atc/crl_client.go': 1114,
+  'apps/backend/internal/infrastructure/atc/server_verifier.go': 37,
+  'apps/backend/internal/infrastructure/atx/canonical.go': 115,
   'apps/backend/internal/infrastructure/atx/parse.go': 153,
   'apps/backend/internal/infrastructure/atx/signed_bytes.go': 370,
+  'apps/backend/internal/infrastructure/atx/verify.go': 355,
+  'apps/backend/internal/infrastructure/auth/client_mark.go': 129,
   'apps/backend/internal/infrastructure/cache/redis.go': 231,
   'apps/backend/internal/infrastructure/database/tenant_scope.go': 228,
+  'apps/backend/internal/infrastructure/email/smtptest/server.go': 641,
+  'apps/backend/internal/infrastructure/email/templates/user_approved.html': 181,
   'apps/backend/internal/infrastructure/email/templates/verification_reminder.html': 142,
+  'apps/backend/internal/infrastructure/email/templates/welcome.html': 153,
   'apps/backend/internal/infrastructure/metrics/prometheus.go': 396,
+  'apps/backend/internal/infrastructure/oauth/oidctest/provider.go': 307,
+  'apps/backend/internal/infrastructure/oauth/workload_token.go': 211,
   'apps/backend/internal/infrastructure/registry/atc_client.go': 287,
   'apps/backend/internal/infrastructure/repository/a2a_delegation_repository.go': 192,
   'apps/backend/internal/infrastructure/repository/a2a_repository.go': 3001,
   'apps/backend/internal/infrastructure/repository/agent_repository.go': 1437,
+  'apps/backend/internal/infrastructure/repository/agent_transition_statements.go': 328,
   'apps/backend/internal/infrastructure/repository/capability_repository.go': 721,
+  'apps/backend/internal/infrastructure/repository/isolation_attestation_repository.go': 145,
   'apps/backend/internal/infrastructure/repository/mcp_attestation_repository.go': 888,
   'apps/backend/internal/infrastructure/repository/mcp_repository.go': 682,
   'apps/backend/internal/infrastructure/repository/mcp_trust_score_repository.go': 196,
+  'apps/backend/internal/infrastructure/repository/nanomind_tme_repository.go': 44,
   'apps/backend/internal/infrastructure/repository/security_repository.go': 956,
   'apps/backend/internal/infrastructure/repository/trust_score_repository.go': 225,
+  'apps/backend/internal/infrastructure/repository/user_feedback_repository.go': 96,
   'apps/backend/internal/infrastructure/repository/verification_event_repository.go': 1302,
+  'apps/backend/internal/infrastructure/secrets/azkvtest/azkvtest.go': 342,
   'apps/backend/internal/infrastructure/seed/default_policies.go': 196,
+  'apps/backend/internal/integrations/cyberark/ccptest/ccptest.go': 489,
+  'apps/backend/internal/integrations/siem/audit.go': 84,
+  'apps/backend/internal/integrations/siem/decisions.go': 90,
   'apps/backend/internal/interfaces/http/handlers/a2a_delegation_handler.go': 201,
   'apps/backend/internal/interfaces/http/handlers/a2a_failures.go': 265,
   'apps/backend/internal/interfaces/http/handlers/a2a_handler.go': 2076,
   'apps/backend/internal/interfaces/http/handlers/admin_handler.go': 1915,
   'apps/backend/internal/interfaces/http/handlers/agent_handler.go': 2537,
+  'apps/backend/internal/interfaces/http/handlers/agent_identity_challenge_handler.go': 113,
   'apps/backend/internal/interfaces/http/handlers/aip_handler.go': 292,
   'apps/backend/internal/interfaces/http/handlers/analytics_handler.go': 1592,
   'apps/backend/internal/interfaces/http/handlers/atc_issuance_handler.go': 131,
   'apps/backend/internal/interfaces/http/handlers/audit_log_member_view.go': 104,
+  'apps/backend/internal/interfaces/http/handlers/auth_refresh_handler.go': 595,
+  'apps/backend/internal/interfaces/http/handlers/authorize_handler.go': 152,
+  'apps/backend/internal/interfaces/http/handlers/capability_request_handler.go': 442,
   'apps/backend/internal/interfaces/http/handlers/detection_handler.go': 316,
   'apps/backend/internal/interfaces/http/handlers/interfaces.go': 357,
+  'apps/backend/internal/interfaces/http/handlers/issuer_handler.go': 134,
   'apps/backend/internal/interfaces/http/handlers/lifecycle_handler.go': 256,
+  'apps/backend/internal/interfaces/http/handlers/mcp_attestation_handler.go': 1122,
   'apps/backend/internal/interfaces/http/handlers/mcp_graph_handler.go': 383,
   'apps/backend/internal/interfaces/http/handlers/mcp_handler.go': 1497,
   'apps/backend/internal/interfaces/http/handlers/public_agent_handler.go': 248,
   'apps/backend/internal/interfaces/http/handlers/public_mcp_handler.go': 445,
+  'apps/backend/internal/interfaces/http/handlers/recorded_client_ip.go': 27,
   'apps/backend/internal/interfaces/http/handlers/sdk_handler.go': 725,
   'apps/backend/internal/interfaces/http/handlers/security_handler.go': 372,
   'apps/backend/internal/interfaces/http/handlers/tenant_scope.go': 273,
   'apps/backend/internal/interfaces/http/handlers/trust_score_handler.go': 636,
+  'apps/backend/internal/interfaces/http/handlers/verification_event_handler.go': 557,
   'apps/backend/internal/interfaces/http/handlers/verification_handler.go': 2159,
+  'apps/backend/internal/interfaces/http/middleware/auth.go': 274,
+  'apps/backend/internal/interfaces/http/middleware/ed25519_agent_auth.go': 196,
+  'apps/backend/internal/interfaces/http/middleware/input_validation.go': 129,
+  'apps/backend/internal/interfaces/http/middleware/pqc_agent_auth.go': 292,
+  'apps/backend/internal/interfaces/http/middleware/rate_limit.go': 164,
   'apps/backend/internal/interfaces/middleware/cache.go': 116,
+  'apps/backend/internal/record/verify.go': 420,
+  'apps/backend/internal/sdkgen/python_generator.go': 814,
   'apps/backend/internal/telemetry/genai_attrs.go': 115,
   'apps/backend/migrations/001_initial_schema.sql': 168,
   'apps/backend/migrations/004_create_mcp_servers_table.sql': 43,
@@ -154,6 +224,7 @@ const LINES_AT_COMMIT: Readonly<Record<string, number>> = {
   'apps/backend/migrations/010_create_analytics_tables.sql': 223,
   'apps/backend/migrations/015_add_default_security_policies.sql': 199,
   'apps/backend/migrations/017_create_capability_violations_table.sql': 22,
+  'apps/backend/migrations/018_create_operational_metrics_tables.sql': 97,
   'apps/backend/migrations/019_update_trust_scores_schema_for_8_factors.sql': 24,
   'apps/backend/migrations/020_create_webhooks_tables.sql': 55,
   'apps/backend/migrations/026_create_agent_capability_reports_table.sql': 33,
@@ -163,6 +234,7 @@ const LINES_AT_COMMIT: Readonly<Record<string, number>> = {
   'apps/backend/migrations/031_normalize_trust_scores.sql': 71,
   'apps/backend/migrations/032_add_changed_by_to_trust_score_history.sql': 52,
   'apps/backend/migrations/032_sync_trust_scores.sql': 83,
+  'apps/backend/migrations/045_add_audit_id_to_alerts.sql': 21,
   'apps/backend/migrations/051_add_mcp_trust_scores.sql': 79,
   'apps/backend/migrations/052_add_default_mcp_policies.sql': 235,
   'apps/backend/migrations/061_fix_trust_score_history_scale.sql': 23,
@@ -171,19 +243,26 @@ const LINES_AT_COMMIT: Readonly<Record<string, number>> = {
   'apps/backend/migrations/069_add_a2a_security_settings.sql': 103,
   'apps/backend/migrations/075_add_min_trust_score_to_capability_definitions.sql': 13,
   'apps/backend/migrations/077_add_trust_attenuation_to_a2a_delegation.sql': 9,
+  'apps/backend/migrations/085_community_intelligence.sql': 22,
   'apps/backend/migrations/090_add_execution_isolation.sql': 35,
   'apps/backend/migrations/093_trust_score_mirror_trigger.sql': 72,
   'apps/backend/migrations/094_mcp_trust_score_mirror_trigger.sql': 67,
   'apps/backend/migrations/095_a2a_peer_trust_aggregates_trigger.sql': 121,
   'apps/backend/migrations/096_mcp_capabilities_cache_trigger.sql': 125,
+  'apps/backend/migrations/098_mcp_manifest_baselines.sql': 30,
+  'apps/backend/migrations/101_create_user_feedback.sql': 17,
   'apps/backend/migrations/103_persist_excluded_factors.sql': 18,
   'apps/backend/migrations/104_normalize_mcp_trust_score_scale.sql': 129,
   'apps/backend/migrations/105_disable_unenforced_mcp_policies.sql': 46,
   'apps/backend/migrations/106_convert_naked_timestamps_to_timestamptz.sql': 261,
+  'apps/backend/migrations/108_add_isolation_attestation_verification.sql': 51,
   'apps/backend/migrations/110_fga_context_rules_on_unavailable.sql': 31,
   'apps/backend/migrations/112_trust_score_low_threshold_key_and_scale.sql': 54,
   'apps/backend/migrations/114_rescale_mcp_policy_min_trust_score.sql': 108,
+  'apps/backend/migrations/124_verification_events_source.sql': 41,
   'apps/backend/migrations/126_remove_row_of_renumbered_drop_password_reset_expires.sql': 14,
+  'apps/backend/migrations/130_seeded_mcp_allowlist_admits_logging_and_completions.sql': 26,
+  'apps/backend/migrations/133_registry_atc_revocations.sql': 51,
   'apps/backend/migrations/148_agent_security_contexts.sql': 30,
   'apps/backend/schema/complete_schema.sql': 340,
   'apps/backend/scripts/seed_complete.sql': 67,
@@ -199,9 +278,11 @@ const LINES_AT_COMMIT: Readonly<Record<string, number>> = {
   'apps/web/app/dashboard/agents/page.tsx': 728,
   'apps/web/app/dashboard/compliance/page.tsx': 1557,
   'apps/web/app/dashboard/mcp/[id]/page.tsx': 1673,
+  'apps/web/app/dashboard/mcp/discovery/page.tsx': 482,
   'apps/web/app/dashboard/mcp/page.tsx': 854,
   'apps/web/app/dashboard/mcp/supply-chain/page.tsx': 2200,
   'apps/web/app/dashboard/page.tsx': 609,
+  'apps/web/app/dashboard/sdk/page.tsx': 415,
   'apps/web/app/dashboard/security/page.tsx': 823,
   'apps/web/app/dashboard/security/violations/page.tsx': 356,
   'apps/web/components/agent/audit-logs-tab.tsx': 262,
@@ -210,8 +291,10 @@ const LINES_AT_COMMIT: Readonly<Record<string, number>> = {
   'apps/web/components/agent/violations-tab.tsx': 209,
   'apps/web/components/agents/agent-capabilities.tsx': 587,
   'apps/web/components/agents/agent-mcp-graph.tsx': 256,
+  'apps/web/components/agents/sdk-setup-guide.tsx': 174,
   'apps/web/components/alerts/alert-detail-panel.tsx': 739,
   'apps/web/components/analytics/trust-trends.tsx': 305,
+  'apps/web/components/mcp/mcp-setup-guide.tsx': 237,
   'apps/web/components/mcp/network-graph.tsx': 377,
   'apps/web/components/modals/agent-detail-modal.tsx': 601,
   'apps/web/components/modals/mcp-detail-modal.tsx': 929,
@@ -219,8 +302,12 @@ const LINES_AT_COMMIT: Readonly<Record<string, number>> = {
   'apps/web/components/overview/executive-lens.tsx': 237,
   'apps/web/components/overview/live-checkin-panel.tsx': 120,
   'apps/web/components/overview/security-lens.tsx': 184,
+  'apps/web/components/overview/shared.tsx': 152,
   'apps/web/components/overview/types.ts': 97,
   'apps/web/components/webhook/webhook-create-modal.tsx': 412,
+  'apps/web/lib/agent-delete.ts': 70,
+  'apps/web/lib/agent-detail-tabs.ts': 59,
+  'apps/web/lib/alert-resource.ts': 50,
   'apps/web/lib/api-documentation.ts': 3610,
   'apps/web/lib/api.ts': 4077,
   'apps/web/lib/mcp-policy-trust-score.ts': 17,
@@ -241,23 +328,50 @@ const LINES_AT_COMMIT: Readonly<Record<string, number>> = {
   'sdk/java/src/main/java/org/opena2a/aim/a2a/package-info.java': 41,
   'sdk/java/src/main/java/org/opena2a/aim/atx/Atx.java': 46,
   'sdk/java/src/main/java/org/opena2a/aim/atx/AtxCanonicalizer.java': 193,
+  'sdk/java/src/main/java/org/opena2a/aim/atx/AtxPublicKey.java': 24,
   'sdk/java/src/main/java/org/opena2a/aim/atx/AtxStrictParse.java': 129,
+  'sdk/java/src/main/java/org/opena2a/aim/atx/AtxTrustAnchors.java': 35,
+  'sdk/java/src/main/java/org/opena2a/aim/atx/CrlCache.java': 212,
   'sdk/java/src/main/java/org/opena2a/aim/atx/LocalAtxVerifier.java': 391,
+  'sdk/java/src/main/java/org/opena2a/aim/atx/RefreshingAtxVerifier.java': 61,
+  'sdk/java/src/main/java/org/opena2a/aim/atx/RejectCategory.java': 15,
   'sdk/java/src/main/java/org/opena2a/aim/atx/ResolutionContext.java': 23,
+  'sdk/java/src/main/java/org/opena2a/aim/client/AIMClient.java': 3347,
+  'sdk/java/src/main/java/org/opena2a/aim/client/AgentType.java': 91,
   'sdk/java/src/main/java/org/opena2a/aim/demo/DemoAgent.java': 1450,
   'sdk/java/src/main/java/org/opena2a/aim/integrations/mcp/MCPIntegration.java': 442,
   'sdk/java/src/main/java/org/opena2a/aim/integrations/mcp/MCPServerInfo.java': 315,
   'sdk/java/src/main/java/org/opena2a/aim/security/EventTypes.java': 127,
   'sdk/python/aim_sdk/__init__.py': 478,
   'sdk/python/aim_sdk/a2a.py': 1775,
+  'sdk/python/aim_sdk/cli.py': 1774,
   'sdk/python/aim_sdk/client.py': 7057,
   'sdk/python/aim_sdk/console.py': 557,
   'sdk/python/aim_sdk/demo.py': 1130,
+  'sdk/python/aim_sdk/detection.py': 993,
+  'sdk/python/aim_sdk/exceptions.py': 185,
   'sdk/python/aim_sdk/integrations/mcp/registration.py': 663,
+  'sdk/python/aim_sdk/risk_detector.py': 356,
   'sdk/python/aim_sdk/security_logging.py': 835,
+  'sdk/python/aim_sdk/telemetry/relay.py': 551,
+  'sdk/python/examples/example.py': 106,
+  'sdk/python/examples/example_one_line_setup.py': 247,
+  'sdk/typescript/scripts/check-vitest-report.mjs': 212,
   'sdk/typescript/src/a2a/A2AClient.ts': 792,
   'sdk/typescript/src/a2a/index.ts': 38,
   'sdk/typescript/src/a2a/types.ts': 365,
+  'sdk/typescript/src/arp/cli/index.ts': 385,
+  'sdk/typescript/src/arp/config/validate.ts': 233,
+  'sdk/typescript/src/arp/index.ts': 677,
+  'sdk/typescript/src/arp/intelligence/guard-anomaly.ts': 570,
+  'sdk/typescript/src/arp/intelligence/security-ast-types.ts': 168,
+  'sdk/typescript/src/arp/intelligence/verify-classification.ts': 425,
+  'sdk/typescript/src/arp/interceptors/a2a-protocol.ts': 157,
+  'sdk/typescript/src/arp/patterns/ai-threats.ts': 552,
+  'sdk/typescript/src/arp/proxy/server.ts': 839,
+  'sdk/typescript/src/arp/telemetry/signature/audit-log.ts': 177,
+  'sdk/typescript/src/arp/telemetry/signature/redaction.ts': 278,
+  'sdk/typescript/src/arp/types.ts': 727,
   'sdk/typescript/src/cli/init.ts': 607,
   'sdk/typescript/src/client/AIMClient.ts': 1086,
   'sdk/typescript/src/client/sdk-verification.ts': 160,
@@ -267,7 +381,10 @@ const LINES_AT_COMMIT: Readonly<Record<string, number>> = {
   'sdk/typescript/src/integrations/express.ts': 245,
   'sdk/typescript/src/integrations/fastify.ts': 206,
   'sdk/typescript/src/integrations/verification-outcome.ts': 81,
+  'sdk/typescript/src/local/CrlCache.ts': 154,
   'sdk/typescript/src/local/LocalVerifier.ts': 472,
+  'sdk/typescript/src/local/index.ts': 20,
+  'sdk/typescript/src/telemetry/relay.ts': 492,
   'sdk/typescript/src/types/index.ts': 364,
 };
 
@@ -402,6 +519,24 @@ function lineCountsAt(commit: string, paths: readonly string[]): Map<string, num
   return counts;
 }
 
+/** The lines of each of `paths` at `commit`; a file the commit does not hold has no entry. */
+function linesAt(commit: string, paths: readonly string[]): Map<string, string[]> {
+  const held = new Map<string, string[]>();
+  for (const path of paths) {
+    try {
+      const out = execFileSync('git', ['show', `${commit}:${path}`], {
+        cwd: REPO_ROOT,
+        maxBuffer: 64 * 1024 * 1024,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).toString('utf8');
+      held.set(path, out.split('\n'));
+    } catch {
+      // not at the commit: citationFaults names it
+    }
+  }
+  return held;
+}
+
 /** A span that is a citation, long or short. */
 function isCitation(span: string): boolean {
   return FULL.test(span) || SHORT.test(span);
@@ -480,6 +615,8 @@ export const LABELS: ReadonlySet<string> = new Set([
   'A minimum for agent-to-agent calls, set by an organisation',
   'A minimum on a capability definition',
   'A minimum and an attenuation on a delegation',
+  'The effective trust of a delegation',
+  'A minimum for tool servers, set in a policy',
   'The trust level of a credential',
   'A limit fixed in the code',
   'Stored values rewritten once by a migration',
@@ -578,8 +715,12 @@ export function citationsOutsideTheSection(markdown: string): string[] {
   return faults;
 }
 
-/** The names a trust value goes by in the code: the pattern of the section's search. */
-export const SEARCH_PATTERN = 'trust_?score|trust_?level|min_?trust|peer_?trust';
+/**
+ * The pattern of the section's search: the word itself, in any case and inside
+ * any name. The code has no one name for a trust value, and a list of names
+ * leaves out the ones nobody thought of.
+ */
+export const SEARCH_PATTERN = 'trust';
 /** Where the search looks. */
 export const SEARCH_ROOTS: readonly string[] = ['apps/backend', 'sdk', 'apps/web'];
 /** Left out of the search's result: test files and test data, mocks, and Markdown, JSON and text files. */
@@ -623,6 +764,17 @@ function searchAt(commit: string): string[] {
   return inOrder(found);
 }
 
+/** The files outside the search's roots that hold the word at `commit`: how many, and how many of them are Markdown, JSON or text. */
+function outsideTheRoots(commit: string): { files: number; text: number } {
+  const out = execFileSync(
+    'git',
+    ['grep', '-l', '-I', '-i', '-E', SEARCH_PATTERN, commit, '--', '.', ...SEARCH_ROOTS.map((r) => `:!${r}`)],
+    { cwd: REPO_ROOT, maxBuffer: 64 * 1024 * 1024 },
+  ).toString('utf8');
+  const paths = out.split('\n').filter((l) => l !== '');
+  return { files: paths.length, text: paths.filter((p) => /\.(md|json|txt)$/i.test(p)).length };
+}
+
 /** The places cited in the table of every line the search finds: the table whose header starts with `area`. */
 export function censusPlaces(section: { start: number; lines: string[] }): string[] {
   const places: string[] = [];
@@ -662,8 +814,230 @@ export function censusFaults(census: readonly string[], found: readonly string[]
 
 /** What the search finds at the commit: how many places, and their digest. */
 const RECORDED_SEARCH = {
-  places: 2399,
-  sha256: 'ae01d4073b8be746bb022a687e665d3458b7205e654e81741290180a4b5fe63c',
+  places: 4220,
+  sha256: '6f36e7389895184c8401f58d5e7e547a5871ee57f8f18bc8c1b98e945e9db43d',
+};
+
+/** A place picked out by reading the code: the table it stands in (the first cell of its header), its row's label and the place. */
+export interface Picked {
+  pageLine: number;
+  table: string;
+  label: string;
+  place: string;
+}
+
+/** The table of section 2.3: its lines are comparisons, or limits the code fixes. */
+export const COMPARED = 'compared value';
+/** The label of the rows of that table whose lines fix a number. */
+export const LIMIT_LABEL = 'A limit fixed in the code';
+/** How many lines after a picked line may hold the word, when the picked line opens a statement or is a helper. */
+export const AHEAD = 10;
+
+/** The places of every table of the section but the census and the listed behaviours, in the order they are written. */
+export function pickedPlaces(section: { start: number; lines: string[] }): Picked[] {
+  const picked: Picked[] = [];
+  for (const row of tableRows(section)) {
+    const table = row.header[0]?.toLowerCase() ?? '';
+    if (table === 'area' || table === 'behaviour') continue;
+    let current: string | null = null;
+    for (const m of row.text.matchAll(/`([^`]+)`/g)) {
+      const full = FULL.exec(m[1]);
+      const short = full ? null : SHORT.exec(m[1]);
+      if (full) current = full[1];
+      const line = full ? Number(full[2]) : short ? Number(short[1]) : null;
+      if (line !== null && current) picked.push({ pageLine: row.pageLine, table, label: row.cells[0], place: `${current}:${line}` });
+    }
+  }
+  return picked;
+}
+
+/** Whether a line of a source file is a comment or holds nothing. */
+export function isCommentOrEmpty(text: string): boolean {
+  const t = text.trim();
+  return t === '' || /^(\/\/|--|#|\/\*|\*\/|\*(\s|$)|<!--)/.test(t);
+}
+
+/** A line without the comment at its end. */
+function withoutTrailingComment(text: string): string {
+  return text.replace(/\s(\/\/|--)\s.*$/, '');
+}
+
+/** Whether a line holds a comparison sign that is not part of an assignment, an arrow or a channel. */
+export function holdsComparison(text: string): boolean {
+  return /<=|>=|==|!=|<|>/.test(withoutTrailingComment(text).replace(/:=|->|<-|=>/g, ''));
+}
+
+/** Whether a line sets a name to a number written in the code. */
+export function fixesANumber(text: string): boolean {
+  return /=\s*-?\d/.test(withoutTrailingComment(text));
+}
+
+/**
+ * What is wrong with the picked places, one line of text for each fault.
+ * `textOf` gives a line of a file at the commit and the lines after it, or null
+ * when the commit holds no such line (citationFaults names that case).
+ *
+ * A picked line is code, never a comment: a comment says what the code does and
+ * is not the place where it does it. The word the section searches for stands on
+ * the line or within AHEAD lines after it, since a line may open a statement
+ * that names the value further on. A line of the table of comparisons holds a
+ * comparison sign, or fixes a number when its row is the row of fixed limits.
+ */
+export function pickedFaults(picked: readonly Picked[], textOf: (place: string, ahead: number) => string[] | null): string[] {
+  const faults: string[] = [];
+  const word = new RegExp(SEARCH_PATTERN, 'i');
+  for (const p of picked) {
+    const text = textOf(p.place, AHEAD);
+    if (text === null) continue;
+    const where = `${PAGE}:${p.pageLine}: ${p.place}`;
+    if (isCommentOrEmpty(text[0])) {
+      faults.push(`${where} is a comment or an empty line at the commit, not code`);
+      continue;
+    }
+    if (!text.some((l) => word.test(l))) {
+      faults.push(`${where}: the word of the search is not on the line or within ${AHEAD} lines after it`);
+    }
+    if (p.table !== COMPARED) continue;
+    if (p.label === LIMIT_LABEL ? !fixesANumber(text[0]) && !holdsComparison(text[0]) : !holdsComparison(text[0])) {
+      faults.push(`${where} is cited as a comparison and holds none`);
+    }
+  }
+  return faults;
+}
+
+/** One row of the build order. */
+export interface BuildRow {
+  pageLine: number;
+  step: number;
+  what: string;
+  files: string;
+  needs: number[];
+  waits: string;
+}
+
+/** The rows of the build order: the table whose header is step, what, files, its test, needs, waits. */
+export function buildRows(markdown: string): BuildRow[] {
+  const all = tableRows({ start: 1, lines: markdown.split(/\r?\n/) });
+  return all
+    .filter((r) => r.header.join('|').toLowerCase() === 'step|what|files|its test|needs|waits' && r.cells.length === 6)
+    .map((r) => ({
+      pageLine: r.pageLine,
+      step: Number(r.cells[0]),
+      what: r.cells[1],
+      files: r.cells[2],
+      needs: [...r.cells[4].matchAll(/\d+/g)].map((m) => Number(m[0])),
+      waits: r.cells[5],
+    }));
+}
+
+/** One row of the table of the fields the model adds. */
+export interface DataRow {
+  pageLine: number;
+  field: string;
+  personal: string;
+  kept: string;
+  addedBy: number[] | null;
+}
+
+/** The rows of the Data table: the table whose header starts with `field`. A row with no `added by` cell has addedBy null. */
+export function dataRows(markdown: string): DataRow[] {
+  const all = tableRows({ start: 1, lines: markdown.split(/\r?\n/) });
+  return all
+    .filter((r) => r.header[0]?.toLowerCase() === 'field')
+    .map((r) => {
+      const at = r.header.findIndex((h) => h.toLowerCase() === 'added by');
+      const cell = at >= 0 ? (r.cells[at] ?? '') : null;
+      return {
+        pageLine: r.pageLine,
+        field: r.cells[0],
+        personal: r.cells[1] ?? '',
+        kept: r.cells[2] ?? '',
+        addedBy: cell === null ? null : [...cell.matchAll(/\d+/g)].map((m) => Number(m[0])),
+      };
+    });
+}
+
+/** Whether a build-order row adds a table: its files hold a new migration. */
+export function addsATable(row: BuildRow): boolean {
+  return /apps\/backend\/migrations\/\S+\.sql \(NEW\)/.test(row.files);
+}
+
+/** The numbers a sentence of the form "Rows 5, 9 and 12 <tail>" lists, or null when the page has no such sentence. */
+export function rowsSaid(markdown: string, tail: string): number[] | null {
+  const m = new RegExp(`Rows? ([0-9][0-9, and]*) ${tail}`).exec(markdown);
+  return m ? [...m[1].matchAll(/\d+/g)].map((n) => Number(n[0])) : null;
+}
+
+/**
+ * Where the build order does not deliver what the Data table says the model
+ * stores, one line of text for each fault.
+ *
+ * Every field names the row that adds it. A field that is or can be personal
+ * data is added only by a row that waits for a person's decision. A field kept
+ * in the organisation's database is added by a row that holds a new migration.
+ * A row that changes an SDK's client names the handler and the routes that
+ * receive the call. The sentences that count rows say what the table holds.
+ */
+export function deliveryFaults(markdown: string): string[] {
+  const faults: string[] = [];
+  const build = buildRows(markdown);
+  const data = dataRows(markdown);
+  if (build.length === 0) return [`${PAGE}: the page has no build-order table`];
+  if (data.length === 0) return [`${PAGE}: the page has no table of the fields the model adds`];
+  const byStep = new Map(build.map((b) => [b.step, b]));
+  for (const d of data) {
+    const where = `${PAGE}:${d.pageLine}: "${d.field}"`;
+    if (d.addedBy === null || d.addedBy.length === 0) {
+      faults.push(`${where} names no row of the build order that adds it`);
+      continue;
+    }
+    const kind = /^(No|Yes|Can be)\b/.exec(d.personal)?.[1];
+    if (!kind) faults.push(`${where}: whether it is personal data starts with "${d.personal.slice(0, 20)}", not No, Yes or Can be`);
+    const inDatabase = /organisation's database|with the evidence/i.test(d.kept);
+    for (const step of d.addedBy) {
+      const row = byStep.get(step);
+      if (!row) {
+        faults.push(`${where} is added by row ${step}, which the build order does not hold`);
+        continue;
+      }
+      if (kind !== 'No' && row.waits === '') {
+        faults.push(`${where} is or can be personal data, and row ${step}, which adds it, waits for no decision`);
+      }
+      if (inDatabase && !addsATable(row)) {
+        faults.push(`${where} is kept in the organisation's database, and row ${step}, which adds it, holds no new migration`);
+      }
+    }
+  }
+  for (const b of build) {
+    const where = `${PAGE}:${b.pageLine}: row ${b.step}`;
+    for (const n of b.needs) if (!byStep.has(n)) faults.push(`${where} needs row ${n}, which the build order does not hold`);
+    const sdkClient = /sdk\/(python\/aim_sdk\/client\.py|typescript\/src\/client\/|java\/src\/main\/)/.test(b.files);
+    const received = /apps\/backend\/internal\/interfaces\/http\/handlers\//.test(b.files) && b.files.includes('apps/backend/cmd/server/main.go');
+    if (sdkClient && !received) faults.push(`${where} changes an SDK's client and names no handler and no route that receive the call`);
+  }
+  if (/only new table/.test(markdown)) faults.push(`${PAGE}: a sentence says one row adds the only new table`);
+  const tables = build.filter(addsATable).map((b) => b.step);
+  const saidTables = rowsSaid(markdown, 'each add a table');
+  if (JSON.stringify(saidTables) !== JSON.stringify(tables)) {
+    faults.push(`${PAGE}: rows ${tables.join(', ')} hold a new migration, and the page says ${saidTables ? saidTables.join(', ') : 'nothing'} each add a table`);
+  }
+  const free = build.filter((b) => b.needs.length === 0 && b.waits === '').map((b) => b.step);
+  const saidFree = rowsSaid(markdown, 'need no other row and wait on no question');
+  if (JSON.stringify(saidFree) !== JSON.stringify(free)) {
+    faults.push(`${PAGE}: rows ${free.join(', ')} need no row and wait on nothing, and the page says ${saidFree ? saidFree.join(', ') : 'nothing'} are free to start`);
+  }
+  return faults;
+}
+
+/**
+ * The places picked out in sections 2.1 to 2.4, as the page held them when they
+ * were last read against the commit: how many, and their digest. A clone that
+ * does not hold the commit cannot read a line as it was, and holds the page to
+ * this record.
+ */
+const RECORDED_PICKED = {
+  places: 275,
+  sha256: 'f02f6fb299e3cc3de9070bdce635f1e297b306e584065516ef369cd1b1828a65',
 };
 
 describe('the citations of the "Today" section of docs/design/trust.md', () => {
@@ -881,8 +1255,181 @@ describe('the citations of the "Today" section of docs/design/trust.md', () => {
     );
   });
 
+  it('the section says how many files outside the search hold the word, and the count is the one the commit gives', () => {
+    const said = /Outside them the word stands in (\d+) more files at the commit, (\d+) of them Markdown, JSON or text\. The other (\d+) are/.exec(
+      section!.lines.join('\n'),
+    );
+    expect(said, 'the section does not say what the search leaves outside its roots').not.toBeNull();
+    const [files, text, other] = [Number(said![1]), Number(said![2]), Number(said![3])];
+    expect(files - text).toBe(other);
+    if (!found) return; // a clone without the commit cannot count there
+    expect({ files, text }).toEqual(outsideTheRoots(commit));
+  });
+
   it('two reads the first census left out are in it', () => {
     expect(census).toContain('sdk/python/aim_sdk/a2a.py:575');
     expect(census).toContain('sdk/python/aim_sdk/a2a.py:631');
+  });
+
+  // The cases a second reading of the page found. Each is held here so that it cannot come back.
+
+  const sourceSample: Record<string, string[]> = {
+    'docs/chain.go': [
+      '// The trust starts at the root. Every delegation multiplies it by its factor.', // 1
+      'func verify(trust, floor float64) string {', // 2
+      '\tif trust < floor {', // 3
+      '\t\treturn "below the floor"', // 4
+      '\t}', // 5
+      '\treturn ""', // 6
+      '}', // 7
+      '', // 8
+      'const lowestTrust = 0.3', // 9
+      'func inRange(v float64) bool {', // 10
+      '\treturn v >= 0 && v <= 1', // 11
+      '}', // 12
+      ...Array.from({ length: 12 }, () => '\tother()'), // 13 to 24
+      '\tif n > 3 {', // 25
+    ],
+  };
+  const sampleTextOf = (place: string, ahead: number): string[] | null => {
+    const path = place.slice(0, place.lastIndexOf(':'));
+    const line = Number(place.slice(place.lastIndexOf(':') + 1));
+    const lines = sourceSample[path];
+    return lines && line >= 1 && line <= lines.length ? lines.slice(line - 1, line + ahead) : null;
+  };
+
+  it('planted fault: a picked line that is a comment, that holds no comparison, or that stands far from the word fails', () => {
+    const pickedSample = [
+      '## 2. Today',
+      '',
+      '| compared value | lines |',
+      '| --- | --- |',
+      "| The agent's score | `docs/chain.go:1`, `:3`, `:2`, `:25` |",
+      '| A limit fixed in the code | `docs/chain.go:9`, `:8` |',
+      '',
+      '| written value | lines |',
+      '| --- | --- |',
+      "| The agent's score | `docs/chain.go:2`, `:10` |",
+      '',
+      '| area | lines |',
+      '| --- | --- |',
+      '| Backend, migrations | `docs/chain.go:1` |',
+    ].join('\n');
+    const picked = pickedPlaces(todaySection(pickedSample)!);
+    expect(picked.map((p) => `${p.table}|${p.place}`)).toEqual([
+      'compared value|docs/chain.go:1',
+      'compared value|docs/chain.go:3',
+      'compared value|docs/chain.go:2',
+      'compared value|docs/chain.go:25',
+      'compared value|docs/chain.go:9',
+      'compared value|docs/chain.go:8',
+      'written value|docs/chain.go:2',
+      'written value|docs/chain.go:10',
+    ]);
+    expect(pickedFaults(picked, sampleTextOf)).toEqual([
+      `${PAGE}:5: docs/chain.go:1 is a comment or an empty line at the commit, not code`,
+      `${PAGE}:5: docs/chain.go:2 is cited as a comparison and holds none`,
+      `${PAGE}:5: docs/chain.go:25: the word of the search is not on the line or within ${AHEAD} lines after it`,
+      `${PAGE}:6: docs/chain.go:8 is a comment or an empty line at the commit, not code`,
+      `${PAGE}:10: docs/chain.go:10: the word of the search is not on the line or within ${AHEAD} lines after it`,
+    ]);
+    expect(isCommentOrEmpty('  -- a note in SQL')).toBe(true);
+    expect(isCommentOrEmpty('   * a line of a block comment')).toBe(true);
+    expect(isCommentOrEmpty('  *score = 1')).toBe(false);
+    expect(holdsComparison('score := limit // 0.5 < 1')).toBe(false);
+    expect(holdsComparison('ch <- score')).toBe(false);
+    expect(fixesANumber('lowest := 0.4')).toBe(true);
+  });
+
+  const picked = section ? pickedPlaces(section) : [];
+  const pickedPaths = [...new Set(picked.map((p) => p.place.slice(0, p.place.lastIndexOf(':'))))];
+  const held = fromGit ? linesAt(commit, pickedPaths) : null;
+  const textOf = (place: string, ahead: number): string[] | null => {
+    const lines = held?.get(place.slice(0, place.lastIndexOf(':')));
+    const line = Number(place.slice(place.lastIndexOf(':') + 1));
+    return lines && line >= 1 && line <= lines.length ? lines.slice(line - 1, line + ahead) : null;
+  };
+
+  it('every place picked out in sections 2.1 to 2.4 is code, near the word, and a comparison where it is cited as one', () => {
+    expect(picked.length).toBeGreaterThan(0);
+    expect(picked.some((p) => p.table === COMPARED), `the section has no table of comparisons (header "${COMPARED}")`).toBe(true);
+    const record = { places: picked.length, sha256: digestOf(picked.map((p) => `${p.table}\t${p.label}\t${p.place}`)) };
+    if (held) {
+      const faults = pickedFaults(picked, textOf);
+      expect(faults, faults.join('\n')).toEqual([]);
+    }
+    // A clone without the commit holds the page to the places that were read against it.
+    expect(record, 'mend RECORDED_PICKED in a clone that holds the commit').toEqual(RECORDED_PICKED);
+  });
+
+  it('the delegation chain is on the page: its names in the census, its computation and its floor check picked out, its comment not', () => {
+    const chain = 'apps/backend/internal/domain/a2a_delegation_chain.go';
+    for (const line of [44, 48, 49, 58, 101, 114, 115, 123, 180]) expect(census).toContain(`${chain}:${line}`);
+    const places = picked.map((p) => `${p.table}|${p.place}`);
+    expect(places).toContain(`written value|${chain}:101`);
+    expect(places).toContain(`${COMPARED}|${chain}:180`);
+    expect(picked.map((p) => p.place)).not.toContain(`${chain}:70`);
+  });
+
+  it('the search is for the word itself, so that no name of a trust value is left to a list', () => {
+    const pattern = new RegExp(SEARCH_PATTERN, 'i');
+    for (const name of [
+      'EffectiveTrust',
+      'TrustFloor',
+      'TrustAttenuationFactor',
+      'trust_attenuation_factor',
+      'minDelegatedTrust',
+      'clientTrust < minTrust',
+      'requiredTrust',
+      'avgTrust',
+      'trustPercent',
+      'trustImpact',
+      'if trust < floor {',
+    ]) {
+      expect(pattern.test(name), `the search does not find "${name}"`).toBe(true);
+    }
+    expect(section!.lines.join('\n')).not.toMatch(/names one in \w+ ways/);
+    expect(section!.lines.join('\n')).not.toMatch(/holds every read/);
+  });
+
+  const delivery = [
+    '## 8. Data',
+    '',
+    '| field | personal data | kept | for how long | added by |',
+    '| --- | --- | --- | --- | --- |',
+    "| Evidence: its subject | No | The organisation's database. | Its life. | row 5 |",
+    "| A review: the reviewer | Yes: the reviewer. | The organisation's database. | Audit retention. | row 9 |",
+    '| A report: the contributor | Yes: the identity. | The registry, not public. | Until the outcome. | row 18 |',
+    '| A field nobody adds | No | The registry. | Kept. | |',
+    '',
+    '## Build order',
+    '',
+    '| step | what | files | its test | needs | waits |',
+    '| --- | --- | --- | --- | --- | --- |',
+    '| 5 | The evidence record. | apps/backend/migrations/NNN_trust_evidence.sql (NEW) | A test. | | |',
+    '| 9 | The review record. | apps/backend/internal/domain/trust_review.go (NEW) | A test. | 5 | Who may review? |',
+    '| 10 | An agent reports its list. | sdk/python/aim_sdk/client.py | A test. | 5, 30 | A question? |',
+    '| 18 | A report gets a receipt. | (the registry\'s repository) | A test. | 5 | |',
+    '',
+    'Row 5 adds the only new table. Rows 5 and 9 each add a table. Rows 5 and 18 need no other row and wait on no question.',
+  ].join('\n');
+
+  it('planted fault: a personal field added by a row that waits for nothing, a stored field with no migration, a client with no route fail', () => {
+    expect(deliveryFaults(delivery)).toEqual([
+      `${PAGE}:6: "A review: the reviewer" is kept in the organisation's database, and row 9, which adds it, holds no new migration`,
+      `${PAGE}:7: "A report: the contributor" is or can be personal data, and row 18, which adds it, waits for no decision`,
+      `${PAGE}:8: "A field nobody adds" names no row of the build order that adds it`,
+      `${PAGE}:16: row 10 needs row 30, which the build order does not hold`,
+      `${PAGE}:16: row 10 changes an SDK's client and names no handler and no route that receive the call`,
+      `${PAGE}: a sentence says one row adds the only new table`,
+      `${PAGE}: rows 5 hold a new migration, and the page says 5, 9 each add a table`,
+      `${PAGE}: rows 5 need no row and wait on nothing, and the page says 5, 18 are free to start`,
+    ]);
+    expect(deliveryFaults('## Build order\n\nNo table.')).toHaveLength(1);
+  });
+
+  it('the build order delivers what the Data section says the model stores, and marks the rows that wait for a person', () => {
+    const faults = deliveryFaults(markdown);
+    expect(faults, faults.join('\n')).toEqual([]);
   });
 });
