@@ -9,12 +9,24 @@ import { Download, RefreshCw } from 'lucide-react';
 import { ViolationSeverityBadge } from './violation-severity-badge';
 import { api } from '@/lib/api';
 import { formatDistanceToNow } from 'date-fns';
+import {
+  causeKindLabel,
+  describeAppliedPenalty,
+  describeCause,
+  normalizeAppliedPenalty,
+  normalizeCause,
+  type ViolationCause,
+} from '@/lib/violations';
 
 interface Violation {
   id: string;
   attemptedCapability: string;
   severity: 'critical' | 'high' | 'medium' | 'low' | 'warning' | 'info'; // Support legacy values
-  trustScoreImpact: number;
+  // The change the violation made to the stored trust score (0 to 1 scale):
+  // 0 when nothing landed, null when the record does not say.
+  appliedPenalty: number | null;
+  // Where the attempt came from, as the request stated it.
+  cause: ViolationCause;
   isBlocked: boolean;
   sourceIp?: string;
   createdAt: string;
@@ -26,8 +38,9 @@ interface RawViolationResponse {
   attemptedCapability?: string;
   attempted_capability?: string;
   severity?: Violation['severity'];
-  trustScoreImpact?: number;
-  trust_score_impact?: number;
+  appliedPenalty?: number | null;
+  applied_penalty?: number | null;
+  cause?: unknown;
   isBlocked?: boolean;
   is_blocked?: boolean;
   sourceIp?: string;
@@ -39,7 +52,6 @@ interface RawViolationResponse {
 // Default fallback values
 const UNKNOWN_CAPABILITY = 'unknown_capability';
 const DEFAULT_SEVERITY: Violation['severity'] = 'info';
-const DEFAULT_TRUST_IMPACT = 0;
 
 interface ViolationsTabProps {
   agentId: string;
@@ -63,7 +75,8 @@ export function ViolationsTab({ agentId }: ViolationsTabProps) {
     id: raw.id,
     attemptedCapability: raw.attemptedCapability ?? raw.attempted_capability ?? UNKNOWN_CAPABILITY,
     severity: raw.severity ?? DEFAULT_SEVERITY,
-    trustScoreImpact: raw.trustScoreImpact ?? raw.trust_score_impact ?? DEFAULT_TRUST_IMPACT,
+    appliedPenalty: normalizeAppliedPenalty(raw.appliedPenalty !== undefined ? raw.appliedPenalty : raw.applied_penalty),
+    cause: normalizeCause(raw.cause),
     isBlocked: raw.isBlocked ?? raw.is_blocked ?? false,
     sourceIp: raw.sourceIp ?? raw.source_ip,
     createdAt: raw.createdAt ?? raw.created_at ?? '',
@@ -92,12 +105,13 @@ export function ViolationsTab({ agentId }: ViolationsTabProps) {
 
   const exportToCSV = () => {
     const csv = [
-      ['Timestamp', 'Capability', 'Severity', 'Trust Impact', 'Blocked', 'Source IP'],
+      ['Timestamp', 'Capability', 'Severity', 'Applied Penalty', 'Cause', 'Blocked', 'Source IP'],
       ...violations.map(v => [
         v.createdAt,
         v.attemptedCapability,
         v.severity,
-        v.trustScoreImpact.toString(),
+        describeAppliedPenalty(v.appliedPenalty),
+        `"${describeCause(v.cause).replace(/"/g, '""')}"`,
         v.isBlocked ? 'Yes' : 'No',
         v.sourceIp || 'N/A'
       ])
@@ -145,7 +159,8 @@ export function ViolationsTab({ agentId }: ViolationsTabProps) {
               <TableHead>Timestamp</TableHead>
               <TableHead>Attempted Capability</TableHead>
               <TableHead>Severity</TableHead>
-              <TableHead>Trust Impact</TableHead>
+              <TableHead>Applied Penalty</TableHead>
+              <TableHead>Cause</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Source IP</TableHead>
             </TableRow>
@@ -163,9 +178,30 @@ export function ViolationsTab({ agentId }: ViolationsTabProps) {
                   <ViolationSeverityBadge severity={violation.severity} />
                 </TableCell>
                 <TableCell className="text-sm">
-                  <span className={violation.trustScoreImpact < 0 ? 'text-red-600' : 'text-green-600'}>
-                    {violation.trustScoreImpact > 0 ? '+' : ''}{violation.trustScoreImpact}
+                  <span
+                    className={
+                      violation.appliedPenalty !== null && violation.appliedPenalty < 0
+                        ? 'text-red-600'
+                        : 'text-muted-foreground'
+                    }
+                  >
+                    {describeAppliedPenalty(violation.appliedPenalty)}
                   </span>
+                </TableCell>
+                <TableCell className="text-sm">
+                  {violation.cause.kind === 'not_stated' ? (
+                    <span className="text-muted-foreground">{causeKindLabel(violation.cause)}</span>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span>{causeKindLabel(violation.cause)}</span>
+                      {violation.cause.ref && (
+                        <span className="font-mono text-xs break-all">{violation.cause.ref}</span>
+                      )}
+                      <Badge variant={violation.cause.standing === 'verified' ? 'default' : 'secondary'}>
+                        {violation.cause.standing === 'verified' ? 'Verified' : 'Unproven'}
+                      </Badge>
+                    </div>
+                  )}
                 </TableCell>
                 <TableCell>
                   <Badge variant={violation.isBlocked ? 'destructive' : 'secondary'}>

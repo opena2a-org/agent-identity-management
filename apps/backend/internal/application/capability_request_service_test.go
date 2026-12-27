@@ -100,6 +100,7 @@ type MockCapabilityRepoForCapReq struct {
 	capabilities        map[uuid.UUID]*domain.AgentCapability
 	capabilitiesByAgent map[uuid.UUID][]*domain.AgentCapability
 	createErr           error
+	appliedPenalties    appliedPenaltyLog
 }
 
 func NewMockCapabilityRepoForCapReq() *MockCapabilityRepoForCapReq {
@@ -170,6 +171,12 @@ func (m *MockCapabilityRepoForCapReq) DeleteCapability(id uuid.UUID) error {
 
 func (m *MockCapabilityRepoForCapReq) CreateViolation(violation *domain.CapabilityViolation) error {
 	return nil
+}
+
+// RecordViolationAppliedPenalty keeps what a test's calls stored, without an
+// expectation: a test that does not look at the applied penalty sets none.
+func (m *MockCapabilityRepoForCapReq) RecordViolationAppliedPenalty(id uuid.UUID, appliedPenalty float64) error {
+	return m.appliedPenalties.record(id, appliedPenalty)
 }
 
 func (m *MockCapabilityRepoForCapReq) GetViolationByID(id uuid.UUID) (*domain.CapabilityViolation, error) {

@@ -28,6 +28,7 @@ import { api } from "@/lib/api";
 import { formatDateTime, formatRelativeTime } from "@/lib/date-utils";
 import { getErrorMessage } from "@/lib/error-messages";
 import { AuthGuard } from "@/components/auth-guard";
+import { describeAppliedPenalty, describeCause, type ViolationCause } from "@/lib/violations";
 
 interface Violation {
   id: string;
@@ -39,6 +40,10 @@ interface Violation {
   isBlocked: boolean;
   sourceIp: string;
   requestMetadata: Record<string, any>;
+  // Where the attempt came from, as the request stated it.
+  cause: ViolationCause;
+  // The change that landed on the stored trust score; null when not recorded.
+  appliedPenalty: number | null;
   createdAt: string;
   agentName?: string;
 }
@@ -143,11 +148,10 @@ function ViolationCard({ violation }: { violation: Violation }) {
                   {violation.sourceIp}
                 </span>
               )}
-              {violation.trustScoreImpact !== 0 && (
-                <span className={violation.trustScoreImpact < 0 ? "text-danger-text" : "text-success-text"}>
-                  Trust {violation.trustScoreImpact > 0 ? "+" : ""}{violation.trustScoreImpact}%
-                </span>
-              )}
+              <span className={violation.appliedPenalty !== null && violation.appliedPenalty < 0 ? "text-danger-text" : undefined}>
+                Applied penalty: {describeAppliedPenalty(violation.appliedPenalty)}
+              </span>
+              <span>Cause: {describeCause(violation.cause)}</span>
             </div>
             <Link
               href={`/dashboard/agents/${violation.agentId}`}
