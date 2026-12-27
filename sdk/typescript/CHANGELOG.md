@@ -19,9 +19,16 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 - The relay asks again each time it is about to send such a record (`maySend` in `telemetry/relay.ts`, through the
   second constructor argument of `CorrelatedRelay`, a `RuntimeDetectionGate`). It sends the record only while both
   switches are on, a module is attached and the module's `optedOut()` answers `false`, and only when the record's
-  technique id is in the list. Otherwise the record is passed over and is not sent later. So a flagged record already
-  in the local log is not sent after the operator opts out, detaches the module or restarts without attaching one. A
-  `CorrelatedRelay` built without a gate sends no record of this kind.
+  technique id is in the list. So while you are opted out or have no module attached, no flagged record is sent, a
+  record already in the local log included. A `CorrelatedRelay` built without a gate sends no record of this kind.
+- The relay asks only when its timer reads the local log (`intervalMs`, 60 seconds unless set). A client with both
+  switches on starts the timer at the first verification that is answered with allow or deny; the relay does not read
+  the log when the process starts or when it ends. A flagged record the timer reaches while you are opted out or have no module attached is passed over: the
+  relay moves its place in the log, kept in `correlated-relay-cursor.json` beside the log, past the record and does
+  not go back to it while that file stays. A flagged record the timer did not reach in that time is still waiting:
+  when the opt-out is lifted or a module is attached again before the next reading, or the process ends before it, a
+  later reading with both switches on, a module attached and no opt-out sends it. Deleting the local log
+  (`correlated-events.jsonl`) drops every waiting record, and every other record in it.
 - `RuntimeDetectionSource` has two methods, `promptDetection(correlationId)` and `optedOut()`. A module that throws
   from `optedOut()`, or answers anything but `false`, is treated as opted out.
 - A flagged prompt source with no technique id from the list is not reported; it stays in the local log. The built-in

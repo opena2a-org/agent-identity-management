@@ -812,8 +812,15 @@ export class AIMClient {
    *
    * The relay sends a record that holds such a detection only while the same
    * holds at the moment of sending: both switches on, a module attached, and
-   * the module's master opt-out not active. After the module is detached or
+   * the module's master opt-out not active. While the module is detached or
    * opted out, a record already in the local log is not sent.
+   *
+   * The relay asks only when its timer reads the local log, and the first
+   * verification answered with allow or deny, with both switches on, starts
+   * that timer. A record the timer reaches while the module is detached or
+   * opted out is passed over and the relay does not go back to it. A record
+   * the timer did not reach in that time is still waiting, and a later
+   * reading sends it once a module is attached again and not opted out.
    */
   attachRuntime(runtime: RuntimeDetectionSource | null): void {
     this.runtime = runtime;

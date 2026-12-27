@@ -147,9 +147,13 @@ describe('runtime module detection to the causal-denial relay', () => {
 
   /**
    * A client whose joiner writes each record to `dir` as soon as it is
-   * flushed, and whose relay reads `dir` every 10 ms.
+   * flushed, and whose relay reads `dir` every `intervalMs` (10 ms unless a
+   * test asks for a longer one).
    */
-  async function clientWith(switches: { capture: boolean; relay: boolean }): Promise<{
+  async function clientWith(
+    switches: { capture: boolean; relay: boolean },
+    intervalMs = 10,
+  ): Promise<{
     client: AIMClient;
     joiner: CorrelationJoiner;
   }> {
@@ -161,7 +165,7 @@ describe('runtime module detection to the causal-denial relay', () => {
         relay: {
           enabled: switches.relay,
           dataDir: dir,
-          intervalMs: 10,
+          intervalMs,
           fetchImpl: relayFetch as unknown as typeof fetch,
         },
       },
@@ -491,7 +495,7 @@ describe('runtime module detection to the causal-denial relay', () => {
       expect(relayFetch).not.toHaveBeenCalled();
     });
 
-    it('does not send it later either, when the opt-out is lifted', async () => {
+    it('does not send it later either, when the opt-out is lifted after the relay passed over it', async () => {
       const { runtime } = await unsentFlaggedRecord();
       runtime.refused = true;
       await fromNow();
@@ -569,6 +573,140 @@ describe('runtime module detection to the causal-denial relay', () => {
       await settle(second.joiner);
 
       expect(relayBodies().map((b) => [b.eventType, b.techniqueId])).toEqual([['denied_injection_attempt', 'T-2001']]);
+    });
+
+    // The relay asks only when its timer reads the local log. The cases below
+    // use a timer of 300 ms, so that a change can be made and undone between
+    // two readings, and a process can end before the first one.
+    describe('a record the timer has not reached', () => {
+      const SLOW_MS = 300;
+      const beforeTheTimer = () => new Promise((r) => setTimeout(r, 60));
+      const pastTheTimer = () => new Promise((r) => setTimeout(r, SLOW_MS + 200));
+      const SENT = [['denied_injection_attempt', 'T-2001']];
+
+      /** A flagged, denied record in the local log, written before the relay's first reading. */
+      async function waitingFlaggedRecord(): Promise<{
+        client: AIMClient;
+        runtime: ReturnType<typeof stubRuntime>;
+      }> {
+        const { client, joiner } = await clientWith({ capture: true, relay: true }, SLOW_MS);
+        const runtime = stubRuntime(FLAGGED);
+        client.attachRuntime(runtime);
+        await denied(client);
+        // The joiner writes a record it emits a moment later, off the caller's path.
+        joiner.flushExpired();
+        await new Promise((r) => setTimeout(r, 30));
+        expect(readCorrelatedRecords(dir)).toHaveLength(1);
+        expect(relayFetch).not.toHaveBeenCalled();
+        return { client, runtime };
+      }
+
+      function sent(): unknown[][] {
+        return relayBodies().map((b) => [b.eventType, b.techniqueId]);
+      }
+
+      it('is sent when the opt-out was lifted before the timer reached it', async () => {
+        const { runtime } = await waitingFlaggedRecord();
+        runtime.refused = true;
+        await beforeTheTimer();
+        expect(relayFetch).not.toHaveBeenCalled();
+        runtime.refused = false;
+        await pastTheTimer();
+
+        expect(sent()).toEqual(SENT);
+      });
+
+      it('is not sent, then or later, when the timer reached it during the opt-out', async () => {
+        const { runtime } = await waitingFlaggedRecord();
+        runtime.refused = true;
+        await pastTheTimer();
+        runtime.refused = false;
+        await pastTheTimer();
+
+        expect(relayFetch).not.toHaveBeenCalled();
+      });
+
+      it('is sent when a module was attached again before the timer reached it', async () => {
+        const { client, runtime } = await waitingFlaggedRecord();
+        client.attachRuntime(null);
+        await beforeTheTimer();
+        expect(relayFetch).not.toHaveBeenCalled();
+        client.attachRuntime(runtime);
+        await pastTheTimer();
+
+        expect(sent()).toEqual(SENT);
+      });
+
+      it('is not sent, then or later, when the timer reached it with no module attached', async () => {
+        const { client, runtime } = await waitingFlaggedRecord();
+        client.attachRuntime(null);
+        await pastTheTimer();
+        client.attachRuntime(runtime);
+        await pastTheTimer();
+
+        expect(relayFetch).not.toHaveBeenCalled();
+      });
+
+      /** A new client over the same local log; one allowed verification starts its relay. */
+      async function restarted(runtime: RuntimeDetectionSource | null): Promise<AIMClient> {
+        const { client } = await clientWith({ capture: true, relay: true }, SLOW_MS);
+        if (runtime) client.attachRuntime(runtime);
+        mockVerifyResponse(true);
+        await client.verifyAction({ action: ACTION, resource: RESOURCE });
+        return client;
+      }
+
+      it('is sent by a later process when a process without a module ended before its timer', async () => {
+        const first = await waitingFlaggedRecord();
+        first.client.closeTelemetry();
+
+        const without = await restarted(null);
+        await beforeTheTimer();
+        without.closeTelemetry();
+        expect(relayFetch).not.toHaveBeenCalled();
+
+        await restarted(stubRuntime(undefined));
+        await pastTheTimer();
+
+        expect(sent()).toEqual(SENT);
+      });
+
+      it('is not sent by a later process when the timer of a process without a module reached it', async () => {
+        const first = await waitingFlaggedRecord();
+        first.client.closeTelemetry();
+
+        const without = await restarted(null);
+        await pastTheTimer();
+        without.closeTelemetry();
+
+        await restarted(stubRuntime(undefined));
+        await pastTheTimer();
+
+        expect(relayFetch).not.toHaveBeenCalled();
+      });
+
+      it('is sent again by a later reading when the relay has lost its place in the log', async () => {
+        const { runtime } = await waitingFlaggedRecord();
+        runtime.refused = true;
+        await pastTheTimer();
+        expect(relayFetch).not.toHaveBeenCalled();
+
+        fs.rmSync(path.join(dir, 'correlated-relay-cursor.json'));
+        runtime.refused = false;
+        await pastTheTimer();
+
+        expect(sent()).toEqual(SENT);
+      });
+
+      it('is not sent once the local log is deleted', async () => {
+        const { runtime } = await waitingFlaggedRecord();
+        runtime.refused = true;
+        fs.rmSync(path.join(dir, 'correlated-events.jsonl'));
+        runtime.refused = false;
+        await pastTheTimer();
+
+        expect(relayFetch).not.toHaveBeenCalled();
+      });
     });
 
     it('still sends a detection the caller passed by hand, whatever the module says', async () => {

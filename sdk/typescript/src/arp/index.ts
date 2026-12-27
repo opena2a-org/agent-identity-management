@@ -500,7 +500,9 @@ export class AgentRuntimeProtection implements RuntimeDetectionSource {
     // client so, which the relay asks through the client each time it is about
     // to send a record that holds a detection of this module. Both read the
     // opt-out again on each call, so a record already in the local log is not
-    // sent once the opt-out is active.
+    // sent while the opt-out is active. The relay asks only when its timer
+    // reads the log: a record it did not reach while the opt-out was active is
+    // still waiting when the opt-out is lifted (see maySend in relay.ts).
     const optedOut = isOptedOut(this.config.signatureTelemetry);
 
     // Create GTIN forwarder if opted in AND not globally opted out. GTIN remains

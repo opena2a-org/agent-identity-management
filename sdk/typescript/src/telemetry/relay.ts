@@ -24,7 +24,10 @@
  * {@link RUNTIME_PROMPT_DETECTOR}) is uploaded only when, at the moment of
  * sending, the relay's owner says the module's detections may be sent (both
  * switches on, a module attached, its master opt-out not active) and the
- * record's technique id is in the snapshot list. See `maySend`.
+ * record's technique id is in the snapshot list. See `maySend`. The question
+ * is asked only inside `flushOnce`, which the timer of `start()` drives: there
+ * is no flush at start or at stop. A record no flush reached while the answer
+ * was "no" is still waiting and is sent by a later flush that gets "yes".
  *
  * Everything here is opt-in, consent-gated, off the enforcement critical path,
  * and best-effort: a failure is swallowed and never affects verifyAction.
@@ -383,9 +386,14 @@ export class CorrelatedRelay {
    * A record whose detection did not come from a runtime module is not
    * affected. One that did is sent only when the gate answers exactly `true`
    * now and its technique id is in the snapshot list. Otherwise it is passed
-   * over like any record that is not eligible: the cursor moves on and the
-   * record is not sent later. A relay without a gate, and a gate that throws,
-   * count as "no".
+   * over like any record that is not eligible: the cursor moves on, and no
+   * later flush reads the record while the cursor file stays. A relay without
+   * a gate, and a gate that throws, count as "no".
+   *
+   * This runs only for a record a flush reaches. The gate may answer "no" and
+   * then "yes" again between two flushes, or a process may stop before its
+   * first flush; a record not reached in that time is still waiting and is
+   * sent by a later flush that gets "yes". README.md says so to the operator.
    */
   private maySend(rec: CorrelatedRecord): boolean {
     if (rec.detection?.detector !== RUNTIME_PROMPT_DETECTOR) return true;

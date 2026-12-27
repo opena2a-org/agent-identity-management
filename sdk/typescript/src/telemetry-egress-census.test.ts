@@ -411,6 +411,71 @@ describe('telemetry egress census', () => {
     expect(readme).toContain('A flagged prompt source with no technique id on the list is not reported');
   });
 
+  it('no text says a flagged record is dropped for good by the opt-out alone', () => {
+    // The relay asks whether a runtime module's detection may be sent only
+    // when its timer reads the local log (maySend, inside flushOnce). A record
+    // the timer did not reach while the operator was opted out, or had no
+    // module attached, is still waiting. Every text that says what happens to
+    // such a record says so; AIMClient.runtime-detection.test.ts holds the
+    // behaviour itself.
+    const flat = (...parts: string[]) => readFileSync(join(SRC, ...parts), 'utf-8').replace(/\s+/g, ' ');
+    const comments = (text: string) => text.replace(/ \* /g, ' ').replace(/ \/\/ /g, ' ');
+    const texts: Record<string, string> = {
+      'README.md': flat('..', 'README.md'),
+      'CHANGELOG.md': flat('..', 'CHANGELOG.md'),
+      'src/client/AIMClient.ts': comments(flat('client/AIMClient.ts')),
+      'src/telemetry/relay.ts': comments(flat('telemetry/relay.ts')),
+      'src/telemetry/correlated-record.ts': comments(flat('telemetry/correlated-record.ts')),
+      'src/types/index.ts': comments(flat('types/index.ts')),
+      'src/arp/index.ts': comments(flat('arp/index.ts')),
+      'src/arp/telemetry/signature/disclosure.ts': flat('arp/telemetry/signature/disclosure.ts'),
+    };
+    const unconditional = [
+      'it is not sent later',
+      'is not sent after you opt out',
+      'is not sent after the operator opts out',
+      'After the module is detached or opted out, a record already in the local log is not sent',
+      'the record is not sent later',
+      'is passed over and is not sent later. So',
+      'is not sent once the opt-out is active',
+    ];
+    for (const [file, text] of Object.entries(texts)) {
+      for (const phrase of unconditional) {
+        expect(text.includes(phrase), `${file} says "${phrase}" without the condition that the timer reached the record.`).toBe(
+          false,
+        );
+      }
+    }
+
+    for (const file of ['README.md', 'CHANGELOG.md']) {
+      expect(texts[file], file).toContain(
+        'A flagged record the timer reaches while you are opted out or have no module attached is passed over',
+      );
+      expect(texts[file], file).toContain('A flagged record the timer did not reach in that time is still waiting');
+      expect(texts[file], file).toContain('correlated-relay-cursor.json');
+    }
+    expect(texts['README.md']).toContain('it does not read the log when the process starts or when it ends');
+    expect(texts['README.md']).toContain(
+      'a client with both switches on starts at the first verification that is answered with allow or deny',
+    );
+    expect(texts['README.md']).toContain(
+      'One the relay did not reach while the opt-out was active can be sent after you lift it',
+    );
+    expect(texts['src/client/AIMClient.ts']).toContain('is still waiting');
+    expect(texts['src/telemetry/relay.ts']).toContain('is still waiting');
+
+    // The code the texts describe: the question is asked in one place, inside
+    // the timed reading, and the client starts the relay from a verification.
+    const relaySrc = readFileSync(join(SRC, 'telemetry/relay.ts'), 'utf-8');
+    expect(relaySrc.match(/this\.maySend\(/g) ?? []).toHaveLength(1);
+    expect(relaySrc.match(/this\.flushOnce\(\)/g) ?? []).toHaveLength(1);
+    expect(relaySrc).toMatch(/setInterval\(\(\) => \{\s*void this\.flushOnce\(\);\s*\}, this\.intervalMs\)/);
+    const clientSrc = readFileSync(join(SRC, 'client/AIMClient.ts'), 'utf-8');
+    expect(clientSrc.match(/this\.ensureRelay\(\)/g) ?? []).toHaveLength(1);
+    expect(clientSrc.match(/this\.getJoiner\(\)/g) ?? []).toHaveLength(1);
+    expect(clientSrc.match(/\.flushOnce\(/g) ?? []).toHaveLength(0);
+  });
+
   it('every EXCLUDED entry still exists and still sends — stale exemptions do not linger', () => {
     const mods = egressModules();
     for (const mod of Object.keys(EXCLUDED)) {

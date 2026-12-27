@@ -417,9 +417,24 @@ opt-ins:
    opt-out does not apply to it. With either switch off the module is not
    asked. While the runtime module's master opt-out (see Runtime Protection) is
    active it hands over nothing, and the relay asks again each time it is about
-   to send: a flagged record already in the local log is not sent after you opt
-   out, detach the module (`client.attachRuntime(null)`) or restart without
-   attaching one, and it is not sent later.
+   to send: while you are opted out, or have no module attached (after
+   `client.attachRuntime(null)`, or after a restart without attaching one), no
+   flagged record is sent, a record already in the local log included.
+   Whether such a record is dropped for good depends on the relay's timer. The
+   relay reads the local log on a timer (`intervalMs`, 60 seconds unless you
+   set it) that a client with both switches on starts at the first verification
+   that is answered with allow or deny; it does not read the log when the
+   process starts or when it ends. A
+   flagged record the timer reaches while you are opted out or have no module
+   attached is passed over: the relay moves its place in the log, kept in
+   `correlated-relay-cursor.json` beside the log, past the record and does not
+   go back to it while that file stays. A flagged record the timer did not
+   reach in that time is still waiting: when you lift the opt-out or attach a
+   module again before the next reading, or the process ends before it, a later
+   reading with both switches on, a module attached and no opt-out sends it.
+   To drop every waiting record, delete the local log
+   (`correlated-events.jsonl`) before you opt back in or attach a module
+   again; that removes every record in it, sent or not.
 
 ```typescript
 const client = new AIMClient({
@@ -810,7 +825,9 @@ opt-in legacy GTIN runtime channel, and fleet behavioral gradients). The causal-
 switched on and off by its own `telemetry` client config and is off unless you
 enabled it. This opt-out does not switch that channel off. While it is active,
 the relay reports none of the runtime module's prompt-source detections,
-including one recorded before you opted out. To also delete signatures this sensor already shared, run
+including one recorded before you opted out. One the relay did not reach while
+the opt-out was active can be sent after you lift it; the causal-denial section
+above says when. To also delete signatures this sensor already shared, run
 `aim-arp telemetry purge` (or call `purgeRemoteSignatures()`): right-to-delete;
 best-effort, never blocks the local opt-out.
 
