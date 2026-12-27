@@ -2,9 +2,9 @@
   "schema": "onboarding-walk/1",
   "page": "docs/quick-start.md",
   "command": "python3 scripts/onboarding-walk/walk.py docs/quick-start.md --python python3.14",
-  "commit": "8111e8892fcf4575026812973a87d6e2ad1559a4",
+  "commit": "9e7a907b2c5a8efb70ca8ebc029b971c1ee7907f",
   "uncommittedChanges": false,
-  "date": "2026-12-27T16:08:53Z",
+  "date": "2026-12-27T17:33:14Z",
   "machine": {
     "system": "Darwin 27.2.0",
     "processor": "arm64",
@@ -71,8 +71,8 @@
         "stepsDone": 11,
         "stepsByStandIn": 4,
         "stepsFailed": 0,
-        "seconds": 15.6,
-        "secondsInStandIns": 5.7,
+        "seconds": 14.0,
+        "secondsInStandIns": 4.8,
         "reached": true,
         "goal": "weather-agent is verified and holds weather:read; enforcement mode monitoring; security policies in force: Critical Trust Score Block, Data Exfiltration Detection, Capability Violation Detection, Failed Authentication Monitoring, Low Trust Score Alert, Unusual Activity Monitoring",
         "firstStepNotDoneAsWritten": "docs/quick-start.md:24 bash quickstart.sh",
@@ -96,7 +96,7 @@
             "kind": "command",
             "role": "server operator",
             "result": "stand-in",
-            "seconds": 3.4,
+            "seconds": 2.7,
             "reason": "exit 1: [AIM] Docker daemon is not running",
             "standIn": "the server built from this checkout, on a scratch PostgreSQL, with no Redis and no dashboard, and a seeded administrator"
           },
@@ -107,7 +107,7 @@
             "kind": "away",
             "role": "administrator",
             "result": "stand-in",
-            "seconds": 2.1,
+            "seconds": 1.9,
             "reason": "a step outside the terminal: no program does it as the page gives it",
             "standIn": "signed in through the API as the seeded administrator, chose the new password it asks for"
           },
@@ -140,7 +140,7 @@
             "kind": "command",
             "role": "developer",
             "result": "done",
-            "seconds": 0.1,
+            "seconds": 0.0,
             "reason": null,
             "standIn": null
           },
@@ -195,7 +195,7 @@
             "kind": "command",
             "role": "developer",
             "result": "done",
-            "seconds": 8.5,
+            "seconds": 7.9,
             "reason": null,
             "standIn": null
           },
@@ -260,8 +260,8 @@
           "stepsByStandIn": 4,
           "stepsFailed": 0,
           "reached": true,
-          "seconds": 15.6,
-          "secondsInStandIns": 5.7
+          "seconds": 14.0,
+          "secondsInStandIns": 4.8
         },
         {
           "acts": 18,
@@ -270,8 +270,8 @@
           "stepsByStandIn": 4,
           "stepsFailed": 0,
           "reached": true,
-          "seconds": 14.3,
-          "secondsInStandIns": 5.3
+          "seconds": 15.7,
+          "secondsInStandIns": 5.5
         }
       ],
       "wholeRoute": {
@@ -513,7 +513,12 @@
             "   Conditions: clear sky",
             "   Humidity: 65%"
           ],
-          "expectedLine": 156
+          "expectedLines": [
+            156,
+            157,
+            158,
+            159
+          ]
         }
       ],
       "passedOver": [
@@ -606,17 +611,17 @@
           "standIn": {
             "ok": true,
             "detail": "the server built from this checkout, on a scratch PostgreSQL, with no Redis and no dashboard, and a seeded administrator",
-            "seconds": 3.4
+            "seconds": 2.7
           },
-          "seconds": 3.4
+          "seconds": 2.7
         },
         {
           "standIn": {
             "ok": true,
             "detail": "signed in through the API as the seeded administrator, chose the new password it asks for",
-            "seconds": 2.1
+            "seconds": 1.9
           },
-          "seconds": 2.1
+          "seconds": 1.9
         },
         {
           "standIn": {
@@ -643,13 +648,6 @@
             "exit": 0,
             "printed": "...\n  inflating: aim-sdk-python/demo_agent.py\n  inflating: aim-sdk-python/docs/CREWAI_INTEGRATION.md\n  inflating: aim-sdk-python/docs/ENV_CONFIG.md\n  inflating: aim-sdk-python/docs/LANGCHAIN_INTEGRATION.md\n  inflating: aim-sdk-python/docs/MCP_INTEGRATION.md\n  inflating: aim-sdk-python/docs/README.md\n  inflating: aim-sdk-python/docs/VERSIONING.md\n  inflating: aim-sdk-python/examples/README.md\n  inflating: aim-sdk-python/examples/example.py\n  inflating: aim-sdk-python/examples/example_auto_detection.py\n  inflating: aim-sdk-python/examples/example_one_line_setup.py\n  inflating: aim-sdk-python/requirements.txt\n  inflating: aim-sdk-python/setup.py\n  inflating: aim-sdk-python/.aim/sdk_credentials.json\n  inflating: aim-sdk-python/QUICKSTART.md"
           },
-          "seconds": 0.1
-        },
-        {
-          "asWritten": {
-            "exit": 0,
-            "printed": ""
-          },
           "seconds": 0.0
         },
         {
@@ -676,9 +674,16 @@
         {
           "asWritten": {
             "exit": 0,
-            "printed": "...\nDownloading jaraco.classes-3.4.0-py3-none-any.whl (6.8 kB)\nDownloading jaraco_context-6.1.2-py3-none-any.whl (7.9 kB)\nDownloading jaraco_functools-4.6.0-py3-none-any.whl (11 kB)\nDownloading more_itertools-11.2.1-py3-none-any.whl (74 kB)\nDownloading pycparser-3.12-py3-none-any.whl (62 kB)\nBuilding wheels for collected packages: aim-sdk\n  Building editable for aim-sdk (pyproject.toml): started\n  Building editable for aim-sdk (pyproject.toml): finished with status 'done'\n  Created wheel for aim-sdk: filename=aim_sdk-2.0.3-0.editable-py3-none-any.whl size=23667 sha256=82e0745afa8f1dfb735f01fddb8bdfb4c68b93b3dd8183843386bd74d023cd67\n  Stored in directory: ~/tmp/pip-ephem-wheel-cache-ci1kgxoh/wheels/29/e6/d0/62a75cc355cb3389d974cfdeacb76787c62b835388c63a19eb\nSuccessfully built aim-sdk\nInstalling collected packages: urllib3, PyJWT, pygments, pycparser, more-itertools, mdurl, jaraco.context, idna, charset_normalizer, certifi, requests, markdown-it-py, jaraco.functools, jaraco.classes, cffi, rich, PyNaCl, keyring, cryptography, aim-sdk\nSuccessfully installed PyJWT-2.15.1 PyNaCl-1.6.2 aim-sdk-2.0.3 certifi-2026.11.20 cffi-2.1.1 charset_normalizer-3.5.3 cryptography-51.0.1 idna-3.22 jaraco.classes-3.4.0 jaraco.context-6.1.2 jaraco.functools-4.6.0 keyring-25.7.0 markdown-it-py-4.4.0 mdurl-0.1.2 more-itertools-11.2.1 pycparser-3.12 pygments-2.21.1 requests-2.34.2 rich-15.0.0 urllib3-2.8.1\n[notice] A new release of pip is available: 26.2.2 -> 26.3.1\n[notice] To update, run: pip install --upgrade pip"
+            "printed": ""
           },
-          "seconds": 8.5
+          "seconds": 0.0
+        },
+        {
+          "asWritten": {
+            "exit": 0,
+            "printed": "...\nDownloading jaraco.classes-3.4.0-py3-none-any.whl (6.8 kB)\nDownloading jaraco_context-6.1.2-py3-none-any.whl (7.9 kB)\nDownloading jaraco_functools-4.6.0-py3-none-any.whl (11 kB)\nDownloading more_itertools-11.2.1-py3-none-any.whl (74 kB)\nDownloading pycparser-3.12-py3-none-any.whl (62 kB)\nBuilding wheels for collected packages: aim-sdk\n  Building editable for aim-sdk (pyproject.toml): started\n  Building editable for aim-sdk (pyproject.toml): finished with status 'done'\n  Created wheel for aim-sdk: filename=aim_sdk-2.0.3-0.editable-py3-none-any.whl size=23664 sha256=17bfa63ab0a6e0a4d2ea78f82e1847e2abc5e69e4b3eee1fa1c15fb4d5d3487b\n  Stored in directory: ~/tmp/pip-ephem-wheel-cache-pphp607b/wheels/9f/11/1f/e0f441092ecc3bd1fe06840239ed8f47e4ffff9f0227b317bd\nSuccessfully built aim-sdk\nInstalling collected packages: urllib3, PyJWT, pygments, pycparser, more-itertools, mdurl, jaraco.context, idna, charset_normalizer, certifi, requests, markdown-it-py, jaraco.functools, jaraco.classes, cffi, rich, PyNaCl, keyring, cryptography, aim-sdk\nSuccessfully installed PyJWT-2.15.1 PyNaCl-1.6.2 aim-sdk-2.0.3 certifi-2026.11.20 cffi-2.1.1 charset_normalizer-3.5.3 cryptography-51.0.1 idna-3.22 jaraco.classes-3.4.0 jaraco.context-6.1.2 jaraco.functools-4.6.0 keyring-25.7.0 markdown-it-py-4.4.0 mdurl-0.1.2 more-itertools-11.2.1 pycparser-3.12 pygments-2.21.1 requests-2.34.2 rich-15.0.0 urllib3-2.8.1\n[notice] A new release of pip is available: 26.2.2 -> 26.3.1\n[notice] To update, run: pip install --upgrade pip"
+          },
+          "seconds": 7.9
         },
         {
           "asWritten": {
@@ -704,7 +709,7 @@
         {
           "asWritten": {
             "exit": 0,
-            "printed": "Key store: files under <walk>/home/.aim, because AIM_KEY_STORE=file. Agent keys and the SDK token are JSON files there that only their owner can read.\n  ○ Agent Type: using default 'ai_agent'\nChanged the mode of <walk>/home/.aim from 0755 to 0700, removing its group and other permissions.\nToken rotated successfully. Old refresh token revoked (new id: 9ecfbdcb...)\n[OK] Agent registered: weather-agent\n  ID: 2c5ac8ae...602e  Type: ai_agent  Version: 1.0.0\n  Status: ● verified  Trust: 84%\n  Capabilities: weather:read"
+            "printed": "Key store: files under <walk>/home/.aim, because AIM_KEY_STORE=file. Agent keys and the SDK token are JSON files there that only their owner can read.\n  ○ Agent Type: using default 'ai_agent'\nChanged the mode of <walk>/home/.aim from 0755 to 0700, removing its group and other permissions.\nToken rotated successfully. Old refresh token revoked (new id: 644ef245...)\n[OK] Agent registered: weather-agent\n  ID: 72a19189...b8a1  Type: ai_agent  Version: 1.0.0\n  Status: ● verified  Trust: 84%\n  Capabilities: weather:read"
           },
           "seconds": 0.1
         }
