@@ -922,6 +922,8 @@ type Services struct {
 	WorkloadEnrollment *application.WorkloadEnrollmentService
 	// Stores the rules that enrolment reads, and lets an administrator manage them
 	WorkloadEnrollmentRules *application.WorkloadEnrollmentRuleService
+	// Enrolled machines, their enrolment tokens and the organization's scan policy
+	Machines *application.MachineService
 }
 
 func initServices(cfg *config.Config, db *sql.DB, repos *Repositories, cacheService *cache.RedisCache, oauthRepo *repository.OAuthRepositoryPostgres, jwtService *auth.JWTService, emailService domain.EmailService) (*Services, *crypto.KeyVault) {
@@ -1521,6 +1523,7 @@ func initServices(cfg *config.Config, db *sql.DB, repos *Repositories, cacheServ
 			auditService,
 		),
 		WorkloadEnrollmentRules: workloadEnrollmentRules,
+		Machines:                application.NewMachineService(repository.NewMachineRepository(db)),
 	}, keyVault
 }
 
@@ -1578,6 +1581,8 @@ type Handlers struct {
 	WorkloadEnrollment *handlers.WorkloadEnrollmentHandler     // POST /workload/enroll -- a workload verified by its platform's signed token
 	// /admin/workload-enrollment-rules -- an administrator lists, creates, disables and deletes the organization's rules
 	WorkloadEnrollmentRules *handlers.WorkloadEnrollmentRuleHandler
+	// /machines/enroll, /machines/scan-policy and the admin routes of machines, their tokens and the scan policy
+	Machines *handlers.MachineHandler
 	CredentialVerify        *handlers.CredentialVerifyHandler // POST /credentials/verify -- a check of a credential another party issued
 }
 
@@ -1743,6 +1748,7 @@ func initHandlers(services *Services, repos *Repositories, jwtService *auth.JWTS
 
 		WorkloadEnrollment:      handlers.NewWorkloadEnrollmentHandler(services.WorkloadEnrollment),
 		WorkloadEnrollmentRules: handlers.NewWorkloadEnrollmentRuleHandler(services.WorkloadEnrollmentRules, services.Audit),
+		Machines:                handlers.NewMachineHandler(services.Machines, services.Audit),
 		AccountDeletion: handlers.NewAccountDeletionHandler(
 			repos.User,
 			services.Auth, // verifies the password with the sign-in's lockout and failure records
@@ -2004,6 +2010,14 @@ func setupRoutes(v1 fiber.Router, h *Handlers, services *Services, jwtService *a
 	// the platform's token, checked against a stored rule's own key set, and
 	// the proof of the key. Registered here for the same reason as above.
 	v1.Post("/workload/enroll", middleware.StrictRateLimitMiddleware(), h.WorkloadEnrollment.Enroll)
+
+	// Machine enrolment and the machine's read of its organization's scan
+	// policy (no sign-in). Enrolment is strictly rate-limited: its evidence is
+	// the organization's enrolment token, which can be guessed at. The read's
+	// evidence is a signature by the machine's own key, and every machine of
+	// an office behind one address reads, so it takes the ordinary limit.
+	v1.Post("/machines/enroll", middleware.StrictRateLimitMiddleware(), h.Machines.Enroll)
+	v1.Post("/machines/scan-policy", middleware.RateLimitMiddleware(), h.Machines.ReadScanPolicy)
 
 	// Public routes (NO authentication required) - Self-registration API
 	public := v1.Group("/public")
@@ -2309,6 +2323,15 @@ func setupRoutes(v1 fiber.Router, h *Handlers, services *Services, jwtService *a
 	admin.Post("/workload-enrollment-rules", h.WorkloadEnrollmentRules.CreateRule)
 	admin.Post("/workload-enrollment-rules/:id/disable", h.WorkloadEnrollmentRules.DisableRule)
 	admin.Delete("/workload-enrollment-rules/:id", h.WorkloadEnrollmentRules.DeleteRule)
+
+	// The organization's enrolled machines, the tokens that admit them, and the scan policy they read
+	admin.Post("/machine-enrollment-tokens", h.Machines.MintEnrollmentToken)
+	admin.Get("/machines", h.Machines.ListMachines)
+	admin.Post("/machines/:id/suspend", h.Machines.SuspendMachine)
+	admin.Post("/machines/:id/resume", h.Machines.ResumeMachine)
+	admin.Delete("/machines/:id", h.Machines.RemoveMachine)
+	admin.Get("/scan-policy", h.Machines.GetScanPolicy)
+	admin.Put("/scan-policy", h.Machines.PutScanPolicy)
 
 	// Audit logs
 	admin.Get("/audit-logs", h.Admin.GetAuditLogs)

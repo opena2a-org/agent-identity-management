@@ -824,6 +824,24 @@ Each create, disable and delete writes one audit entry, `create`, `update` or `d
 the rule (`ruleName`), the `issuer`, the tenant claim and value, the capabilities, the source and whether the rule is
 enabled.
 
+#### Machines and the scan policy
+
+A machine is one installation of the tools that enrolled with an organisation. It enrols by an enrolment token an
+administrator minted and reads the organisation's one scan policy by proving its key. The bodies, the token's life, the
+refusals and what the machine record holds are in [Enrol a machine](use-cases/enrol-a-machine.md).
+
+| Route | What it does |
+|-------|--------------|
+| `POST /api/v1/machines/enroll` | Admits a machine by an enrolment token and a key proof and answers `201` with its record. No sign-in. |
+| `POST /api/v1/machines/scan-policy` | Answers the scan policy of the machine's own organisation to a machine that signs the request. No sign-in. |
+| `POST /api/v1/admin/machine-enrollment-tokens` | Mints a multi-use, time-boxed enrolment token and answers `201` with it. Admins only. |
+| `GET /api/v1/admin/machines` | Lists the organisation's machines as `{"machines": [...], "total": 2}`. Admins only. |
+| `POST /api/v1/admin/machines/{id}/suspend` | Suspends a machine: its next policy read is refused. Admins only. |
+| `POST /api/v1/admin/machines/{id}/resume` | Makes a suspended machine active again. Admins only. |
+| `DELETE /api/v1/admin/machines/{id}` | Removes a machine for good. Admins only. |
+| `GET /api/v1/admin/scan-policy` | Answers the organisation's scan policy. Admins only. |
+| `PUT /api/v1/admin/scan-policy` | Replaces the organisation's scan policy and answers the new document. Admins only. |
+
 ---
 
 #### POST /api/v1/credentials/verify
@@ -1732,7 +1750,7 @@ An error answers with an HTTP status and a JSON body whose `error` member is a m
 Requests are counted per signed-in user when the server knows the user before the limiter runs, and per client IP address otherwise, over a one-minute window:
 
 - **Most routes**: 100 requests per minute.
-- **Credential routes**: 10 requests per minute. These are sign-in, with a password or through the organization's OpenID Connect provider, sign-out, token refresh, re-authentication, account deletion requests, `GET /api/v1/auth/me`, password change and reset, registration and access requests, the OAuth token and device-code routes, SDK token recovery, and bootstrap-token mint and exchange.
+- **Credential routes**: 10 requests per minute. These are sign-in, with a password or through the organization's OpenID Connect provider, sign-out, token refresh, re-authentication, account deletion requests, `GET /api/v1/auth/me`, password change and reset, registration and access requests, the OAuth token and device-code routes, SDK token recovery, bootstrap-token mint and exchange, and machine enrolment.
 
 Responses carry the limiter's headers. `X-RateLimit-Reset` is the number of seconds until the window resets:
 
