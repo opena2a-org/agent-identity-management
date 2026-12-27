@@ -214,6 +214,11 @@ type RegistryConfig struct {
 	// an ATC the server verifies is checked against the status of its agent in
 	// the server's store.
 	ATCCRLEndpoint string
+	// CredentialTrustAnchors is CREDENTIAL_TRUST_ANCHORS, empty when it is
+	// unset: the issuers POST /api/v1/credentials/verify trusts and their
+	// public keys, as a JSON array the server reads at startup. With none,
+	// the route accepts no credential.
+	CredentialTrustAnchors string
 }
 
 // SecretsBackendsConfig holds the external secrets backends. Each one is
@@ -448,11 +453,12 @@ func Load() (*Config, error) {
 			Capabilities: splitList(getenv("WORKLOAD_ENROLL_RULE_CAPABILITIES")),
 		},
 		Registry: RegistryConfig{
-			BridgeURL:      getEnv("REGISTRY_BRIDGE_URL", "https://api.oa2a.org"),
-			BridgeEnabled:  getEnvFlag("REGISTRY_BRIDGE_ENABLED", "true"),
-			ATCIssuerURI:   getEnv("ATC_ISSUER_URI", "https://aim.opena2a.org"),
-			URL:            getEnv("REGISTRY_URL", ""),
-			ATCCRLEndpoint: getEnv("ATC_CRL_ENDPOINT", ""),
+			BridgeURL:              getEnv("REGISTRY_BRIDGE_URL", "https://api.oa2a.org"),
+			BridgeEnabled:          getEnvFlag("REGISTRY_BRIDGE_ENABLED", "true"),
+			ATCIssuerURI:           getEnv("ATC_ISSUER_URI", "https://aim.opena2a.org"),
+			URL:                    getEnv("REGISTRY_URL", ""),
+			ATCCRLEndpoint:         getEnv("ATC_CRL_ENDPOINT", ""),
+			CredentialTrustAnchors: getEnv("CREDENTIAL_TRUST_ANCHORS", ""),
 		},
 		Secrets: SecretsBackendsConfig{
 			Vault: VaultConfig{
