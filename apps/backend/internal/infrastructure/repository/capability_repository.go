@@ -346,12 +346,27 @@ func (r *CapabilityRepositoryPostgres) CreateViolation(violation *domain.Capabil
 	query := `
 		INSERT INTO capability_violations (
 			id, agent_id, attempted_capability, registered_capabilities,
-			severity, trust_score_impact, is_blocked, source_ip, request_metadata, created_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			severity, trust_score_impact, is_blocked, source_ip, request_metadata, created_at,
+			cause_kind, cause_ref, cause_standing, applied_penalty
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 	`
 
 	violation.ID = uuid.New()
 	violation.CreatedAt = time.Now()
+
+	// A cause that was not stated is three NULLs. The applied penalty of a new
+	// record is zero unless the caller set one: nothing has landed yet, and
+	// RecordViolationAppliedPenalty writes the change once it has.
+	var causeKind, causeRef, causeStanding sql.NullString
+	if violation.Cause.Stated() {
+		causeKind = sql.NullString{String: violation.Cause.Kind, Valid: true}
+		causeRef = sql.NullString{String: violation.Cause.Ref, Valid: true}
+		causeStanding = sql.NullString{String: violation.Cause.Standing, Valid: true}
+	}
+	if violation.AppliedPenalty == nil {
+		none := 0.0
+		violation.AppliedPenalty = &none
+	}
 
 	_, err := r.db.Exec(query,
 		violation.ID,
@@ -364,9 +379,51 @@ func (r *CapabilityRepositoryPostgres) CreateViolation(violation *domain.Capabil
 		violation.SourceIP,
 		metadataJSON,
 		violation.CreatedAt,
+		causeKind,
+		causeRef,
+		causeStanding,
+		*violation.AppliedPenalty,
 	)
 
 	return err
+}
+
+// RecordViolationAppliedPenalty stores the change the handling of a violation
+// made to the agent's stored trust score, on the record already written for
+// it. The caller calls it only after that change was stored.
+func (r *CapabilityRepositoryPostgres) RecordViolationAppliedPenalty(id uuid.UUID, appliedPenalty float64) error {
+	result, err := r.db.Exec(`UPDATE capability_violations SET applied_penalty = $1 WHERE id = $2`, appliedPenalty, id)
+	if err != nil {
+		return err
+	}
+	if rows, rowsErr := result.RowsAffected(); rowsErr == nil && rows == 0 {
+		return fmt.Errorf("capability violation %s: no record to store the applied penalty on", id)
+	}
+	return nil
+}
+
+// violationCauseAndPenalty holds the four nullable columns migration 152
+// added, as a row scans them.
+type violationCauseAndPenalty struct {
+	kind, ref, standing sql.NullString
+	appliedPenalty      sql.NullFloat64
+}
+
+// applyTo sets the cause and the applied penalty of a scanned record. A NULL
+// cause kind leaves the cause not stated; a NULL applied penalty leaves it
+// nil, which is a record written before the penalty was recorded.
+func (c violationCauseAndPenalty) applyTo(violation *domain.CapabilityViolation) {
+	if c.kind.Valid && c.kind.String != "" {
+		violation.Cause = domain.ViolationCause{
+			Kind:     c.kind.String,
+			Ref:      c.ref.String,
+			Standing: c.standing.String,
+		}
+	}
+	if c.appliedPenalty.Valid {
+		applied := c.appliedPenalty.Float64
+		violation.AppliedPenalty = &applied
+	}
 }
 
 // GetViolationByID retrieves a violation by ID
@@ -374,7 +431,8 @@ func (r *CapabilityRepositoryPostgres) GetViolationByID(id uuid.UUID) (*domain.C
 	query := `
 		SELECT cv.id, cv.agent_id, a.display_name as agent_name, cv.attempted_capability,
 			cv.registered_capabilities, cv.severity, cv.trust_score_impact,
-			cv.is_blocked, cv.source_ip, cv.request_metadata, cv.created_at
+			cv.is_blocked, cv.source_ip, cv.request_metadata, cv.created_at,
+			cv.cause_kind, cv.cause_ref, cv.cause_standing, cv.applied_penalty
 		FROM capability_violations cv
 		LEFT JOIN agents a ON cv.agent_id = a.id
 		WHERE cv.id = $1
@@ -384,6 +442,8 @@ func (r *CapabilityRepositoryPostgres) GetViolationByID(id uuid.UUID) (*domain.C
 	var registeredJSON, metadataJSON []byte
 	var agentName sql.NullString
 	var sourceIP sql.NullString
+
+	var cause violationCauseAndPenalty
 
 	err := r.db.QueryRow(query, id).Scan(
 		&violation.ID,
@@ -397,11 +457,16 @@ func (r *CapabilityRepositoryPostgres) GetViolationByID(id uuid.UUID) (*domain.C
 		&sourceIP,
 		&metadataJSON,
 		&violation.CreatedAt,
+		&cause.kind,
+		&cause.ref,
+		&cause.standing,
+		&cause.appliedPenalty,
 	)
 
 	if err != nil {
 		return nil, err
 	}
+	cause.applyTo(&violation)
 
 	if agentName.Valid {
 		violation.AgentName = &agentName.String
@@ -430,7 +495,8 @@ func (r *CapabilityRepositoryPostgres) GetViolationsByAgentID(agentID uuid.UUID,
 	query := `
 		SELECT cv.id, cv.agent_id, a.display_name as agent_name, cv.attempted_capability,
 			cv.registered_capabilities, cv.severity, cv.trust_score_impact,
-			cv.is_blocked, cv.source_ip, cv.request_metadata, cv.created_at
+			cv.is_blocked, cv.source_ip, cv.request_metadata, cv.created_at,
+			cv.cause_kind, cv.cause_ref, cv.cause_standing, cv.applied_penalty
 		FROM capability_violations cv
 		LEFT JOIN agents a ON cv.agent_id = a.id
 		WHERE cv.agent_id = $1
@@ -453,7 +519,8 @@ func (r *CapabilityRepositoryPostgres) GetRecentViolations(orgID uuid.UUID, minu
 	query := `
 		SELECT cv.id, cv.agent_id, a.display_name as agent_name, cv.attempted_capability,
 			cv.registered_capabilities, cv.severity, cv.trust_score_impact,
-			cv.is_blocked, cv.source_ip, cv.request_metadata, cv.created_at
+			cv.is_blocked, cv.source_ip, cv.request_metadata, cv.created_at,
+			cv.cause_kind, cv.cause_ref, cv.cause_standing, cv.applied_penalty
 		FROM capability_violations cv
 		LEFT JOIN agents a ON cv.agent_id = a.id
 		WHERE a.organization_id = $1
@@ -486,7 +553,8 @@ func (r *CapabilityRepositoryPostgres) GetViolationsByOrganization(orgID uuid.UU
 	query := `
 		SELECT cv.id, cv.agent_id, a.display_name as agent_name, cv.attempted_capability,
 			cv.registered_capabilities, cv.severity, cv.trust_score_impact,
-			cv.is_blocked, cv.source_ip, cv.request_metadata, cv.created_at
+			cv.is_blocked, cv.source_ip, cv.request_metadata, cv.created_at,
+			cv.cause_kind, cv.cause_ref, cv.cause_standing, cv.applied_penalty
 		FROM capability_violations cv
 		LEFT JOIN agents a ON cv.agent_id = a.id
 		WHERE a.organization_id = $1
@@ -513,6 +581,7 @@ func (r *CapabilityRepositoryPostgres) scanViolations(rows *sql.Rows) []*domain.
 		var registeredJSON, metadataJSON []byte
 		var agentName sql.NullString
 		var sourceIP sql.NullString
+		var cause violationCauseAndPenalty
 
 		rows.Scan(
 			&violation.ID,
@@ -526,7 +595,12 @@ func (r *CapabilityRepositoryPostgres) scanViolations(rows *sql.Rows) []*domain.
 			&sourceIP,
 			&metadataJSON,
 			&violation.CreatedAt,
+			&cause.kind,
+			&cause.ref,
+			&cause.standing,
+			&cause.appliedPenalty,
 		)
+		cause.applyTo(&violation)
 
 		if agentName.Valid {
 			violation.AgentName = &agentName.String

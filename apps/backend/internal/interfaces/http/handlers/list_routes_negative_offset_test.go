@@ -156,9 +156,11 @@ var listOffsetRoutes = []listOffsetRoute{
 				WillReturnRows(sqlmock.NewRows([]string{
 					"id", "agent_id", "agent_name", "attempted_capability", "registered_capabilities", "severity",
 					"trust_score_impact", "is_blocked", "source_ip", "request_metadata", "created_at",
+					"cause_kind", "cause_ref", "cause_standing", "applied_penalty",
 				}).AddRow(
 					violationID.String(), agent.ID.String(), "billing-agent", "file:write", []byte("{}"), "high",
 					int64(-5), true, nil, []byte("{}"), listOffsetCreatedAt,
+					nil, nil, nil, nil,
 				))
 
 			app := listOffsetApp()

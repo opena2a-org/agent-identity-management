@@ -428,22 +428,25 @@ To roll back, restore the backup from step 2 and run the 1.0.0 images.
 
 ### Measured migration time
 
-Upgrading from 1.0.0 applies 53 migrations, `098_mcp_manifest_baselines.sql` to
-`151_deleted_agent_revocations.sql`. Measured on 2026-12-25 on an Apple M5 Ultra machine with PostgreSQL 18.7: a
+Upgrading from 1.0.0 applies 54 migrations, `098_mcp_manifest_baselines.sql` to
+`152_capability_violation_cause_and_applied_penalty.sql`. Measured on 2026-12-26 on an Apple M5 Ultra machine with
+PostgreSQL 18.7: a
 database was migrated with the 97 migration files of `platform-v1.0.0`, each applied in its own transaction with its
 row in `schema_migrations`, recorded by file name as the 1.0.0 server does at start; a 1.0.0 image has no `migrate`
 command, so each file was applied with `psql` and its row inserted in the same transaction. Then `aim-server migrate`,
-built from a tree whose last migration is `151_deleted_agent_revocations.sql`, was timed against it with
-`/usr/bin/time -p`, three runs on separate copies, each copy followed by a `CHECKPOINT` before its run, while the
-machine ran other work and its one-minute load average read 49.58 before the runs and 50.02 after them; the first run
-was the first run of that binary. Each run logged `Successfully applied 53 pending migration(s)`:
+built from a tree whose last migration is `152_capability_violation_cause_and_applied_penalty.sql`, was timed against
+it with `/usr/bin/time -p`, three runs on separate copies, each copy followed by a `CHECKPOINT` before its run, while
+the machine ran other work and its one-minute load average read 40.60 before the runs and after them; the first run
+was the first run of that binary. Each run logged `Successfully applied 54 pending migration(s)`:
 
 | 1.0.0 database | Wall time, three runs |
 |----------------|-----------------------|
-| only the rows the migrations write, 14 MB | 0.83 s, 0.40 s, 0.51 s |
+| only the rows the migrations write, 14 MB | 0.67 s, 0.23 s, 0.25 s |
 
 The machine ran a different amount of other work during each set of runs, so the times of one set are not compared
-with another's. The same database was timed three times earlier on 2026-12-25 on the same machine, each time before
+with another's. The same database was timed on 2026-12-25 on the same machine, when the upgrade applied 53 migrations
+and `151_deleted_agent_revocations.sql` was the last: 0.83 s, 0.40 s and 0.51 s, with a one-minute load average of
+49.58 before the runs and 50.02 after them. It was timed three times earlier that day, each time before
 the upgrade applied `148_agent_security_contexts.sql` together with the three files numbered after it. When it applied
 52 migrations, `149_a2a_cross_org_task_reports.sql`, `150_users_operator_created.sql` and
 `151_deleted_agent_revocations.sql`, then numbered 148, 149 and 150, and not `148_agent_security_contexts.sql`:
@@ -484,6 +487,10 @@ agents. `146_extension_attachments.sql` only adds a table and reads no existing 
 adds a table and an index and reads none. `150_users_operator_created.sql` adds a boolean column with a constant
 default to `users`, which PostgreSQL records without rewriting the table, and writes no row.
 `151_deleted_agent_revocations.sql` only adds a table and an index and reads no existing row.
+`152_capability_violation_cause_and_applied_penalty.sql` adds four columns without a default to
+`capability_violations`, which PostgreSQL records without rewriting the table, and two check constraints, which it
+checks against each row the table holds; it writes no row. The database timed above holds no violation, so in these
+runs the constraints were checked against no row; it was not timed on a database that holds violations.
 
 The time grows with the size of the tables the migrations alter or index. The third database of the earlier
 measurement was the second with 10,000 of its `audit_logs` rows written as such role changes;
