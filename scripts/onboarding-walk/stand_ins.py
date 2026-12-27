@@ -38,6 +38,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BACKEND = REPO_ROOT / "apps" / "backend"
 STATE = Path(os.environ.get("WALK_STATE", "."))
+SERVER = Path(os.environ.get("WALK_BUILD", STATE)) / "aim-server"
 ADMIN_EMAIL = "admin@example.com"
 
 
@@ -97,9 +98,11 @@ def postgres_bin():
 
 
 def build():
+    if SERVER.exists():
+        return "already built for this command", {}
     if not shutil.which("go"):
         raise Refused("Go is not installed on this machine")
-    done = subprocess.run(["go", "build", "-o", str(STATE / "aim-server"), "./cmd/server"], cwd=BACKEND,
+    done = subprocess.run(["go", "build", "-o", str(SERVER), "./cmd/server"], cwd=BACKEND,
                           capture_output=True, text=True)
     if done.returncode:
         raise Refused("the server did not build: " + done.stderr.strip()[-400:])
@@ -134,7 +137,7 @@ def start():
         "ADMIN_EMAIL": ADMIN_EMAIL, "ADMIN_PASSWORD": admin_password, "AIM_PUBLIC_URL": url,
     })
     with open(STATE / "server.log", "w") as log:
-        server = subprocess.Popen([str(STATE / "aim-server")], cwd=BACKEND, env=env, stdout=log, stderr=log,
+        server = subprocess.Popen([str(SERVER)], cwd=BACKEND, env=env, stdout=log, stderr=log,
                                   stdin=subprocess.DEVNULL, start_new_session=True)
     (STATE / "server.pid").write_text(str(server.pid))
     os.environ["WALK_AIM_URL"] = url

@@ -41,6 +41,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.parse
 import uuid
@@ -400,8 +401,8 @@ class Session:
 
 
 class Walk:
-    def __init__(self, timeout, python=sys.executable, pip=True):
-        self.timeout = timeout
+    def __init__(self, timeout, python=sys.executable, pip=True, prepare=(), build=None):
+        self.timeout, self.build = timeout, build
         self.work = Path(tempfile.mkdtemp(prefix="onboarding-walk-")).resolve()
         self.home, self.folder, self.state = self.work / "home", self.work / "home" / "walk", self.work / "state"
         self.folder.mkdir(parents=True)
@@ -411,13 +412,22 @@ class Walk:
         browser = self.state / "browser"
         browser.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$1\" >> '{self.browser_log}'\n")
         browser.chmod(0o755)
-        subprocess.run([python, "-m", "venv", *([] if pip else ["--without-pip"]), str(self.state / "venv")], check=True, capture_output=True)
         # What the walk hands on is named here: no other variable of the caller reaches the page's commands.
         keep = ("LANG", "LC_ALL", "TMPDIR", "USER", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy")
         self.env = {name: os.environ[name] for name in keep if name in os.environ}
         self.env.update({"HOME": str(self.home), "PATH": f"{self.state / 'venv' / 'bin'}:{os.environ['PATH']}",
                          "BROWSER": str(browser), "AIM_KEY_STORE": "file",
                          "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring", "PYTHONIOENCODING": "utf-8"})
+        # Before any clock starts: what the stand-ins build, beside the reader's Python environment.
+        self.not_ready = []
+        building = threading.Thread(target=lambda: self.not_ready.extend(
+            a["detail"] for a in map(self.helper, prepare) if not a["ok"]))
+        building.start()
+        try:
+            subprocess.run([python, "-m", "venv", *([] if pip else ["--without-pip"]), str(self.state / "venv")],
+                           check=True, capture_output=True)
+        finally:
+            building.join()
         self.shell = Session(["bash"], self.env, self.folder)
         self.python = None
 
@@ -434,7 +444,7 @@ class Walk:
 
     def helper(self, argv):
         """One stand-in's answer."""
-        env = {**self.env, "PATH": os.environ["PATH"], "WALK_STATE": str(self.state),
+        env = {**self.env, "PATH": os.environ["PATH"], "WALK_STATE": str(self.state), "WALK_BUILD": str(self.build or self.state),
                **{k: os.environ[k] for k in ("GOCACHE", "GOMODCACHE", "GOPATH", "GOFLAGS") if k in os.environ},
                **{f"WALK_{k}": v for k, v in self.given.items()}}
         if argv[-1] == "build":  # the build is this machine's, not the reader's: it uses the caller's Go cache
@@ -515,15 +525,12 @@ class Walk:
         shutil.rmtree(self.work, ignore_errors=True)
 
 
-def walk_route(steps, timeout=300, python=sys.executable, pip=True, goal=("stand_ins.py", "goal"), say=lambda text: None):
+def walk_route(steps, timeout=300, python=sys.executable, pip=True, build=None, goal=("stand_ins.py", "goal"), say=lambda text: None):
     """(entries, what the server said of the goal, versions installed) of one walk, from an empty folder."""
-    walk = Walk(timeout, python, pip)
+    walk = Walk(timeout, python, pip, [s["standIn"]["prepare"] for s in steps if s.get("standIn", {}).get("prepare")], build)
     try:
-        for step in steps:
-            if step.get("standIn", {}).get("prepare"):
-                ready = walk.helper(step["standIn"]["prepare"])
-                if not ready["ok"]:
-                    say(f"  not ready: {ready['detail']}")
+        for why in walk.not_ready:
+            say(f"  not ready: {why}")
         entries, reached = [], None
         for step in steps:
             entry = walk.step(step)
@@ -629,12 +636,13 @@ def main():
                  "step whether the agent is registered and bound, are outside it",
         "routes": [],
     }
-    same = True
+    same, build = True, tempfile.TemporaryDirectory(prefix="onboarding-walk-build-")
     for route, steps, passed in read:
         runs, first, choices = [], None, route.get("choices", [])
         for number in range(asked.runs):
             print(f"{asked.page}, route {route['name']}, walk {number + 1} of {asked.runs}", file=sys.stderr)
-            entries, goal, versions = walk_route(steps, asked.timeout, asked.python, say=lambda text: print(text, file=sys.stderr))
+            entries, goal, versions = walk_route(steps, asked.timeout, asked.python, build=build.name,
+                                                 say=lambda text: print(text, file=sys.stderr))
             result = tally(steps, entries, choices, goal)
             runs.append({k: result[k] for k in ("acts", "trips", "stepsDone", "stepsByStandIn", "stepsFailed", "reached",
                                                 "seconds", "secondsInStandIns")})
