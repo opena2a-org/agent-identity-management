@@ -70,6 +70,17 @@ import { join } from 'path';
  * kept in the organisation's database holds a new migration, and a row that
  * changes an SDK's client names the handler and the routes that receive the
  * call. The two sentences that count rows are held to the table.
+ *
+ * What the order of the rows keeps in force. The order is the `needs` column,
+ * and three things are held to it. The step a violation subtracts from the
+ * agent's stored number stops only in the row where the number becomes a
+ * figure derived from the answer, and that row needs every other row where a
+ * decision reads the answer. A row that writes evidence needs the row where
+ * the cause link arrives, which needs the row of the trace that gives it,
+ * since evidence with no cause link is refused. The row that measures the
+ * answer needs a row that writes evidence, and every row that serves the
+ * answer or has a decision read it needs the row that measures. A row is found
+ * by what its `what` cell says, and each of these kinds of row must be there.
  */
 
 const REPO_ROOT = join(__dirname, '..', '..', '..');
@@ -1029,6 +1040,103 @@ export function deliveryFaults(markdown: string): string[] {
   return faults;
 }
 
+/** Every row that `row` needs, directly or through other rows. */
+export function neededBy(row: BuildRow, byStep: ReadonlyMap<number, BuildRow>): Set<number> {
+  const seen = new Set<number>();
+  const walk = (step: number): void => {
+    for (const n of byStep.get(step)?.needs ?? []) {
+      if (seen.has(n)) continue;
+      seen.add(n);
+      walk(n);
+    }
+  };
+  walk(row.step);
+  return seen;
+}
+
+/**
+ * The kinds of row the order is held to. A row is of a kind by what its `what`
+ * cell says, and the row of the trace by its files cell, which names work this
+ * page does not change.
+ */
+export const KINDS: ReadonlyArray<{ kind: string; says: string; is: (r: BuildRow) => boolean }> = [
+  { kind: 'writes', says: 'writes evidence', is: (r) => /\bwrites evidence\b/i.test(r.what) },
+  { kind: 'arrives', says: 'says the cause link arrives', is: (r) => /\bcause link arrives\b/i.test(r.what) },
+  { kind: 'trace', says: 'stands for the trace that gives the cause link', is: (r) => /^\(the trace\b/i.test(r.files) },
+  { kind: 'measures', says: "computes the answer beside today's number", is: (r) => /\bbeside today's number\b/i.test(r.what) },
+  { kind: 'stops', says: "stops the step subtracted from the agent's number", is: (r) => /\bsubtracted\b[^.]*\bstops\b/i.test(r.what) },
+  { kind: 'derives', says: 'makes the stored number a figure derived from the answer', is: (r) => /\bfigure derived from the answer\b/i.test(r.what) },
+  { kind: 'reads', says: 'has a decision read the answer', is: (r) => /\b(read|moves? to) the answer\b/i.test(r.what) },
+  { kind: 'serves', says: 'serves the answer', is: (r) => /\banswer is served\b/i.test(r.what) },
+];
+
+/** The sentence of the page that names the rows where a decision reads the answer. */
+export const READS_SENTENCE = 'are where a decision moves from the stored number to the answer';
+
+/**
+ * Where the order of the build rows would switch off what the server does
+ * today before its replacement is in force, one line of text for each fault.
+ *
+ * The order is the `needs` column: a row is started when every row it needs is
+ * done, so no row needs itself. A violation lowers the agent's stored number
+ * by a step today, and limits read that number. So the step stops only in the
+ * row where the number becomes a figure derived from the answer, and that row
+ * needs every other row where a decision reads the answer. Evidence with no
+ * cause link is refused, so a row that writes evidence needs the row where the
+ * cause link arrives, and that row needs the row of the trace that gives it.
+ * The model is measured over evidence before anything relies on it, so the row
+ * that measures needs a row that writes evidence, and every row that serves the
+ * answer or has a decision read it needs the row that measures.
+ */
+export function orderFaults(markdown: string): string[] {
+  const build = buildRows(markdown);
+  if (build.length === 0) return [`${PAGE}: the page has no build-order table`];
+  const faults: string[] = [];
+  const byStep = new Map(build.map((b) => [b.step, b]));
+  const needed = new Map(build.map((b) => [b.step, neededBy(b, byStep)]));
+  const at = (b: BuildRow): string => `${PAGE}:${b.pageLine}: row ${b.step}`;
+  const needsOne = (b: BuildRow, rows: readonly BuildRow[]): boolean => rows.some((r) => needed.get(b.step)!.has(r.step));
+  for (const b of build) {
+    if (needed.get(b.step)!.has(b.step)) faults.push(`${at(b)} needs itself, directly or through other rows`);
+  }
+  const rowsOf = new Map(KINDS.map((k) => [k.kind, build.filter(k.is)]));
+  for (const k of KINDS) {
+    if (rowsOf.get(k.kind)!.length === 0) faults.push(`${PAGE}: no row of the build order ${k.says}`);
+  }
+  const [writes, arrives, trace, measures, stops, derives, reads, serves] = KINDS.map((k) => rowsOf.get(k.kind)!);
+  for (const s of stops) {
+    if (!derives.includes(s)) {
+      faults.push(`${at(s)} stops the step subtracted from the agent's number, and the number is not derived from the answer in that row`);
+    }
+    for (const r of reads) {
+      if (r !== s && !needed.get(s.step)!.has(r.step)) {
+        faults.push(`${at(s)} stops the step subtracted from the agent's number, and does not need row ${r.step}, where a decision reads the answer`);
+      }
+    }
+  }
+  for (const w of writes) {
+    if (!needsOne(w, arrives)) faults.push(`${at(w)} writes evidence, and needs no row where the cause link arrives`);
+  }
+  for (const a of arrives) {
+    if (!needsOne(a, trace)) faults.push(`${at(a)} takes the cause link, and needs no row of the trace that gives it`);
+  }
+  for (const m of measures) {
+    if (!needsOne(m, writes)) faults.push(`${at(m)} measures the answer, and needs no row that writes evidence`);
+  }
+  for (const r of reads) {
+    if (!needsOne(r, measures)) faults.push(`${at(r)} has a decision read the answer, and needs no row that measures the answer first`);
+  }
+  for (const v of serves) {
+    if (!needsOne(v, measures)) faults.push(`${at(v)} serves the answer, and needs no row that measures the answer first`);
+  }
+  const said = rowsSaid(markdown, READS_SENTENCE);
+  const moving = reads.map((r) => r.step);
+  if (JSON.stringify(said) !== JSON.stringify(moving)) {
+    faults.push(`${PAGE}: a decision reads the answer in rows ${moving.join(', ')}, and the page says ${said ? said.join(', ') : 'nothing'} ${READS_SENTENCE}`);
+  }
+  return faults;
+}
+
 /**
  * The places picked out in sections 2.1 to 2.4, as the page held them when they
  * were last read against the commit: how many, and their digest. A clone that
@@ -1430,6 +1538,73 @@ describe('the citations of the "Today" section of docs/design/trust.md', () => {
 
   it('the build order delivers what the Data section says the model stores, and marks the rows that wait for a person', () => {
     const faults = deliveryFaults(markdown);
+    expect(faults, faults.join('\n')).toEqual([]);
+  });
+
+  // The order of the rows. Each sample is a build order of a few rows, and the files are any files.
+
+  const orderHead = ['## Build order', '', '| step | what | files | its test | needs | waits |', '| --- | --- | --- | --- | --- | --- |'];
+  const stepStopsEarly = [
+    ...orderHead,
+    '| 5 | The evidence record: one table. | docs/a.sql | A test. | | |',
+    "| 6 | Beside today's number: the answer is computed on each verification. Nothing reads the answer. | docs/a.go | A test. | 5 | |",
+    "| 7 | A violation writes evidence through attribution. The step subtracted from the agent's number stops. | docs/b.go | A test. | 6 | |",
+    '| 8 | Automatic effects read the answer. | docs/c.go | A test. | 7 | |',
+    '| 12 | The answer is served with its parts. | docs/f.go | A test. | 5 | |',
+    '| 20 | The stored number becomes a figure derived from the answer, then every reader moves to the answer. | docs/d.go | A test. | 8 | |',
+    '',
+    'Rows 7 and 8 are where a decision moves from the stored number to the answer.',
+  ].join('\n');
+  const stepStopsLast = [
+    ...orderHead,
+    '| 5 | The evidence record: one table. | docs/a.sql | A test. | | |',
+    "| 6 | Beside today's number: the answer is computed on each verification. Nothing reads the answer. | docs/a.go | A test. | 5, 7 | |",
+    "| 7 | A violation writes evidence through attribution, beside the step subtracted from the agent's number. The step stays. | docs/b.go | A test. | 5, 23 | |",
+    '| 8 | Automatic effects read the answer. | docs/c.go | A test. | 6 | |',
+    '| 12 | The answer is served with its parts. | docs/f.go | A test. | 5, 6 | |',
+    '| 20 | The stored number becomes a figure derived from the answer, so the step subtracted from it stops in this row. Then every reader moves to the answer. | docs/d.go | A test. | 8 | |',
+    "| 22 | The trace, in its own design: a step carries the cause link. | (the trace's own design) | A test. | | A question? |",
+    '| 23 | The cause link arrives with the event. | docs/e.go | A test. | 22 | |',
+    '',
+    'Rows 8 and 20 are where a decision moves from the stored number to the answer.',
+  ].join('\n');
+
+  it('planted fault: a step that stops before a decision reads the answer, evidence with no cause link, a measure over no evidence, an answer served unmeasured fail', () => {
+    expect(orderFaults(stepStopsEarly)).toEqual([
+      `${PAGE}: no row of the build order says the cause link arrives`,
+      `${PAGE}: no row of the build order stands for the trace that gives the cause link`,
+      `${PAGE}:7: row 7 stops the step subtracted from the agent's number, and the number is not derived from the answer in that row`,
+      `${PAGE}:7: row 7 stops the step subtracted from the agent's number, and does not need row 8, where a decision reads the answer`,
+      `${PAGE}:7: row 7 stops the step subtracted from the agent's number, and does not need row 20, where a decision reads the answer`,
+      `${PAGE}:7: row 7 writes evidence, and needs no row where the cause link arrives`,
+      `${PAGE}:6: row 6 measures the answer, and needs no row that writes evidence`,
+      `${PAGE}:9: row 12 serves the answer, and needs no row that measures the answer first`,
+      `${PAGE}: a decision reads the answer in rows 8, 20, and the page says 7, 8 ${READS_SENTENCE}`,
+    ]);
+    expect(orderFaults(stepStopsLast)).toEqual([]);
+    expect(orderFaults('## Build order\n\nNo table.')).toHaveLength(1);
+  });
+
+  it('planted fault: a row that needs itself, a cause link with no trace, a decision that reads an answer nobody measured fail', () => {
+    expect(orderFaults(stepStopsLast.replace('| 5, 23 | |', '| 5, 6, 23 | |'))).toEqual([
+      `${PAGE}:6: row 6 needs itself, directly or through other rows`,
+      `${PAGE}:7: row 7 needs itself, directly or through other rows`,
+    ]);
+    expect(orderFaults(stepStopsLast.replace('| 22 | |', '| | |'))).toEqual([
+      `${PAGE}:12: row 23 takes the cause link, and needs no row of the trace that gives it`,
+    ]);
+    expect(orderFaults(stepStopsLast.replace('| 6 | |', '| 7 | |'))).toEqual([
+      `${PAGE}:8: row 8 has a decision read the answer, and needs no row that measures the answer first`,
+      `${PAGE}:10: row 20 has a decision read the answer, and needs no row that measures the answer first`,
+    ]);
+    const kinds = (what: string): string[] => KINDS.filter((k) => k.is({ pageLine: 1, step: 1, what, files: 'docs/a.go', needs: [], waits: '' })).map((k) => k.kind);
+    expect(kinds('Nothing reads the answer.')).toEqual([]);
+    expect(kinds("A violation writes evidence, beside the step subtracted from the agent's number. The step stays.")).toEqual(['writes']);
+    expect(kinds('The step subtracted from it stops in this row.')).toEqual(['stops']);
+  });
+
+  it('the build order stops nothing a violation does today before its replacement is in force, and measures the answer over evidence', () => {
+    const faults = orderFaults(markdown);
     expect(faults, faults.join('\n')).toEqual([]);
   });
 });
