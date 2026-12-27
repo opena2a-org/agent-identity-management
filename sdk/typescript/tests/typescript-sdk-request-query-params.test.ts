@@ -192,6 +192,8 @@ interface Sink {
 
 const HOLE = '\u0001';
 const NAME = /^[\w.\-[\]%]+$/;
+/** What stands where a parameter's name does, whether it can be read as one or not ($top, a:b). */
+const WRITTEN = '[^\\s&=#?<>]+';
 
 const parse = (file: string, source: string) => ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
 
@@ -544,7 +546,7 @@ function sdkRequests(sf: ts.SourceFile, aimFields: ReadonlySet<string>): { reque
   /** Whether an expression writes a further parameter (`&name=`) outside an encoded value. */
   const writesNames = (node: ts.Node): boolean => {
     if (ts.isCallExpression(node) && calleeName(node) === 'encodeURIComponent') return false;
-    if ((isLiteralText(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node)) && /&(?:[\w.\-[\]%]+=|$)/.test(node.text)) return true;
+    if ((isLiteralText(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node)) && new RegExp(`&(?:${WRITTEN}=|$)`).test(node.text)) return true;
     let found = false;
     ts.forEachChild(node, (child) => {
       found = found || writesNames(child);
@@ -840,10 +842,10 @@ function sdkRequests(sf: ts.SourceFile, aimFields: ReadonlySet<string>): { reque
       } else if (asked && url && !words) count();
       else if (asked && !words && !/\s/.test(form.path) && call && sends(call)) count();
       else if (form.asked) continue;
-      else if (/^[^\s<>]*&[\w.\-[\]%]+=/.test(form.path)) {
+      else if (new RegExp(`^[^\\s<>]*&${WRITTEN}=`).test(form.path)) {
         if (member === 'body') leftOut.push({ file, line: lineOf(node), why: 'a form written as the request body, not a query string' });
         else count(`${JSON.stringify(form.path.split(HOLE).join('${...}'))} writes parameters, and the URL it is added to cannot be found`);
-      } else if (withPath && /^[\w.\-[\]%]+=/.test(form.path)) {
+      } else if (withPath && new RegExp(`^${WRITTEN}=`).test(form.path)) {
         count(`${JSON.stringify(form.path.split(HOLE).join('${...}'))} is handed beside the path, and may be its query`);
       } else if (url && form.tail && call && sends(call) && !silent && /\/[\w.-]/.test(form.path)) {
         count(`the path ends with ${textOf(form.tail)}, which may hold a query`);
@@ -1803,6 +1805,17 @@ ${body}
       resolved: 0,
       unresolved: [{ id: 'sdk/made-up.ts (method?) /api/v1/others: the call that sends it cannot be found' }, { id: others('(method?)', '$top') }],
     });
+    // The same where the name is written in a text added to a path that is not written, in a text handed beside the
+    // path, or inside an expression that is a parameter's value.
+    const added = run("  a(path: string) { path += '&$top=5'; return this.get(path); }");
+    expect(added).toMatchObject({ requests: 1, resolved: 0, leftOut: [] });
+    expect(added.unresolved.map((u) => u.id).join()).toContain('"&$top=5" writes parameters, and the URL it is added to cannot be found');
+    const beside = run("  a() { return this.http.get('/api/v1/others', 'a:b=1'); }");
+    expect(beside).toMatchObject({ requests: 1, resolved: 0, leftOut: [] });
+    expect(beside.unresolved.map((u) => u.id).join()).toContain('"a:b=1" is handed beside the path, and may be its query');
+    const inside = run('  a(q: string, t: string[]) { return this.get(`/api/v1/others?q=${join(q, t.map((x) => `a&$tag=${x}`))}`); }');
+    expect(inside).toMatchObject({ resolved: 0, leftOut: [] });
+    expect(inside.unresolved.map((u) => u.id)).toContain("sdk/made-up.ts GET /api/v1/others: join(q, t.map((x) => `a&$tag=${x}`)), in a parameter's value, may add parameters");
     // Words with a ? in them are no request; a URL that is only logged is left out with the reason.
     expect(run('  a(q: string) { return this.rl.question(`${q}? (y/n)`); }\n  b() { return `Is it $top? a:b`; }')).toMatchObject({ requests: 0, unresolved: [], leftOut: [] });
     expect(run("  a() { console.log('/api/v1/others?$top=1'); }")).toMatchObject({ requests: 0, unresolved: [], leftOut: [{ why: 'a URL that is logged, encoded or thrown, not sent' }] });
