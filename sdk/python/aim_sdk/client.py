@@ -834,6 +834,10 @@ class AIMClient:
         """
         creds = _load_credentials(agent_name)
         if not creds:
+            out_of_reach = _agent_key_out_of_reach(agent_name)
+            if out_of_reach:
+                # A key is stored: registering again is not what gets it back.
+                raise FileNotFoundError(out_of_reach)
             raise FileNotFoundError(
                 f"No credentials found for agent '{agent_name}'. "
                 f"Register first with register_agent('{agent_name}', ...)"
@@ -4877,6 +4881,36 @@ def _load_credentials(agent_name: str) -> Optional[Dict[str, Any]]:
     return _load_agent_creds_from_module(agent_name)
 
 
+def _agent_key_out_of_reach(agent_name: str) -> Optional[str]:
+    """What to say when the agent's key is stored and this session cannot read
+    it, and None when it can be read or the agent has no stored key.
+
+    The agent's file is then a reference to a record in the system key store
+    (``aim_sdk.keystore.agent_key_out_of_reach``). ``_load_credentials`` gives
+    None for it as for an agent with no key, so a caller that would register
+    the agent, or make it a new key, asks this first and stops.
+    """
+    from .keystore import KEY_STORE_ENV, agent_key_out_of_reach, get_key_store
+
+    why = agent_key_out_of_reach(agent_name)
+    if why is None:
+        return None
+    path = get_key_store().agent_key_location(agent_name)
+    return (
+        f"Agent '{agent_name}' has a key stored on this machine that this session cannot read: "
+        f"{path} is a reference to a record in the system key store, and {why}.\n"
+        f"Nothing was sent to the server and nothing was changed.\n"
+        f"\n"
+        f"TO RECOVER:\n"
+        f"  1. Run again in a session that uses the system key store that holds the key "
+        f"({KEY_STORE_ENV} unset or set to system).\n"
+        f"  2. To register under this name with a new key, delete the stored key first, "
+        f"in such a session, in Python:\n"
+        f"       from aim_sdk.credentials import delete_agent_credentials\n"
+        f"       delete_agent_credentials({agent_name!r})\n"
+    )
+
+
 def _validate_cached_credentials(
     agent_id: str,
     aim_url: str,
@@ -5244,6 +5278,14 @@ def register_agent(
                 f"aim_url=\"https://aim.example.com\"."
             )
 
+    # Before any request, and with force_new too: a key that is stored for this
+    # name and that this session cannot read is not an agent with no key. Going
+    # on would replace the agent's public key on the server, or register a new
+    # agent, with a key that could not be stored over the reference.
+    out_of_reach = _agent_key_out_of_reach(name)
+    if out_of_reach:
+        raise ConfigurationError(out_of_reach)
+
     # 1. Check for existing credentials (unless force_new)
     if not force_new:
         existing_creds = _load_credentials(name)
@@ -5299,6 +5341,19 @@ def register_agent(
                 )
 
                 from .credentials import without_user_info
+                from .keystore import is_reference_file
+
+                if is_reference_file(_creds_path):
+                    # The file holds a reference: removing it would leave the key in the key store.
+                    _remove_cached = (
+                        f"delete the stored key explicitly, in Python:\n"
+                        f"       from aim_sdk.credentials import delete_agent_credentials\n"
+                        f"       delete_agent_credentials({name!r})\n"
+                        f"     (the key is in the system key store; {_creds_path} holds a "
+                        f"reference to it, and removing that file would leave the key there)"
+                    )
+                else:
+                    _remove_cached = f"remove the cached file explicitly:\n       rm {_creds_path}"
 
                 shown_aim_url = without_user_info(cached_aim_url)
                 raise StaleCredentialsError(
@@ -5317,8 +5372,7 @@ def register_agent(
                     f"  1. Confirm the AIM URL is correct: {shown_aim_url}\n"
                     f"  2. Check the dashboard to see if the agent was deleted.\n"
                     f"  3. If you intend to register a new agent under this "
-                    f"name, remove the cached file explicitly:\n"
-                    f"       rm {_creds_path}\n"
+                    f"name, {_remove_cached}\n"
                     f"     then re-run your script.\n"
                 )
 
@@ -5935,6 +5989,12 @@ def _register_via_oauth(
             console.success(f"Connected to existing agent: {name}")
             return client
         else:
+            # A key stored for this name that this session cannot read is not
+            # "no saved credentials": the agent's public key is left as it is.
+            out_of_reach = _agent_key_out_of_reach(name)
+            if out_of_reach:
+                raise ConfigurationError(out_of_reach)
+
             # No saved credentials - regenerate new key pair and update the agent
             console.info(f"Regenerating credentials for existing agent '{name}'...")
 

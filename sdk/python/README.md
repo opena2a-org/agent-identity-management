@@ -245,6 +245,23 @@ caps = discover_mcp_capabilities(["filesystem", "github"])
 | `~/.aim/credentials.json` | Legacy combined-store; auto-migrated | 0600 |
 | `~/.aim/capabilities.json` | Explicit capability declarations (optional) | 0644 |
 
+Where the agent keys and the SDK token in those files are kept depends on the key store the SDK uses. It decides once in a process, the first time it reads a stored key or token or writes one, and says which in one line on stderr that starts `Key store:`. `aim-sdk status` prints the same line.
+
+| Key store | When | Where a key or token is |
+|---|---|---|
+| system | The `keyring` package reaches the operating system's key store, and it stores, returns and deletes a probe entry | In the operating system's key store. The file at the path above holds a reference to it and no key or token, so a copy of `~/.aim` is not a copy of the keys |
+| file | No key store can be used (a container, a job with no session), or `AIM_KEY_STORE=file` | In the JSON file at the path above, mode 0600 |
+
+`AIM_KEY_STORE` names the key store: `system`, `file`, or `auto` (the default, which is the table above). With `AIM_KEY_STORE=system` and no usable key store the SDK raises `KeyStoreUnavailable` and writes nothing. It does not change from the system key store to files without saying so: the line gives the reason each time the file key store is used.
+
+With the system key store, a key or token that an earlier run left in a file is moved the first time it is read: the SDK writes it to the key store, reads it back, and only then replaces the file with the reference, and prints one line on stderr that names the file. If the key store refuses it, the file stays as it was and one line says so. A file moved this way cannot be read with `AIM_KEY_STORE=file` afterwards, nor by an SDK release that has no system key store.
+
+The Java SDK reads `~/.aim/sdk_credentials.json` and `~/.aim/agents/<name>.json` as files, and the TypeScript SDK reads `~/.aim/sdk_credentials.json`. Neither reads the records the Python SDK keeps in the system key store. Once the Python SDK has moved a file, which any command that reads a stored key or token does (`aim-sdk status` too), those SDKs find a reference there with no token or key, so the sign-in and the agent's key are no longer theirs to read. To share one home folder with them, set `AIM_KEY_STORE=file` before the Python SDK first runs there, and on every run after. This release has no command that writes a moved record back to a file.
+
+With the file key store, a file that holds a reference is not deleted, because the key or token it names is still in the system key store: `aim-sdk logout` prints that the stored credentials could not be removed and exits 1, and `delete_agent_credentials` returns `False`. Nor is one written over: a sign-in or an agent's key saved under the same name is not stored, the SDK prints why, and a token that a downloaded SDK carries is used for that run only. A key that is stored and cannot be read is not taken for no key: when an agent's file is a reference whose key the run cannot read, `secure()` and `register_agent()` raise `ConfigurationError` before any request, and when the token's file is a reference the run could not store over, `aim-sdk login` exits 1 before any request. No public key on the server is replaced, and no agent or sign-in is made that could not be kept. A run that uses the system key store removes both the record and the reference. Where no run can reach that key store, as with a copy of `~/.aim` on another machine, remove the reference by hand before you sign in or register there. Removing a reference by hand leaves the key or token in the key store, so wherever the file is a reference, whichever key store the run uses, the SDK's recovery messages name `aim-sdk logout` and `delete_agent_credentials` in place of `rm`.
+
+The keys are software keys in both key stores: the SDK generates them and signs with them, and the key store keeps them. In the system key store each record is kept with the name of its signature algorithm. No key is bound to hardware.
+
 The private key is returned **once** at registration. The SDK saves it locally. Losing the private key means rotating credentials via the dashboard.
 
 To force a fresh registration that bypasses the local cache and reconnects to the backend:
@@ -565,8 +582,8 @@ Framework integration guides:
 - Python 3.8+
 - `requests` (HTTP)
 - `pynacl` (Ed25519)
-- `cryptography` (TLS, secure storage)
-- `keyring` (OS keychain for OAuth tokens)
+- `cryptography` (TLS; reads the encrypted copy of the SDK token that earlier releases wrote)
+- `keyring` (the operating system's key store, for agent keys and the SDK token)
 - `PyJWT` (JWT parsing)
 - `rich` (optional: formats the console output)
 

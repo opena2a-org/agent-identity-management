@@ -1,8 +1,23 @@
 """
-Secure credential storage for AIM SDK.
+The encrypted copy of a credentials file that earlier releases of the AIM SDK wrote.
 
-Uses system keyring for encryption keys and stores encrypted credentials.
-Falls back to plaintext with warning if keyring is unavailable.
+``SecureCredentialStorage`` encrypts a credentials file with a Fernet key it
+keeps in the system keyring, and writes the result beside the file with the
+suffix ``.encrypted``. What it does:
+
+- It needs the ``cryptography`` and ``keyring`` packages and a keyring it can
+  read and write. Without them its constructor raises ``RuntimeError``. It
+  never writes credentials unencrypted.
+- ``save_credentials`` writes the encrypted copy and removes the plain file.
+- ``load_credentials`` reads the encrypted copy. When there is none and a
+  plain file exists, it migrates the plain file to an encrypted copy. If that
+  migration fails it prints a warning and returns what the plain file holds.
+  That read of a plain file left over from before is the only plaintext path.
+
+Nothing in the SDK calls this class for a new write: the token manager in
+``aim_sdk.oauth`` only decrypts an encrypted copy an earlier release left, to
+move it into the key store. Agent keys and the SDK token are kept by
+``aim_sdk.keystore``, which says which backend it uses.
 """
 
 import json
@@ -28,13 +43,13 @@ except ImportError:
 
 class SecureCredentialStorage:
     """
-    Securely stores AIM SDK credentials using encryption.
+    Stores a credentials file encrypted.
 
-    Security features:
     - Encryption key stored in system keyring (macOS Keychain, Windows Credential Manager, Linux Secret Service)
-    - Credentials encrypted with Fernet (AES-128 CBC)
-    - Automatic key generation and rotation
-    - REQUIRES cryptography and keyring packages (no insecure fallback)
+    - Credentials encrypted with Fernet (AES-128 CBC with an HMAC)
+    - The key is generated on first use; nothing rotates it
+    - REQUIRES cryptography and keyring packages: without them the constructor raises
+    - A plain file is read only to migrate it, or when that migration fails (see the module header)
 
     Raises:
         RuntimeError: If required security packages are not installed

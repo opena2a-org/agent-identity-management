@@ -16,6 +16,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   caller's and `400` for any other form of id, and each is raised as `A2AError` with that `status_code`.
 - Tests: `tests/test_a2a_delete_skill.py`.
 
+### Added: agent keys and the SDK token are kept in the operating system's key store where one can be used
+
+- `aim_sdk.keystore` has a second backend, `SystemKeyStore`, behind the `KeyStore` interface. It keeps an agent's key
+  record, the SDK token (which holds the refresh token) and the legacy record in the operating system's key store,
+  through the `keyring` package, which was already a dependency. The file each had under `~/.aim` stays at the same
+  path and holds a reference and no key or token. A copy of `~/.aim` is then not a copy of the keys.
+- The backend is decided once in a process, the first time a stored record is read or a record is written, and said
+  in one line on stderr that starts `Key store:`. `aim-sdk status` prints the line and
+  `aim_sdk.keystore.key_store_status()` returns it. The system key store is used when it stores, returns and deletes a
+  probe entry. Otherwise the file backend is used, as before, and the line gives the reason. `aim-sdk status --json`
+  prints its one JSON object and not the line.
+- `AIM_KEY_STORE` names the backend: `system`, `file` or `auto` (the default). With `system` and no usable key store
+  the SDK raises `KeyStoreUnavailable` and writes nothing.
+- With the system backend, a record an earlier run left in a file is moved the first time it is read: written to the
+  key store, read back and compared, and only then is the file replaced by its reference, in one step. One line on
+  stderr names the file. A move interrupted at any step leaves the file complete or the key store complete. When the
+  key store refuses the record the file stays, and one line says so.
+- A file that was moved cannot be read with `AIM_KEY_STORE=file`, nor by a release before this one: the file backend
+  reports it as a reference to the system key store.
+- The Java SDK reads `~/.aim/sdk_credentials.json` and `~/.aim/agents/<name>.json` as files, and the TypeScript SDK
+  reads `~/.aim/sdk_credentials.json`. Neither reads the records this SDK keeps in the system key store. Once this SDK
+  has moved a file, which any command that reads a stored key or token does (`aim-sdk status` too), they find a
+  reference there with no token or key. To share one home folder with them, set `AIM_KEY_STORE=file` before this SDK
+  first runs there, and on every run after. No command writes a moved record back to a file.
+- The file backend does not delete a file that holds a reference: `delete_sdk_token`, `delete_agent_key` and
+  `delete_legacy` raise `RecordInSystemKeyStore` (an `OSError`) and keep it, because the key or token it names is
+  still in the system key store. `aim-sdk logout` then prints that the stored credentials could not be removed and
+  exits 1, and `delete_agent_credentials` returns `False` and logs the delete as failed. A later run that uses the
+  system key store finds the reference and removes the record.
+- Nor does the file backend write over one: `write_sdk_token`, `write_agent_key` and `write_legacy` raise
+  `RecordInSystemKeyStore` and leave the file as it is. `save_sdk_credentials` and `save_agent_credentials` then
+  return `False` and print why, and a token a downloaded SDK carries is used for that run and not installed over the
+  reference. The message names the two ways on: delete the record in a run that uses the system key store, or, where
+  no run can reach that key store (a copy of the folder on another machine), remove the file by hand.
+- The message for a rejected refresh token names `aim-sdk logout`, and the message for an agent the server no longer
+  has names `delete_agent_credentials`, in place of `rm` of the file, whenever the file is a reference, whichever key
+  store the run uses: removing the file would remove the reference and leave the key or token in the key store. With
+  the file backend over a reference, the first says to run it where the system key store is used. A file that holds
+  the key or token itself is named with `rm` as before.
+- A key that is stored and cannot be read is not taken for no key. When an agent's file is a reference and the run
+  cannot read the record (the file backend is in use, or the key store holds no record under its name or cannot be
+  read), `register_agent` and `secure` raise `ConfigurationError` before any request, with `force_new` too, and
+  `AIMClient.from_credentials` says that a key is stored: the agent's public key on the server is not replaced, and no
+  agent is registered whose key could not be stored. With the file backend over a reference to the SDK token,
+  `aim-sdk login` exits 1 and the sign-in `secure` starts raises `ConfigurationError`, before any request.
+- In the key store a record is kept in entries of at most 1000 characters, with a header that names its kind and its
+  signature algorithm (`Ed25519` for a record that names none). The keys are software keys the SDK generates and
+  signs with. No key is bound to hardware.
+- The tests give the backend a key store in memory. They do not read or write the Keychain, the Secret Service or the
+  Credential Manager, and the limit of 1000 characters was chosen for the Credential Manager's entry size and not
+  measured against it.
+- The header of `aim_sdk/secure_storage.py` said both that it falls back to plaintext and that it has no fallback. It
+  now says what the code does: it refuses to start without `cryptography` and `keyring`, writes the encrypted copy
+  only, and reads a plain file only when it finds one to migrate. Nothing in the SDK calls it for a new write.
+- Tests: `tests/test_keystore_system_backend.py`.
+
 ### Changed: the technique ID list is checked against the matrix's published list
 
 - `MATRIX_SNAPSHOT_VERSION` is `"1.2"` (it was `"1.1"`). `KNOWN_TECHNIQUE_IDS` holds the same 61 IDs as before: the
