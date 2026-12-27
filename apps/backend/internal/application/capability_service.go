@@ -147,6 +147,10 @@ func (s *CapabilityService) VerifyAction(
 			IsBlocked:           false,
 			SourceIP:            sourceIP,
 			RequestMetadata:     metadata,
+			Cause:               ViolationCauseFor(ctx, agentID),
+			// Nothing has landed yet: the change is written on the record
+			// below, once the score is stored.
+			AppliedPenalty: noPenaltyApplied(),
 		}
 
 		if err := s.capabilityRepo.CreateViolation(violation); err != nil {
@@ -170,6 +174,9 @@ func (s *CapabilityService) VerifyAction(
 		if err := s.agentRepo.UpdateTrustScore(agentID, newTrustScore); err != nil {
 			return nil, err
 		}
+		// The record shows the penalty that landed: less than the named
+		// deduction when the score stopped at zero.
+		recordAppliedPenalty(s.capabilityRepo, violation, agent.TrustScore, newTrustScore)
 		sendStoredTrustScoreChange(s.webhooks, agent, agent.TrustScore, newTrustScore)
 
 		// Check if agent should be marked as compromised

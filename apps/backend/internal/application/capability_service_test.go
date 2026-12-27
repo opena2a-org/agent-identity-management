@@ -631,6 +631,7 @@ func TestNewCapabilityService_WithMocks(t *testing.T) {
 
 type MockCapabilityRepoForService struct {
 	mock.Mock
+	appliedPenalties appliedPenaltyLog
 }
 
 func (m *MockCapabilityRepoForService) CreateCapability(capability *domain.AgentCapability) error {
@@ -680,6 +681,12 @@ func (m *MockCapabilityRepoForService) DeleteCapability(id uuid.UUID) error {
 func (m *MockCapabilityRepoForService) CreateViolation(violation *domain.CapabilityViolation) error {
 	args := m.Called(violation)
 	return args.Error(0)
+}
+
+// RecordViolationAppliedPenalty keeps what a test's calls stored, without an
+// expectation: a test that does not look at the applied penalty sets none.
+func (m *MockCapabilityRepoForService) RecordViolationAppliedPenalty(id uuid.UUID, appliedPenalty float64) error {
+	return m.appliedPenalties.record(id, appliedPenalty)
 }
 
 func (m *MockCapabilityRepoForService) GetViolationByID(id uuid.UUID) (*domain.CapabilityViolation, error) {

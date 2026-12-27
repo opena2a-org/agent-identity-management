@@ -710,7 +710,7 @@ func (h *AgentHandler) VerifyAgent(c fiber.Ctx) error {
 // VerifyCapability verifies if an agent can perform the requested capability
 // This is the CORE endpoint that agents call before performing sensitive operations
 // @Summary Verify agent capability authorization
-// @Description Verify if an agent is authorized to use a specific capability based on its registered capabilities. The risk level recorded and answered is the higher of the level the server detects from the capability and the riskLevel the request names: the named level can raise the detected one and cannot lower it. A named level that is empty or not low, medium, high or critical is ignored.
+// @Description Verify if an agent is authorized to use a specific capability based on its registered capabilities. The optional cause member states where the attempt came from (kind: agent_plan, read_content, tool_result, tool_server, other_agent or human_session; ref: a reference to it) and is kept on the violation record of a refused or alerted request, marked unproven unless it names an identity this request's credential verified; a ref that is a machine or network address is answered 400. The risk level recorded and answered is the higher of the level the server detects from the capability and the riskLevel the request names: the named level can raise the detected one and cannot lower it. A named level that is empty or not low, medium, high or critical is ignored.
 // @Tags agents
 // @Accept json
 // @Produce json
@@ -733,11 +733,22 @@ func (h *AgentHandler) VerifyCapability(c fiber.Ctx) error {
 		Metadata   map[string]interface{} `json:"metadata"`            // Additional context
 		Protocol   *string                `json:"protocol,omitempty"`  // Optional: "mcp", "a2a", "acp", "did", "oauth", "saml" - SDK auto-detects or user declares
 		RiskLevel  *string                `json:"riskLevel,omitempty"` // Optional: "low", "medium", "high", "critical" - can raise the level detected from the capability, never lower it
+		Cause      *StatedCauseBody       `json:"cause,omitempty"`     // Optional: where the attempt came from; kept on the violation record when the request is refused or alerted
 	}
 
 	if err := c.Bind().JSON(&req); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"error": "Invalid request body",
+		})
+	}
+
+	// A stated cause is checked before anything is read or decided: an
+	// unknown kind, or a reference that is a machine or network address, is
+	// the request's shape.
+	verifyCtx, causeErr := contextWithStatedCause(c, c.Context(), req.Cause)
+	if causeErr != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": statedCauseRefusedLine,
 		})
 	}
 
@@ -783,7 +794,7 @@ func (h *AgentHandler) VerifyCapability(c fiber.Ctx) error {
 
 	// Fetch agent and verify capabilities
 	decision, reason, auditID, err := h.agentService.VerifyCapability(
-		c.Context(),
+		verifyCtx,
 		agentID,
 		req.Capability,
 		req.Resource,

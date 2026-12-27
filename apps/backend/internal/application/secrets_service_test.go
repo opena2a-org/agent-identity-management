@@ -161,6 +161,9 @@ func (m *mockCapabilityRepo) RevokeCapability(_ uuid.UUID, _ time.Time) error   
 func (m *mockCapabilityRepo) SetHoneytoken(_ uuid.UUID, _ bool) error             { return nil }
 func (m *mockCapabilityRepo) DeleteCapability(_ uuid.UUID) error                  { return nil }
 func (m *mockCapabilityRepo) CreateViolation(_ *domain.CapabilityViolation) error { return nil }
+func (m *mockCapabilityRepo) RecordViolationAppliedPenalty(_ uuid.UUID, _ float64) error {
+	return nil
+}
 func (m *mockCapabilityRepo) GetViolationByID(_ uuid.UUID) (*domain.CapabilityViolation, error) {
 	return nil, nil
 }

@@ -1585,6 +1585,9 @@ func (s *AgentService) VerifyCapability(
 				return nil
 			}(),
 			RequestMetadata: metadata,
+			Cause:           ViolationCauseFor(ctx, agentID),
+			// The deduction named above is not applied on this path.
+			AppliedPenalty: noPenaltyApplied(),
 		}
 		if err := s.capabilityRepo.CreateViolation(violation); err != nil {
 			fmt.Printf("Warning: failed to create monitoring violation record: %v\n", err)
@@ -1711,6 +1714,9 @@ func (s *AgentService) VerifyCapability(
 					return nil
 				}(),
 				RequestMetadata: metadata,
+				Cause:           ViolationCauseFor(ctx, agentID),
+				// The deduction named above is not applied on this path.
+				AppliedPenalty: noPenaltyApplied(),
 			}
 
 			if err := s.capabilityRepo.CreateViolation(violation); err != nil {
@@ -1776,6 +1782,9 @@ func (s *AgentService) VerifyCapability(
 				return nil
 			}(),
 			RequestMetadata: metadata,
+			Cause:           ViolationCauseFor(ctx, agentID),
+			// The deduction named above is not applied on this path.
+			AppliedPenalty: noPenaltyApplied(),
 		}
 
 		if err := s.capabilityRepo.CreateViolation(violation); err != nil {
@@ -1884,11 +1893,17 @@ func (s *AgentService) VerifyCapability(
 				return nil
 			}(),
 			RequestMetadata: metadata,
+			Cause:           ViolationCauseFor(ctx, agentID),
+			// Nothing has landed yet: the change is written on the record
+			// below, once the score is stored.
+			AppliedPenalty: noPenaltyApplied(),
 		}
 
+		violationRecorded := false
 		if err := s.capabilityRepo.CreateViolation(violation); err != nil {
 			fmt.Printf("Warning: failed to create violation record: %v\n", err)
 		} else {
+			violationRecorded = true
 			fmt.Printf("VIOLATION RECORDED: Agent %s attempted %s (blocked: %v)\n",
 				agent.Name, capability, shouldBlock)
 		}
@@ -1914,6 +1929,14 @@ func (s *AgentService) VerifyCapability(
 			scoreStored = true
 			fmt.Printf("Trust score updated after violation: %.2f%% → %.2f%% (impact: %d%%) for agent %s\n",
 				agent.TrustScore*100, newScore*100, violation.TrustScoreImpact, agent.Name)
+		}
+
+		// The record shows the penalty that landed: the change from the score
+		// read for this request to the score just stored, which is less than
+		// the named deduction when the score stopped at zero, and nothing
+		// when the score was not stored.
+		if scoreStored && violationRecorded {
+			recordAppliedPenalty(s.capabilityRepo, violation, agent.TrustScore, newScore)
 		}
 
 		// Also update trust_scores table to keep it in sync with agents.trust_score
@@ -3277,6 +3300,9 @@ func (s *AgentService) CreateCapabilityViolation(
 		IsBlocked:        false, // SDK violations are logged but allowed
 		SourceIP:         nil,
 		RequestMetadata:  metadata,
+		Cause:            ViolationCauseFor(ctx, agentID),
+		// This method stores no score, so the named deduction does not land.
+		AppliedPenalty: noPenaltyApplied(),
 	}
 
 	if err := s.capabilityRepo.CreateViolation(violation); err != nil {

@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"encoding/json"
+	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -40,11 +42,48 @@ type CapabilityViolation struct {
 	AttemptedCapability    string                 `json:"attempted_capability"`
 	RegisteredCapabilities map[string]interface{} `json:"registered_capabilities,omitempty"`
 	Severity               string                 `json:"severity"`
-	TrustScoreImpact       int                    `json:"trust_score_impact"`
-	IsBlocked              bool                   `json:"is_blocked"`
-	SourceIP               *string                `json:"source_ip,omitempty"`
-	RequestMetadata        map[string]interface{} `json:"request_metadata,omitempty"`
-	CreatedAt              time.Time              `json:"created_at"`
+	// TrustScoreImpact is the deduction the rule that recorded the violation
+	// names, in points of 100. It is what the service works from, not what
+	// landed: a record written in monitoring mode names one and applies none.
+	// The JSON form of the record shows AppliedPenalty in its place.
+	TrustScoreImpact int                    `json:"trust_score_impact"`
+	IsBlocked        bool                   `json:"is_blocked"`
+	SourceIP         *string                `json:"source_ip,omitempty"`
+	RequestMetadata  map[string]interface{} `json:"request_metadata,omitempty"`
+	// Cause is where the attempt came from, as the request stated it. The zero
+	// value reads "not stated".
+	Cause ViolationCause `json:"cause"`
+	// AppliedPenalty is the change the handling of this violation made to the
+	// agent's stored trust score, on the score's 0.0 to 1.0 scale: negative
+	// when the score fell, zero when no change landed. Nil on a record written
+	// before the service recorded it, where what landed is not known.
+	AppliedPenalty *float64  `json:"applied_penalty"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+// AppliedPenaltyPoints is AppliedPenalty in points of 100, the unit
+// TrustScoreImpact is named in. It is zero when no penalty landed and when
+// what landed was not recorded.
+func (v CapabilityViolation) AppliedPenaltyPoints() int {
+	if v.AppliedPenalty == nil {
+		return 0
+	}
+	return int(math.Round(*v.AppliedPenalty * 100))
+}
+
+// MarshalJSON writes the record as the API returns it. trust_score_impact is
+// the penalty that was applied to the stored score, in points, and never the
+// deduction a rule named without applying it; applied_penalty is the same
+// change on the score's own scale, null when it was not recorded.
+func (v CapabilityViolation) MarshalJSON() ([]byte, error) {
+	type record CapabilityViolation
+	return json.Marshal(struct {
+		record
+		TrustScoreImpact int `json:"trust_score_impact"`
+	}{
+		record:           record(v),
+		TrustScoreImpact: v.AppliedPenaltyPoints(),
+	})
 }
 
 // CapabilityRepository defines the interface for capability data access
@@ -62,6 +101,10 @@ type CapabilityRepository interface {
 
 	// Violation tracking
 	CreateViolation(violation *CapabilityViolation) error
+	// RecordViolationAppliedPenalty stores, on a violation already written,
+	// the change its handling made to the agent's stored trust score. It is
+	// called only after that change was stored.
+	RecordViolationAppliedPenalty(id uuid.UUID, appliedPenalty float64) error
 	GetViolationByID(id uuid.UUID) (*CapabilityViolation, error)
 	GetViolationsByAgentID(agentID uuid.UUID, limit, offset int) ([]*CapabilityViolation, int, error)
 	GetRecentViolations(orgID uuid.UUID, minutes int) ([]*CapabilityViolation, error)

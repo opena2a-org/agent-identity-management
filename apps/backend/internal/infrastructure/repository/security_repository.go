@@ -764,6 +764,9 @@ func (r *SecurityRepository) GetSecurityMetrics(orgID uuid.UUID) (*domain.Securi
 	// ============================================
 	// RECENT BLOCKED ACTIONS
 	// ============================================
+	// The trust impact of a blocked action is the penalty that was applied to
+	// the stored score, in points: zero where none landed, and on a record
+	// written before the applied penalty was recorded.
 	blockedRows, err := r.db.Query(`
 		SELECT
 			cv.id::text,
@@ -771,7 +774,7 @@ func (r *SecurityRepository) GetSecurityMetrics(orgID uuid.UUID) (*domain.Securi
 			COALESCE(a.name, a.display_name, 'Unknown Agent') as agent_name,
 			cv.attempted_capability,
 			COALESCE(cv.request_metadata::text, '{}'),
-			cv.trust_score_impact,
+			COALESCE(ROUND(cv.applied_penalty * 100), 0),
 			TO_CHAR(cv.created_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
 		FROM capability_violations cv
 		LEFT JOIN agents a ON cv.agent_id = a.id

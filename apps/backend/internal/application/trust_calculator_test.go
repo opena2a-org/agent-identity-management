@@ -22,6 +22,7 @@ import (
 // MockCapabilityRepository for testing
 type MockCapabilityRepository struct {
 	mock.Mock
+	appliedPenalties appliedPenaltyLog
 }
 
 func (m *MockCapabilityRepository) CreateCapability(capability *domain.AgentCapability) error {
@@ -71,6 +72,12 @@ func (m *MockCapabilityRepository) DeleteCapability(id uuid.UUID) error {
 func (m *MockCapabilityRepository) CreateViolation(violation *domain.CapabilityViolation) error {
 	args := m.Called(violation)
 	return args.Error(0)
+}
+
+// RecordViolationAppliedPenalty keeps what a test's calls stored, without an
+// expectation: a test that does not look at the applied penalty sets none.
+func (m *MockCapabilityRepository) RecordViolationAppliedPenalty(id uuid.UUID, appliedPenalty float64) error {
+	return m.appliedPenalties.record(id, appliedPenalty)
 }
 
 func (m *MockCapabilityRepository) GetViolationByID(id uuid.UUID) (*domain.CapabilityViolation, error) {
