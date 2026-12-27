@@ -221,7 +221,7 @@ export function getDaySinceInstall(): number {
  * Build a GTIN telemetry payload from an ARP event.
  *
  * PRIVACY: This function intentionally includes ONLY:
- *   - sensorToken (anonymized device ID)
+ *   - sensorToken (SHA-256 of host name, user name and a local salt; the same on every report)
  *   - eventType (mapped category)
  *   - packageName / packageVersion (what was being monitored)
  *   - daySinceInstall (relative timing)

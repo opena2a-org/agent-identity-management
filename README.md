@@ -112,7 +112,13 @@ Local only mode keeps its own event format in `~/.opena2a/aim-core/audit.jsonl`,
 | Java | `cd sdk/java && mvn install` (from source) | Server | `AIMClient.secure("name")` + `@SecureAction` |
 | TypeScript | `npm install @opena2a/aim-core` | Local | `new AIMCore({ agentName })` |
 
-Each SDK's README: [Python](sdk/python/README.md), [Java](sdk/java/README.md), [TypeScript](sdk/typescript/README.md); examples for all three are in [`examples/`](examples/). The SDKs send requests only to the AIM server you signed in to; the causal-denial telemetry the Python and TypeScript SDK READMEs describe is opt-in and off until you configure it; the Java SDK has none.
+Each SDK's README: [Python](sdk/python/README.md), [Java](sdk/java/README.md), [TypeScript](sdk/typescript/README.md); examples for all three are in [`examples/`](examples/).
+
+Unless you turn one of these on, the SDKs send requests only to the AIM server you signed in to. Four channels post to the OpenA2A Registry, each off until you turn it on: the causal-denial relay of the Python and TypeScript SDKs, and signature reports, runtime event reports and fleet gradients in the TypeScript runtime module.
+
+A relay or runtime event report carries a sensor token (a hash of the host name, the user name and a salt kept on the machine), and a signature report carries a sensor id and a public key: each is the same on every report from one install.
+
+The runtime module's model layer (L2), once turned on with an adapter named, sends event content to the model service that adapter names. The Java SDK has none of these.
 
 ### Java
 
