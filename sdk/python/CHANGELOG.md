@@ -54,6 +54,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   agent the server no longer has names `delete_agent_credentials`, in place of `rm` of the file: removing the file
   would remove the reference and leave the key or token in the key store. With the file backend both name `rm` as
   before.
+- A key that is stored and cannot be read is not taken for no key. When an agent's file is a reference and the run
+  cannot read the record (the file backend is in use, or the key store holds no record under its name or cannot be
+  read), `register_agent` and `secure` raise `ConfigurationError` before any request, with `force_new` too, and
+  `AIMClient.from_credentials` says that a key is stored: the agent's public key on the server is not replaced, and no
+  agent is registered whose key could not be stored.
 - In the key store a record is kept in entries of at most 1000 characters, with a header that names its kind and its
   signature algorithm (`Ed25519` for a record that names none). The keys are software keys the SDK generates and
   signs with. No key is bound to hardware.

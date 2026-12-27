@@ -36,7 +36,11 @@ test reads or writes the key store of the machine it runs on. They check that:
   or token;
 - with the system key store, a message that tells the user to remove a stored
   key or token names a command that removes it from the key store, not the
-  file.
+  file;
+- a key that is stored and that the session cannot read is not taken for no
+  key: registering under its name stops before any request, so the agent's
+  public key on the server is not replaced and no agent is registered whose
+  key could not be stored.
 
 Every key in this file is generated when the test runs, and every token and
 address is put together from made-up parts.
@@ -2053,3 +2057,116 @@ def test_with_the_file_backend_the_messages_name_the_file_to_remove(isolated_hom
     credentials.print_token_expired_error(SERVER, credentials.load_sdk_credentials())
     assert f"Remove the stale file:  rm {aim_dir / 'sdk_credentials.json'}" in capsys.readouterr().out
     assert f"rm {aim_dir / 'agents' / 'first-agent.json'}" in _stale_agent_message(monkeypatch, record)
+
+
+# --- a key that is stored and cannot be read is not an agent with no key --------
+
+# A reference names a key or token that is stored. A session that cannot follow
+# it (the file backend, or a key store that does not hold the record) is told
+# the record is present and out of reach. It is not told there is none: the SDK
+# would then make the agent a new key, put its public half on the server in
+# place of the one the stored key signs for, and fail to store the new key.
+
+
+def _no_request_is_made(monkeypatch):
+    """Every request the SDK makes from here on is listed and fails."""
+    import requests
+
+    made = []
+
+    def request(self, method, url, **kwargs):
+        made.append((method, url))
+        raise AssertionError(f"a request was made: {method} {url}")
+
+    monkeypatch.setattr(requests.sessions.Session, "request", request)
+    return made
+
+
+def _a_reference_this_session_cannot_follow(monkeypatch, session):
+    """An agent and a sign-in stored in the system key store, read by a session
+    that cannot follow the references: one that keeps keys in files, or one
+    whose key store holds no record of them."""
+    vault, record = _stored_by_the_system_backend(monkeypatch)
+    _use_store(monkeypatch, FileKeyStore() if session == "file" else SystemKeyStore(Vault()))
+    return vault, record
+
+
+@pytest.mark.parametrize("session", ["file", "another key store"])
+@pytest.mark.parametrize("asked", [{}, {"force_new": True}, {"api_key": "-".join(["made", "up", "api", "key"])}])
+def test_registering_under_a_key_this_session_cannot_read_stops_before_any_request(
+    isolated_home, monkeypatch, capsys, session, asked
+):
+    vault, record = _a_reference_this_session_cannot_follow(monkeypatch, session)
+    agent_file = isolated_home / ".aim" / "agents" / "first-agent.json"
+    before = (agent_file.read_text(), dict(vault.items))
+    made = _no_request_is_made(monkeypatch)
+
+    with pytest.raises(client.ConfigurationError) as stopped:
+        client.register_agent(AGENT_NAME, aim_url=SERVER, **asked)
+
+    message = str(stopped.value)
+    assert made == []
+    assert "has a key stored on this machine that this session cannot read" in message
+    assert str(agent_file) in message and "reference to a record in the system key store" in message
+    assert "Nothing was sent to the server" in message
+    assert " rm " not in message and "delete_agent_credentials('first-agent')" in message
+    assert keystore.KEY_STORE_ENV in message
+    assert record["private_key"] not in message + "".join(capsys.readouterr())
+    # The reference and the stored key are as they were.
+    assert (agent_file.read_text(), dict(vault.items)) == before
+
+    # Loading the agent says a key is stored, not that the agent is to be registered.
+    with pytest.raises(FileNotFoundError, match="has a key stored on this machine") as absent:
+        AIMClient.from_credentials(AGENT_NAME)
+    assert "Register first" not in str(absent.value)
+
+    # The session that stored the key still signs with it.
+    _use_store(monkeypatch, SystemKeyStore(vault))
+    assert _can_sign() == _signature(record["private_key"])
+
+
+def test_the_public_key_of_an_agent_is_not_replaced_when_its_key_is_a_reference_the_file_backend_cannot_read(
+    isolated_home, monkeypatch
+):
+    """The agent is on the server and this machine is signed in: the path that
+    makes an agent with no saved key a new one, and puts its public half on
+    the server."""
+    vault = Vault()
+    _use_store(monkeypatch, SystemKeyStore(vault))
+    record = _agent_record()
+    client._save_credentials(AGENT_NAME, dict(record))
+    agent_file = isolated_home / ".aim" / "agents" / "first-agent.json"
+    assert _is_reference_file(agent_file)
+
+    # The session keeps keys in files, and its sign-in is a file of its own.
+    _use_store(monkeypatch, FileKeyStore())
+    assert credentials.save_sdk_credentials(_sdk_token()) is True
+    monkeypatch.setattr(oauth.OAuthTokenManager, "get_access_token", lambda self, *a, **k: _made_up("access"))
+    sent = []
+
+    def answer(method):
+        def call(url, **kwargs):
+            sent.append((method, url, kwargs.get("json")))
+            return SimpleNamespace(status_code=200, json=lambda: {"agent": {"id": AGENT_ID, "status": "active"}})
+        return call
+
+    for method in ("get", "post", "put", "delete"):
+        monkeypatch.setattr(client.requests, method, answer(method))
+
+    with pytest.raises(client.ConfigurationError, match="this session cannot read"):
+        client.register_agent(AGENT_NAME, aim_url=SERVER)
+
+    assert sent == []
+    assert _is_reference_file(agent_file)
+
+    # The key the server knows is still the one in the key store, and still signs.
+    _use_store(monkeypatch, SystemKeyStore(vault))
+    assert _can_sign() == _signature(record["private_key"])
+
+    # Asked once the agent is found on the server, the path that would replace
+    # its public key stops too, before it sends one.
+    _use_store(monkeypatch, FileKeyStore())
+    with pytest.raises(client.ConfigurationError, match="this session cannot read"):
+        client._register_via_oauth(AGENT_NAME, SERVER, _sdk_token(), {"name": AGENT_NAME}, None, [], [])
+    assert [method for method, _url, _body in sent] == ["get"]
+    assert _is_reference_file(agent_file)

@@ -44,6 +44,12 @@ of one raises ``RecordInSystemKeyStore``, and so do a delete and a write: the
 reference is kept as it is, because the key or token it names is still in the
 system key store and the file backend cannot remove it there.
 
+A reference whose record the store in use does not give names a key or token
+that is stored and out of reach, not one that is absent. What a file is, is
+read from the file (``is_reference_file``), whichever backend answers, and
+``agent_key_out_of_reach`` says so to a caller that would otherwise register
+an agent or make it a new key.
+
 With the system backend, a record an earlier run left in a file is moved the
 first time it is read: the file is read, the record is written to the key
 store, it is read back and compared, and only then is the file replaced by
@@ -1364,6 +1370,45 @@ def system_key_store_in_use() -> bool:
     that removing a file under the SDK's folder removes a reference and not
     the key or token. It decides nothing: False while no backend is chosen."""
     return isinstance(_key_store, SystemKeyStore)
+
+
+def is_reference_file(path: Any) -> bool:
+    """Whether the file at ``path`` is a reference to a record in the system
+    key store. It is read from the file itself, whichever backend answers:
+    removing such a file removes no key or token, and a record is stored
+    though the file holds none. False when there is no file, or it cannot be
+    read, or it is not JSON."""
+    try:
+        return _is_reference(_read_json(Path(path), LOCALE_ENCODING))
+    except (OSError, ValueError):
+        return False
+
+
+def _reason(error: BaseException) -> str:
+    return " ".join(str(getattr(error, "strerror", None) or error).split()) or type(error).__name__
+
+
+def agent_key_out_of_reach(agent_name: str) -> Optional[str]:
+    """Why the agent's key record cannot be read though one is stored, and
+    None when it can be read or none is stored.
+
+    The agent's file is then a reference to a record in the system key store
+    that the store in use does not give: the file backend follows no
+    reference, a key store that is not the one the record was put in holds
+    nothing under its name, and a key store can refuse to be read. The key is
+    present and out of reach. A caller that would make a new key when the
+    agent has none must not take this for an agent with no key.
+    """
+    store = get_key_store()
+    if not is_reference_file(store.agent_key_location(agent_name)):
+        return None
+    try:
+        store.read_agent_key(agent_name)
+    except RecordInSystemKeyStore:
+        return "the file key store is in use, which reads no record of the system key store"
+    except (OSError, ValueError) as e:
+        return _reason(e)
+    return None
 
 
 def key_store_status() -> Dict[str, Any]:
