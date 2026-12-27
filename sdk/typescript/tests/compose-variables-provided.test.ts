@@ -93,9 +93,9 @@ interface Pairing {
 // The pairing the tree shows for each compose file. Do not add a row the tree
 // does not show; each row's comment names where it is shown.
 const PAIRINGS: Pairing[] = [
-  // docs/quick-start.md:30 (and docs/DEPLOYMENT.md:63, docs/guides/DEPLOYMENT_CHECKLIST.md:252):
-  // `./scripts/gen-dev-secrets.sh > .env` in the repository root, then `docker compose up -d`
-  // (docs/quick-start.md:33). The .env is the heredoc at scripts/gen-dev-secrets.sh:62-73.
+  // docs/DEPLOYMENT.md:92 (and docs/guides/DEPLOYMENT_CHECKLIST.md:252):
+  // `./scripts/gen-dev-secrets.sh > .env` in the repository root, then `docker compose up -d --build`
+  // (docs/DEPLOYMENT.md:96). The .env is the heredoc at scripts/gen-dev-secrets.sh:62-73.
   {
     compose: 'docker-compose.yml',
     envFile: '.env (./scripts/gen-dev-secrets.sh > .env)',
@@ -103,8 +103,8 @@ const PAIRINGS: Pairing[] = [
     writers: [{ file: 'scripts/gen-dev-secrets.sh', from: /^cat <<EOF$/, to: /^EOF$/ }],
     envFileArgs: [],
     evidence: [
-      { file: 'docs/quick-start.md', text: './scripts/gen-dev-secrets.sh > .env' },
-      { file: 'docs/quick-start.md', text: 'docker compose up -d' },
+      { file: 'docs/DEPLOYMENT.md', text: './scripts/gen-dev-secrets.sh > .env' },
+      { file: 'docs/DEPLOYMENT.md', text: 'docker compose up -d --build' },
     ],
   },
   // docs/guides/INSTALLATION.md:40: `cp .env.example .env` in the repository root, then
