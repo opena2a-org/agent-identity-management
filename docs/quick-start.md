@@ -507,11 +507,14 @@ def delete_user(user_id: int):
 # Check if backend is running
 docker ps | grep aim-backend
 
+# The compose file is in the folder the script made in Step 1: aim, or the AIM_DIR you set
+cd "${AIM_DIR:-aim}"
+
 # If not running, restart:
-docker compose restart backend
+docker compose -f docker-compose.quickstart.yml restart backend
 
 # Check logs:
-docker compose logs backend
+docker compose -f docker-compose.quickstart.yml logs backend
 ```
 
 ### Issue: "Agent not found"
