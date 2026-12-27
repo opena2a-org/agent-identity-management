@@ -256,8 +256,8 @@ func TestJWKSPublishesCardAndIssuerKeysWithoutPrivateMaterial(t *testing.T) {
 	body, err := json.Marshal(set)
 	require.NoError(t, err)
 
-	// Exactly the card-attestation (active and retired) and ATC-issuer keys.
-	require.Len(t, set.Keys, 3)
+	// Exactly the card-attestation (active and retired), ATC-issuer and record keys.
+	require.Len(t, set.Keys, 4)
 	byKid := map[string]JWK{}
 	for _, k := range set.Keys {
 		byKid[k.Kid] = k
@@ -284,13 +284,18 @@ func TestJWKSPublishesCardAndIssuerKeysWithoutPrivateMaterial(t *testing.T) {
 	assert.Equal(t, "active", issuer.Status)
 	assert.Equal(t, "derived", issuer.Source)
 
+	recordKey := byKid[ring.record.KeyID]
+	assert.Equal(t, "record", recordKey.Purpose)
+	assert.Equal(t, "active", recordKey.Status)
+	assert.Equal(t, "derived", recordKey.Source)
+
 	var raw map[string][]map[string]any
 	require.NoError(t, json.Unmarshal(body, &raw))
 	for _, k := range raw["keys"] {
 		_, hasD := k["d"]
 		assert.False(t, hasD, "a published key carries a private member")
 	}
-	for _, key := range ring.Keys() {
+	for _, key := range append(ring.Keys(), ring.record) {
 		private := key.PrivateKey()
 		for _, form := range []string{
 			base64.StdEncoding.EncodeToString(private.Seed()),

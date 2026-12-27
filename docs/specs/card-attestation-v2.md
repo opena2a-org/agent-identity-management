@@ -90,7 +90,7 @@ Each step either continues or ends with the result named.
 
 ## 5. Conformance Vector
 
-[`card-attestation-v2-vector.json`](card-attestation-v2-vector.json) holds a complete worked example: fixed Ed25519 seeds for the card-attestation and ATC-issuer keys, the card bytes, the JWK Set the server publishes for those seeds, the intermediate values (`cardHash`, payload, signing input, digest), and twelve cases with the result a conforming verifier returns for each.
+[`card-attestation-v2-vector.json`](card-attestation-v2-vector.json) holds a complete worked example: fixed Ed25519 seeds for the card-attestation and ATC-issuer keys, the card bytes, the keys the server's JWK Set holds for those seeds, the intermediate values (`cardHash`, payload, signing input, digest), and twelve cases with the result a conforming verifier returns for each.
 
 The cases for the `alg` check, the `issuer` check and the `purpose` filter each carry a signature that is valid over their own payload with the key their `keyId` names, so only that check decides their result. A case that carries `now` is also compared with that time as in step 7; the other cases cover steps 1 to 6.
 
@@ -127,7 +127,7 @@ openssl pkeyutl -verify -pubin -keyform DER -inkey pub.der -rawin -in digest.bin
 # Signature Verified Successfully
 ```
 
-The server's test suite signs the vector's inputs with the seed and checks that the result matches the first case exactly, and checks that the vector's JWK Set is the one the server publishes for the two seeds, member for member.
+The server's test suite signs the vector's inputs with the seed and checks that the result matches the first case exactly, and checks that the vector's JWK Set holds the keys the server publishes for the two seeds, member for member. The served JWK Set also holds a key with purpose `record`, derived from the server's master key; it is not in the vector, and step 3 of the procedure does not select it.
 
 ## 6. Attestations Issued Before v2
 
