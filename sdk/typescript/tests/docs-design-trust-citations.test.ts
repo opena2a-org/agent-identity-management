@@ -1036,8 +1036,8 @@ export function deliveryFaults(markdown: string): string[] {
  * this record.
  */
 const RECORDED_PICKED = {
-  places: 275,
-  sha256: 'f02f6fb299e3cc3de9070bdce635f1e297b306e584065516ef369cd1b1828a65',
+  places: 276,
+  sha256: 'afbc8a88f61c37b4b3b1841f9c7d855e11b029e2a40037749e519023dfed3cad',
 };
 
 describe('the citations of the "Today" section of docs/design/trust.md', () => {
