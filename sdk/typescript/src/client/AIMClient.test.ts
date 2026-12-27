@@ -273,6 +273,70 @@ describe('AIMClient', () => {
       expect(client.isAuthenticated()).toBe(true);
     });
 
+    describe('pendingReason', () => {
+      const answered = (extra: Record<string, unknown>) => ({
+        id: 'agent-uuid-123',
+        organizationId: 'org-456',
+        name: 'test-agent',
+        displayName: 'Test Agent',
+        agentType: 'custom',
+        status: 'pending',
+        version: '1.0.0',
+        trustScore: 0.59,
+        capabilities: [],
+        talksTo: [],
+        createdAt: '2026-03-17T00:00:00Z',
+        updatedAt: '2026-03-17T00:00:00Z',
+        ...extra,
+      });
+      const register = async (answer: Record<string, unknown>) => {
+        vi.stubGlobal('fetch', mockFetch);
+        const client = new AIMClient({ apiKey: 'test-api-key' });
+        mockFetch.mockResolvedValueOnce({ ok: true, text: async () => JSON.stringify(answer) });
+        const agent = await client.registerAgent({ name: 'test-agent' });
+        expect(await client.getAgent()).toBe(agent);
+        return agent;
+      };
+
+      it.each([
+        'strict mode: the agent is verified by an administrator',
+        'no possession proof',
+        'trust score below the minimum for automatic verification',
+      ])('a pending agent carries the reason the server gave (%s)', async (reason) => {
+        const agent = await register(answered({ pendingReason: reason }));
+        expect(agent.status).toBe('pending');
+        expect(agent.pendingReason).toBe(reason);
+      });
+
+      it('a pending agent in the wrapped answer carries the reason', async () => {
+        const agent = await register({
+          agent: answered({ pendingReason: 'no possession proof' }),
+          credentials: { agentId: 'agent-uuid-123' },
+        });
+        expect(agent.pendingReason).toBe('no possession proof');
+      });
+
+      it('a verified agent has no pendingReason', async () => {
+        const agent = await register(answered({ status: 'verified' }));
+        expect(agent.status).toBe('verified');
+        expect('pendingReason' in agent).toBe(false);
+      });
+
+      it('a reason beside a status that is not pending is not kept', async () => {
+        const agent = await register(answered({ status: 'verified', pendingReason: 'no possession proof' }));
+        expect('pendingReason' in agent).toBe(false);
+      });
+
+      it.each([[''], ['   '], [null], [7], [{ why: 'x' }], [['no possession proof']]])(
+        'a pending answer whose reason is %j has no pendingReason',
+        async (reason) => {
+          const agent = await register(answered({ pendingReason: reason }));
+          expect(agent.status).toBe('pending');
+          expect('pendingReason' in agent).toBe(false);
+        },
+      );
+    });
+
     it('should handle wrapped response format for backward compatibility', async () => {
       vi.stubGlobal('fetch', mockFetch);
       const client = new AIMClient({ apiKey: 'test-api-key' });

@@ -58,6 +58,16 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
   the runtime module itself. `src/telemetry-egress-census.test.ts` fails when either switch or the opt-out is removed
   from the path, at the hand-over or at the relay's send.
 
+### Added: `Agent.pendingReason` says why a registered agent is pending
+
+- The agent `registerAgent()` returns has `pendingReason` when the server left it pending and said why: the
+  `pendingReason` of the answer of `POST /api/v1/agents`, for example `strict mode: the agent is verified by an
+  administrator` or `no possession proof`. The field is on the `Agent` type, so a caller can print it beside `status`.
+  It is the server's text, unchanged.
+- It is absent on an agent whose status is not `pending`, and on a pending one when the answer's reason is empty or is
+  not text.
+- Tests: `src/client/AIMClient.test.ts` (`pendingReason`).
+
 ## [1.4.0] - 2026-12-24
 
 1.4.0 changes defaults and refuses configs that 1.3.1 accepted: L2 is off unless the config turns it on and names an
