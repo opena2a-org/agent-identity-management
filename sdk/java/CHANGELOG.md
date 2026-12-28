@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added: `verifyCapability` can state what the call is for
+
+- A seven-argument `verifyCapability(capability, resource, riskLevel, context, jitAccess, timeoutSeconds,
+  declaredPurpose)` sends the agent's own statement of the task the call serves (free text of at most 280 characters)
+  as the member `declaredPurpose` of the verification body, beside the signed message and not inside it. AIM does not
+  verify the statement and makes no decision from it; a server that stores declared purposes
+  (`AIM_STORE_DECLARED_PURPOSE=true`) keeps it beside the decision, and any other drops it. `null`, and every other
+  overload, sends the body sent before.
+
 ### Security
 
 - **Breaking change for code that calls `requireSignedRequests` or `maxTimestampAge`.** `A2ASecuritySettings`

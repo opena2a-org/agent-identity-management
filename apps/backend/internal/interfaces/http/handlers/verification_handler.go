@@ -138,8 +138,13 @@ type VerificationRequest struct {
 	Context    map[string]interface{} `json:"context"`
 	Timestamp  string                 `json:"timestamp" validate:"required"`
 	RiskLevel  string                 `json:"riskLevel,omitempty"` // Optional: can raise the level the server detects from the capability, never lower it
-	Signature  string                 `json:"signature" validate:"required"`
-	PublicKey  string                 `json:"publicKey" validate:"required"`
+	// Optional, and outside the signed message, as riskLevel is: the agent's own
+	// statement of what the call is for (at most 280 characters) and a reference
+	// to the task or credential it came from. No decision is made from them.
+	DeclaredPurpose *string `json:"declaredPurpose,omitempty"`
+	PurposeRef      *string `json:"purposeRef,omitempty"`
+	Signature       string  `json:"signature" validate:"required"`
+	PublicKey       string  `json:"publicKey" validate:"required"`
 }
 
 // verificationTypeForRequest records what this endpoint checked. A request
@@ -219,6 +224,18 @@ func (h *VerificationHandler) CreateVerification(c fiber.Ctx) error {
 		})
 	}
 
+	// The declared purpose is part of the request's shape, checked before any
+	// agent is read: bounded and, when an ATX is presented, compared with the
+	// credential's own statement. The reason never quotes the text.
+	// An ATX the request presents under atx is read beside the members
+	// VerificationRequest binds: no SDK sends one.
+	purpose, refusal := domain.ResolveAccessPurpose(req.DeclaredPurpose, req.PurposeRef, presentedATX(c.Body()))
+	if refusal != "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": declaredPurposeRefusalPrefix + refusal,
+		})
+	}
+
 	// The signed message and the signature's encoding are the request's shape: built and
 	// decoded before any agent is read, so a malformed request gets the same answer
 	// whichever agent it names.
@@ -294,6 +311,7 @@ func (h *VerificationHandler) CreateVerification(c fiber.Ctx) error {
 		riskLevel: req.RiskLevel,
 		signature: req.Signature,
 		publicKey: req.PublicKey,
+		purpose:   purpose,
 	})
 }
 
@@ -312,6 +330,28 @@ type verificationInput struct {
 	publicKey string
 	// metadata is added to the audit entry and the verification event.
 	metadata map[string]interface{}
+	// purpose is the purpose the agent declared for the call, validated, or
+	// nil. It takes no part in the decision or the answer. It is kept, in the
+	// audit entry and the verification event, only when the deployment stores
+	// declared purposes.
+	purpose *domain.AccessPurpose
+}
+
+// declaredPurposeMetadata is what the audit entry and the verification event
+// keep of a call's declared purpose: nothing when the deployment does not
+// store declared purposes or the call declared none.
+func (h *VerificationHandler) declaredPurposeMetadata(purpose *domain.AccessPurpose) map[string]interface{} {
+	if purpose == nil || !h.fgaEngine.StoresDeclaredPurpose() {
+		return nil
+	}
+	meta := map[string]interface{}{
+		domain.AccessPurposeMetadataKey:       purpose.Text,
+		domain.AccessPurposeSourceMetadataKey: purpose.Source,
+	}
+	if purpose.Ref != "" {
+		meta[domain.AccessPurposeRefMetadataKey] = purpose.Ref
+	}
+	return meta
 }
 
 // fgaRequestForVerification is the engine's request for an authenticated
@@ -329,6 +369,7 @@ func fgaRequestForVerification(agentID uuid.UUID, in verificationInput, riskLeve
 		Resource:        in.resource,
 		RiskLevel:       riskLevel,
 		CapabilityCheck: check,
+		Purpose:         in.purpose,
 	}
 	if v, ok := in.context["attributes"]; ok {
 		req.Attributes = stringsFromContext(v)
@@ -648,6 +689,9 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 	for k, v := range in.metadata {
 		auditEntry.Metadata[k] = v
 	}
+	for k, v := range h.declaredPurposeMetadata(in.purpose) {
+		auditEntry.Metadata[k] = v
+	}
 	for k, v := range fgaDecisionMetadata(fgaResult) {
 		auditEntry.Metadata[k] = v
 	}
@@ -793,6 +837,9 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 		eventMetadata[pendingServerReasonKey] = serverReason
 	}
 	for k, v := range in.metadata {
+		eventMetadata[k] = v
+	}
+	for k, v := range h.declaredPurposeMetadata(in.purpose) {
 		eventMetadata[k] = v
 	}
 	for k, v := range fgaDecisionMetadata(fgaResult) {

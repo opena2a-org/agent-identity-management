@@ -2638,6 +2638,48 @@
       "line": ""
     },
     {
+      "variable": "AIM_STORE_DECLARED_PURPOSE",
+      "input": "unset",
+      "value": null,
+      "setting": "false",
+      "line": ""
+    },
+    {
+      "variable": "AIM_STORE_DECLARED_PURPOSE",
+      "input": "empty",
+      "value": "",
+      "setting": "false",
+      "line": ""
+    },
+    {
+      "variable": "AIM_STORE_DECLARED_PURPOSE",
+      "input": "whitespace",
+      "value": "   ",
+      "setting": "false",
+      "line": ""
+    },
+    {
+      "variable": "AIM_STORE_DECLARED_PURPOSE",
+      "input": "valid",
+      "value": "true",
+      "setting": "true",
+      "line": ""
+    },
+    {
+      "variable": "AIM_STORE_DECLARED_PURPOSE",
+      "input": "invalid",
+      "value": "yes",
+      "setting": "false",
+      "line": ""
+    },
+    {
+      "variable": "AIM_STORE_DECLARED_PURPOSE",
+      "input": "uppercase",
+      "value": "TRUE",
+      "setting": "false",
+      "line": ""
+    },
+    {
       "variable": "EMAIL_PROVIDER",
       "input": "unset",
       "value": null,

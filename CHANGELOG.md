@@ -11,6 +11,11 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Added: an access request can carry the agent's declared purpose
+
+- `POST /api/v1/agents/:id/authorize` and `POST /api/v1/sdk-api/verifications` accept three optional body members: `declaredPurpose` (free text, 1 to 280 characters), `purposeRef` (at most 128 characters) and `atx` (a credential whose `declaredPurpose.statement`, when set, is the purpose; a `declaredPurpose` member that differs from it is refused). A purpose that breaks a rule is refused with `400` and a reason that names the rule. The purpose is the agent's own statement: the server does not verify it, no authorization step reads it, and the answer is the same with and without it.
+- `AIM_STORE_DECLARED_PURPOSE=true` keeps the purpose of a verification in the metadata of its audit entry and verification event (`declaredPurpose`, `purposeRef`, `purposeSource`), so `GET /api/v1/admin/audit-logs/export` includes it and the agent's activity timeline shows it as plain text. The setting is off by default: the members are checked and dropped, and every record is written as before. `POST /api/v1/agents/:id/authorize` checks the purpose and stores nothing: its `access_attestations` row has no column for one yet. The purpose is left out of the events forwarded to a SIEM. No migration. See `docs/declared-purpose.md`.
+
 ### Added: an OpenTelemetry event for each decision on an agent's tool call, off by default
 
 - `AIM_TOOL_CALL_DECISION_EVENTS=true` makes the backend emit one event for each decision `POST /api/v1/agents/:id/authorize`, `POST /api/v1/agents/:id/verify-capability`, `POST /api/v1/verifications` and `POST /api/v1/sdk-api/verifications` make on an agent's tool call: allowed, denied, let through in monitoring mode, or waiting for an admin. It carries the decision, the rule that decided, the tool's name as registered, the capability and the agent's identifier, and none of the call's arguments. The event follows a proposal that may change; its names are in one table, `apps/backend/internal/telemetry/tool_call_decision_names.go`, dated 2026-12-27. Unset, nothing the backend exports changes. `go run ./deployments/otel-demo/tool-call-decision` in `apps/backend` shows the event arriving.

@@ -64,8 +64,10 @@ func EventFromAuditLog(entry *domain.AuditLog) *SIEMEvent {
 	if entry.UserAgent != "" {
 		details["userAgent"] = strings.Clone(entry.UserAgent)
 	}
-	if len(entry.Metadata) > 0 {
-		if raw, err := json.Marshal(entry.Metadata); err == nil {
+	// A declared purpose is the agent's own free text, kept inside the
+	// deployment: the members that hold it are left out of the event.
+	if metadata := withoutDeclaredPurpose(entry.Metadata); len(metadata) > 0 {
+		if raw, err := json.Marshal(metadata); err == nil {
 			details["metadata"] = json.RawMessage(raw)
 		}
 	}
@@ -81,4 +83,28 @@ func EventFromAuditLog(entry *domain.AuditLog) *SIEMEvent {
 		event.AgentID = entry.AgentID.String()
 	}
 	return event
+}
+
+// withoutDeclaredPurpose is metadata without the members that hold an access
+// request's declared purpose (domain.AccessPurposeMetadataKeys). The entry's
+// own map is returned when it holds none of them, and is never changed.
+func withoutDeclaredPurpose(metadata map[string]interface{}) map[string]interface{} {
+	held := false
+	for _, key := range domain.AccessPurposeMetadataKeys {
+		if _, ok := metadata[key]; ok {
+			held = true
+			break
+		}
+	}
+	if !held {
+		return metadata
+	}
+	out := make(map[string]interface{}, len(metadata))
+	for k, v := range metadata {
+		out[k] = v
+	}
+	for _, key := range domain.AccessPurposeMetadataKeys {
+		delete(out, key)
+	}
+	return out
 }

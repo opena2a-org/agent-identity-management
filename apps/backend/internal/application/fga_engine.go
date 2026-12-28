@@ -93,6 +93,11 @@ type FGAEngine struct {
 
 	// decisionObserver receives each final decision. Nil observes nothing.
 	decisionObserver func(FGADecision)
+
+	// storeDeclaredPurpose is the deployment's AIM_STORE_DECLARED_PURPOSE
+	// setting, which the verification route reads to decide whether a
+	// request's declared purpose is kept. False, the default, drops it.
+	storeDeclaredPurpose bool
 }
 
 // FGADecision is one final Authorize decision, as the decision observer
@@ -129,6 +134,13 @@ type FGARequest struct {
 	// enforcement mode and its security policies and writes the violation
 	// record a denial calls for. It never comes from a request body.
 	CapabilityCheck CapabilityCheck `json:"-"`
+	// Purpose is the purpose the agent declared for this request, already
+	// validated by domain.ResolveAccessPurpose, or nil. Nothing in the engine
+	// reads it: the decision and every record the engine writes are the same
+	// with and without it, and no span, log line, metric or observer carries
+	// it. It is carried so that the access_attestations row can keep it once
+	// that table has columns for it (see docs/declared-purpose.md).
+	Purpose *domain.AccessPurpose `json:"-"`
 }
 
 // CapabilityCheck is a Step 1 decision: whether the agent may use the
@@ -485,6 +497,18 @@ func (e *FGAEngine) SetDaemonURL(url string) {
 // none: the server sets one from FGA_REGISTRY_ASC_URL when it is set.
 func (e *FGAEngine) SetRegistryASCURL(url string) {
 	e.registryASCURL = url
+}
+
+// SetStoreDeclaredPurpose sets whether the purpose a request declares is kept
+// with its decision. A new engine does not keep it: the server turns it on
+// from AIM_STORE_DECLARED_PURPOSE. Set it before the engine serves requests.
+func (e *FGAEngine) SetStoreDeclaredPurpose(store bool) {
+	e.storeDeclaredPurpose = store
+}
+
+// StoresDeclaredPurpose reports the setting. A nil engine stores nothing.
+func (e *FGAEngine) StoresDeclaredPurpose() bool {
+	return e != nil && e.storeDeclaredPurpose
 }
 
 // SetDecisionObserver registers fn to receive every decision Authorize

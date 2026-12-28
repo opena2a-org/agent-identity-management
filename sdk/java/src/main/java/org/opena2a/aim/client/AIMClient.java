@@ -1262,6 +1262,33 @@ public class AIMClient implements AutoCloseable {
     public VerificationResult verifyCapability(String capability, String resource,
                                                 RiskLevel riskLevel, Map<String, Object> context,
                                                 boolean jitAccess, int timeoutSeconds) {
+        return verifyCapability(capability, resource, riskLevel, context, jitAccess, timeoutSeconds, null);
+    }
+
+    /**
+     * Verify a capability, and state what the call is for.
+     *
+     * {@code declaredPurpose} is this agent's own statement of the task the
+     * call serves: free text of at most 280 characters. AIM does not verify it
+     * and makes no decision from it. A deployment that stores declared purposes
+     * keeps it beside the decision; any other drops it. It is sent beside the
+     * signed message, not inside it, and the answer is the same with and
+     * without it. {@code null} sends nothing, which is what every other
+     * overload does.
+     *
+     * @param capability      The capability to verify
+     * @param resource        The resource being accessed
+     * @param riskLevel       Risk level of the action
+     * @param context         Additional context for verification
+     * @param jitAccess       If true, requires admin approval for sensitive operations
+     * @param timeoutSeconds  Maximum time to wait for JIT approval
+     * @param declaredPurpose The agent's own statement of what the call is for, or null
+     * @return VerificationResult with verification status
+     */
+    public VerificationResult verifyCapability(String capability, String resource,
+                                                RiskLevel riskLevel, Map<String, Object> context,
+                                                boolean jitAccess, int timeoutSeconds,
+                                                String declaredPurpose) {
         try {
             // Create timestamp matching backend expected format
             String timestamp = Instant.now().toString();
@@ -1298,6 +1325,9 @@ public class AIMClient implements AutoCloseable {
             payload.put("timestamp", timestamp);
             payload.put("signature", signature);
             payload.put("publicKey", Base64.getEncoder().encodeToString(publicKey));
+            if (declaredPurpose != null) {
+                payload.put("declaredPurpose", declaredPurpose);
+            }
 
             // Use SDK API endpoint (no OAuth auth - uses Ed25519 signature auth)
             String url = aimUrl + "/api/v1/sdk-api/verifications";

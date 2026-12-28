@@ -7,6 +7,15 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added: `verifyAction` can state what the action is for
+
+- `client.verifyAction({ action, declaredPurpose, purposeRef })` sends the agent's own statement of the task the action
+  serves (`declaredPurpose`, free text of at most 280 characters) and an optional reference to the task or credential
+  it came from (`purposeRef`) as members of the verification body, beside the signed message and not inside it. AIM does
+  not verify the statement and makes no decision from it; a server that stores declared purposes
+  (`AIM_STORE_DECLARED_PURPOSE=true`) keeps it beside the decision, and any other drops it. The purpose is not part of
+  any telemetry record. A call without the two options sends the body it sent before.
+
 ### Added: an attached runtime module's prompt-source detection is recorded with the verification that shares its correlation ID
 
 - `AIMClient.attachRuntime(runtime)` attaches a runtime module instance, for example `AgentRuntimeProtection` from

@@ -559,6 +559,8 @@ export class AIMClient {
       resource: options.resource,
       context: options.context,
       riskLevel: options.riskLevel,
+      declaredPurpose: options.declaredPurpose,
+      purposeRef: options.purposeRef,
     });
 
     this.log('Verifying action:', options.action);

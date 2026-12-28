@@ -23,6 +23,8 @@
     },
     "timestamp": "2026-10-11T12:00:00.000Z",
     "riskLevel": "high",
+    "declaredPurpose": "Write the <b>weekly</b> report %s for é",
+    "purposeRef": "task-7f3a",
     "signature": "B/MUZMpkZYqYdyU9TS1RRatIlRQa+RCIAtS+Ft5N2RKDYvz/qAS/qOewIXOFhi/BjSrLyCQQp03zqHFnhklHDw==",
     "publicKey": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo="
   }
