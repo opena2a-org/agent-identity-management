@@ -1711,9 +1711,13 @@ class APIClient {
     });
   }
 
+  // The server's own count of the organization's unacknowledged alerts, of every
+  // severity. It is not counted from a page of the alert list, which holds 100 at most.
   async getUnacknowledgedAlertCount(): Promise<number> {
-    const alertsObj = await this.getAlerts(100, 0);
-    return alertsObj.alerts.filter((a: any) => !a.isAcknowledged).length;
+    const response = await this.request<{ unacknowledgedCount?: number }>(
+      "/api/v1/admin/alerts/unacknowledged/count"
+    );
+    return response?.unacknowledgedCount || 0;
   }
 
   async getPendingCapabilityRequestsCount(): Promise<number> {

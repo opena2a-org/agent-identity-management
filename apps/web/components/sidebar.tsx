@@ -98,7 +98,6 @@ export function Sidebar({ mobileOpen: mobileOpenProp, onMobileOpenChange }: Side
     provider?: string;
   } | null>(null);
   const [alertCount, setAlertCount] = useState<number>(0);
-  const [securityAlertCount, setSecurityAlertCount] = useState<number>(0);
   const [capabilityRequestCount, setCapabilityRequestCount] =
     useState<number>(0);
   const [verificationCount, setVerificationCount] = useState<number>(0);
@@ -165,12 +164,13 @@ export function Sidebar({ mobileOpen: mobileOpenProp, onMobileOpenChange }: Side
   // The navigation is derived from the role filter, the lens order and the live counts.
   // Badges are matched by href so a label change cannot detach them; an entry aggregates
   // the counts of its own route plus its hub tabs (the routes that used to be entries).
+  // Each count is of a different kind of waiting item, so the sum counts each item once:
+  // an unacknowledged alert of any severity is in the alerts count and in no other.
   useEffect(() => {
     if (!user?.role) return;
     const role = user.role;
 
     const badges: Record<string, number> = {
-      "/dashboard/security": securityAlertCount,
       "/dashboard/admin/alerts": alertCount,
       "/dashboard/admin/capability-requests": capabilityRequestCount,
       "/dashboard/admin/jit-requests": verificationCount,
@@ -187,7 +187,7 @@ export function Sidebar({ mobileOpen: mobileOpenProp, onMobileOpenChange }: Side
     });
     // The lens only reorders what the role filter already allowed (lib/persona.test.ts).
     setNavigation(orderNavigationForPersona(filteredNav, persona));
-  }, [user?.role, persona, alertCount, securityAlertCount, capabilityRequestCount, verificationCount]);
+  }, [user?.role, persona, alertCount, capabilityRequestCount, verificationCount]);
 
   useEffect(() => {
     // Fetch alert count, capability request count, and verification approvals
@@ -197,15 +197,6 @@ export function Sidebar({ mobileOpen: mobileOpenProp, onMobileOpenChange }: Side
         if (user?.role && user.role !== "viewer") {
           const alertCountData = await api.getUnacknowledgedAlertCount();
           setAlertCount(alertCountData);
-
-          // Fetch security alert count (critical + high priority)
-          try {
-            const alertData = await api.getAlerts(1, 0);
-            const securityCount = (alertData.criticalCount || 0) + (alertData.highCount || 0);
-            setSecurityAlertCount(securityCount);
-          } catch {
-            // Silently fail if user doesn't have permission
-          }
         }
 
         // Fetch capability request count (admin only)
@@ -286,7 +277,7 @@ export function Sidebar({ mobileOpen: mobileOpenProp, onMobileOpenChange }: Side
         unsubscribeVerificationDenied();
       };
     }
-  }, [user?.role, alertCount, securityAlertCount, capabilityRequestCount, verificationCount]);
+  }, [user?.role, alertCount, capabilityRequestCount, verificationCount]);
 
   const handleLogout = async () => {
     setIsLoggingOut(true);
