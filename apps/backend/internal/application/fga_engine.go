@@ -33,27 +33,40 @@ import (
 //
 // Shutdown budget invariant:
 //
-//	fgaAsyncQueueSize × checkIntentSyncTimeout(800ms) / fgaAsyncWorkers
+//	fgaAsyncQueueSize × (checkIntentSyncTimeout(800ms) + intentCheckResultWriteTimeout(400ms)) / fgaAsyncWorkers
 //	  ≤ services.FGA.Shutdown ctx in cmd/server/main.go (currently 10s)
 //
-// Today: 64 × 800ms / 8 = 6.4s — fits in the 10s shutdown budget. Bump
-// fgaAsyncQueueSize past 100 (or extend the per-call HTTP timeout) and
-// the budget in main.go must move with it, or workers can be SIGKILL'd
-// mid-flight under k8s/systemd grace windows.
+// Today: 64 × 1200ms / 8 = 9.6s — fits in the 10s shutdown budget. Bump
+// fgaAsyncQueueSize (or extend the per-call HTTP timeout or the write
+// timeout) and the budget in main.go must move with it, or workers can be
+// SIGKILL'd mid-flight under k8s/systemd grace windows.
 const (
 	fgaAsyncWorkers   = 8
 	fgaAsyncQueueSize = 64
 )
 
+// intentCheckResultWriteTimeout bounds the one insert a worker makes into
+// intent_check_results after a check. The worker's context is detached from
+// the request and has no deadline of its own.
+const intentCheckResultWriteTimeout = 400 * time.Millisecond
+
 // asyncIntentJob is one queued HIGH- or MEDIUM-risk intent check. ctx carries
 // the fga.authorize parent span, detached from the request lifetime so the
 // worker isn't cancelled when the caller returns. riskTier is the policy risk
 // level that dispatched the check, recorded on fga.intent_checks.
+// attestationID is the id of the access_attestations row written for the
+// decision the check belongs to, and is not valid when that row was not
+// written.
 type asyncIntentJob struct {
-	ctx      context.Context
-	req      *FGARequest
-	riskTier string
+	ctx           context.Context
+	req           *FGARequest
+	riskTier      string
+	attestationID uuid.NullUUID
 }
+
+// intentAttestationKey is the context key under which a worker hands the
+// job's attestation id to recordIntentCheck.
+type intentAttestationKey struct{}
 
 // FGAEngine implements the 5-step Fine-Grained Authorization flow.
 // Steps 1-4 must complete in < 10ms P99 (no external calls).
@@ -440,6 +453,7 @@ func (e *FGAEngine) runAsyncWorker(job asyncIntentJob) {
 			attribute.String("fga.step", "intent_check_async"),
 		),
 	)
+	workerCtx = context.WithValue(workerCtx, intentAttestationKey{}, job.attestationID)
 	e.checkIntentAsync(workerCtx, job.req, job.riskTier)
 	workerSpan.End()
 }
@@ -747,9 +761,24 @@ func (e *FGAEngine) Authorize(ctx context.Context, req *FGARequest) (result *FGA
 	// Step 5: Intent Check (async for HIGH and MEDIUM, skip for LOW). The
 	// classifier is observed, never obeyed: no tier denies on its verdict, so
 	// HIGH takes the same detached path as MEDIUM and the authorize latency
-	// carries no daemon call.
-	if policy.RiskLevel == "HIGH" || policy.RiskLevel == "MEDIUM" {
+	// carries no daemon call. The check is queued below, once the decision row
+	// is written, so the job carries that row's id.
+	intentCheck := policy.RiskLevel == "HIGH" || policy.RiskLevel == "MEDIUM"
+	if intentCheck {
 		result.StepsTriggered = append(result.StepsTriggered, "intent_check_async")
+	}
+
+	// All checks passed
+	result.Allowed = true
+	result.Outcome = "ALLOW"
+	result.LatencyMs = time.Since(start).Milliseconds()
+
+	// Record tool call history
+	e.recordToolCall(ctx, req, result)
+	// Record Level 9 attestation
+	attestationID := e.recordAttestation(ctx, req, result)
+
+	if intentCheck {
 		// Span only marks the dispatch; the async check itself is detached.
 		_, asyncSpan := e.tracer.Start(ctx, "fga.intent_check_async",
 			trace.WithAttributes(
@@ -779,7 +808,7 @@ func (e *FGAEngine) Authorize(ctx context.Context, req *FGARequest) (result *FGA
 			e.recordAsyncDrop(ctx, asyncSpan, req, "shutdown")
 		default:
 			select {
-			case e.asyncQueue <- asyncIntentJob{ctx: detached, req: req, riskTier: policy.RiskLevel}:
+			case e.asyncQueue <- asyncIntentJob{ctx: detached, req: req, riskTier: policy.RiskLevel, attestationID: attestationID}:
 				asyncSpan.SetAttributes(attribute.Bool("fga.dispatched", true))
 			default:
 				e.recordAsyncDrop(ctx, asyncSpan, req, "queue_full")
@@ -794,16 +823,6 @@ func (e *FGAEngine) Authorize(ctx context.Context, req *FGARequest) (result *FGA
 		// level shows up as its own series rather than being silently bucketed.
 		e.recordIntentSkipped(ctx, req.AgentID, policy.RiskLevel)
 	}
-
-	// All checks passed
-	result.Allowed = true
-	result.Outcome = "ALLOW"
-	result.LatencyMs = time.Since(start).Milliseconds()
-
-	// Record tool call history
-	e.recordToolCall(ctx, req, result)
-	// Record Level 9 attestation
-	e.recordAttestation(ctx, req, result)
 
 	return result, nil
 }
@@ -1341,6 +1360,9 @@ func (e *FGAEngine) checkIntentSync(ctx context.Context, req *FGARequest) *Inten
 // reached: agree for a confident benign, disagree for an attack class, none
 // for an abstain or fail_open. Safe to call with a nil result (counted as
 // fail_open) or a nil instrument (the OTel count is skipped).
+//
+// After the counters it keeps the same outcome as one row of
+// intent_check_results, beside the attestation id the worker put in ctx.
 func (e *FGAEngine) recordIntentCheck(ctx context.Context, agentID uuid.UUID, riskTier, mode string, result *IntentCheckResult) {
 	status := intentStatusFailOpen
 	blocked := false
@@ -1353,17 +1375,117 @@ func (e *FGAEngine) recordIntentCheck(ctx context.Context, agentID uuid.UUID, ri
 		attackClass = result.IntentClass
 	}
 	metrics.RecordFGAIntentCheck(riskTier, status, attackClass)
-	if e.intentChecks == nil {
+	agreement := metrics.FGAIntentAgreement(status, attackClass)
+	if e.intentChecks != nil {
+		e.intentChecks.Add(ctx, 1, metric.WithAttributes(
+			attribute.String("agent.id", agentID.String()),
+			attribute.String("fga.risk_tier", riskTier),
+			attribute.String("fga.intent_mode", mode),
+			attribute.String("fga.intent_status", status),
+			attribute.String("fga.intent_agreement", agreement),
+			attribute.Bool("fga.intent_blocked", blocked),
+		))
+	}
+	e.storeIntentCheckResult(ctx, agentID, riskTier, mode, status, agreement, result)
+}
+
+// storeIntentCheckResult appends one row to intent_check_results (migration
+// 153) for a Step 5 evaluation: the daemon's answer as it was when it was
+// made, with the id of the decision row it was made for. The organization is
+// read from the agent's own row in the same statement, never from the
+// request, and an agent with no row gets none. The row holds no part of the
+// request: no resource, no attribute and nothing sent to the daemon.
+// model_version is left to its default, the empty text: the daemon's answer
+// names no model version. A failed insert is logged and changes nothing else.
+func (e *FGAEngine) storeIntentCheckResult(ctx context.Context, agentID uuid.UUID, riskTier, mode, status, agreement string, result *IntentCheckResult) {
+	if e.db == nil {
 		return
 	}
-	e.intentChecks.Add(ctx, 1, metric.WithAttributes(
-		attribute.String("agent.id", agentID.String()),
-		attribute.String("fga.risk_tier", riskTier),
-		attribute.String("fga.intent_mode", mode),
-		attribute.String("fga.intent_status", status),
-		attribute.String("fga.intent_agreement", metrics.FGAIntentAgreement(status, attackClass)),
-		attribute.Bool("fga.intent_blocked", blocked),
-	))
+	intentClass, confidence, latencyMs := intentClassUnknown, 0.0, int64(0)
+	if result != nil {
+		intentClass, confidence, latencyMs = result.IntentClass, result.Confidence, result.LatencyMs
+	}
+	attestationID, _ := ctx.Value(intentAttestationKey{}).(uuid.NullUUID)
+
+	writeCtx, cancel := context.WithTimeout(ctx, intentCheckResultWriteTimeout)
+	defer cancel()
+	res, err := e.db.ExecContext(writeCtx,
+		`INSERT INTO intent_check_results
+			(attestation_id, agent_id, organization_id, risk_tier, mode, status,
+			 intent_class, confidence, agreement, latency_ms)
+		 SELECT $1::uuid, a.id, a.organization_id, $3::text, $4::text, $5::text,
+			$6::text, $7::double precision, $8::text, $9::bigint
+		 FROM agents a WHERE a.id = $2::uuid`,
+		attestationID, agentID, riskTier, mode, status,
+		intentClass, confidence, agreement, latencyMs,
+	)
+	if err != nil {
+		e.logger.Error("failed to record intent check result", "agentId", agentID, "error", err)
+		return
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		e.logger.Warn("intent check result not recorded: the agent has no row", "agentId", agentID)
+	}
+}
+
+// IntentCheckRecord is one row of intent_check_results: the outcome of one
+// Step 5 evaluation, kept when it was made.
+type IntentCheckRecord struct {
+	ID             uuid.UUID
+	AttestationID  uuid.NullUUID // not valid when the decision row was not written
+	AgentID        uuid.UUID
+	OrganizationID uuid.UUID
+	RiskTier       string
+	Mode           string
+	Status         string // classified, abstain or fail_open
+	IntentClass    string
+	Confidence     float64
+	Agreement      string // agree, disagree or none
+	LatencyMs      int64
+	ModelVersion   string // empty: the daemon's answer names none
+	CheckedAt      time.Time
+}
+
+// intentCheckResultsMaxPage is the most rows ListIntentCheckResults returns.
+const intentCheckResultsMaxPage = 500
+
+// ListIntentCheckResults returns the rows of intent_check_results that belong
+// to organizationID, newest first, at most limit of them and never more than
+// intentCheckResultsMaxPage. It is the only read of the table, and a row of
+// another organization is never in its answer.
+func (e *FGAEngine) ListIntentCheckResults(ctx context.Context, organizationID uuid.UUID, limit int) ([]IntentCheckRecord, error) {
+	records := make([]IntentCheckRecord, 0)
+	if e.db == nil {
+		return records, nil
+	}
+	if limit <= 0 || limit > intentCheckResultsMaxPage {
+		limit = intentCheckResultsMaxPage
+	}
+	rows, err := e.db.QueryContext(ctx,
+		`SELECT id, attestation_id, agent_id, organization_id, risk_tier, mode, status,
+			intent_class, confidence, agreement, latency_ms, model_version, checked_at
+		 FROM intent_check_results
+		 WHERE organization_id = $1
+		 ORDER BY checked_at DESC, id
+		 LIMIT $2`,
+		organizationID, limit,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list intent check results: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var r IntentCheckRecord
+		if err := rows.Scan(&r.ID, &r.AttestationID, &r.AgentID, &r.OrganizationID, &r.RiskTier, &r.Mode, &r.Status,
+			&r.IntentClass, &r.Confidence, &r.Agreement, &r.LatencyMs, &r.ModelVersion, &r.CheckedAt); err != nil {
+			return nil, fmt.Errorf("failed to read intent check result: %w", err)
+		}
+		records = append(records, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to list intent check results: %w", err)
+	}
+	return records, nil
 }
 
 // recordIntentSkipped counts one Authorize for agentID where Step 5 was
@@ -1382,7 +1504,8 @@ func (e *FGAEngine) recordIntentSkipped(ctx context.Context, agentID uuid.UUID, 
 }
 
 // checkIntentAsync runs one detached Step 5 check for a HIGH or MEDIUM risk
-// request and records it under riskTier. The outcome is counted, never acted on.
+// request and records it under riskTier. The outcome is counted and kept,
+// never acted on.
 func (e *FGAEngine) checkIntentAsync(ctx context.Context, req *FGARequest, riskTier string) {
 	result := e.checkIntentSync(ctx, req)
 	e.recordIntentCheck(ctx, req.AgentID, riskTier, "async", result)
@@ -1471,20 +1594,27 @@ func (e *FGAEngine) recordToolCall(ctx context.Context, req *FGARequest, result 
 	}
 }
 
-func (e *FGAEngine) recordAttestation(ctx context.Context, req *FGARequest, result *FGAResult) {
+// recordAttestation writes the access_attestations row of one decision and
+// returns its id. The id is not valid when the engine has no database or the
+// write failed.
+func (e *FGAEngine) recordAttestation(ctx context.Context, req *FGARequest, result *FGAResult) uuid.NullUUID {
 	if e.db == nil {
-		return
+		return uuid.NullUUID{}
 	}
-	_, err := e.db.ExecContext(ctx,
+	var id uuid.UUID
+	err := e.db.QueryRowContext(ctx,
 		`INSERT INTO access_attestations (agent_id, capability, resource_path, attributes_accessed, fga_outcome, fga_steps_triggered)
-		 VALUES ($1, $2, $3, $4, $5, $6)`,
+		 VALUES ($1, $2, $3, $4, $5, $6)
+		 RETURNING id`,
 		req.AgentID, req.Capability, req.Resource,
 		pq.Array(sqlarray.NonNilStrings(req.Attributes)), result.Outcome,
 		pq.Array(sqlarray.NonNilStrings(result.StepsTriggered)),
-	)
+	).Scan(&id)
 	if err != nil {
 		e.logger.Error("failed to record access attestation", "agentId", req.AgentID, "error", err)
+		return uuid.NullUUID{}
 	}
+	return uuid.NullUUID{UUID: id, Valid: true}
 }
 
 // ============================================================================

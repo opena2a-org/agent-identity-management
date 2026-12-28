@@ -131,6 +131,14 @@ sum(rate(aim_fga_intent_skipped_total[5m]))
   / (sum(rate(aim_fga_intent_skipped_total[5m])) + sum(rate(aim_fga_intent_checks_total[5m])))
 ```
 
+### Step 5 answers in the database
+
+Each Step 5 evaluation that reached the daemon call also writes one row to `intent_check_results` (migration 153), in the worker that ran the check, after the counters. The row holds the id of the `access_attestations` row of the decision (`attestation_id`, null when that row was not written), the agent, the agent's organization, `risk_tier`, `mode`, `status`, `intent_class`, `confidence`, `agreement`, `latency_ms` and `checked_at`. `status` and `agreement` take the values of `fga.intent_status` and `fga.intent_agreement`. `model_version` is the empty text: the daemon's answer names no model version. The row holds no request body, no resource path, no attribute name and nothing that was sent to the daemon.
+
+The write changes no decision and no `access_attestations` row. A failed write is logged as `failed to record intent check result` and nothing else changes. A dropped dispatch and a skipped check write no row.
+
+No route, job or export reads the table. The one read in the code, `FGAEngine.ListIntentCheckResults`, returns the rows of one organization and nothing calls it yet. Nothing in the backend deletes rows of `access_attestations`, so nothing deletes these rows either: a row goes when its decision row or its organization is deleted.
+
 ### Logs
 
 `FGAEngine.Authorize` emits one `fga.decision` log line per decision via the OTel slog bridge. Trace context (`trace_id`, `span_id`) auto-attaches when the call happens inside an active span. Level: WARN for denies, INFO for allows.
