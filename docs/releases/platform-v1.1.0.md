@@ -428,25 +428,36 @@ To roll back, restore the backup from step 2 and run the 1.0.0 images.
 
 ### Measured migration time
 
-Upgrading from 1.0.0 applies 55 migrations, `098_mcp_manifest_baselines.sql` to
-`153_intent_check_results.sql`. Measured on 2026-12-28 on an Apple M5 Ultra machine with PostgreSQL 18.7: a
+Upgrading from 1.0.0 applies 56 migrations, `098_mcp_manifest_baselines.sql` to
+`154_audit_rows_stay_when_a_user_or_organization_is_deleted.sql`. Measured on 2026-12-28 on an Apple M5 Ultra machine
+with PostgreSQL 18.7: a
 database was migrated with the 97 migration files of `platform-v1.0.0`, each applied in its own transaction with its
 row in `schema_migrations`, recorded by file name as the 1.0.0 server does at start; a 1.0.0 image has no `migrate`
 command, so each file was applied with `psql` and its row inserted in the same transaction. Then `aim-server migrate`,
-built from a tree whose last migration is `153_intent_check_results.sql`, was timed against it with
-`/usr/bin/time -p`, three runs on separate copies, each copy followed by a `CHECKPOINT` before its run, while the
-machine ran other work and its one-minute load average read 40.07 before the runs and after them; the first run
-was the first run of that binary. Each run logged `Successfully applied 55 pending migration(s)`:
+built from a tree whose last migration is `154_audit_rows_stay_when_a_user_or_organization_is_deleted.sql`, was timed
+against it with `/usr/bin/time -p`, three runs on separate copies, each copy followed by a `CHECKPOINT` before its run,
+while the machine ran other work and its one-minute load average read 60.29 before the runs and 63.15 after them; the
+first run was the first run of that binary. Each run logged `Successfully applied 56 pending migration(s)`:
 
 | 1.0.0 database | Wall time, three runs |
 |----------------|-----------------------|
-| only the rows the migrations write, 14 MB | 0.66 s, 0.33 s, 0.26 s |
+| only the rows the migrations write, 14 MB | 1.32 s, 0.53 s, 0.48 s |
 
 The machine ran a different amount of other work during each set of runs, so the times of one set are not compared
-with another's. The same database was timed on 2026-12-26 on the same machine, when the upgrade applied 54 migrations
-and `152_mcp_server_package_identity.sql` was the last: 0.73 s, 0.31 s and 0.41 s, with a one-minute load average of
-26.14 before the runs and 28.53 after them. It was timed four times on 2026-12-25 on the same machine. When the
-upgrade applied 53
+with another's. The same database was timed earlier on 2026-12-28 on the same machine, when the upgrade applied 55
+migrations and `153_intent_check_results.sql` was the last, without
+`154_audit_rows_stay_when_a_user_or_organization_is_deleted.sql`: 0.66 s, 0.33 s and 0.26 s, with a one-minute load
+average of 40.07 before the runs and after them. It was timed on 2026-12-27 on the same machine, when the upgrade
+applied 55 migrations and `154_audit_rows_stay_when_a_user_or_organization_is_deleted.sql`, then numbered 153, was
+the last, without `153_intent_check_results.sql`: 0.60 s, 0.34 s and 0.28 s, with a one-minute load average of 37.53
+before the runs and 36.92 after them. It was timed twice on 2026-12-26 on the same machine. When the upgrade applied 54
+migrations and `152_mcp_server_package_identity.sql` was the last, without
+`154_audit_rows_stay_when_a_user_or_organization_is_deleted.sql`: 0.73 s, 0.31 s and 0.41 s, with a one-minute load
+average of 26.14 before the runs and 28.53 after them. When it applied 51 migrations and
+`154_audit_rows_stay_when_a_user_or_organization_is_deleted.sql`, then numbered 149, was the last, without the five
+files `149_a2a_cross_org_task_reports.sql` to `153_intent_check_results.sql`: 0.87 s, 0.58 s and 0.44 s, with a
+one-minute load average of 27.75 before the runs and 30.65 after them. It was timed four times on 2026-12-25 on the
+same machine. When the upgrade applied 53
 migrations and `151_deleted_agent_revocations.sql` was the last: 0.83 s, 0.40 s and 0.51 s, with a one-minute load
 average of 49.58 before the runs and 50.02 after them. The other three were each timed before
 the upgrade applied `148_agent_security_contexts.sql` together with the three files numbered after it. When it applied
@@ -493,6 +504,15 @@ default to `users`, which PostgreSQL records without rewriting the table, and wr
 PostgreSQL records without rewriting the table, and a check, and writes no row. The database timed above holds no MCP
 server; the migration was not timed on a database that holds many. `153_intent_check_results.sql` only adds a table
 and two indexes and reads no existing row.
+
+`154_audit_rows_stay_when_a_user_or_organization_is_deleted.sql` replaces the five foreign keys and one check of
+`audit_logs` and `verification_events`, and adds one index and four triggers. It rewrites and deletes no row, and
+reads each of the two tables once, while it is locked, to check the new foreign keys and the check and to build the
+index. Both tables are empty in the database timed above. It was timed alone on 2026-12-26 on the same machine, when it
+was numbered 149, on three copies of a database with the migrations up to `148_agent_security_contexts.sql` applied
+that held 1,000,000 rows in `audit_logs` and 1,000,000 in `verification_events`, 583 MB, half of the verification
+events started by a user: `aim-server migrate` applied that one migration in 6.73 s, 3.78 s and 2.88 s, with a
+one-minute load average of 37.49 before and 32.74 after, and both tables held their 1,000,000 rows afterwards.
 
 The time grows with the size of the tables the migrations alter or index. The third database of the earlier
 measurement was the second with 10,000 of its `audit_logs` rows written as such role changes;

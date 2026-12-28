@@ -491,7 +491,14 @@ func (r *UserRepository) UpdateLastLogin(id uuid.UUID, at time.Time) error {
 	return err
 }
 
-// Delete deletes a user
+// Delete deletes a user. The user's audit log rows and the verification events
+// the user started are kept: in the same statement their reference to the user
+// becomes NULL and the columns that held the user's address, user agent, name
+// or other text are cleared. The verification events the user approved or
+// denied, and the audit rows of the user's organization whose text holds the
+// user's id, are kept and lose their text columns too. Any other row of the
+// organization whose text holds the user's whole email address loses the
+// columns that hold it (migration 154).
 func (r *UserRepository) Delete(id uuid.UUID) error {
 	query := `DELETE FROM users WHERE id = $1`
 	_, err := r.db.Exec(query, id)

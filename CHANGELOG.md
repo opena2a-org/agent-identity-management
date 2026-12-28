@@ -362,6 +362,50 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
   record under its old `kid`. `apps/backend/internal/crypto/record_key_provider_test.go` covers the provider, the
   rotation and the refusals.
 
+### Changed: audit log rows and verification events stay when a user or an organization is deleted
+
+- Five foreign keys removed rows by cascade: `audit_logs.organization_id`, `audit_logs.user_id`,
+  `verification_events.organization_id`, `verification_events.agent_id` and `verification_events.mcp_server_id`.
+  Migration `154_audit_rows_stay_when_a_user_or_organization_is_deleted.sql` gives each `ON DELETE SET NULL`. The row
+  stays and its reference to what was deleted becomes `NULL`. `organization_id` of both tables now accepts `NULL`, and
+  a verification event may outlive its agent or its MCP server and have neither. A new event with neither is refused,
+  as before.
+- In the transaction of the delete, triggers clear the columns that can hold text about the user or the organization.
+  An audit row that loses its user or its organization loses `ip_address`, `user_agent` and `metadata`. A verification
+  event started by a deleted user loses `initiator_id`, `initiator_name`, `initiator_ip`, `resource_type` (the resource
+  as the agent's request named it), `resource_id`, `location`, `details`, `metadata`, `error_reason`, `reason` and
+  `execution_error`; one that loses its organization loses those and `agent_name` and `mcp_server_name`. Each row keeps
+  its action, result and time, an audit row its resource type and id, and each the ids of the agent, MCP server and
+  organization that still exist. An action that is not one plain word is cleared: to `NULL` on an event, and to
+  `removed` on an audit row.
+- A user's delete also clears the rows of the user's organization that hold the user with no reference to the user.
+  A verification event an agent started and the user approved or denied holds the user's id, name and typed reason in
+  `metadata`, and a denial's reason in `error_reason`: a row whose text holds the user's id loses the text columns named
+  above and keeps the agent or the other user who wrote it. A row that holds the user's whole email address and not the
+  id loses only the columns the address stands in, or the user's name beside it. An address that is part of a longer one
+  is not a match, and a row that holds the user's name alone is not changed, as it can be another person's. The delete
+  reads every audit row and verification event of the user's organization once to find them. `docs/DEPLOYMENT.md` lists
+  what is not found.
+- A deleted agent's or MCP server's verification events stay in the organization's lists and counts, with no agent or
+  server id. A row with no organization is returned by no route: the audit and verification reads by id, and the audit
+  search, leave it out.
+- The migration rewrites and deletes no existing row. `apps/backend/migrations/down/` holds its down script, which
+  neither `migrate up` nor the server's start reads; `migrate down` now says where such a script is kept.
+- At start the server writes `record_path_start state=chained genesis=none cascading_foreign_keys=none` and no longer
+  `missing_migration=cascading_foreign_key_replacement`. No chain is started and nothing is signed: the chain writer
+  still has no caller.
+- `docs/API.md` and `docs/DEPLOYMENT.md` say what happens to the rows on a delete, column by column.
+  `docs/releases/platform-v1.1.0.md` names the 56 migrations the upgrade from 1.0.0 applies and gives the time measured
+  with them, and the time of migration 154 alone on 1,000,000 rows in each table.
+- Tests: `apps/backend/internal/infrastructure/repository/audit_rows_outlive_delete_integration_test.go` deletes a
+  user, an organization and an agent on a migrated Postgres and finds the rows present, with no reference to what was
+  deleted and none of the user's or organization's name, email, id or address in any column. Before the migration the
+  rows are gone. Further tests delete a user who approved and denied events an agent started, a user whom
+  rows of others hold in their metadata, and a user whose address an agent named as a resource or a capability; and they
+  find the rows of a person with a longer address, of a person with the same name and of another organization as they
+  were. One test holds that a new event with neither an agent nor an MCP server is refused.
+  `apps/backend/cmd/server/audit_rows_delete_docs_test.go` holds the deployment guide's table to the migration.
+
 ### Added: migration 148 creates `agent_security_contexts`, the table the context check reads
 
 - Step 3 of the authorization engine reads one row per agent from `agent_security_contexts` when a policy of the agent

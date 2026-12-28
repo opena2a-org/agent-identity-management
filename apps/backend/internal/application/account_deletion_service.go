@@ -76,9 +76,8 @@ func (s *AccountDeletionService) Request(ctx context.Context, userID uuid.UUID, 
 // account_deleted audit row in its organization that names no user, with the
 // deleted user's id as its resource and the request's time
 // (deletionRequestedAt) in its metadata. An account whose organization the
-// store deleted with it gets no audit row, as the organization's audit rows went
-// with the organization; a log line names the user and the organization
-// instead. It returns how many accounts it deleted, also when a batch fails.
+// store deleted with it gets no audit row, as no organization is left to hold
+// it; a log line names the user and the organization instead. It returns how many accounts it deleted, also when a batch fails.
 func (s *AccountDeletionService) Purge(ctx context.Context) (int, error) {
 	requestedBy := s.now().UTC().Add(-domain.AccountDeletionDelay)
 	total := 0
