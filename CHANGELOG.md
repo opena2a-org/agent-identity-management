@@ -17,6 +17,12 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 ### Added: an index of what the README and the server features page say the product does, each with its proof
 
 - `docs/claims.json` gives each statement under "What you can do" in `README.md`, and each bulleted or numbered one in `docs/server-features.md`, an id and the test that proves it, or the reason there is none. `scripts/check-claims.mjs` prints the count, and the TypeScript SDK's suite fails when a statement has no id, its wording changes without its hash, or a named test is gone, can skip itself, or is left out of the run by its runner's configuration or by the command its CI job runs (`suites` in the index), as a test marked `integration` is by `sdk/python/pytest.ini`. No server or SDK behavior changes.
+### Removed: three dashboard controls that called routes the server does not have
+
+- The manual attestation form of an MCP server no longer offers `Test Connection` and `Run Health Check`. Each posted to a path under the MCP server that the server does not mount, so each could only fail. The form says that the connection was not tested and that the health check was not run, and submits the attestation with `connectionTested` and `healthCheckPassed` false, as it did after a failed test.
+- The agent cards tab of the A2A page no longer shows a delete icon. The server mounts the agent card path for reading and registering a card, not for deleting one. The refresh icon stays.
+- The dashboard client's methods `testMCPConnection`, `healthCheckMCP` and `deleteA2AAgentCard` are removed with them.
+- `sdk/typescript/tests/web-app-api-routes-registered.test.ts` now reads a request the dashboard sends without naming a method as a `GET`, and gives a path held in a variable the method of the calls it is passed to, so a path the server mounts for another verb is a gap. That found the client's `listVerifications`, which reads a path the server mounts for `POST` only; it joins the list of known gaps, and the three routes above leave it.
 
 ### Added: an OpenTelemetry event for each decision on an agent's tool call, off by default
 

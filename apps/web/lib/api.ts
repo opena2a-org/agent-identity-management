@@ -2563,35 +2563,6 @@ class APIClient {
   }
 
   /**
-   * Test connection to an MCP server
-   * @param mcpServerId MCP server ID
-   */
-  async testMCPConnection(mcpServerId: string): Promise<{
-    success: boolean;
-    latencyMs: number;
-    error?: string;
-  }> {
-    return this.request(`/api/v1/mcp-servers/${mcpServerId}/test-connection`, {
-      method: "POST",
-    });
-  }
-
-  /**
-   * Run health check on an MCP server
-   * @param mcpServerId MCP server ID
-   */
-  async healthCheckMCP(mcpServerId: string): Promise<{
-    healthy: boolean;
-    success: boolean;
-    details?: string;
-    error?: string;
-  }> {
-    return this.request(`/api/v1/mcp-servers/${mcpServerId}/health-check`, {
-      method: "POST",
-    });
-  }
-
-  /**
    * Submit manual attestation for an MCP server
    * @param mcpServerId MCP server ID
    * @param data Attestation data
@@ -3731,12 +3702,6 @@ class APIClient {
   async refreshA2AAttestation(agentId: string): Promise<A2AAgentCard> {
     return this.request(`/api/v1/a2a/agents/${agentId}/card/refresh`, {
       method: "POST",
-    });
-  }
-
-  async deleteA2AAgentCard(agentId: string): Promise<void> {
-    return this.request(`/api/v1/a2a/agents/${agentId}/card`, {
-      method: "DELETE",
     });
   }
 

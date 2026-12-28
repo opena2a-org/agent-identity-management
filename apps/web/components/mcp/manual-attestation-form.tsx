@@ -10,14 +10,12 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import {
   CheckCircle,
-  XCircle,
   Loader2,
   Wifi,
   Heart,
   Shield,
   FileText,
   AlertTriangle,
-  RefreshCw,
   Send,
 } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -31,18 +29,6 @@ interface ManualAttestationFormProps {
   userRole?: 'admin' | 'manager' | 'member' | 'viewer';
 }
 
-interface ConnectionTestResult {
-  success: boolean;
-  latencyMs: number;
-  error?: string;
-}
-
-interface HealthCheckResult {
-  success: boolean;
-  details?: string;
-  error?: string;
-}
-
 export function ManualAttestationForm({
   mcpServerId,
   mcpServerName,
@@ -51,10 +37,6 @@ export function ManualAttestationForm({
   onAttestationSubmitted,
   userRole = 'viewer',
 }: ManualAttestationFormProps) {
-  const [connectionTesting, setConnectionTesting] = useState(false);
-  const [connectionResult, setConnectionResult] = useState<ConnectionTestResult | null>(null);
-  const [healthChecking, setHealthChecking] = useState(false);
-  const [healthResult, setHealthResult] = useState<HealthCheckResult | null>(null);
   const [confirmedCapabilities, setConfirmedCapabilities] = useState<string[]>([]);
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -62,54 +44,6 @@ export function ManualAttestationForm({
   const [submitSuccess, setSubmitSuccess] = useState(false);
 
   const canSubmit = userRole === 'admin' || userRole === 'manager';
-
-  // Test connection to MCP server
-  const testConnection = async () => {
-    setConnectionTesting(true);
-    setConnectionResult(null);
-    try {
-      const startTime = Date.now();
-      // Call API to test connection
-      const result = await api.testMCPConnection(mcpServerId);
-      const latency = Date.now() - startTime;
-
-      setConnectionResult({
-        success: result.success ?? true,
-        latencyMs: result.latencyMs ?? latency,
-        error: result.error,
-      });
-    } catch (err: any) {
-      setConnectionResult({
-        success: false,
-        latencyMs: 0,
-        error: err.message || 'Connection failed',
-      });
-    } finally {
-      setConnectionTesting(false);
-    }
-  };
-
-  // Run health check
-  const runHealthCheck = async () => {
-    setHealthChecking(true);
-    setHealthResult(null);
-    try {
-      // Call API to run health check
-      const result = await api.healthCheckMCP(mcpServerId);
-      setHealthResult({
-        success: result.healthy ?? result.success ?? true,
-        details: result.details,
-        error: result.error,
-      });
-    } catch (err: any) {
-      setHealthResult({
-        success: false,
-        error: err.message || 'Health check failed',
-      });
-    } finally {
-      setHealthChecking(false);
-    }
-  };
 
   // Handle capability checkbox toggle
   const toggleCapability = (capability: string) => {
@@ -130,9 +64,11 @@ export function ManualAttestationForm({
 
     try {
       await api.manualAttestMCP(mcpServerId, {
-        connectionTested: connectionResult?.success ?? false,
-        connectionLatencyMs: connectionResult?.latencyMs ?? 0,
-        healthCheckPassed: healthResult?.success ?? false,
+        // The server has no route that tests an MCP server's connection or runs
+        // its health check, so the attestation records that neither was done.
+        connectionTested: false,
+        connectionLatencyMs: 0,
+        healthCheckPassed: false,
         confirmedCapabilities,
         notes,
       });
@@ -140,8 +76,6 @@ export function ManualAttestationForm({
       setSubmitSuccess(true);
       setNotes('');
       setConfirmedCapabilities([]);
-      setConnectionResult(null);
-      setHealthResult(null);
 
       if (onAttestationSubmitted) {
         onAttestationSubmitted();
@@ -163,7 +97,7 @@ export function ManualAttestationForm({
           <CardTitle>Manual Attestation</CardTitle>
         </div>
         <CardDescription>
-          Manually verify this MCP server by testing its connection and confirming its capabilities.
+          Manually verify this MCP server by confirming its capabilities.
           {!canSubmit && (
             <span className="block mt-1 text-orange-600">
               Only admins and managers can submit attestations.
@@ -181,107 +115,24 @@ export function ManualAttestationForm({
 
         {/* Connection Test */}
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Wifi className="h-4 w-4" />
-              <Label className="font-medium">Connection Test</Label>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={testConnection}
-              disabled={connectionTesting}
-            >
-              {connectionTesting ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Testing...
-                </>
-              ) : (
-                <>
-                  <RefreshCw className="mr-2 h-4 w-4" />
-                  Test Connection
-                </>
-              )}
-            </Button>
+          <div className="flex items-center gap-2">
+            <Wifi className="h-4 w-4" />
+            <Label className="font-medium">Connection Test</Label>
           </div>
-          {connectionResult && (
-            <div className={`p-3 rounded-lg ${
-              connectionResult.success
-                ? 'bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800'
-                : 'bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800'
-            }`}>
-              <div className="flex items-center gap-2">
-                {connectionResult.success ? (
-                  <CheckCircle className="h-4 w-4 text-green-600" />
-                ) : (
-                  <XCircle className="h-4 w-4 text-red-600" />
-                )}
-                <span className={`text-sm font-medium ${
-                  connectionResult.success ? 'text-green-700 dark:text-green-300' : 'text-red-700 dark:text-red-300'
-                }`}>
-                  {connectionResult.success
-                    ? `Connected successfully (${connectionResult.latencyMs}ms)`
-                    : connectionResult.error || 'Connection failed'
-                  }
-                </span>
-              </div>
-            </div>
-          )}
+          <p className="text-sm text-muted-foreground">
+            The connection was not tested. The attestation records that.
+          </p>
         </div>
 
         {/* Health Check */}
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Heart className="h-4 w-4" />
-              <Label className="font-medium">Health Check</Label>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={runHealthCheck}
-              disabled={healthChecking}
-            >
-              {healthChecking ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Checking...
-                </>
-              ) : (
-                <>
-                  <RefreshCw className="mr-2 h-4 w-4" />
-                  Run Health Check
-                </>
-              )}
-            </Button>
+          <div className="flex items-center gap-2">
+            <Heart className="h-4 w-4" />
+            <Label className="font-medium">Health Check</Label>
           </div>
-          {healthResult && (
-            <div className={`p-3 rounded-lg ${
-              healthResult.success
-                ? 'bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800'
-                : 'bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800'
-            }`}>
-              <div className="flex items-center gap-2">
-                {healthResult.success ? (
-                  <CheckCircle className="h-4 w-4 text-green-600" />
-                ) : (
-                  <XCircle className="h-4 w-4 text-red-600" />
-                )}
-                <span className={`text-sm font-medium ${
-                  healthResult.success ? 'text-green-700 dark:text-green-300' : 'text-red-700 dark:text-red-300'
-                }`}>
-                  {healthResult.success
-                    ? 'Health check passed'
-                    : healthResult.error || 'Health check failed'
-                  }
-                </span>
-              </div>
-              {healthResult.details && (
-                <p className="text-xs text-muted-foreground mt-2">{healthResult.details}</p>
-              )}
-            </div>
-          )}
+          <p className="text-sm text-muted-foreground">
+            The health check was not run. The attestation records that.
+          </p>
         </div>
 
         {/* Capability Confirmation */}

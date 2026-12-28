@@ -9,7 +9,6 @@ import {
   Clock,
   Shield,
   RefreshCw,
-  Trash2,
   Loader2,
   AlertCircle,
   Globe,
@@ -50,7 +49,6 @@ import { useDebounce } from "@/hooks/use-debounce";
 import { formatDateTime, formatRelativeTime } from "@/lib/date-utils";
 import { getErrorMessage } from "@/lib/error-messages";
 import { AuthGuard } from "@/components/auth-guard";
-import { ConfirmDialog } from "@/components/modals/confirm-dialog";
 import { buttonVariants } from "@/components/ui/button";
 import { CategoryBarChart, DonutChart, chartSeries, type ChartColor } from "@/components/charts";
 
@@ -386,11 +384,10 @@ function OverviewTab({ agentCards, tasks, trustScores, cardsLoading, tasksLoadin
   );
 }
 
-function AgentCardsTab({ agentCards, loading, onRefresh, onDelete }: {
+function AgentCardsTab({ agentCards, loading, onRefresh }: {
   agentCards: A2AAgentCard[];
   loading: boolean;
   onRefresh: (card: A2AAgentCard) => void;
-  onDelete: (card: A2AAgentCard) => void;
 }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -492,9 +489,6 @@ function AgentCardsTab({ agentCards, loading, onRefresh, onDelete }: {
                     <div className="flex items-center gap-2">
                       <button onClick={() => onRefresh(card)} className="p-1 text-ink-tertiary hover:text-brand-text transition-colors" title="Refresh">
                         <RefreshCw className="h-4 w-4" />
-                      </button>
-                      <button onClick={() => onDelete(card)} className="p-1 text-ink-tertiary hover:text-danger-text transition-colors" title="Delete">
-                        <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
                   </td>
@@ -946,9 +940,6 @@ export default function A2AProtocolPage() {
   const [tasks, setTasks] = useState<A2ATask[]>([]);
   const [consents, setConsents] = useState<A2AConsent[]>([]);
   const [trustScores, setTrustScores] = useState<TrustScoreEntry[]>([]);
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<A2AAgentCard | null>(null);
-  const [deleteLoading, setDeleteLoading] = useState(false);
 
   // Derived trust score map for OverviewTab
   const trustScoreMap = useMemo(() => {
@@ -1001,32 +992,12 @@ export default function A2AProtocolPage() {
     }
   };
 
-  const handleDelete = async () => {
-    if (!deleteTarget) return;
-    setDeleteLoading(true);
-    try {
-      await api.deleteA2AAgentCard(deleteTarget.agentId);
-      setAgentCards(prev => prev.filter(c => c.id !== deleteTarget.id));
-      setShowDeleteConfirm(false);
-      setDeleteTarget(null);
-    } catch (err) {
-      console.error("Failed to delete card:", err);
-    } finally {
-      setDeleteLoading(false);
-    }
-  };
-
-  const requestDelete = (card: A2AAgentCard) => {
-    setDeleteTarget(card);
-    setShowDeleteConfirm(true);
-  };
-
   const renderTab = () => {
     switch (activeTab) {
       case "overview":
         return <OverviewTab agentCards={agentCards} tasks={tasks} trustScores={trustScoreMap} cardsLoading={cardsLoading} tasksLoading={tasksLoading} trustLoading={trustLoading} />;
       case "cards":
-        return <AgentCardsTab agentCards={agentCards} loading={cardsLoading} onRefresh={handleRefresh} onDelete={requestDelete} />;
+        return <AgentCardsTab agentCards={agentCards} loading={cardsLoading} onRefresh={handleRefresh} />;
       case "consent":
         return <ConsentTab consents={consents} loading={consentsLoading} />;
       case "tasks":
@@ -1098,24 +1069,6 @@ export default function A2AProtocolPage() {
         <div className="min-h-[400px]">
           {renderTab()}
         </div>
-
-        {/* Delete Confirmation */}
-        <ConfirmDialog
-          isOpen={showDeleteConfirm}
-          title="Delete agent card"
-          message={`Are you sure you want to delete the agent card for "${deleteTarget?.name}"? This action cannot be undone.`}
-          confirmText="Delete"
-          cancelText="Cancel"
-          variant="danger"
-          loading={deleteLoading}
-          onConfirm={handleDelete}
-          onCancel={() => {
-            if (!deleteLoading) {
-              setShowDeleteConfirm(false);
-              setDeleteTarget(null);
-            }
-          }}
-        />
       </div>
     </AuthGuard>
   );

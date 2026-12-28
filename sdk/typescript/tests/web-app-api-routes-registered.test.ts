@@ -38,6 +38,10 @@ import ts from 'typescript';
  * a `method: "X"` in the options object passed beside the path
  * (request(path, { method: "POST" }), fetch(url, { method: "PATCH" })), or a
  * `method: "X"` beside a `path:` in the same object (lib/api-documentation.ts).
+ * A request call that names no method sends a GET (request(path), fetch(url),
+ * or options with no `method` and nothing spread in), so the backend must
+ * register GET. A path held in a variable takes the method of the request
+ * calls of the same function that are passed the variable, where they agree.
  * Where none shows, any method the backend registers for the path will do.
  *
  * THE BACKEND'S ROUTES are read from the Go source of apps/backend/cmd/server,
@@ -252,8 +256,13 @@ const KNOWN_GAPS: readonly Gap[] = [
   },
   {
     file: 'apps/web/lib/api.ts',
-    route: 'ANY /api/v1/oauth/:param/login',
+    route: 'GET /api/v1/oauth/:param/login',
     reason: 'the /api/v1/oauth group of the backend registers only /token and the device grant',
+  },
+  {
+    file: 'apps/web/lib/api.ts',
+    route: 'GET /api/v1/verifications',
+    reason: 'the backend registers the path only for POST; the list is GET /api/v1/admin/verifications/pending',
   },
   {
     file: 'apps/web/lib/api.ts',
@@ -267,37 +276,22 @@ const KNOWN_GAPS: readonly Gap[] = [
   },
   {
     file: 'apps/web/lib/api.ts',
-    route: 'POST /api/v1/mcp-servers/:param/test-connection',
-    reason: 'the dashboard API client requests it; the backend registers no such route',
-  },
-  {
-    file: 'apps/web/lib/api.ts',
-    route: 'POST /api/v1/mcp-servers/:param/health-check',
-    reason: 'the dashboard API client requests it; the backend registers no such route',
-  },
-  {
-    file: 'apps/web/lib/api.ts',
     route: 'POST /api/v1/agents/:param/detection/report',
     reason: 'the dashboard API client requests it; the backend registers no such route',
   },
   {
     file: 'apps/web/lib/api.ts',
-    route: 'ANY /api/v1/compliance/data-retention',
+    route: 'GET /api/v1/compliance/data-retention',
     reason: 'the dashboard API client requests it; the backend registers no such route',
   },
   {
     file: 'apps/web/lib/api.ts',
-    route: 'ANY /api/v1/compliance/violations',
+    route: 'GET /api/v1/compliance/violations',
     reason: 'the dashboard API client requests it; the backend registers no such route',
   },
   {
     file: 'apps/web/lib/api.ts',
     route: 'POST /api/v1/compliance/remediate/:param',
-    reason: 'the dashboard API client requests it; the backend registers no such route',
-  },
-  {
-    file: 'apps/web/lib/api.ts',
-    route: 'DELETE /api/v1/a2a/agents/:param/card',
     reason: 'the dashboard API client requests it; the backend registers no such route',
   },
 ];
@@ -766,15 +760,66 @@ function methodProperty(obj: ts.ObjectLiteralExpression): string | null {
   return null;
 }
 
-/** The method the code beside a path's expression shows: the options of the call it is passed to, or its object's `method`. */
+/** Whether a call sends a request: the client's request helper (request(path, options)) or fetch(url, options). */
+function isRequestCall(call: ts.CallExpression): boolean {
+  const callee = call.expression;
+  const name = ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(callee) ? callee.name.text : null;
+  return name === 'request' || name === 'fetch';
+}
+
+/** The method a call shows for the path it is passed: its options' `method`, or GET where a request call names none. */
+function methodOfCall(call: ts.CallExpression): string | null {
+  const options = call.arguments[1];
+  if (options && ts.isObjectLiteralExpression(options)) {
+    const shown = methodProperty(options);
+    if (shown !== null) return shown;
+    // A `method` not written as a string, or options spread in, may set another method.
+    const open = options.properties.some((p) => ts.isSpreadAssignment(p) || (p.name !== undefined && propName(p.name) === 'method'));
+    return isRequestCall(call) && !open ? 'GET' : null;
+  }
+  return isRequestCall(call) && options === undefined ? 'GET' : null;
+}
+
+/** Whether an expression is the name, or a text one of whose parts is the name. */
+function holdsName(expr: ts.Expression, name: string): boolean {
+  if (ts.isIdentifier(expr)) return expr.text === name;
+  if (ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr)) return holdsName(expr.expression, name);
+  if (ts.isTemplateExpression(expr)) return expr.templateSpans.some((s) => holdsName(s.expression, name));
+  if (isPlus(expr)) return holdsName(expr.left, name) || holdsName(expr.right, name);
+  return false;
+}
+
+/** The one method the request calls of a function show for a path held in a variable of it; null where none or more than one. */
+function methodOfVariable(decl: ts.VariableDeclaration): string | null {
+  if (!ts.isIdentifier(decl.name)) return null;
+  const name = decl.name.text;
+  let scope: ts.Node = decl;
+  while (scope.parent && !ts.isFunctionLike(scope)) scope = scope.parent;
+  if (!ts.isFunctionLike(scope)) return null;
+  const shown = new Set<string | null>();
+  const visit = (node: ts.Node) => {
+    if (ts.isCallExpression(node) && isRequestCall(node) && node.arguments.length > 0 && holdsName(node.arguments[0], name)) {
+      shown.add(methodOfCall(node));
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(scope);
+  return shown.size === 1 ? [...shown][0] : null;
+}
+
+/**
+ * The method the code beside a path's expression shows: the options of the call it is passed to (GET where a request
+ * call names none), the request calls its variable is passed to, or its object's `method`.
+ */
 function methodBeside(expr: ts.Node): string | null {
   let node = expr;
-  while (node.parent && (ts.isParenthesizedExpression(node.parent) || ts.isAsExpression(node.parent))) node = node.parent;
+  // A path that is one branch of a condition is used where the condition is.
+  const wraps = (p: ts.Node) =>
+    ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || (ts.isConditionalExpression(p) && p.condition !== node);
+  while (node.parent && wraps(node.parent)) node = node.parent;
   const parent = node.parent;
-  if (parent && ts.isCallExpression(parent) && parent.arguments[0] === node) {
-    const options = parent.arguments[1];
-    if (options && ts.isObjectLiteralExpression(options)) return methodProperty(options);
-  }
+  if (parent && ts.isCallExpression(parent) && parent.arguments[0] === node) return methodOfCall(parent);
+  if (parent && ts.isVariableDeclaration(parent) && parent.initializer === node) return methodOfVariable(parent);
   if (parent && ts.isPropertyAssignment(parent) && parent.initializer === node && ts.isObjectLiteralExpression(parent.parent)) {
     return methodProperty(parent.parent);
   }
@@ -960,6 +1005,11 @@ describe('API routes the web app requests are routes the backend registers', () 
       '// fetch("/api/v1/commented-out")',
       'const q = this.request(`/api/v1/a2a/tasks${query}`);',
       'const h = ["/api/v1/public/", "/api/v1/:path*", "https://opena2a.org/docs/api/rest", "https://aim.example.com/api/v1/health/x"];',
+      'async function v(c) { const url = c ? `/api/v1/tags?category=${c}` : "/api/v1/tags"; return this.request(url); }',
+      'async function w() { const p = "/api/v1/auth/delete-account"; await fetch(`${base}${p}`, { method: "POST" }); return this.request(p, { method: "POST" }, true); }',
+      'async function x() { const p = "/api/v1/agents"; await fetch(base + p); return this.request(p, { method: "POST" }); }',
+      'const i = fetch("/api/v1/agents", { ...options });',
+      'const j = fetch("/api/v1/agents", { headers });',
     ].join('\n');
     expect(webRoutes('apps/web/lib/x.tsx', src).map((w) => `${w.line} ${routeOf(w)}`)).toEqual([
       '1 POST /api/v1/agents/:param/sdk',
@@ -968,8 +1018,14 @@ describe('API routes the web app requests are routes the backend registers', () 
       '6 GET /api/v1/mcp-servers/:param',
       '7 POST /api/v1/agents/:param/suspend',
       '9 ANY /api/v1/agents',
-      '11 ANY /api/v1/a2a/tasks',
+      '11 GET /api/v1/a2a/tasks',
       '12 ANY /api/v1/health/x',
+      '13 GET /api/v1/tags',
+      '13 GET /api/v1/tags',
+      '14 POST /api/v1/auth/delete-account',
+      '15 ANY /api/v1/agents',
+      '16 ANY /api/v1/agents',
+      '17 GET /api/v1/agents',
     ]);
   });
 
