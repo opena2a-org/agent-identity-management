@@ -1092,6 +1092,9 @@ func initServices(cfg *config.Config, db *sql.DB, repos *Repositories, cacheServ
 		repos.ComplianceSnapshot,
 		repos.MCPServer,
 	)
+	// The access review report reads its review date from the certification
+	// decisions, whether or not the PAM routes are served.
+	complianceService.SetAccessReviewRecords(application.NewCertificationRecords(db))
 
 	// ✅ Initialize MCP capability service BEFORE MCP service
 	mcpCapabilityService := application.NewMCPCapabilityService(

@@ -3207,6 +3207,12 @@ class APIClient {
       status: string;
     }>;
     total: number;
+    // The UTC date (YYYY-MM-DD) of the newest reviewer's decision in a
+    // certification campaign of the organization; null when it has none. The
+    // decisions are about agents' capabilities, not the users listed above.
+    lastReviewDate: string | null;
+    // Always null: no review interval is configured, so no record gives it.
+    nextReviewDate: string | null;
   }> {
     return this.request("/api/v1/compliance/access-review");
   }

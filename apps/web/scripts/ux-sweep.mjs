@@ -248,7 +248,7 @@ const MOCKS = [
   ["GET", /^\/api\/v1\/security\/threats/, { threats: [], total: 0 }],
   ["GET", /^\/api\/v1\/compliance\/status$/, { complianceLevel: "high", totalAgents: 1, verifiedAgents: 1, verificationRate: 100, averageTrustScore: 82, recentAuditCount: 0 }],
   ["GET", /^\/api\/v1\/compliance\/metrics$/, { startDate: NOW, endDate: NOW, interval: "day", metrics: { period: { start: NOW, end: NOW, interval: "day" }, agentVerificationTrend: [], trustScoreTrend: [], auditActivityTrend: [], complianceScoreTrend: [] } }],
-  ["GET", /^\/api\/v1\/compliance\/access-review$/, { users: [], total: 0 }],
+  ["GET", /^\/api\/v1\/compliance\/access-review$/, { users: [], total: 0, lastReviewDate: null, nextReviewDate: null }],
   ["GET", /^\/api\/v1\/compliance\//, { violations: [], evidence: [], data: [], total: 0 }],
   ["GET", /^\/api\/v1\/admin\/alerts/, { alerts: [], total: 0, ...COUNTS }],
   ["GET", /^\/api\/v1\/admin\/capability-requests/, []],

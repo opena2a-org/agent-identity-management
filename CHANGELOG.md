@@ -284,6 +284,19 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
   `apps/backend/internal/infrastructure/repository/trust_score_unscored_row_test.go` the insert that leaves the agent
   record alone.
 
+### Fixed: the access review report gives a review date only when a record holds it
+
+- `GET /api/v1/compliance/access-review` and `GET /api/v1/compliance/audit-log/access-review` answered `lastReviewDate`
+  with the day of the call less 30 days and `nextReviewDate` with that day plus 30, whatever the organization had
+  done. `lastReviewDate` is now the UTC date of the newest reviewer's decision recorded in a certification campaign of
+  the organization (`POST /api/v1/pam/campaigns/:id/decisions`), and `null` when its campaigns hold no decision. The
+  decisions are about agents' capabilities; nothing records a review of the users the report lists. Collecting
+  `admin_access_review` evidence stores a list of admins with no reviewer's decision and does not change the date.
+  `nextReviewDate` is always `null`: no setting holds a review interval. Both keys are still in the answer, and its
+  other fields are unchanged.
+- The compliance page shows the two dates in its Access Review section, the first as "Last capability review", and
+  "No review recorded" where one is `null`.
+
 ### Changed: the Registry bridge sends only for an organization whose administrator turned its setting on, and sends a counted success rate and a typed package identity or leaves them out
 
 - With `REGISTRY_BRIDGE_ENABLED=true` the bridge builds a batch only for an active organization whose

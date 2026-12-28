@@ -57,6 +57,22 @@ type ComplianceService struct {
 	evidenceRepo    domain.ComplianceEvidenceRepository
 	snapshotRepo    domain.ComplianceSnapshotRepository
 	mcpRepo         domain.MCPServerRepository
+	accessReviews   AccessReviewRecords
+}
+
+// AccessReviewRecords reads the access reviews the product records: the
+// reviewers' decisions of an organization's certification campaigns.
+type AccessReviewRecords interface {
+	// LatestCertificationDecisionAt returns when the newest reviewer's
+	// decision in a campaign of the organization was recorded, and nil when
+	// the organization has none.
+	LatestCertificationDecisionAt(ctx context.Context, orgID uuid.UUID) (*time.Time, error)
+}
+
+// SetAccessReviewRecords gives the service the records GetAccessReview reads
+// its review date from.
+func (s *ComplianceService) SetAccessReviewRecords(records AccessReviewRecords) {
+	s.accessReviews = records
 }
 
 // NewComplianceService creates a new compliance service
@@ -414,7 +430,34 @@ func (s *ComplianceService) GetComplianceMetrics(
 	return metrics, nil
 }
 
-// GetAccessReview returns user access review data
+// lastAccessReviewDate returns the UTC date of the newest reviewer's decision
+// recorded in a certification campaign of the organization, and nil when its
+// campaigns hold none or the service was built without the records. It reads
+// no clock: the date is the stored decision's.
+//
+// The admin list CollectEvidence stores for the admin_access_review check is
+// not read here: it is made on one request and holds no reviewer's decision.
+func (s *ComplianceService) lastAccessReviewDate(ctx context.Context, orgID uuid.UUID) (*string, error) {
+	if s.accessReviews == nil {
+		return nil, nil
+	}
+	decidedAt, err := s.accessReviews.LatestCertificationDecisionAt(ctx, orgID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read certification decisions: %w", err)
+	}
+	if decidedAt == nil {
+		return nil, nil
+	}
+	date := decidedAt.UTC().Format("2006-01-02")
+	return &date, nil
+}
+
+// GetAccessReview returns the organization's users and, as lastReviewDate, the
+// date of the newest reviewer's decision in its certification campaigns, nil
+// when there is none. The decisions are about agents' capabilities; nothing
+// records a review of the users listed. nextReviewDate is always nil: no
+// review interval is configured anywhere, so no record says when the next
+// review is due.
 func (s *ComplianceService) GetAccessReview(ctx context.Context, orgID uuid.UUID) (interface{}, error) {
 	// Get users
 	users, err := s.userRepo.GetByOrganization(orgID)
@@ -450,12 +493,17 @@ func (s *ComplianceService) GetAccessReview(ctx context.Context, orgID uuid.UUID
 		usersList = append(usersList, userData)
 	}
 
+	lastReviewDate, err := s.lastAccessReviewDate(ctx, orgID)
+	if err != nil {
+		return nil, err
+	}
+
 	review := map[string]interface{}{
 		"totalUsers":      len(users),
 		"totalAgents":     len(agents),
 		"usersWithAccess": len(users),
-		"lastReviewDate":  time.Now().AddDate(0, 0, -30).Format("2006-01-02"),
-		"nextReviewDate":  time.Now().AddDate(0, 0, 30).Format("2006-01-02"),
+		"lastReviewDate":  lastReviewDate,
+		"nextReviewDate":  nil,
 		"users":           usersList,
 	}
 
