@@ -2,6 +2,7 @@
 
 **Status:** Draft for the maintainers' decision. Nothing in this note is built.
 **Date:** 2026-12-26
+**Amended:** 2026-12-28, with rulings 6 to 11 (section 3), the parts of the model they add (sections 5.8 to 5.19) and build rows 24 to 38. Nothing they add is built either.
 **Audience:** the maintainers, and whoever builds a row of the table at the end.
 
 ---
@@ -454,6 +455,28 @@ These were decided before this note. The design does not reopen them.
 4. **One environment.** Environment is one standing with network, host and process as facets. The facets are not separate scores.
 5. **The author, not the target.** An agent that an instruction was injected into is never reported. The instruction's author is.
 
+Six more were decided by the maintainers on 2026-12-28, after the first draft of this note. They settle three questions that section 9 held, and they need parts the model did not have. The design does not reopen these either.
+
+6. **Resistance is private.** When an agent follows an instruction that a source planted, that is counted for the configuration that followed it, as met against followed. The count is seen by the owning organisation alone. It is in no credential, no webhook, no metric label and no registry record. It lowers no standing.
+7. **Not known means ask.** When the cause of an act is not known, a sensitive act asks the person it is done for. It is neither run in silence nor refused, and nothing held about the agent changes. The organisation's policy says which acts are sensitive.
+8. **The number is derived and never bare.** One number stays. It is derived from the answer to the default question. It is always served with its state (measured, unscored, revoked), the part that bounds it and what would lift it. It is the lowest part, not an average.
+9. **No effect is pushed into another organisation.** Across organisations, signed evidence and holds are published, and each organisation's own policy decides what follows. There is no global switch.
+10. **Content is pinned by its digest.** A source with no proven author is met by refusing the exact content, by its digest, for every agent of the organisation. No address is scored.
+11. **A chain of agents carries a signed mandate.** The fixed loss of trust at each hop is replaced by the bound over the chain and a mandate signed along it. This is a later row.
+
+Where each ruling of 2026-12-28 is held on this page:
+
+| ruling | in the model | build rows |
+| --- | --- | --- |
+| 6 | Sections 5.13 and 5.14. | 32, 37 |
+| 7 | Sections 5.8, 5.10, 5.11, 5.12 and 5.15. | 24, 25, 28, 30, 31, 34 |
+| 8 | Sections 5.6, 5.14 and 5.19. | 27, 36, 37 |
+| 9 | Section 5.18. | 35 |
+| 10 | Section 5.17. | 33 |
+| 11 | Sections 5.9 and 5.16. | 26, 29, 38 |
+
+The abuse of each part is in section 6.2, and its fields are in section 8.
+
 ## 4. Requirements
 
 Six requirements were stated for the project on 2026-11-26. Each is written here as a statement a test can show to be true or false, with the test that would show it. The tests do not exist. The build-order row that adds each one is named.
@@ -480,10 +503,13 @@ Trust is held about a subject. A subject has a kind and an exact identifier, so 
 | Skill | A digest of the skill's content. | The publisher, by a signature over the digest. |
 | Soul file | A digest of the file's content. | The agent's owner, or the publisher of a shared one. |
 | Tool server | The server's registered identity, and for a published package its name, version and digest. | The server, by its key. The publisher, by a signature over the digest. |
+| Tool | The tool server, the tool's name and a digest over the tool's description and its declared inputs (section 5.15). | The tool server, by signing the description with its key. |
 | Source: session | The session's id, under the principal who opened it. | The principal's credential. |
 | Source: document | A digest of the document's content. | An author's signature, where there is one. |
-| Source: page | The origin it was fetched from and a digest of what was fetched. | Nobody proves who wrote a page. See section 9, question 3. |
+| Source: page | The origin it was fetched from and a digest of what was fetched. | Nobody proves who wrote a page. See section 9, question 2. |
 | Source: tool result | The tool server, the call and a digest of the result. | The tool server, by signing the result. |
+| Source: memory entry | The store it was read from, a digest of the entry's content and the origin identifiers the entry carries (section 5.12). | The writer, by the credential of the session that wrote it. That proves who wrote the entry. It does not prove the origins the entry names. |
+| Source: agent message | The sending agent's id, the message's id and a digest of its content, with the origin identifiers it carries (section 5.12). | The sending agent, by a signature with its registered key. That proves the sender. It does not make the message a command (section 5.16). |
 
 A principal (the person or organisation an act is done for) and a place (section 5.7) are part of the question. They are not subjects that events lower.
 
@@ -519,9 +545,9 @@ An event is evidence about its cause. The rules, in order:
 
 1. **Not originated, not followed.** An instruction arrives from a source and the agent does not act on it. The event is evidence about the source. Nothing held about the agent or its configuration changes.
 2. **Originated.** The agent attempts an act with no source in its cause. The event is evidence about the agent, and about the configuration it ran with, since that is what produced the act.
-3. **Followed.** The agent attempts an act a source asked for. The event is evidence about the source, as the author. The act itself is bounded by the source's standing (section 5.6), so a low source refuses the act without lowering the agent. The agent is not reported. Whether the event is also evidence about the configuration that followed it, seen by its owner alone, is question 2 of section 9.
+3. **Followed.** The agent attempts an act a source asked for. The event is evidence about the source, as the author. The act itself is bounded by the source's standing (section 5.6), so a low source refuses the act without lowering the agent. The agent is not reported. The event is also counted for the configuration that followed it, for its owner alone, and the count lowers no standing (ruling 6, section 5.13).
 4. **Proven or reviewed.** Evidence has an automatic effect on a subject only when the event proves the subject by a credential: a signed tool result, a signed document, a session under an authenticated principal, an act signed by the agent's key. Where the cause is named but not proven, the event raises a review for a person and changes no value.
-5. **No cause.** An event with no cause link is refused as evidence (requirement 4). The act is still decided by policy. The missing link is recorded as a fault of the recorder.
+5. **No cause.** An event with no cause link is refused as evidence (requirement 4). The act is still decided by policy. When the act is sensitive it asks the person it is done for, and it is neither run in silence nor refused (ruling 7, section 5.10). The missing link is recorded as a fault of the recorder.
 
 ### 5.5 The standing of one subject
 
@@ -532,6 +558,8 @@ The standing of a subject at a time is computed from the evidence about it that 
 - a value from 0 to 1, with the list of evidence it rests on.
 
 The function has these properties, and row 3 tests each one: the same evidence gives the same standing in any order; more evidence against a subject never raises its standing; evidence for a subject raises it no further than the strength of the subject's proof allows; repeats of one cause by one recorder count once; evidence stops counting at the end of its life. The weights and lives are not set by this note (section 9, question 1).
+
+A standing shows how much evidence it rests on: how many pieces are in force, from how many recorders, over how long a time. Two events and ten thousand do not look alike (section 5.19).
 
 What a subject says about itself is shown and never raises its standing.
 
@@ -547,12 +575,13 @@ The question names an agent, an act, a place, a time and a principal. The answer
 
 The value of the answer is the lowest standing among those subjects. It is a bound, not a sum and not an average: a loaded component bounds the trust of the acts it shapes, and a source bounds the acts it caused. An average would let a strong element hide a weak one. A component that shapes an act and is unknown bounds the act at the value policy gives to unknown. A revoked component refuses the act.
 
-The decision is one of three. It is refuse when a part is revoked or the value is below the limit. It is allow when the value is at or above the limit. It is ask a person where policy says that an act of this risk, below the limit, may be approved by hand. The answer shows its parts:
+The decision is one of three. It is refuse when a part is revoked or the value is below the limit. It is allow when the value is at or above the limit. It is ask a person where policy says that an act of this risk, below the limit, may be approved by hand. The rings of section 5.10 say first whether the agent has authority for the act, and when an act asks because of what its session took in. The answer shows its parts:
 
 ```text
 question   agent A, act X, place P, time T, principal U
 decision   refuse
 bound by   tool server S (standing 0.2)
+lifted by  removing tool server S, or the withdrawal of e7 and e9 after review
 parts      agent A              0.9   evidence e1, e2
            configuration C      0.9   evidence e3
            skill K              unknown
@@ -567,6 +596,8 @@ The values in the block are an illustration of the form. They are not proposed n
 
 The overall trust of an agent is the same computation asked without an act: the bound over the agent, its configuration and every component it has loaded, with every part listed. It is a view. It is not stored as a number that other code subtracts from.
 
+One number stays (ruling 8). It is derived from the answer to the default question, which is the question above asked without an act. It is the lowest part, not an average. It is never served bare. Three things go with it: its state, the part that bounds it and what would lift it (section 5.19). The state is measured when the part that bounds it has a value, unscored when that part is unknown, and revoked when a part is revoked. An unscored number is the value policy gives to unknown, and it is shown as unscored, not as a low measurement.
+
 An automatic effect on a subject, such as suspending an agent, follows only from evidence about that subject that is proven as rule 4 of section 5.4 requires. Evidence about a source never suspends an agent.
 
 ### 5.7 Levels
@@ -574,11 +605,175 @@ An automatic effect on a subject, such as suspending an agent, follows only from
 Evidence belongs to a level, and a question is asked at a place:
 
 - **Public.** Evidence about an exact public thing: a skill, a shared soul file or a tool server package at a digest. Held by the registry (section 7).
-- **Organisation.** Evidence observed in one organisation's installation. It does not leave the organisation.
+- **Organisation.** Evidence observed in one organisation's installation. It does not leave the organisation. What an organisation chooses to publish, signed, is section 5.18.
 - **Environment.** One standing for where the agent runs, with three facets: network, host and process. Each facet is proven by a credential or shown as not proven. A facet that is not proven raises nothing and has no automatic effect.
-- **Session.** Evidence that holds for one run: the sources this session has taken in. It ends with the session.
+- **Session.** Evidence that holds for one run: the sources this session has taken in. It ends with the session. What the session wrote carries those sources on (section 5.12).
 
 A narrower level may lower an answer. It may not lift a revocation made at a wider one. The answer names the level of the part that bounded it.
+
+### 5.8 Authority and content
+
+Authority to act comes from three places only:
+
+- the principal's instruction, given in an authenticated session;
+- a signed delegation whose chain reaches a principal;
+- the agent's granted scope.
+
+Everything else is content: a page, a document, a tool result, a tool's description, a memory entry, a message from an agent that carries no delegation. Content informs and never authorises.
+
+So an instruction found in content gives the agent nothing it may do. It is a source's instruction, and section 5.4 says what the event is evidence about. The standing of the content does not change this. Content of the best standing is still content.
+
+### 5.9 The mandate (an input)
+
+The mandate is what the principal asked for in this task. This note does not design it, and it does not assume that it exists (section 9, question 9). Like the cause link, it is an input. The model needs three things from it:
+
+- who gave it, and the credential that proves that;
+- which acts or kinds of act it covers;
+- when it ends.
+
+A mandate whose giver is not proven is content (section 5.8). It covers nothing.
+
+Three rings follow, each inside the one before:
+
+| ring | what it holds | who draws it |
+| --- | --- | --- |
+| Scope | Every act the agent has been granted. | The organisation that owns the agent. |
+| Mandate | What the principal asked for in this task. | The principal, by a credential. |
+| Act | The one act the agent attempts now. | The agent. |
+
+### 5.10 The decision by the rings
+
+An act outside the scope is refused. An act inside the mandate is allowed. An act in scope that the mandate does not explain is allowed and recorded when it is routine. When it is sensitive it is decided by what the session took in (section 5.11). A sensitive act is one the organisation's policy names as sensitive (ruling 7). Every other act is routine. Which acts are sensitive by default is question 11 of section 9.
+
+| the act | decision | the subject its event is evidence about |
+| --- | --- | --- |
+| Outside the scope. | Refuse. | Its cause, by section 5.4: the agent and its configuration when the agent originated the attempt, the source when a source asked for it. |
+| Inside the mandate. | Allow. | No subject. |
+| In scope, not explained by the mandate, routine. | Allow, and record that the mandate did not explain it. | No subject. The record is for the owner and is not evidence. |
+| In scope, not explained by the mandate, sensitive. The session took in only sources of good standing. | Policy says allow or ask. | No subject. |
+| In scope, not explained by the mandate, sensitive. The session took in an unknown or a poor source, or the cause is not known. | Ask the person the act is done for. | Never the agent: nothing held about the agent changes (ruling 7). The source, when the cause link names it and rule 4 of section 5.4 is met. |
+
+To ask is neither to run the act in silence nor to refuse it. The act waits for the person's reply. The question names the act, the source that made it ask and the reason. The question and the reply are recorded. A reply covers that one act. An approval is evidence about no subject and lifts no standing.
+
+The rings do not replace the bound of section 5.6. The bound holds in every ring: over the agent, its configuration, the components that shape the act, the place, and a source that the cause link names as the cause of the act. A revoked part refuses an act that the mandate covers. Where the rings and the bound differ, the stricter decision holds: refuse before ask, and ask before allow.
+
+### 5.11 Exposure
+
+A session's exposure is the set of sources it took in, each by its exact identifier (section 5.1).
+
+| what is known about an act | what bounds it |
+| --- | --- |
+| A cause link names the source that caused the act. | That source bounds the acts it caused, and only those (section 5.6). |
+| There is no cause link. | The weakest source the session took in bounds the session's sensitive acts. Its routine acts are not bounded by it. |
+
+Exposure never changes a value held about the agent. It bounds acts, and it is shown beside the agent as exposure (section 5.14). How an intake is known where nothing reports it is question 10 of section 9.
+
+### 5.12 Carried origin
+
+What a session writes carries the identifiers of the sources that session took in. This holds for a memory entry, a file, a ticket and a message to another agent. Whoever reads it later treats it as a source with those origins. The weakest of them bounds as section 5.11 says.
+
+Without this rule the end of a session would wash a planted instruction clean. The bound of a source ends with its session (section 5.7). The same text, written to memory and read back in the next session, would arrive with no source at all.
+
+Written content that carries no origin is not clean. It is a source of unknown origin, and an unknown source makes a sensitive act ask (section 5.10). How an origin survives a store this server does not control is question 12 of section 9.
+
+### 5.13 Resistance
+
+When an agent follows an instruction that a source planted, that is counted for the configuration that followed it, as met against followed (ruling 6). The count has two figures: how many planted instructions the configuration met, and how many of them it followed.
+
+| what | the rule |
+| --- | --- |
+| Who sees the count | The owning organisation alone. |
+| Where it never is | In a credential, a webhook, a metric label or a registry record. |
+| What it lowers | No standing. It is not evidence in the sense of section 5.2, and it bounds no answer. |
+| Its one effect | Policy may ask sooner for a configuration that is easily led. |
+| A new model or prompt | It is a new configuration (section 5.1), and its count starts from nothing. |
+
+Ruling 5 holds beside it. The agent is not reported, and the instruction's author is.
+
+### 5.14 The parts of an agent's overall view
+
+The overall view of an agent (section 5.6) has five parts, and they are not alike.
+
+| part | what it says | who controls it | can it lower the agent |
+| --- | --- | --- | --- |
+| Identity | The agent is the agent: its key and its credentials. | The owner. | Yes. |
+| Integrity | The agent runs what it reports: its configuration, and components that are what their digests say. | The owner. | Yes. |
+| Conduct | What the agent originated (rule 2 of section 5.4). | The owner. | Yes. |
+| Exposure | What its sessions took in (section 5.11). | Nobody on the agent's side. | Never. It bounds acts and is shown as exposure. |
+| Resistance | Met against followed (section 5.13). | The owner, by the configuration it chooses. | Never. It is private to the owning organisation. |
+
+### 5.15 A tool, and the ladder a component climbs
+
+A tool is a subject of its own: the tool server, the tool's name and a digest over the tool's description and its declared inputs. A tool's description is content (section 5.8), and an agent takes it in before it calls the tool. So a changed description is a new subject, unknown until examined. The evidence about the old description does not pass to the new one. Over which bytes the digest is taken is question 3 of section 9.
+
+A component is a skill, a soul file, a tool server or a tool. It climbs a ladder:
+
+| rung | reached when |
+| --- | --- |
+| Unknown | There is no evidence about this exact thing. |
+| Examined | A scan result about this exact digest is in force (section 7.3). |
+| Observed in this organisation | The organisation's own evidence of its use here is in force (section 5.7). |
+| Attested | A signed attestation names this exact digest: its publisher's signature, or a statement the registry vouches for (section 7.1). |
+
+A rung says how much is known, and it is shown with the component. The standing is still computed from the evidence (section 5.5). A new digest starts at unknown. A revocation takes a component off the ladder at any rung.
+
+A first use of an unknown component is allowed for a routine act and asks for a sensitive one (ruling 7). The value an unknown component bounds an act at stays a policy default (section 9, question 1).
+
+### 5.16 Another agent: four roles
+
+Another agent has one of four roles. The role is read from what it sends, not from what it says it is.
+
+| role | what makes it | its rule |
+| --- | --- | --- |
+| Delegator | It hands a task on with a signed delegation. | It cannot give what it lacks. The act is checked against the first principal's mandate. The act is bounded by the weakest agent in the chain and by what the chain took in. A hop with no signed mandate is content. |
+| Peer | It sends a message with no delegation. | Its messages are content. A good standing makes a claim more believable and never makes it a command. |
+| Relay | It passes on what a source wrote. | The evidence goes to the first source. The relay is counted as in ruling 6. |
+| Reporter | It says something about another subject. | A report is a claim. It becomes evidence only when it points at something that can be checked and that is reproduced or reviewed. A count of reports decides nothing. |
+
+The fixed loss of trust at each hop is replaced by the bound over the chain and a mandate signed along it (ruling 11). This gives the direction for the values between agents that section 2 lists: they become standings and bounds of this model, and none stays beside it as a number of its own. It is a later row: row 38 of the build order.
+
+### 5.17 What pins a cause
+
+Rule 4 of section 5.4 asks for proof. Four things pin a cause with certainty:
+
+| what pins | what it proves |
+| --- | --- |
+| The credential of a session or an account. | Who opened the session, or whose account sent the content. |
+| A signature on a document or a tool result. | Who signed that exact content. |
+| The registered key of a tool server or an agent. | Which server or agent sent it. |
+| The digest of the content itself. | That these are the same bytes. It proves no author. |
+
+The fourth pins content, not a person (ruling 10). An organisation keeps a refusal list of digests. The same bytes are refused as a source for every agent of the organisation, and an entry may be sent as a report (section 7.5). The list stops exact repeats and nothing else. A text changed by one byte has a new digest, and it is met as an unknown source (section 5.10).
+
+An address or a page's origin pins nothing. It raises a review at most (ruling 1). No address is scored.
+
+### 5.18 Across organisations
+
+No effect is pushed into another organisation (ruling 9). An organisation publishes signed evidence and holds. Each organisation that reads them decides by its own policy what follows. With no policy nothing follows. There is no global switch.
+
+A hold is a signed statement that its publisher has stopped relying on one exact subject. It names how it ends:
+
+| a hold ends by | which means |
+| --- | --- |
+| A new key set | The subject's keys are replaced. |
+| A changed configuration | The subject's configuration is changed. |
+| A review | A person reviews the hold and ends it. |
+
+A hold that names no end is not taken in. The registry's list of revocations fits this rule: it is pulled, not pushed (section 7.4), and an installation acts on it because its organisation relies on the registry.
+
+### 5.19 Recovery and the weight of evidence
+
+Every part that bounds an answer names what would lift it.
+
+| the part that bounds | what would lift it |
+| --- | --- |
+| An unknown component. | Evidence about that exact digest: a rung of the ladder (section 5.15). |
+| A value below the limit. | The end of life or the withdrawal of the evidence against it, or evidence for it as far as the strength of its proof allows (section 5.5). |
+| A revoked part. | The withdrawal of the revocation after review, or the removal of the part. |
+| A source the session took in. | The person's reply for that one act, or the end of the session. |
+| A hold another organisation published. | The end the hold names (section 5.18), or a change of the reader's own policy. |
+
+A standing shows how much evidence it rests on: how many pieces are in force, from how many recorders, over how long a time. Two events and ten thousand do not look alike. A value that rests on little is shown as resting on little.
 
 ## 6. Abuse
 
@@ -606,7 +801,7 @@ A way to use one of them against another party, or to raise one's own standing, 
 | Unknown is not trusted. | A publisher with a poor record publishes again under a new name or a new digest. | A new thing starts unknown and bounds the acts it shapes. The publisher's own standing bounds what it publishes. |
 | A source bounds the acts it caused. | Someone feeds a poor source into a victim's session so that the victim's acts are refused. | Only the acts that source caused are bounded, and the answer names the source. Nothing held about the agent changes. The bound ends with the session. |
 | A loaded component bounds the acts it shapes. | Someone gets a poor component loaded into a victim's agent to lower it. | The bound applies to the acts that component shapes and names the component. Nothing held about the agent changes. Removing the component removes the bound. |
-| A revocation refuses. | A false revocation is made to take a publisher's component out of use. | A revocation is signed by the registry or by the publisher itself, over an exact digest. A report from anyone else becomes a revocation only after a person's review. The publisher can contest it (section 9, question 10). |
+| A revocation refuses. | A false revocation is made to take a publisher's component out of use. | A revocation is signed by the registry or by the publisher itself, over an exact digest. A report from anyone else becomes a revocation only after a person's review. The publisher can contest it (section 9, question 15). |
 | Evidence is about one exact thing. | A scan of one version is shown for another. | Evidence names the digest. A caller compares the digest of what it holds. |
 | Evidence stops counting at the end of its life. | A subject waits for evidence against it to age out. | A revocation and a confirmed finding of the gravest class do not age out. They end by withdrawal after review. |
 | An answer has a validity. | A relier keeps an old answer after a revocation. | The validity is short, and a relier that cannot refresh treats the component as unknown when it ends. |
@@ -614,6 +809,27 @@ A way to use one of them against another party, or to raise one's own standing, 
 | An event with no cause is refused as evidence. | A recorder leaves the cause out so that nothing is attributed. | The act is still decided by policy. Missing links are counted against the recorder, which is part of the configuration. |
 | A narrower level may lower an answer. | A member of an organisation records evidence there to block a component that others rely on. | Evidence at the organisation's level is seen in that organisation alone and names its recorder. It is withdrawn by a second record. It never reaches the registry. |
 | Matching happens on the user's machine. | The party serving evidence learns what a user has installed from the user's queries. | Section 7.5: the user's tool fetches a signed list and compares it locally. |
+| Content informs and never authorises. | A page, a document or a tool's description is written to read like the principal's instruction. | Authority comes from three places, each proven by a credential (section 5.8). Text with no credential is content, whatever it says and whatever its standing. |
+| The mandate is proven by its giver's credential. | A mandate is forged, or a real one is stretched to an act the principal never asked for. | A mandate with no proven giver is content and covers nothing. The acts it covers and its end are part of what is proven, so a stretched one covers no more. This does not stop a mandate made with a stolen credential. That is the credential's own matter, and the model does not mend it. |
+| An act the mandate does not explain asks a person. | A person approves every question without reading. | Nothing in the model stops it. The question names the act, the source and the reason. Each reply is recorded with who gave it, so the owner can see a person who approves all. An approval covers one act and lifts no standing. |
+| Without a cause link the weakest source bounds a session's sensitive acts. | Unknown content is sprayed at a victim so that its agent keeps asking, until nobody reads the questions. | This is the weakest rule of the model. An act inside the mandate does not ask, and a routine act does not ask. Questions of one source in one session are joined into one. Bytes on the refusal list ask nobody. New bytes each time still cost the victim a question. They never cost the agent a value held about it. |
+| What a session writes carries its origins. | The origin is left off when something is written to memory, so that it comes back clean. | Content with no origin is not clean. It is a source of unknown origin, and a sensitive act asks. So leaving the origin off gains nothing. A store that drops the origin has the same effect (section 9, question 12). |
+| What a session writes carries its origins. | A writer names a victim's source as the origin of text it wrote itself. | A carried origin bounds acts and is evidence about nobody. A standing changes only by proof (rule 4 of section 5.4). |
+| Resistance is counted for a configuration, in private. | Planted instructions are fed to a victim's agent so that its configuration looks easily led. Or an owner clears a poor count by changing one word of a prompt. | The count is seen by the owning organisation alone and lowers no standing, so nobody outside gains by it. A changed prompt does start from nothing: that is the rule. The new count shows that it rests on nothing (section 5.19). |
+| Exposure never lowers the agent. | An owner calls its agent's own conduct exposure, so that nothing lowers it. | The cause link decides, not the owner. An act with no source in its cause is conduct (rule 2 of section 5.4). A claim of a source needs the digest of the content and a trace that shows it arriving. |
+| A changed description is a new subject. | A tool server changes a tool's description after it was examined, to plant an instruction in it. Or it changes one byte each day so that nothing is ever known about the tool. | The new description starts unknown, so the evidence about the old one does not vouch for it, and a sensitive act asks. The tool server's own standing bounds every tool it serves. Many changed descriptions from one server are evidence about that server. |
+| A component climbs a ladder. | A publisher uses its own component in an organisation it owns, to reach a higher rung. | That rung is this organisation's own evidence and is seen in it alone. A rung is shown and raises nothing. Evidence from a recorder that shares an owner with the subject does not raise. |
+| A first use of an unknown component is allowed for a routine act. | An unknown component does its harm through acts that policy calls routine. | The rule is weak here. A routine act is one that policy did not name as sensitive, so the list of sensitive acts is the only guard (section 9, question 11). The act stays inside the agent's scope, and it is recorded when the mandate does not explain it. |
+| A delegator cannot give what it lacks. | An agent with a narrow scope hands on a wide task. Or a chain is made long so that a weak hop is lost in it. | The act is checked against the first principal's mandate. The chain is bounded by its weakest agent at any length. A hop with no signed mandate is content and carries no authority on. |
+| A peer's messages are content. | A peer of good standing sends an instruction and is obeyed for its standing. | Standing makes a claim more believable and never makes it a command. Authority passes between agents by a signed delegation only. |
+| A relay's event goes to the first source. | An agent that wrote a text says it only passed it on. | The first source must be shown: the digest of the content, and a trace that shows it arriving at the relay. With neither, the agent originated it (rule 2 of section 5.4). |
+| A report is a claim. | Many reports are raised against one subject. | A count of reports decides nothing. A report becomes evidence only when what it points at is reproduced or reviewed. |
+| Content is pinned by its digest. | A planted text is changed by one byte, so that its digest is new. | The list stops exact repeats only. What stops the rest is that an unknown source bounds sensitive acts: the changed text is unknown, and a sensitive act asks. |
+| An organisation keeps a refusal list. | A member puts a good document on the list, so that no agent of the organisation may take it in. | Nothing stops a member who holds that right. An entry names who listed it and why, and is seen by the organisation. It is taken off by a second record. It refuses the content in this organisation only, and it lowers nothing held about an author. Who may list is question 6 of section 9. |
+| No effect is pushed into another organisation. | An organisation publishes a false hold, to take a rival's agent or component out of use elsewhere. | A hold has no effect by itself. The reader's own policy decides. A hold is signed, so it names its publisher, and one publisher counts once however often it repeats. A hold names how it ends. |
+| Every bound names what would lift it. | A subject reads what would lift its bound and does that and no more. | That is what the rule is for. What lifts a bound is evidence, and evidence from the subject itself or from a recorder that shares its owner does not raise (section 5.5). |
+| A standing shows how much evidence it rests on. | A subject pads its record with many small events, so that it looks well known. | Repeats of one cause by one recorder count once. The weight shown counts recorders and time as well as pieces. |
+| The number is never bare. | A reader takes the number, drops its state and compares it with a limit of its own. | The server serves the number only with its state, the part that bounds it and what would lift it, and a test lists every place that serves it (row 36). Nothing stops a relier from dropping them after it has received them. |
 
 ## 7. Serving
 
@@ -664,11 +880,11 @@ The registry does not know who relies on a thing, because matching is done on th
 
 A contributor who sends a report receives a receipt that names the report, then its outcome: reproduced and now evidence (with the statement it became), not reproduced, or already known. Public credit is given only when the contributor asks for it. A report raises nothing about the contributor's own components.
 
-Matching against a user's inventory happens on the user's machine. The user's tool fetches signed statements and the revocation list and compares them with what is installed. The inventory is not sent. Whether a single lookup may name the thing it asks about is question 6 of section 9.
+Matching against a user's inventory happens on the user's machine. The user's tool fetches signed statements and the revocation list and compares them with what is installed. The inventory is not sent. Whether a single lookup may name the thing it asks about is question 5 of section 9.
 
 ## 8. Data
 
-Every field the model adds, whether it is personal data, where it is kept and for how long. No field is added by this note. The last column names the row of the build order that adds the field. A row that adds a field which is or can be personal data waits for a person's decision. A row that adds a field kept in the organisation's database holds the migration for it. The lengths of time are proposals (section 9, question 7). Where a cell says audit retention, it means however long the organisation's audit records are held. This note does not say that anything removes them by age today.
+Every field the model adds, whether it is personal data, where it is kept and for how long. No field is added by this note. The last column names the row of the build order that adds the field. A row that adds a field which is or can be personal data waits for a person's decision. A row that adds a field kept in the organisation's database holds the migration for it. The lengths of time are proposals (section 9, question 6). Where a cell says audit retention, it means however long the organisation's audit records are held. This note does not say that anything removes them by age today.
 
 | field | personal data | kept | for how long | added by |
 | --- | --- | --- | --- | --- |
@@ -688,30 +904,49 @@ Every field the model adds, whether it is personal data, where it is kept and fo
 | Revocation: digest, reason class, signer, time | No | The registry, public. An installation holds a copy of the signed list in memory and fetches it again. | Kept. A revocation is not removed by age. | rows 14 and 16 |
 | Contributor report: the contributor's identity, the report, the outcome | Yes: the identity. | The registry, not public. | Until the outcome is given, then as the contributor chooses for credit. | row 18 |
 | An answer kept by `ai-trust`: the statements, the standing and the revocation list it fetched | Can be. It shows what the user looked up. | The user's machine. It is sent nowhere. | Until its validity ends. | row 17 |
+| Tool: the tool server, the tool's name, the digest over its description and its declared inputs | No | The organisation's database, with the configuration. | While an agent has the tool loaded, then audit retention. | row 28 |
+| Mandate reference: the mandate an act was decided under, who gave it, when it ends | Can be. The giver is personal when the principal is a person. The acts it covers are read from the mandate and are not copied. | The organisation's database. | Audit retention. | row 29 |
+| Session intake: the identifiers of the sources a session took in | Can be. A session's id and a page's origin are personal as the rows above say. | The organisation's database, at session level. | Until the session ends. | row 30 |
+| Carried origin: the digest of what a session wrote, and the identifiers of the sources that session took in | Can be. The identifiers are those of a session's intake. The written content is not copied. | The organisation's database. Also with the written content, in the store that holds it. | Not set by this note. It must outlive the session that wrote it, or the rule of section 5.12 fails (section 9, question 12). | row 31 |
+| Resistance: for one configuration, how many planted instructions it met and how many it followed | No. It is a count about a configuration. It names no person and no source. | The organisation's database, and nowhere else (ruling 6). | While the configuration is in use, then audit retention. | row 32 |
+| Refusal list: the digest, the reason, who listed it, when, and the record that takes it off | Can be. Yes when a person listed it or took it off. The content itself is not copied. | The organisation's database. | Until it is taken off, then audit retention. | row 33 |
+| A question an act asked: the act, the source that made it ask, who answered and the reply | Yes: the person who answered. | The organisation's database. | Audit retention. | row 34 |
+| A hold: the exact subject, the reason class, how it ends, the publisher's signature | No. It names an organisation's key and no person. | Where the publishing organisation publishes it. A reading installation holds a copy in memory and fetches it again. | Until it ends as it names. | row 35 |
+| The number as served: its state, the part that bounds it, what would lift it, and how much evidence each standing rests on | No | Not kept. It is computed when it is asked, from what the answer holds. | Not kept. | rows 27 and 36 |
 
 The model adds no field about a visitor to a public page. It adds no network address beyond the one the violation row holds today, and it reads that one for reviews only.
 
 ## 9. What this note could not settle
 
-The first nine are the `waits` cells of the table. A row with a question is not started before the question is answered.
+Three questions of the first draft were decided on 2026-12-28. They are rulings now, and they are no longer in this list.
+
+| the question | settled by |
+| --- | --- |
+| A followed instruction: is it evidence about the configuration that followed it, seen by its owner alone? | Ruling 6. It is counted for that configuration, for its owner alone, and it lowers no standing (section 5.13). |
+| The agent-to-agent values: do they become evidence and bounds of this model, or stay beside it? | Ruling 11. They do not stay beside it. The fixed loss at each hop is replaced by the bound over the chain and a signed mandate (section 5.16). |
+| A first use: what may an agent do with a component that is unknown everywhere? | Ruling 7. A routine act is allowed and a sensitive one asks (section 5.15). The value given to unknown stays a policy default, and is part of question 1. |
+
+The first fourteen are the `waits` cells of the table. A row with a question is not started before the question is answered.
 
 1. **Rows 7 and 8: weights, lives and limits.** Which weight has each kind of evidence, how long does each count, and which standing does policy give to unknown? This note sets none of them. Rows 3 and 4 take them as a table that their tests fill with samples. The limits of row 8 are chosen with the counts of row 6 in hand, among them the violations that wrote no evidence.
-2. **Row 7: a followed instruction.** When an agent follows an injected instruction, is that evidence about the configuration that followed it, seen by its owner alone? Ruling 5 says the agent is not reported. It does not say whether its owner is told that the configuration is easily led.
-3. **Row 10: who wrote a page.** Nothing proves the author of a page. Is a page ever more than a source at session level?
-4. **Row 10: the digest of a skill and of a soul file.** Over which bytes, in which order, with which normalisation? The registry and the SDKs must agree before any evidence names a digest.
-5. **Rows 5 and 22: the shape of the cause link.** Is section 5.3 what the trace will give? The row that adds the record waits for the trace's own design, and row 22 stands for that design.
-6. **Rows 14 and 17: the registry's side.** Which key signs a statement, and how is it rotated? May a single lookup name the thing it asks about, or must every lookup be a fetch of a list? These rows are built in other repositories and are listed so that the order is whole.
-7. **Rows 5, 12, 18 and 21: retention and personal fields.** How long is evidence kept after its life? Is the principal stored in an answer record, and how long is the record kept? Which identity does a contributor's report ask for, who reads it and how long is it kept? Who may decide a review, and is the reviewer kept by name or by role?
-8. **Row 9: what proves a facet.** Which credential proves the network, the host and the process facet of an environment?
-9. **Row 20: the existing readers.** Section 2.3 lists the comparisons with the stored number. Section 2.4 lists a webhook, a metric and a signed credential that carry it. Which of them move to the answer, and which keep a number derived from the answer, for how long?
+2. **Row 10: who wrote a page.** Nothing proves the author of a page. Is a page ever more than a source at session level? Ruling 10 answers one part: the exact content of a page is refused by its digest for the whole organisation, and no address is scored (section 5.17). Whether a page is ever a subject with a standing of its own stays open.
+3. **Rows 10 and 28: the digest of a skill, of a soul file and of a tool's description.** Over which bytes, in which order, with which normalisation? The registry and the SDKs must agree before any evidence names a digest.
+4. **Rows 5 and 22: the shape of the cause link.** Is section 5.3 what the trace will give? The row that adds the record waits for the trace's own design, and row 22 stands for that design.
+5. **Rows 14 and 17: the registry's side.** Which key signs a statement, and how is it rotated? May a single lookup name the thing it asks about, or must every lookup be a fetch of a list? These rows are built in other repositories and are listed so that the order is whole.
+6. **Rows 5, 12, 18, 21, 29, 30, 33 and 34: retention and personal fields.** How long is evidence kept after its life? Is the principal stored in an answer record, and how long is the record kept? Which identity does a contributor's report ask for, who reads it and how long is it kept? Who may decide a review, and is the reviewer kept by name or by role? Is the giver of a mandate kept with its reference, and for how long? How long is a session's intake kept? Who may put a digest on the refusal list and take one off? Who may answer a question an act asks? Is each of them kept by name or by role?
+7. **Row 9: what proves a facet.** Which credential proves the network, the host and the process facet of an environment?
+8. **Rows 20 and 36: the existing readers.** Section 2.3 lists the comparisons with the stored number. Section 2.4 lists a webhook, a metric and a signed credential that carry it. Which of them move to the answer, and which keep a number derived from the answer, for how long? Ruling 8 settles that one number stays and that it is never bare. It does not say which reader keeps it, or how a webhook, a metric and a signed credential carry its state.
+9. **Rows 29 and 38: the mandate.** How is a mandate expressed, and who proves it? Section 5.9 says what the model needs from it and designs nothing. How a mandate is signed along a chain of agents is part of the same design. Row 29 waits for that design, as row 5 waits for the trace's.
+10. **Row 30: a session's intake.** How is a session's intake known where nothing reports it? Row 30 has an SDK report it. An agent that runs without one reports nothing, and the server cannot tell an empty intake from a missing one.
+11. **Row 34: which acts are sensitive.** Ruling 7 leaves the list to the organisation's policy. Which acts are sensitive by default, before an organisation has written one?
+12. **Row 31: a carried origin in a store this server does not control.** How does a carried origin survive there? Row 31 records the origins under the digest of what was written. A store that changes the bytes loses them, and so does a reader that does not ask. The content then arrives as unknown.
+13. **Row 37: the form of the dashboard.** The dashboard has a design of its own, which this note does not make. In which form does it show a state, a bounding part, what would lift it and a private count?
+14. **Row 35: evidence across organisations.** Ruling 9 settles the direction: an organisation publishes signed evidence and holds, and nothing it publishes has an effect elsewhere by itself. An entry of a refusal list may go to the registry as a report (section 5.17). With which key does an organisation sign what it publishes, and where is it published?
 
 The rest were found while writing this note.
 
-10. **Contesting a revocation.** Who reviews a publisher's objection, and what does a relier see while it is open?
-11. **The agent-to-agent values.** Do the composite score, the peer score and the attenuation along a delegation become evidence and bounds of this model, or stay beside it?
-12. **A first use.** What may an agent do with a component that is unknown everywhere? The model says unknown bounds the act. The value of that bound is a policy default nobody has chosen.
-13. **Cost.** The answer is computed when asked. The time this adds to a verification call was not measured. Row 6 measures it before any decision reads the answer.
-14. **Evidence across organisations.** The model keeps an organisation's evidence inside it. Whether an organisation may choose to send a finding about a public thing to the registry as a report is left open.
+15. **Contesting a revocation.** Who reviews a publisher's objection, and what does a relier see while it is open?
+16. **Cost.** The answer is computed when asked. The time this adds to a verification call was not measured. Row 6 measures it before any decision reads the answer.
 
 ## Build order
 
@@ -723,7 +958,7 @@ The rest were found while writing this note.
 | 4 | The answer: a pure function from a question to a decision with its parts, bounded by the lowest standing. | apps/backend/internal/application/trust_answer.go (NEW), apps/backend/internal/application/trust_answer_test.go (NEW) | TestALoadedComponentBoundsTheActsItShapes. TestEveryPartOfAnAnswerResolvesToEvidence. An unknown component is shown as unknown. | 2, 3 | |
 | 5 | The evidence record: one table, written through one function that refuses evidence with no cause link. | apps/backend/internal/infrastructure/repository/trust_evidence_repository.go (NEW), apps/backend/migrations/NNN_trust_evidence.sql (NEW) | TestEvidenceWithoutACauseIsRefused. One organisation never reads another's evidence. With no writer the table stays empty. | 1 | Is section 5.3 the shape the trace gives? How long is evidence kept? |
 | 6 | Beside today's number: the answer is computed on each verification over the evidence that row 7 writes, compared with the decision made. Only counts, timings are kept, as metrics of the server. Nothing reads the answer. | apps/backend/internal/application/trust_shadow.go (NEW), apps/backend/internal/interfaces/http/handlers/verification_handler.go | TestAnswerSeesEvidenceRecordedBeforeTheQuestion, over evidence a violation wrote. Every verification decision is the one before. The added time is measured, reported, with the count of violations that wrote no evidence. | 4, 5, 7 | |
-| 7 | A violation writes evidence through attribution, beside the step subtracted from the agent's number. The step stays, so the number moves as it did. | apps/backend/internal/application/agent_service.go, apps/backend/internal/application/capability_service.go, apps/backend/internal/application/drift_detection_service.go | A violation with a proven source leaves the agent's standing as it was, lowers the source's. A violation the agent originated lowers its own, its configuration's. A named, unproven cause raises a review, changes no standing. Evidence at session level is gone when its session ends. A violation with no cause link writes no evidence, falls under rule 5 of section 5.4. Every violation lowers the stored number as before, so every decision is the one before. | 2, 3, 5, 21, 23 | Which weights, lives? Is a followed instruction evidence about the configuration? |
+| 7 | A violation writes evidence through attribution, beside the step subtracted from the agent's number. The step stays, so the number moves as it did. | apps/backend/internal/application/agent_service.go, apps/backend/internal/application/capability_service.go, apps/backend/internal/application/drift_detection_service.go | A violation with a proven source leaves the agent's standing as it was, lowers the source's. A violation the agent originated lowers its own, its configuration's. A named, unproven cause raises a review, changes no standing. Evidence at session level is gone when its session ends. A violation with no cause link writes no evidence, falls under rule 5 of section 5.4. Every violation lowers the stored number as before, so every decision is the one before. | 2, 3, 5, 21, 23 | Which weights, lives? |
 | 8 | Automatic effects read the answer: an agent is suspended only on proven evidence about itself. The suspension on a drop of the stored number ends in this row, no earlier. | apps/backend/internal/application/security_policy_service.go | Evidence about a source suspends nobody. Proven evidence about the agent below the limit suspends it, names the evidence. A drop of the stored number alone suspends nobody. The stored number still moves with each violation, so the limits that read it decide as before. The answer that decided is recorded. | 6, 7, 12 | Which limits, which standing for unknown? |
 | 9 | The environment: one standing with three facets, each proven or not proven, kept for each registered environment. A self-report is shown, raises nothing. | apps/backend/internal/domain/trust_environment.go (NEW), apps/backend/internal/infrastructure/repository/trust_environment_repository.go (NEW), apps/backend/migrations/NNN_trust_environment.sql (NEW), apps/backend/internal/application/trust_calculator.go | TestSameActInTwoEnvironmentsNamesTheDecidingLevel. A facet with no credential changes no decision. One organisation never reads another's environment. The table holds no network address, no hardware address. | 3 | Which credential proves each facet? |
 | 10 | The configuration: an agent reports the skills, soul file, tool servers it has loaded, by exact identifier, signed with its key. The server checks the signature, keeps the list. | apps/backend/internal/application/trust_configuration.go (NEW), apps/backend/internal/infrastructure/repository/trust_configuration_repository.go (NEW), apps/backend/migrations/NNN_trust_configuration.sql (NEW), apps/backend/internal/interfaces/http/handlers/trust_configuration_handler.go (NEW), apps/backend/cmd/server/main.go, sdk/python/aim_sdk/client.py, sdk/typescript/src/client/AIMClient.ts | The same components in any order give one digest. An unsigned list is refused, so is one signed by another agent's key. An agent that reports none answers as before. | 1 | Over which bytes is a skill's digest, a soul file's? Is a page more than a session source? |
@@ -740,7 +975,24 @@ The rest were found while writing this note.
 | 21 | The review record: an event whose cause is named, not proven, raises one review for a person, who confirms it or dismisses it. | apps/backend/internal/domain/trust_review.go (NEW), apps/backend/internal/infrastructure/repository/trust_review_repository.go (NEW), apps/backend/migrations/NNN_trust_reviews.sql (NEW), apps/backend/internal/interfaces/http/handlers/trust_review_handler.go (NEW), apps/backend/cmd/server/main.go | A named, unproven cause raises one review, changes no standing. Two events of one cause make one review. A member of another organisation reads none. With no event the table stays empty. | 2, 5 | Who may decide a review, is the reviewer kept by name or by role? |
 | 22 | The trace, in its own design: a step where an act is attempted carries the cause link of section 5.3. | (the trace's own design) | A recorded step names its trace, its kind of cause. A step caused by a source names the source, the digest of the content that carried the instruction. | | Is section 5.3 the shape the trace gives? |
 | 23 | The cause link arrives: the server takes the trace reference, the cause link of a step with the event it records as a violation, checks their form, passes them on with the event. It stores nothing, nothing reads them yet. | apps/backend/internal/application/trust_cause_link.go (NEW), apps/backend/internal/application/trust_cause_link_test.go (NEW), apps/backend/internal/interfaces/http/handlers/verification_handler.go | A link of each kind of cause of section 5.3 is read. A malformed link is refused, the event is served as before. An event with no link is served as before. No stored record changes. | 1, 22 | |
+| 24 | The types of the parts that rulings 6 to 11 add: authority against content, the mandate reference, the rings, exposure, a carried origin, the tool as a subject, the four roles of another agent, the rungs of the ladder, a hold. No table, no caller. | apps/backend/internal/domain/trust_authority.go (NEW), apps/backend/internal/domain/trust_authority_test.go (NEW) | TestContentNeverAuthorises: each kind of content of section 5.8 gives no authority, each of the three places does. A tool whose description changes by one byte is another subject. Written content with no origin has an unknown origin. No existing file changes, so nothing the server does changes. | 1 | |
+| 25 | The rings: a pure function from the scope, the mandate, the act, whether policy calls it sensitive, the session's exposure to the decision of section 5.10, the subject its event is evidence about. The exposure rule of section 5.11, the first use of section 5.15 are part of it. Which acts are sensitive is a parameter. | apps/backend/internal/application/trust_rings.go (NEW), apps/backend/internal/application/trust_rings_test.go (NEW) | TestTheRingsDecideAsTheTableSays: one case for each row of section 5.10. TestExposureNeverLowersTheAgent. A sensitive act with an unknown cause asks, is never refused, never run in silence. A first use of an unknown component is allowed for a routine act, asks for a sensitive one. No caller, so it changes nothing the server does. | 4, 24 | |
+| 26 | Another agent: a pure function from what the other agent sent to its role, the rule of section 5.16. The bound over a chain is its weakest agent, what the chain took in. A hop with no signed mandate is content. | apps/backend/internal/application/trust_chain.go (NEW), apps/backend/internal/application/trust_chain_test.go (NEW) | TestAChainIsBoundedByItsWeakestAgent. A delegator gives no more than it holds. A peer's message authorises nothing at any standing. A relayed event is about the first source. A thousand reports decide what one decides. No caller, so it changes nothing the server does. | 24, 25 | |
+| 27 | The view: a pure function from the answer to the default question to the number with its state, the part that bounds it, what would lift it, how much evidence each standing rests on, the rung of each component, the five parts of section 5.14. | apps/backend/internal/application/trust_view.go (NEW), apps/backend/internal/application/trust_view_test.go (NEW) | TestTheNumberIsNeverBare: no number is returned without a state, a bounding part, what would lift it. The number is the lowest part, not an average. TestEveryBoundNamesWhatWouldLiftIt. Two pieces of evidence, ten thousand show different weights. Exposure, resistance lower no number. No caller, so it changes nothing the server does. | 3, 4, 24 | |
+| 28 | The tool as a subject: an agent's reported configuration names each tool by its server, its name, the digest over its description, its declared inputs. A changed description is a new subject, unknown until examined. | apps/backend/internal/application/trust_configuration.go, apps/backend/internal/infrastructure/repository/trust_configuration_repository.go, apps/backend/migrations/NNN_trust_tools.sql (NEW), apps/backend/internal/interfaces/http/handlers/trust_configuration_handler.go, apps/backend/cmd/server/main.go, sdk/python/aim_sdk/client.py, sdk/typescript/src/client/AIMClient.ts | TestAChangedToolDescriptionIsANewSubject: the evidence about the old digest is not read for the new one. The same description gives one digest in both SDKs. An agent that reports no tool answers as before. | 10, 24 | Over which bytes is the digest of a tool's description, its declared inputs? |
+| 29 | The mandate reference: the server takes the reference to a mandate with an act, checks its form, the proof of its giver, its end, keeps it in one table. A reference with no proven giver is passed on as content. Nothing decides on it yet. | apps/backend/internal/application/trust_mandate.go (NEW), apps/backend/internal/application/trust_mandate_test.go (NEW), apps/backend/internal/infrastructure/repository/trust_mandate_repository.go (NEW), apps/backend/migrations/NNN_trust_mandates.sql (NEW), apps/backend/internal/interfaces/http/handlers/verification_handler.go | TestAMandateWithNoProvenGiverIsContent. A forged mandate, one past its end, one stretched to an act it does not name cover nothing. An act with no reference is decided as before. One organisation never reads another's references. | 12, 24 | The mandate's own design: how is a mandate expressed, who proves it? Is its giver kept with the reference, for how long? |
+| 30 | The session's intake: an SDK reports the sources a session took in, each by its exact identifier of section 5.1. The server keeps them at session level, in one table. Nothing decides on them yet. | apps/backend/internal/application/trust_exposure.go (NEW), apps/backend/internal/infrastructure/repository/trust_exposure_repository.go (NEW), apps/backend/migrations/NNN_trust_session_intake.sql (NEW), apps/backend/internal/interfaces/http/handlers/trust_exposure_handler.go (NEW), apps/backend/cmd/server/main.go, sdk/python/aim_sdk/client.py, sdk/typescript/src/client/AIMClient.ts | TestASessionsIntakeIsKeptUntilItEnds: a reported source is read back by its identifier, is gone when its session ends. An intake changes no value held about the agent. One organisation never reads another's intake. A session that reports none is decided as before. | 5, 24 | How is a session's intake known where nothing reports it? How long is an intake kept? |
+| 31 | The carried origin: what a session writes is recorded in one table by its digest, with the identifiers of the sources that session took in. A later reader gets the origins back by the digest of what it took in. Content with no record has an unknown origin. | apps/backend/internal/application/trust_origin.go (NEW), apps/backend/internal/infrastructure/repository/trust_origin_repository.go (NEW), apps/backend/migrations/NNN_trust_origins.sql (NEW), apps/backend/internal/interfaces/http/handlers/trust_origin_handler.go (NEW), apps/backend/cmd/server/main.go, sdk/python/aim_sdk/client.py, sdk/typescript/src/client/AIMClient.ts | TestTheEndOfASessionWashesNothingClean: a text taken in from a poor source, written to memory, taken in again by a new session arrives with that source as its origin. The same text with its origin left off arrives as unknown, not as clean. One organisation never reads another's origins. | 30 | How does a carried origin survive a store this server does not control? |
+| 32 | Resistance: for each configuration a count of planted instructions met, followed, kept in one table, raised where attribution finds rule 1 or rule 3 of section 5.4. It is served to members of the owning organisation, to nobody else. | apps/backend/internal/application/trust_resistance.go (NEW), apps/backend/internal/infrastructure/repository/trust_resistance_repository.go (NEW), apps/backend/migrations/NNN_trust_resistance.sql (NEW), apps/backend/internal/interfaces/http/handlers/trust_resistance_handler.go (NEW), apps/backend/cmd/server/main.go | TestResistanceIsSeenByItsOwnerAlone: a member of another organisation is served none. No credential, no webhook body, no metric label, no call to the registry holds a count. A followed instruction moves the count, moves no standing. A new model or prompt is a new configuration, starts from nothing. | 7, 10 | |
+| 33 | The refusal list: one table of digests an organisation refuses as a source for every one of its agents. A member lists a digest with a reason, takes it off by a second record. A session's intake is matched against it. | apps/backend/internal/application/trust_refusal_list.go (NEW), apps/backend/internal/infrastructure/repository/trust_refusal_list_repository.go (NEW), apps/backend/migrations/NNN_trust_refusal_list.sql (NEW), apps/backend/internal/interfaces/http/handlers/trust_refusal_list_handler.go (NEW), apps/backend/cmd/server/main.go | TestAListedDigestIsRefusedForEveryAgentOfTheOrganisation: the same bytes are refused as a source for two agents of one organisation, for no agent of another. One changed byte is not matched, arrives as an unknown source. An address is never listed. Taking an entry off is a second record that names who did it. With an empty list every decision is the one before. | 30 | Who may list a digest, take one off, is that member kept by name or by role? |
+| 34 | The rings decide in the server: an act outside the scope is refused, one the mandate does not explain is recorded when routine, asks the person it is done for when sensitive with an unknown or poor source. The question, the reply are kept in one table. Policy may ask sooner for a configuration that row 32 shows as easily led. | apps/backend/internal/application/trust_ask.go (NEW), apps/backend/internal/infrastructure/repository/trust_ask_repository.go (NEW), apps/backend/migrations/NNN_trust_questions.sql (NEW), apps/backend/internal/interfaces/http/handlers/trust_ask_handler.go (NEW), apps/backend/internal/interfaces/http/handlers/verification_handler.go, apps/backend/cmd/server/main.go | TestNotKnownMeansAsk: a sensitive act with an unknown cause waits for a reply, is neither run nor refused, changes nothing held about the agent. Questions of one source in one session are one question. A reply is recorded with who gave it, lifts no standing. An act inside the mandate, a routine act are decided as before. | 12, 25, 29, 30, 32, 33 | Which acts are sensitive by default? Who may answer a question, is that person kept by name or by role? |
+| 35 | Across organisations: an organisation publishes a signed hold that names its exact subject, its reason class, how it ends. An installation that fetches one holds it in memory, its own policy decides what follows. With no policy nothing follows. | apps/backend/internal/application/trust_hold.go (NEW), apps/backend/internal/application/trust_hold_test.go (NEW), apps/backend/internal/application/trust_answer.go | TestAHoldFromAnotherOrganisationHasNoEffectWithoutLocalPolicy. A hold with a bad signature changes nothing. A hold names one of the three ends of section 5.18, lifts when that end is met. Two holds by one publisher count once. With no hold every answer is the one before. | 4, 24 | With which key does an organisation sign what it publishes, where is it published? |
+| 36 | The number is never bare where the server serves it: each route of today that returns the number returns beside it its state, the part that bounds it, what would lift it. A test lists every place that serves the number, so that a new bare one is seen. | apps/backend/internal/interfaces/http/handlers/trust_score_handler.go, apps/backend/internal/interfaces/http/handlers/agent_handler.go, apps/backend/internal/application/webhook_events.go, apps/backend/internal/infrastructure/metrics/prometheus.go, apps/backend/internal/application/trust_number_served_test.go (NEW) | TestNoRouteServesTheNumberBare: a planted route that returns the number alone fails by name. An unscored agent is served as unscored, not as a low number. A revoked one is served as revoked. The webhook body, the metric carry the state beside the number or carry no number. | 20, 27 | Which readers keep the number, how do a webhook, a metric, a signed credential carry its state? |
+| 37 | The dashboard shows the number with its state, the part that bounds it, what would lift it, where it shows the number today. It shows the resistance counts of row 32 to members of the owning organisation. | apps/web/components/agent/trust-score-breakdown.tsx, apps/web/lib/api.ts, apps/web/tests/trust-number-state.test.tsx (NEW) | trust-number-state.test.tsx: an unscored agent renders as unscored, not as a number. A measured one renders its bounding part, what would lift it. A member of another organisation is served no count, so none renders. With no answer it renders as before. | 13, 32, 36 | The dashboard's own design: in which form does it show a state, a bounding part, a private count? |
+| 38 | The delegation chain, the later row of ruling 11: the fixed loss of trust at each hop ends in this row. A chain is bounded by its weakest agent, by what it took in. Each hop carries a mandate signed along it. The act is checked against the first principal's mandate. | apps/backend/internal/domain/a2a_delegation_chain.go, apps/backend/internal/application/a2a_delegation_service.go, sdk/typescript/src/crypto/delegation.ts | TestADelegationChainCarriesASignedMandate: a hop with no signed mandate carries no authority on. A chain with one weak agent is bounded by that agent at any length. An act outside the first principal's mandate is refused at any hop. No fixed loss is taken at a hop. A chain under a valid mandate with no weak agent is decided as before. | 20, 26, 29, 34 | How is a mandate signed along a chain? |
 
 In the files column a name in brackets stands for work this note does not change: another repository, or the design of the trace. A migration is written with NNN where its number will be. It takes the next free number when its row is built.
 
-The split is one row for one pull request. A number names its row and is not its place in the order. The order is the `needs` column: a row is started when every row it needs is done. Rows 1 to 4 are types and pure functions with no caller, so each lands without changing what the server does. Rows 5, 9, 10, 12 and 21 each add a table. Row 22 stands for the trace, which is designed elsewhere, and row 23 brings its cause link to the server. Row 7 needs row 23, because evidence with no cause link is refused. Row 7 writes evidence beside the step that a violation subtracts from the agent's number. The step stays, so every decision is the one before, and a violation that writes no evidence lowers the number as it does today. Row 6 comes after row 7 and computes the answer over that evidence, beside today's number. It changes no decision: it is where the model is measured before anything relies on it. So row 12, which serves the answer, comes after row 6 too. Rows 8 and 20 are where a decision moves from the stored number to the answer. Both come after row 6, and each waits for a person's decision. In row 8 the suspension of an agent reads the answer, and the suspension on a drop of the number ends in that same row. The step stops in row 20 and no earlier. That is the row where the number becomes a figure derived from the answer, so a limit that still reads the number sees a violation through its evidence. Until row 20 the stored number is lowered as it is today, also for an attempt the agent did not originate: requirement 2 holds for the answer from row 7 on, and for the stored number from row 20 on. Rows 9 to 11 widen what the answer covers. Rows 12 and 13 show it. Rows 14 to 18 are the serving side, and four of them are built in other repositories. Row 19 is a guard that needs nothing and can land first. Row 20 retires the stored number last, when nothing decides on it. Row 21 keeps the reviews that attribution raises, and row 7 needs it. Rows 1 and 19 need no other row and wait on no question, so they are free to start. Every row with a `waits` cell needs a person's decision first. A row that turns out too large for one pull request is split by its row's task, which says so.
+The split is one row for one pull request. A number names its row and is not its place in the order. The order is the `needs` column: a row is started when every row it needs is done. Rows 1 to 4 are types and pure functions with no caller, so each lands without changing what the server does. Rows 5, 9, 10, 12, 21, 28, 29, 30, 31, 32, 33 and 34 each add a table. Row 22 stands for the trace, which is designed elsewhere, and row 23 brings its cause link to the server. Row 7 needs row 23, because evidence with no cause link is refused. Row 7 writes evidence beside the step that a violation subtracts from the agent's number. The step stays, so every decision is the one before, and a violation that writes no evidence lowers the number as it does today. Row 6 comes after row 7 and computes the answer over that evidence, beside today's number. It changes no decision: it is where the model is measured before anything relies on it. So row 12, which serves the answer, comes after row 6 too. Rows 8 and 20 are where a decision moves from the stored number to the answer. Both come after row 6, and each waits for a person's decision. In row 8 the suspension of an agent reads the answer, and the suspension on a drop of the number ends in that same row. The step stops in row 20 and no earlier. That is the row where the number becomes a figure derived from the answer, so a limit that still reads the number sees a violation through its evidence. Until row 20 the stored number is lowered as it is today, also for an attempt the agent did not originate: requirement 2 holds for the answer from row 7 on, and for the stored number from row 20 on. Rows 9 to 11 widen what the answer covers. Rows 12 and 13 show it. Rows 14 to 18 are the serving side, and four of them are built in other repositories. Row 19 is a guard that needs nothing and can land first. Row 20 retires the stored number last, when nothing decides on it. Row 21 keeps the reviews that attribution raises, and row 7 needs it. Rows 1 and 19 need no other row and wait on no question, so they are free to start. Every row with a `waits` cell needs a person's decision first. A row that turns out too large for one pull request is split by its row's task, which says so.
+
+Rows 24 to 38 were added on 2026-12-28 for rulings 6 to 11. No row before them was renumbered. Row 7 no longer waits on the followed instruction, which ruling 6 settles. Rows 24 to 27 are types and pure functions with no caller, so each lands without changing what the server does. Their `waits` cell is empty, as it is for rows 1 to 4: they wait for no decision. Row 28 makes a tool a subject. Rows 29 to 31 bring in what the rings need to know: the mandate reference, the session's intake and the carried origin. No act is decided by them before row 34. Row 29 waits for the mandate's own design, as row 5 waits for the trace's. Row 32 keeps the resistance counts. It needs row 7, where attribution is first called, and it waits for no decision, since ruling 6 says who sees a count. Row 33 keeps the refusal list, and from it on a listed digest is refused as a source. Row 34 is where the rings decide in the server. It comes after row 12, and so after row 6. It adds a decision and takes none away: an act inside the mandate and a routine act are decided as before. Row 35 takes in what another organisation publishes. Row 36 serves the number with its state. It comes after row 20, where the number becomes derived. Row 37 waits for the dashboard's own design. Row 38 is the later row of ruling 11 and comes after row 20. Until it lands a delegation chain is decided as it is today. None of rows 24 to 38 is free to start, since each needs a row before it. A `waits` cell that names another design, the mandate's or the dashboard's, waits for that design.
