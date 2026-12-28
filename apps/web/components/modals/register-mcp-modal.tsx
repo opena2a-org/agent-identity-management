@@ -13,6 +13,8 @@ interface RegisterMCPModalProps {
   onSuccess?: (server: any) => void;
   editMode?: boolean;
   initialData?: any;
+  /** Fills the server name of a new registration. Shown as the field's text, nothing else. */
+  initialName?: string;
 }
 
 interface FormData {
@@ -30,6 +32,7 @@ export function RegisterMCPModal({
   onSuccess,
   editMode = false,
   initialData,
+  initialName = "",
 }: RegisterMCPModalProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -74,11 +77,11 @@ export function RegisterMCPModal({
       setFormData(mapped);
       setInitialFormData(mapped);
     } else if (isOpen && !editMode) {
-      const empty = createEmptyFormData();
+      const empty = { ...createEmptyFormData(), name: initialName };
       setFormData(empty);
       setInitialFormData(empty);
     }
-  }, [isOpen, editMode, initialData]);
+  }, [isOpen, editMode, initialData, initialName]);
 
   const validateURL = (url: string): boolean => {
     try {

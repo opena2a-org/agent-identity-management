@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, Suspense } from "react";
 import { decodeJwtPayload } from "@/lib/jwt-payload";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Server,
   CheckCircle2,
@@ -27,6 +27,7 @@ import { formatDateTime } from "@/lib/date-utils";
 import { getErrorMessage } from "@/lib/error-messages";
 import { AuthGuard } from "@/components/auth-guard";
 import { ConfirmDialog } from "@/components/modals/confirm-dialog";
+import { getMCPPermissions } from "@/lib/permissions";
 interface MCPServer {
   id: string;
   name: string;
@@ -253,13 +254,24 @@ function ErrorDisplay({
 }
 
 export default function MCPServersPage() {
+  return (
+    <Suspense fallback={<MCPServersTableSkeleton />}>
+      <MCPServersPageContent />
+    </Suspense>
+  );
+}
+
+function MCPServersPageContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [mcpServers, setMcpServers] = useState<MCPServer[]>([]);
 
   // Modal state
   const [showRegisterModal, setShowRegisterModal] = useState(false);
+  // The server name a ?register=<name> link carried, for the register dialog's name field.
+  const [registerName, setRegisterName] = useState("");
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [selectedMCP, setSelectedMCP] = useState<MCPServer | null>(null);
   const [editingMCP, setEditingMCP] = useState<MCPServer | null>(null);
@@ -282,6 +294,18 @@ export default function MCPServersPage() {
       setUserRole(role);
     } catch {}
   }, []);
+
+  // /dashboard/mcp?register=<server name> (Register on a discovered server) opens the register
+  // dialog with that name filled in, for roles that may register a server. The name is only
+  // ever the text of the name field.
+  const canRegisterMCPServer = getMCPPermissions(userRole).canRegisterMCPServer;
+  useEffect(() => {
+    const name = searchParams.get("register");
+    if (name === null || !canRegisterMCPServer) return;
+    setEditingMCP(null);
+    setRegisterName(name);
+    setShowRegisterModal(true);
+  }, [searchParams, canRegisterMCPServer]);
 
   // Filter state
   const [searchTerm, setSearchTerm] = useState("");
@@ -517,6 +541,7 @@ export default function MCPServersPage() {
         <button
           onClick={() => {
             setEditingMCP(null);
+            setRegisterName("");
             setShowRegisterModal(true);
           }}
           className="flex items-center gap-2 px-4 py-2 rounded-pill bg-brand text-white shadow-glow hover:bg-brand-hover transition-colors"
@@ -814,10 +839,12 @@ export default function MCPServersPage() {
         onClose={() => {
           setShowRegisterModal(false);
           setEditingMCP(null);
+          setRegisterName("");
         }}
         onSuccess={handleServerCreated}
         editMode={!!editingMCP}
         initialData={editingMCP}
+        initialName={registerName}
       />
 
       <MCPDetailModal
