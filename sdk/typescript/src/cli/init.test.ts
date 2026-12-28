@@ -610,12 +610,17 @@ describe('a request that cannot connect names why (#755)', () => {
 describe('helpers', () => {
   it('dashboardUrlFor maps API addresses to dashboard addresses', () => {
     expect(dashboardUrlFor('https://api.aim.opena2a.org')).toBe('https://aim.opena2a.org');
-    expect(dashboardUrlFor('https://api.community.opena2a.org/')).toBe('https://community.opena2a.org');
+    expect(dashboardUrlFor('https://api.aim.opena2a.org/')).toBe('https://aim.opena2a.org');
     expect(dashboardUrlFor('http://localhost:8080')).toBe('http://localhost:3000');
     expect(dashboardUrlFor('http://127.0.0.1:8080/')).toBe('http://127.0.0.1:3000');
     expect(dashboardUrlFor('http://[::1]:8080')).toBe('http://[::1]:3000');
     expect(dashboardUrlFor('https://aim.example.com')).toBe('https://aim.example.com');
     expect(dashboardUrlFor('https://example.com/aim/api/')).toBe('https://example.com/aim');
+  });
+
+  it.each(['community', 'other'])('dashboardUrlFor maps no hosted dashboard for the %s host of opena2a.org', (name) => {
+    const api = `https://api.${name}.opena2a.org`;
+    expect(dashboardUrlFor(`${api}/`)).toBe(api);
   });
 
   it('dashboardUrlFor keeps port 8080 off loopback and never cuts "/api" out of a host name', () => {

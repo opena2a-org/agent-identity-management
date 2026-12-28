@@ -195,7 +195,6 @@ function nonLoopbackHttpHost(url: string): string | null {
 
 const HOSTED_DASHBOARDS: Record<string, string> = {
   'api.aim.opena2a.org': 'https://aim.opena2a.org',
-  'api.community.opena2a.org': 'https://community.opena2a.org',
 };
 
 /**

@@ -21,6 +21,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `AIMConsole.agent_registered()` takes the reason as the optional `pending_reason`.
 - Tests: `tests/test_registration_pending_reason.py`.
 
+### Changed: `api.aim.opena2a.org` is the one API host with a hosted dashboard address built in
+
+- `dashboard_url_for` in `aim_sdk/_dashboard.py` no longer maps the `api.community` host of `opena2a.org` to a
+  dashboard address of its own. That host is now treated as any other: `dashboard_url_for` returns the API address.
+- `aim-sdk init` and `aim-sdk demo` build their dashboard links for that host on the address the server states, and
+  on the API address when it states none.
+- The approval link that `@perform_action(jit_access=True)` and `@require_approval` print is built for that host on
+  the API address. These two decorators read no dashboard address from the server.
+- Tests: `tests/test_jit_approval_dashboard_link.py`.
+
 ### Fixed: `A2AClient.delete_skill` returns when the server has deleted the skill
 
 - `delete_skill` returns `{}` for the `204` with no body that `DELETE /api/v1/a2a/skills/:id` answers. It read that

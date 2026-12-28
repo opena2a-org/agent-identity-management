@@ -51,7 +51,7 @@ const KNOWN_GAPS: Gap[] = [
   {
     header: 'Location',
     file: 'sdk/typescript/src/cli/init.ts',
-    line: 520,
+    line: 519,
     reason: 'the backend sends no redirect, so the init error for a redirected exchange URL never names the address the server redirects to',
   },
 ];

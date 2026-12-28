@@ -20,20 +20,22 @@ from nacl.encoding import Base64Encoder
 from nacl.signing import SigningKey
 
 import aim_sdk.client as client_module
-from aim_sdk._dashboard import JIT_APPROVALS_PAGE, dashboard_url_for
+from aim_sdk._dashboard import JIT_APPROVALS_PAGE, dashboard_origin, dashboard_url_for
 from aim_sdk.client import AIMClient
 from aim_sdk.decision import get_mode_cache
 from aim_sdk.strict_mode import reset_warning_state
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 AGENT_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+# An API host of opena2a.org with no dashboard address built in.
+UNMAPPED_API = "https://api.{}.opena2a.org".format("community")
 
 
 @pytest.mark.parametrize("aim_url, dashboard", [
     ("http://localhost:8080", "http://localhost:3000"),
     ("http://localhost:8080/", "http://localhost:3000"),
     ("https://api.aim.opena2a.org", "https://aim.opena2a.org"),
-    ("https://api.community.opena2a.org/", "https://community.opena2a.org"),
+    ("https://api.aim.opena2a.org/", "https://aim.opena2a.org"),
     ("https://aim.example.com/api", "https://aim.example.com"),
     ("https://aim.example.com", "https://aim.example.com"),
     # A host that starts with "api" keeps it.
@@ -41,6 +43,18 @@ AGENT_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 ])
 def test_dashboard_url_for(aim_url, dashboard):
     assert dashboard_url_for(aim_url) == dashboard
+
+
+@pytest.mark.parametrize("name", ["community", "other"])
+def test_only_the_aim_host_maps_to_a_hosted_dashboard(name):
+    api = f"https://api.{name}.opena2a.org"
+    assert dashboard_url_for(f"{api}/") == api
+
+
+def test_an_unmapped_host_links_the_address_the_server_states_and_the_api_address_without_one():
+    # What `aim-sdk init` and `aim-sdk demo` build their dashboard links on.
+    assert dashboard_origin(UNMAPPED_API, "https://dashboard.example.com/") == "https://dashboard.example.com"
+    assert dashboard_origin(UNMAPPED_API, None) == UNMAPPED_API
 
 
 def test_the_jit_approvals_page_is_a_dashboard_page():
@@ -100,6 +114,9 @@ def _call(decorated):
 @pytest.mark.parametrize("aim_url, link", [
     ("http://localhost:8080", "http://localhost:3000/dashboard/admin/jit-requests"),
     ("https://api.aim.opena2a.org", "https://aim.opena2a.org/dashboard/admin/jit-requests"),
+    # A host with no dashboard address built in: the decorators read none from
+    # the server, so the link is on the API address.
+    (UNMAPPED_API, UNMAPPED_API + JIT_APPROVALS_PAGE),
 ])
 def test_perform_action_with_jit_access_links_the_dashboard(links, aim_url, link):
     client = _client(aim_url)
@@ -115,6 +132,9 @@ def test_perform_action_with_jit_access_links_the_dashboard(links, aim_url, link
 @pytest.mark.parametrize("aim_url, link", [
     ("http://localhost:8080", "http://localhost:3000/dashboard/admin/jit-requests"),
     ("https://api.aim.opena2a.org", "https://aim.opena2a.org/dashboard/admin/jit-requests"),
+    # A host with no dashboard address built in: the decorators read none from
+    # the server, so the link is on the API address.
+    (UNMAPPED_API, UNMAPPED_API + JIT_APPROVALS_PAGE),
 ])
 def test_require_approval_links_the_dashboard(links, aim_url, link):
     client = _client(aim_url)
