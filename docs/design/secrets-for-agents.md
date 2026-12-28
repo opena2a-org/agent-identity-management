@@ -40,9 +40,9 @@ In this repository, at commit `d88383382eafcd32ec79dc4f6af19c792115ecaa`:
 In two other repositories, as text, on 2026-12-28, from the main branch of each:
 
 - `opena2a-standards/agent-authorization-protocol`: the page AAP-BROKER-PROFILE.md. Its version line reads 0.5.0-draft plus unreleased changes.
-- `opena2a-org/secretless-ai`: the pages run-broker.md, broker-proxy.md and broker-aim-grants.md among its use-case pages, the list of the files in `src/broker`, and three of those files: `src/broker/aim-client.ts`, `src/broker/index.ts` and `src/broker/resolver.ts`.
+- `opena2a-org/secretless-ai`: the pages run-broker.md, broker-proxy.md and broker-aim-grants.md among its use-case pages, and the folder `src/broker` at commit `270aa8e610f29e8769c2ae3ecae5e0a2b940e8d9`. The folder holds 94 files. Its 38 source files were read, each whole. The other 56 were listed and not read: 48 test files, two of which only support tests, and 8 files of test data and stand-in answers with the notes on them.
 
-The other files of `src/broker` were not read. Where this note says what the broker does, it repeats the three pages, unless a file is named. Nothing was run for this note. No broker was started and no route was called.
+Where this note says what the broker does, it repeats those pages or a source file, and each row names which. Nothing was run for this note. No broker was started and no route was called.
 
 ### 1.2 The server's secrets routes
 
@@ -50,16 +50,18 @@ Every route is rate limited. A user is a person signed in to this server. A user
 
 | route | who can call it | what the caller receives | what is recorded | file |
 | --- | --- | --- | --- | --- |
-| `POST /api/v1/secrets/resolve` | An agent. The route takes agent authentication only: an agent trust credential, or a signature with the agent's registered key. | The credential of one namespace, encrypted to the agent's registered key: `encryptedBlob`, `ephemeralPubKey`, `encryptionAlg`. A signed request is answered once. | A secrets audit entry: namespace, agent, operation, result, the reason of a denial, the id of the trust credential. It is kept only for an attempt whose namespace record was found, granted or denied. Every other attempt leaves no entry: the table `secret_audit_log` keeps an entry only under a namespace that exists. | `apps/backend/internal/application/secrets_service.go`, `apps/backend/migrations/087_create_aim_secrets.sql` |
+| `POST /api/v1/secrets/resolve` | An agent. The route takes agent authentication only: an agent trust credential, or a signature with the agent's registered key. | The credential of one namespace, encrypted to the agent's registered key: `encryptedBlob`, `ephemeralPubKey`, `encryptionAlg`. A signed request is answered once. | A secrets audit entry. It holds the namespace, the agent, the operation, the result, the reason of a denial and the id of the trust credential. | `apps/backend/internal/application/secrets_service.go` |
 | `POST /api/v1/secrets/namespaces` | A user with the role member, manager or admin. | The new namespace record. No value. | One entry in the organisation's audit log: create, `secret_namespace`, the namespace, the user, the name of the backend. | `apps/backend/internal/interfaces/http/handlers/secrets_handler.go` |
 | `GET /api/v1/secrets/namespaces` | A user of any role. | The namespace records of one agent. No value. | Nothing. | `apps/backend/internal/interfaces/http/handlers/secrets_handler.go` |
 | `GET /api/v1/secrets/namespaces/:id` | A user of any role. | One namespace record. No value. | Nothing. | `apps/backend/internal/interfaces/http/handlers/secrets_handler.go` |
-| `DELETE /api/v1/secrets/namespaces/:id` | A user with the role member, manager or admin. | A message. The namespace, its credential and its secrets audit entries are deleted. | One entry in the organisation's audit log: delete, `secret_namespace`. The table `secret_audit_log` deletes an entry with its namespace, so the record of the namespace's resolve attempts is gone. | `apps/backend/internal/interfaces/http/handlers/secrets_handler.go`, `apps/backend/migrations/087_create_aim_secrets.sql` |
-| `POST /api/v1/secrets/namespaces/:id/credentials` | A user with the role member, manager or admin. | A message. The route takes a blob of at most 1 MiB and keeps it as it is sent. It returns no value. | One entry in the organisation's audit log: create, `secret_credential`. Its metadata names the backend and nothing of the credential. | `apps/backend/internal/interfaces/http/handlers/secrets_handler.go` |
+| `DELETE /api/v1/secrets/namespaces/:id` | A user with the role member, manager or admin. | A message. The namespace is deleted, and its credential where the store lets the server delete it. | One entry in the organisation's audit log: delete, `secret_namespace`. | `apps/backend/internal/interfaces/http/handlers/secrets_handler.go` |
+| `POST /api/v1/secrets/namespaces/:id/credentials` | A user with the role member, manager or admin. | A message. No value. | One entry in the organisation's audit log: create, `secret_credential`. Its metadata names the backend and nothing of the credential. | `apps/backend/internal/interfaces/http/handlers/secrets_handler.go` |
 | `POST /api/v1/secrets/namespaces/:id/rotate` | A user with the role member, manager or admin, whose session is not revoked. | A message. A new version is kept. It returns no value. | One entry in the organisation's audit log: update, `secret_credential`. A rotation refused for a revoked session is recorded too. | `apps/backend/internal/interfaces/http/handlers/secrets_handler.go` |
 | `GET /api/v1/secrets/audit` | A user of any role. | The secrets audit entries of one agent, filtered by `since`, `limit` and `offset`. | Nothing. | `apps/backend/internal/interfaces/http/handlers/secrets_handler.go` |
 
-The resolve route decides in this order. First the signature over the namespace, the operation and a nonce, the registered key, the nonce's time and its single use. Then the trust credential, when one is sent. Then the namespace the request names, and the checks against its record. Then the capability `secrets:resolve`, read from the trust credential or from the server's own table. Only then is the store read. The blob is encrypted to the agent's registered key, and the raw bytes are overwritten with zeros.
+The fourth column names the kind of record a call writes, and what such a record holds. It says no more about a record than that.
+
+Before it reads the store, the resolve route checks the signature over the namespace, the operation and a nonce, the registered key, the nonce's time and its single use, the trust credential when one is sent, the namespace the request names with the checks against its record, and the capability `secrets:resolve`, read from the trust credential or from the server's own table. The blob is then encrypted to the agent's registered key, and the raw bytes are overwritten with zeros.
 
 What the agent's process does next is in the SDKs. The resolve call of the TypeScript SDK and of the Python SDK decrypts the answer with the agent's private key and hands the credential's bytes to the caller. So the agent's process holds the value.
 
@@ -77,7 +79,7 @@ The web application names no secrets route: no file under `apps/web` holds the p
 | `azure_keyvault` | Azure Key Vault. | `AZURE_KEYVAULT_URL` | Store, rotate, delete. | `apps/backend/internal/infrastructure/secrets/azure_key_vault.go` |
 | `gcp_secret_manager` | GCP Secret Manager. | `GCP_SECRETS_PROJECT` | Store, rotate, delete. | `apps/backend/internal/infrastructure/secrets/gcp_secret.go` |
 | `1password` | 1Password, through its Connect server. | `OP_CONNECT_HOST` | Store, rotate, delete. | `apps/backend/internal/infrastructure/secrets/onepassword.go` |
-| `cyberark_ccp` | CyberArk, read through the Central Credential Provider. | `CYBERARK_CCP_URL` | Read only. Store and rotate are refused. Delete sends nothing, and the account stays. | `apps/backend/internal/infrastructure/secrets/cyberark_ccp.go` |
+| `cyberark_ccp` | CyberArk, read through the Central Credential Provider. | `CYBERARK_CCP_URL` | Read only. The server reads the account and never writes to it. | `apps/backend/internal/infrastructure/secrets/cyberark_ccp.go` |
 
 Every backend has the same interface: store, retrieve, rotate and delete (`apps/backend/internal/domain/secrets/backend.go`). Retrieve hands the blob to the server's process. So a value in the customer's store passes through this server on its way to the agent.
 
@@ -93,9 +95,9 @@ The stores are set once for the whole server, from its environment.
 | TypeScript | Yes. | None. | `sdk/typescript/src/secrets/SecretsClient.ts` |
 | Java | None. No file of the Java SDK's sources names a secrets route. | None. | `sdk/java/src/main/java/org/opena2a/aim/client/AIMClient.java` |
 
-The Python grant line finds the broker at a Unix socket under the user's home folder. It reads the broker's bearer token from a file beside the socket. It sends the agent's signed credential from a member of the client named `atx`. No file of the package sets that member, so an empty object is sent unless the caller sets it.
+The Python grant line finds the broker at a Unix socket under the user's home folder. It reads the broker's bearer token from a file beside the socket. It sends the agent's signed credential from a member of the client named `atx`. No file of the package sets that member: the caller has to.
 
-The grant client's own note says that on 2026-08-19 a stock broker answered 404 on its `/grant` route, so every call through the grant line failed. The note points to an issue in the specification's repository for the present state. That issue was not read for this note.
+The grant client's own note says that on 2026-08-19 a stock broker answered 404 on its `/grant` route, so every call through the grant line failed. The note points to an issue in the specification's repository for the present state. That issue was not read for this note. As read in the broker's source, `/grant` answers 404 on a broker that loaded no grant file.
 
 ### 1.5 The broker and its profile
 
@@ -103,20 +105,22 @@ The files and pages in this table are in the broker's repository.
 
 | what the broker does | what it asks of this server | file or page |
 | --- | --- | --- |
-| It is a local process. It listens on a loopback port and on a Unix socket open to the same user only. Every caller sends a bearer token. The broker writes a new token to a file at each start. | Nothing. | run-broker.md |
-| Its `/resolve` route hands the value of a named credential to the caller, when a policy rule allows it. The value comes from the broker's own store, or from the broker's environment. The route is off until a policy file is loaded. | Nothing, unless a rule sets a minimum trust score or a required capability. Then the rule reads them from the agent lookup below. With no answer the rule does not allow. | run-broker.md, `src/broker/resolver.ts` |
-| Its `/grant` route takes the agent's id, its signed credential, a grant reference and an operation. The broker verifies the credential. It exchanges a signed assertion for a short-lived token at an identity provider. It makes the call itself and returns only the status and the body. The token stays in the broker. The route is off until a grant file is loaded. | When it was started with this server's address: the agent lookup, before the policy is read. The grant goes on only when the server knows the agent and reports it as verified. | run-broker.md, broker-aim-grants.md |
-| Its proxy route, `/g/<grant>/<path>`, lets the agent's API client keep its calls. Only the base address changes. It serves one agent for each broker: the one whose credential file is named at start. It forwards JSON bodies only. No header the agent sends reaches the API. | The same as a grant. | broker-proxy.md |
-| The agent lookup is `GET /api/v1/agents/:id` on this server, with a bearer token and the agent's id in the path. The broker reads four members of the answer: `agentId`, `trustScore`, `capabilities` and `verified`. A 404 is an unknown agent. Any other answer without a readable body counts as no answer. A found agent is kept for 60 seconds. | That route for each grant, and `/health` once at start. | `src/broker/aim-client.ts` |
-| Every denial of a grant is the same 403 with one word. The reason is a code in the broker's own audit log. | Nothing. | run-broker.md |
-| The audit log is a file on the broker's machine, with one line for each event. Each line is signed and holds the hash of the line before it. A grant record holds the agent, the grant, the result and a reason code. It holds no value and no token. | Nothing. The three pages name no record that is sent to this server. | run-broker.md |
-| A grant comes from a grant file. A person writes it by hand. The broker reads it once, at start, and is restarted after any edit. | Nothing. | run-broker.md |
+| It is a local process. It listens on a loopback port and on a Unix socket open to the same user only. Every caller sends a bearer token. The broker writes a new token to a file at each start. | Nothing. | run-broker.md, `src/broker/server.ts` |
+| Its `/resolve` route hands the value of a named credential to the caller, when a policy rule allows it. The value comes from the broker's own store, or from the broker's environment. The route is off until a policy file is loaded. | When it was started with this server's address: the agent lookup below, for each call. A rule that sets a minimum trust score or a required capability does not allow with no answer. | run-broker.md, `src/broker/server.ts`, `src/broker/policy.ts`, `src/broker/resolver.ts` |
+| Its `/grant` route takes the agent's id, its signed credential, a grant reference and an operation. The broker verifies the credential. It exchanges a signed assertion for a short-lived token at an identity provider. It makes the call itself and returns only the status and the body. The token stays in the broker. The route is off until a grant file is loaded. | When it was started with this server's address: the agent lookup, before the policy is read. The grant goes on only when the server knows the agent and reports it as verified. | run-broker.md, broker-aim-grants.md, `src/broker/grant-resolver.ts`, `src/broker/worker.ts` |
+| Its proxy route, `/g/<grant>/<path>`, lets the agent's API client keep its calls. Only the base address changes. It serves one agent for each broker: the one whose credential file is named at start. It forwards JSON bodies only. No header the agent sends reaches the API. | The same as a grant. | broker-proxy.md, `src/broker/proxy.ts` |
+| The agent lookup is `GET /api/v1/agents/:id` on this server, with a bearer token and the agent's id in the path. The broker reads four members of the answer: `agentId`, `trustScore`, `capabilities` and `verified`. A 404 is an unknown agent. Any other answer without a readable body counts as no answer. A found agent is kept for a short time and then asked for again. | That route, and `/health` once at start. | `src/broker/aim-client.ts` |
+| Every denial of a grant is the same 403 with one word. The reason is a code in the broker's own audit log. | Nothing. | run-broker.md, `src/broker/grant-resolver.ts` |
+| The audit log is a file on the broker's machine, with one line for each event. Each line is signed and holds the hash of the line before it. A grant record holds the agent, the grant, the result and a reason code. It holds no value and no token. | Nothing. As read, the broker's daemon sends no record to this server. | run-broker.md, `src/broker/audit.ts`, `src/broker/daemon.ts` |
+| The broker can write each decision a second time, as one line of a second file that the operator names. It is off until a file is named. The line holds the decision, a reason code and, where the grant file names them, the grant and the operator's name for the API. It holds no agent id and no value. | Nothing. As read, the line is sent nowhere. | `src/broker/decision-events.ts` |
+| The broker's package also has a class for a program that builds on it. The class writes a record for each event in a credential's life to the same log. When the program gives it an address, it posts each record there. The source calls that address this server's audit endpoint and names no route. | Whatever route the program names. As read, no other source file of `src/broker` builds the class. | `src/broker/events.ts` |
+| A grant comes from a grant file. A person writes the file by hand. The broker's `connect` command adds one provider and one binding to a file that exists, and creates none. The broker reads the file once, at start, and is restarted after any change. | Nothing. | run-broker.md, `src/broker/connect.ts`, `src/broker/grant-config.ts` |
 
 The profile's rules that this note leans on, as read:
 
 - An agent's reasoning context may hold only a grant reference. It may not hold a secret value, a temporary credential, an address, a product name, or any sign of how the reference is resolved.
 - A grant reference is `grant://` followed by a name of unreserved characters. The name carries no structure.
-- A broker has three ways to get a credential: retrieve a stored value, assume a role, or exchange a token. The broker's page says that exchange is the only one of the three with a provider in its version.
+- A broker has three ways to get a credential: retrieve a stored value, assume a role, or exchange a token. The broker's page says that exchange is the only one of the three with a provider in its version. Its source says the same (`src/broker/cpi/index.ts`).
 - A broker denies by default. A denial reveals nothing. Every decision is written to a signed audit log that holds no credential value.
 - Where a value or a token must exist, it is confined to a worker apart from the agent's process.
 - A broker binds each request to its presenter: by the operating system's word for who is at a local socket, or by a signature on an HTTP request.
@@ -129,10 +133,10 @@ Each point is a reading of two texts side by side. None was tried against a runn
 
 1. The broker reads `agentId` and `verified` from the agent lookup. The answer this server builds for that route has `id` and `verifiedAt`, and neither of those two members. The broker's file says that a body with no `agentId` counts as no answer. Its page says that a grant is refused when there is no answer.
 2. The route reads the id in its path as a UUID and answers 400 to anything else. The broker's page says it looks up the id from the verified credential, and the broker's examples write that id as a DID.
-3. A grant given on this server reaches no broker. The broker reads grants from its own file. It does not read the server's namespaces or capabilities.
+3. A grant given on this server reaches no broker. The broker reads grants from its own file. As read, no source file of `src/broker` asks this server for a grant or for a namespace.
 4. A value kept through the server's secrets API can be had only through the resolve route, which hands it to the agent. The broker's grant path reads no value from this server.
-5. A use made through a broker is recorded on the broker's machine only. The server's secrets audit holds resolve attempts and nothing else.
-6. The Python grant line sends an empty credential unless the caller sets one. The TypeScript and Java SDKs have no grant line.
+5. A use made through a broker is recorded on the broker's machine. As read, the broker's daemon sends no record to this server. The server's secrets audit has entries for resolve and for nothing else.
+6. The Python grant line does not obtain the agent's credential itself. The TypeScript and Java SDKs have no grant line.
 
 ## 2. The rule
 
@@ -152,13 +156,16 @@ Which routes of today meet the rule:
 | `/resolve` | the broker | No. | The same class: the value is handed to the caller. |
 | `/grant` and the proxy route | the broker | Yes. The agent receives the result only. | |
 
-The reading for this note also met behaviours of three more classes in today's code. A design that builds on that code must not carry them over:
+The reading for this note also met behaviours of six more classes in today's code. A design that builds on that code must not carry them over:
 
 - a restriction that is recorded and is not applied when a request is decided;
 - a limit that, left empty, reads as no limit;
-- a use that is answered although its record may not have been written.
+- a use that is answered although its record may not have been written;
+- an attempt that leaves no record;
+- a record that does not outlive the thing it is about;
+- a stored value that is protected only as far as its sender protected it.
 
-This note names the classes and stops there. No line, no value and no step is written beside a class, and no class is tied to a place. A way to use one of them is a security matter and is handled in private, as the [security policy](../../SECURITY.md) describes.
+This note names the class and stops there. No line of the code stands beside a class, and no value and no step is written. No class is tied to a route, a role, a record or a file, in this section or in any other. A way to use one of them is a security matter. It is handled in private, as the [security policy](../../SECURITY.md) describes, and it is not put in this note, in an issue or in a pull request. Section 1 says what each route and each store does, and what a record holds. It does not say where a class was met. The build order names the files a row changes, without a line, because a row cannot be built otherwise. The design answers each class with a rule for what it adds (section 5.5). Mending the code of today is separate work that does not wait for this design.
 
 ## 3. Where the broker runs
 
@@ -166,7 +173,7 @@ The broker can run in three places. The rule holds against a different reader in
 
 | place | what the developer does | what it costs | what the rule holds against |
 | --- | --- | --- | --- |
-| Beside the agent, on the developer's machine | Starts the broker once. Today that is `npx secretless-ai broker start`. Proposed: the same command also pairs the broker with this server, for a developer who is signed in. | One more process to keep running. The broker and the agent run as the same user, so code that goes looking can read the broker's files. | The agent's reasoning context, and whatever leaks through it. Not the agent's own code. This place is for development, with development credentials. |
+| Beside the agent, on the developer's machine | Starts the broker once. Today that is `npx secretless-ai broker start`. Proposed: the same command also pairs the broker with this server, for a developer who is signed in. | One more process to keep running. The broker and the agent run as the same user, so the operating system does not keep the broker apart from the agent's own code. | The agent's reasoning context, and whatever leaks through it. Not the agent's own code. This place is for development, with development credentials. |
 | Beside the agent, in production | Adds the broker to the deployment once, as a second container or under a second system user. Gives it an identity to this server and, where the customer's store is used, to that store. | One more workload to run, watch and update for each agent or host. One signing key to keep and rotate. As read, the proxy route serves one agent for each broker. | The agent's reasoning context and the agent's code. The broker's files and memory are out of the agent's reach. |
 | Run for the customer, as a service | Runs nothing. Sets one address. | The value, or a short-lived credential, exists for the length of a call in a process the customer does not run. The customer has to trust the service with the use of the secret, and the customer's store has to admit it. Each call gains a network hop and a new thing that can be down. The token file and the socket of a local broker do not apply, so each request carries a signature. | The agent's reasoning context and the agent's code. Not the party that runs the service. |
 
@@ -198,6 +205,8 @@ To give an agent a grant through the broker today, the broker's pages ask for si
 4. Start the broker with the grant file and the credential file.
 5. Set the agent's API base address and its token to the broker's. Or call through the Python grant line.
 6. To have this server asked, start the broker with the server's address and a token.
+
+As read in the broker's source, three commands help with these steps. One adds a provider and a binding to a grant file that exists. One tests a provider against its real answers. One runs a grant end to end against stand-ins on the same machine. The steps stay six: the rest of the grant file is still written by hand, and the broker is restarted after each change.
 
 A secret kept on this server is a seventh path beside these: a namespace, a stored blob and a capability. The broker reads none of them.
 
@@ -261,11 +270,9 @@ This section is a proposal. The last column of the first table says what exists 
 | part | what it holds | the nearest thing today |
 | --- | --- | --- |
 | Who | One agent, by its id on this server. | The agent of a namespace. |
-| What | One connection. The actions allowed on it: for an HTTP API, the methods and, where wanted, the starts of paths. The destinations: the connection's own, or fewer. A grant can narrow a connection and cannot widen it. | A namespace's operations and URL patterns. |
+| What | One connection. The actions allowed on it: for an HTTP API, the methods and, where wanted, the starts of paths. The destinations: the connection's own, or fewer. A grant can narrow a connection and cannot widen it. | A namespace, by its name and its backend. |
 | Until when | An end time. It is required. There is no grant without an end. | Nothing. A namespace has no end date. |
 | Whether a person is asked | Never, always, or for the actions that are named. | Nothing on a namespace. The Python SDK has a flag on an action that waits for an administrator's approval (`jit_access` in `sdk/python/aim_sdk/client.py`). |
-
-An empty list of actions allows nothing.
 
 ### 5.2 Templates first
 
@@ -309,17 +316,30 @@ The trust page has no part named a condition today, and its answer block shows n
 
 As read, the profile compiles an approval rule into a grant that the broker admits only through a hook, and denies where no hook exists. So "ask a person" needs the broker to ask this server (rows 11 and 19). Until then, a grant that asks a person is refused.
 
+### 5.5 Rules the design keeps
+
+Each rule answers one class of section 2. Each is a rule for what this design adds: a grant, a use record, a value the server keeps for a connection. None is a statement about a route or a record of today.
+
+| rule | where it is built |
+| --- | --- |
+| A restriction that a grant records is applied at every use. A broker that cannot apply one does not serve the grant. | rows 8 and 16 |
+| A part of a grant that is left empty allows nothing. Nothing in a grant reads as "all" unless it says so. | row 1 |
+| No record, no use. The server releases no value when the record of the release cannot be written. A broker serves no use that it cannot write to its own log. | rows 9 and 18 |
+| Every attempt leaves a record, the refused ones too. An attempt that proves no agent is recorded as such. | row 10 |
+| A record outlives what it is about. Ending or deleting a grant, a connection or an agent removes no record of a use. How long a use record is kept is a setting of its own (section 10, question 10). | row 10 |
+| A value the server keeps for a connection is sealed before it is stored: encrypted under a key that the database does not hold. | row 24 |
+
 ## 6. Where the value is kept
 
 The three places below are a proposal, in order of preference. Only what is marked "as read" or "today" exists.
 
 1. **Nowhere.** The connection names a token exchange or a role. No value is stored. The broker holds one signing key. As read, the profile prefers these two modes, and exchange is the one the broker has today.
 2. **In the customer's own store**, through the backends that exist: HashiCorp Vault, AWS Secrets Manager, Azure Key Vault, GCP Secret Manager, 1Password and CyberArk. The connection holds a reference: which store and which item. The broker reads the item with its own identity to the store. The value does not pass through this server. Today each backend of this server names an item after a namespace's id (section 1.3), so reading by a name the customer chose is new work, and it is the broker's (row 17). As read, the broker's own store, which its `/resolve` route reads, can already be a local file, a keychain, 1Password, HashiCorp Vault or GCP Secret Manager.
-3. **In the server's own store**, the backend `aim_native`. The connection points at a namespace of today. The server releases the blob to a broker, encrypted to the broker's key, for a grant in force (row 9). It never releases it to the agent that uses the grant.
+3. **In the server's own store**, the backend `aim_native`. The value is put in through the connection's own route (row 4). It is sealed before it is stored (row 24), and the connection holds a reference to it. The server releases it to a broker, encrypted to the broker's key, for a grant in force (row 9). It never releases it to the agent that uses the grant.
 
 The server's interface never shows a value. As read, this holds for every route a user can call today: the namespace routes return records without a blob, the store and rotate routes answer with a message, and the audit metadata names the backend and nothing of the credential. The design keeps it as a rule. A value can be put in and replaced. It cannot be read back. What the interface may show is the name, the store, the reference, the version, when it was last replaced and by whom, the grants and the uses.
 
-How a value that the server keeps is protected before it is stored is question 16 of section 10.
+Which key seals a value that the server keeps, and who holds that key, is question 16 of section 10.
 
 ## 7. What is recorded for each use
 
@@ -339,12 +359,12 @@ One record for each use, allowed, refused or asked. The record and its fields ar
 
 Never recorded: the value, a token, a header, or the body of a request or of an answer.
 
-No record, no use: a release by the server (row 9) is refused when its record cannot be written.
+The rules of section 5.5 hold for this record: no record, no use; every attempt leaves a record; a record outlives what it is about.
 
 Where a person sees it:
 
-- Today, three places that do not join. Resolve attempts are read through `GET /api/v1/secrets/audit`, but only those that left an entry, and only until their namespace is deleted (section 1.2). Changes made by a person are in the organisation's audit log. A use made through a broker is in a file on the broker's machine.
-- Proposed, one place. The broker reports each use to this server (rows 10 and 18). The server keeps it beside the secrets audit entries. A person reads the uses by agent, by grant and by connection, through the audit route and in the interface (section 9.1). The broker's own log stays, so a use is not lost while the server cannot be reached.
+- Today, three places that do not join. The secrets audit entries are read through `GET /api/v1/secrets/audit`. Changes made by a person are in the organisation's audit log. A use made through a broker is in a file on the broker's machine.
+- Proposed, one place. The broker reports each use to this server (rows 10 and 18). The server keeps it in a table of its own. A person reads the uses by agent, by grant and by connection, through one route and in the interface (section 9.1). The broker's own log stays, so a use is not lost while the server cannot be reached.
 
 ## 8. Abuse
 
@@ -356,15 +376,16 @@ The right column describes the design. Where it says "as read" or "today", it de
 | An agent that holds a grant may use it. | A hijacked agent uses a grant it does hold: an injected instruction makes it call the API for someone else's purpose. | The broker cannot tell this use from an honest one. The agent is who it says, and the grant is in force. The design bounds the damage and does not claim to stop it. The grant allows only its actions and destinations, and it ends. The value is never in the agent, so nothing that outlives the grant can be carried off. A grant that asks a person stops at a person. As read, the broker can hand back only the fields a grant names. Every use is recorded, and a grant can be ended before its next use. Where the trace gives a cause, the trust page bounds the act by its source and reports the author, not the agent. |
 | The broker asks the server which grants are in force. | A broker cannot reach the server. Or someone cuts the path so that an ended grant keeps working. | The broker keeps an answer for a short validity and no longer. After that every grant is refused. No answer is never read as yes. As read, today's broker already refuses every grant while the server it was given does not answer. A use that needs a person is refused at once, since nobody can be asked. Records wait in the broker's own log and are sent later. |
 | The value is kept in a store, and the code names a grant. | A developer pastes the value into code anyway. | The design cannot stop a person who holds a value from pasting it. It removes the reasons. The developer who writes the agent need not hold the value: the connection is added once, by reference where the customer's store keeps it. The server's interface never shows a value, so there is nothing to copy from it. The grant line is shorter than the paste. A rotation in the store breaks the pasted copy and not the grant. A scan of the code for pasted values is outside this note. |
-| The broker serves whoever proves to be the agent. | Another program on the same machine calls the broker as the agent. | The profile asks for a proof of the presenter: the operating system's word for who is at the socket, or a signature on the request. As read, today's broker checks a bearer token from a file that the same user can read. Section 3 says which reader each place holds the rule against. |
+| The broker serves whoever proves to be the agent. | Another program on the same machine calls the broker as the agent. | The profile asks for a proof of the presenter: the operating system's word for who is at the socket, or a signature on the request. As read, the profile lists that proof among the parts its reference broker may not have yet, and the broker's source holds none today. Section 3 says which reader each place holds the rule against. |
 | The server releases a value it keeps to a broker. | A program that is not a broker asks for a value as one. | A value is released only to a broker registered for the organisation, on a request signed by its key, and encrypted to that key. An agent's key is never a broker's key. Each release is recorded. |
 | A grant is given in one step, from a template. | A member gives a wide grant, or gives a grant to the wrong agent. | A template is the least scope and cannot be widened in the same step. A wider grant needs a higher role. Each grant records who gave it. Every grant has an end. |
 | A grant has an end. | A grant outlives its task, or the person who gave it. | There is no grant without an end. An ended grant is refused at its next use. Ending a connection ends its grants. |
 | A person is asked. | Someone raises ask after ask until a tired person says yes. | Asks of one agent, grant and action are joined into one. No answer is a refusal. The asks a grant may raise in a time are bounded. An answer is recorded with who gave it. |
 | A grant name is all the agent holds. | The name itself tells what stands behind it. | A grant name is a word a person chose. As read, the profile forbids an address, a product name or a mode in it. The server refuses a name that holds the connection's own address. |
 | Each use is recorded. | A record is read to learn a secret, or a customer's data. | A record holds no value, no token and no body. What it keeps of a path is question 10 of section 10. |
-| The server knows the connections. | Someone who reads the server's database learns the values. | For a connection in the customer's store, the server holds a reference and no value. For a value the server keeps, see question 16 of section 10. |
-| The rule has an exception where a broker cannot do the work. | A developer says a broker cannot do the work, to keep using resolve. | An organisation can turn resolve off for its agents (row 23). Today's secrets audit records resolve in part: as read, it keeps an entry only for an attempt whose namespace record was found, and only until that namespace is deleted (section 1.2). The interface must be able to show which agents still use it. |
+| Each use is recorded. | Someone tries to leave no trace: by a request that is refused early, or by ending or deleting the grant afterwards. | Every attempt leaves a record, the refused ones too, and a record outlives what it is about (section 5.5, row 10). Who ended a grant is written to the organisation's audit log (row 4). |
+| The server knows the connections. | Someone who reads the server's database learns the values. | For a connection by a role or by a token exchange, there is no value to learn. For a connection in the customer's store, the server holds a reference and no value. A value the server keeps is sealed under a key that the database does not hold (section 5.5, row 24), so a copy of the database alone gives no value. |
+| The rule has an exception where a broker cannot do the work. | A developer says a broker cannot do the work, to keep using resolve. | An organisation can turn resolve off for its agents (row 23). While it is on, each resolve an agent makes is written as a use (rows 10 and 23), so the interface can show which agents still use it. |
 
 ## 9. Build order
 
@@ -377,22 +398,23 @@ The right column describes the design. Where it says "as read" or "today", it de
 | 5 | Registration: the request may name connections. The answer holds, for each, the grant that was given and the one line. | apps/backend/internal/application/agent_service.go, apps/backend/internal/interfaces/http/handlers/agent_handler.go | TestRegistrationWithAConnectionGivesTheTemplateGrant. TestRegistrationWithNoConnectionAnswersAsBefore. | 4 | |
 | 6 | A broker is known to the server: it is registered for one organisation and proves itself by a key. | apps/backend/internal/domain/secrets/broker.go (NEW), apps/backend/migrations/NNN_secret_brokers.sql (NEW), apps/backend/internal/interfaces/http/handlers/secret_brokers_handler.go (NEW), apps/backend/cmd/server/main.go | TestARequestSignedByAnUnregisteredKeyIsRefused. TestABrokerOfOneOrganisationReadsNothingOfAnother. | 3 | How does a broker prove itself? (question 2) |
 | 7 | The agent lookup and the broker agree. One test holds the broker's reading of the answer against the answer the server builds. The side that changes is decided first. | apps/backend/internal/interfaces/http/handlers/agent_handler.go, or (the broker's repository) | TestTheAgentLookupCarriesWhatTheBrokerReads. A lookup by the id the broker sends finds the agent. | | Which side changes, and which id is looked up? (question 3) |
-| 8 | The route a broker asks for grants: the grants in force for one agent, in the form a broker loads. An agent that calls it is refused. | apps/backend/internal/interfaces/http/handlers/secret_brokers_handler.go, apps/backend/internal/application/secret_grants_service.go | TestABrokerReceivesOnlyGrantsInForce. TestAnEndedGrantIsNotServed. TestAnAgentCallerIsRefusedOnTheBrokerRoute. | 4, 6 | How long may a broker keep an answer? (question 11) |
-| 9 | Release of a value the server keeps: resolve answers a broker for a grant in force, encrypted to the broker's key. Resolve for an agent is unchanged in this row. | apps/backend/internal/application/secrets_service.go, apps/backend/internal/interfaces/http/handlers/secrets_handler.go | TestAValueForAGrantIsEncryptedToTheBrokersKey. TestNoRecordNoRelease. TestResolveForAnAgentAnswersAsBefore. | 6, 8 | |
-| 10 | A use is recorded: the route a broker reports each use to, kept beside the secrets audit entries. The audit route reads by agent, by grant and by connection. | apps/backend/migrations/NNN_secret_uses.sql (NEW), apps/backend/internal/infrastructure/repository/secret_audit_repository.go, apps/backend/internal/interfaces/http/handlers/secrets_handler.go | TestAUseRecordHoldsNoValueAndNoToken. TestAUseReportedTwiceIsRecordedOnce. TestAUseOfAnotherOrganisationIsNotRead. | 6 | What of a path is kept, and for how long? (question 10) |
+| 8 | The route a broker asks for grants: the grants in force for one agent, in the form a broker loads, each with every restriction it records. An agent that calls it is refused. | apps/backend/internal/interfaces/http/handlers/secret_brokers_handler.go, apps/backend/internal/application/secret_grants_service.go | TestABrokerReceivesOnlyGrantsInForce. TestAGrantIsServedWithEveryRestrictionItRecords. TestAnEndedGrantIsNotServed. TestAnAgentCallerIsRefusedOnTheBrokerRoute. | 4, 6 | How long may a broker keep an answer? (question 11) |
+| 9 | Release of a value the server keeps: a route of its own answers a broker for a grant in force, encrypted to the broker's key. An agent that calls it is refused. Today's resolve route is not changed in this row. | apps/backend/internal/application/secret_release_service.go (NEW), apps/backend/internal/application/secret_release_service_test.go (NEW), apps/backend/internal/interfaces/http/handlers/secret_brokers_handler.go, apps/backend/cmd/server/main.go | TestAValueForAGrantIsEncryptedToTheBrokersKey. TestNoRecordNoRelease. TestAnAgentCallerIsRefusedOnTheReleaseRoute. | 6, 8 | |
+| 10 | A use is recorded: the route a broker reports each use to, and a table of its own. A refused use is recorded too. A use record is kept when its grant, its connection or its agent ends or is deleted. One route reads the uses by agent, by grant and by connection. | apps/backend/migrations/NNN_secret_uses.sql (NEW), apps/backend/internal/infrastructure/repository/secret_use_repository.go (NEW), apps/backend/internal/interfaces/http/handlers/secret_uses_handler.go (NEW), apps/backend/cmd/server/main.go | TestAUseRecordHoldsNoValueAndNoToken. TestAUseReportedTwiceIsRecordedOnce. TestAUseOfAnotherOrganisationIsNotRead. TestARefusedUseIsRecorded. TestAUseThatProvesNoAgentIsRecorded. TestEndingOrDeletingAGrantRemovesNoUseRecord. | 6 | What of a path is kept, and for how long? (question 10) |
 | 11 | Ask a person: a use under a grant that asks waits for a person's answer. The answer is recorded with who gave it. | apps/backend/internal/application/secret_grants_service.go, apps/backend/internal/application/capability_request_service.go | TestAUseUnderAnAskingGrantWaitsForAPerson. TestNoAnswerIsARefusal. TestAnApprovalDoesNotOutliveTheGrant. | 8, 10 | One queue with today's approvals and the trust page's ask? (question 12) |
 | 12 | The trust page: the answer gains a permission part, and the block of its section 5.6 shows it. | docs/design/trust.md | The page's own citation test passes. | | Is a grant a part of the answer? (question 13) |
 | 13 | Python SDK: the grant line leaves its provisional state. It obtains the agent's credential, finds the broker in the order of section 3, and never falls back to resolve. | sdk/python/aim_sdk/grant_client.py, sdk/python/aim_sdk/client.py, sdk/python/tests/test_grant_line.py (NEW) | test_grant_line_sends_a_grant_name_and_an_operation_only. test_no_broker_found_is_one_line_and_no_resolve. | 7 | Which credential does the broker accept from this server's agents? (question 4) |
 | 14 | TypeScript SDK: a grant client. | sdk/typescript/src/grant/GrantClient.ts (NEW), sdk/typescript/src/grant/GrantClient.test.ts (NEW), sdk/typescript/src/client/AIMClient.ts, sdk/typescript/src/index.ts | "a grant call sends the grant name and the operation, and returns the result only". "no broker found throws one line and resolves nothing". | 7 | The same question 4. |
 | 15 | Java SDK: a grant client. | sdk/java/src/main/java/org/opena2a/aim/grant/GrantSession.java (NEW), sdk/java/src/test/java/org/opena2a/aim/grant/GrantSessionTest.java (NEW), sdk/java/src/main/java/org/opena2a/aim/client/AIMClient.java | GrantSessionTest: sendsTheGrantNameAndTheOperationOnly, noBrokerFoundIsOneLine. | 7 | The same question 4. |
-| 16 | Broker, in its own repository: grants are loaded from this server (row 8), beside the grant file, and kept for the validity the server names. | (the broker's repository) | A grant given on the server is served without a restart. An ended grant is refused at its next use. With the server out of reach past the validity, every grant is refused. | 8 | How does a broker prove itself? (question 2) How long may it keep an answer? (question 11) |
+| 16 | Broker, in its own repository: grants are loaded from this server (row 8), beside the grant file, and kept for the validity the server names. | (the broker's repository) | A grant given on the server is served without a restart. An ended grant is refused at its next use. A grant with a restriction the broker cannot apply is not served. With the server out of reach past the validity, every grant is refused. | 8 | How does a broker prove itself? (question 2) How long may it keep an answer? (question 11) |
 | 17 | Broker, in its own repository: a provider of the retrieve mode. It reads an item of the customer's store by reference, or asks this server (row 9), and makes the call itself. | (the broker's repository) | The agent's side receives the result and no value. The value is in no audit record. | 9 | Which stores first? (question 5) |
-| 18 | Broker, in its own repository: each use is reported to this server (row 10). Its own log stays. | (the broker's repository) | A use made while the server is out of reach is reported when it answers. A report holds no value and no token. | 10 | |
+| 18 | Broker, in its own repository: each use is reported to this server (row 10). Its own log stays. | (the broker's repository) | A use made while the server is out of reach is reported when it answers. A report holds no value and no token. A use that cannot be written to the broker's own log is not served. | 10 | |
 | 19 | Broker, in its own repository: the ask. A use under a grant that asks goes to this server (row 11) and waits. | (the broker's repository) | With no answer the use is refused. | 11 | |
 | 20 | Broker, in its own repository: one command starts it paired with this server, on a developer's machine. | (the broker's repository) | A first start by a signed-in developer ends with a broker that the server lists. | 6 | How does a broker prove itself? (question 2) |
 | 21 | The specification, in its own repository: whether a broker run as a service conforms, and under which binding. | (the specification's repository) | Its own conformance text. | | Is the service offered? (question 1) |
 | 22 | The page a developer follows, written from a saved run when the rows it needs are done. | docs/use-cases/secrets-for-agents.md (NEW) | Every output block is from the saved run. | 4, 5, 13, 16 | |
-| 23 | Resolve for an agent is marked. The SDKs' resolve calls and their pages say that a broker is the way where one can do the work. An organisation may turn resolve off for its agents. | sdk/python/aim_sdk/secrets.py, sdk/typescript/src/secrets/SecretsClient.ts, apps/backend/internal/application/secrets_service.go | TestResolveForAnAgentIsRefusedWhereTheOrganisationTurnedItOff. With the setting absent, resolve answers as before. | 9, 17 | Does resolve for agents stay? (question 9) |
+| 23 | Resolve for an agent is marked. The SDKs' resolve calls and their pages say that a broker is the way where one can do the work. An organisation may turn resolve off for its agents. A resolve an agent still makes is written as a use (row 10). | sdk/python/aim_sdk/secrets.py, sdk/typescript/src/secrets/SecretsClient.ts, apps/backend/internal/application/secrets_service.go | TestResolveForAnAgentIsRefusedWhereTheOrganisationTurnedItOff. TestAResolveByAnAgentIsWrittenAsAUse. With the setting absent, resolve answers as before. | 9, 10, 17 | Does resolve for agents stay? (question 9) |
+| 24 | A value the server keeps for a connection is sealed before it is stored, under a key that the database does not hold. The release of row 9 opens it for a broker and for nobody else. | apps/backend/internal/infrastructure/secrets/sealed_value.go (NEW), apps/backend/internal/infrastructure/secrets/sealed_value_test.go (NEW), apps/backend/internal/application/secret_grants_service.go | TestASealedValueIsNotOpenedWithoutItsKey. TestAConnectionValueIsSealedBeforeItIsStored. | 4, 9 | Which key, and who holds it? (question 16) |
 
 In the files column, a name in brackets stands for work in another repository. This note changes nothing there. A migration is written with NNN where its number will be. It takes the next free number when its row is built.
 
@@ -414,7 +436,7 @@ Nothing in the web application is designed here. No screen, no layout and no fil
 
 ## 10. What this page could not settle
 
-The first thirteen are the `waits` cells of the table. A row with a question is not started before the question is answered.
+Questions 1 to 13 and question 16 are the `waits` cells of the table. A row with a question is not started before the question is answered.
 
 1. **Row 21: the service.** The profile defines a broker as a local process that the operator controls. Is a broker run for the customer offered at all? If it is, under which binding does an agent prove itself to it, and what does the customer have to trust?
 2. **Rows 6, 16 and 20: how a broker proves itself to this server.** By a key registered for the organisation, or by a token as today? What may a broker read: one agent's grants, or all of an organisation's?
@@ -430,9 +452,9 @@ The first thirteen are the `waits` cells of the table. A row with a question is 
 12. **Row 11: one queue.** This server has approvals for capabilities today. The trust page has its own "ask a person". Is a grant's ask the same record and the same queue as both?
 13. **Row 12: the trust page.** It has no part named a condition. Is a grant shown as a permission part of the answer, as section 5.4 proposes?
 
-The rest were found while writing this note.
+Questions 14, 15 and 17 were found while writing this note.
 
 14. **What the proxy route cannot carry.** As read, it forwards JSON bodies only, drops the agent's request headers, supports no streamed or binary answer, and serves one agent for each broker. Some API clients cannot be pointed at it. For which uses is the one setting of section 4.4 offered, and what is the developer told for the others?
 15. **Cost.** A call through a broker adds a hop. The added time was not measured.
-16. **A value the server keeps.** The store route keeps the blob as it is sent. Who encrypts a value before it is stored, and to which key? The files read for this note do not say.
+16. **Row 24: the key for a value the server keeps.** Section 5.5 asks that such a value be sealed under a key that the database does not hold. Which key is it, where is it kept, and who can use it? Is it one key for the server, or one for each organisation?
 17. **Fields of an answer.** As read, a broker binding can name the fields an agent may read. Does a template carry such a list, or is that left to the operator?
