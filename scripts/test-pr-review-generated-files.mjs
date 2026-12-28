@@ -14,6 +14,9 @@
 // requests composed as the workflow composes them, and the workflow's resolve
 // and post steps executed verbatim with bash.
 //
+// The DATA-URI cells pin the request the reviewer is handed for a file that
+// holds a data-URI payload, on the full-file, batch and diff-only routes.
+//
 // Each case name carries its criterion id as its first token.
 
 import assert from 'node:assert/strict';
@@ -1592,4 +1595,328 @@ test('OVER-BUDGET.AC8 the workflow wires the over-budget path: the header writte
   assert.ok(script.includes('\nconst REVIEW_TOKEN_BUDGET = 180000;\n'));
   assert.ok(script.includes('\nconst REVIEW_MAX_BATCHES = 8;\n'));
   assert.ok(script.includes('\nconst PACK_TARGET_TOKENS = 120000;\n'));
+});
+
+// ---------------------------------------------------------------------------
+// DATA-URI: what the reviewer is handed for a file that holds a data-URI
+// payload (an image embedded in a text file as one long base64 line), on each
+// route a request takes: the full-file request, the batches and the diff-only
+// request. Every cell drives the pipeline itself over a fixture pull request:
+// the composer, then the gather step's full-file loop and the Build review
+// prompt step run verbatim with bash, then, for a request over the budget, the
+// composer over the wider diff and the planner with the plan step's flags.
+// The two sizes are the two sides of the loop's 200,000-byte limit: an icon
+// under it, and a logo of the size of apps/web/public/opena2a-logo.svg
+// (1,018,749 bytes in one line) over it.
+// ---------------------------------------------------------------------------
+
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+// The base64 text of `bytes` bytes that begin as a PNG file does, distinct per
+// seed.
+function pngPayload(seed, bytes) {
+  const parts = [PNG_SIGNATURE];
+  for (let n = PNG_SIGNATURE.length, i = 0; n < bytes; i += 1) {
+    const chunk = createHash('sha256').update(`${seed}-${i}`).digest();
+    parts.push(chunk);
+    n += chunk.length;
+  }
+  return Buffer.concat(parts).subarray(0, bytes).toString('base64');
+}
+
+// A raster image exported as SVG: one line, the image inside it as a data URI.
+const svgHolding = (payload) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="960" height="960" viewBox="0 0 720 720"><image width="720" height="720" xlink:href="data:image/png;base64,${payload}"/></svg>`;
+
+// The section of a file of one line with no line feed after it, as the logo
+// is, when a change replaces that line.
+const oneLineReplaced = (p, old, neu) =>
+  `diff --git a/${p} b/${p}\nindex 1111111..2222222 100644\n--- a/${p}\n+++ b/${p}\n@@ -1 +1 @@\n` +
+  `-${old}\n\\ No newline at end of file\n+${neu}\n\\ No newline at end of file\n`;
+
+// A source file of about `bytes` bytes at the pull request head, the block
+// the gather loop writes for it, and the section of a change to its first
+// lines of about `sectionBytes` bytes.
+function sourceFixture(p, seed, bytes, sectionBytes) {
+  const lines = fillerLines(seed, bytes);
+  const removed = fillerLines(`${seed}_old`, sectionBytes / 2);
+  return {
+    path: p,
+    text: `${lines.join('\n')}\n`,
+    block: `\n=== ${p} ===\n${numbered(lines)}`,
+    section: modifiedSection(p, removed, lines.slice(1, 1 + removed.length), [lines[0]]),
+  };
+}
+
+// The gather step's full-file loop, from the line that starts the context
+// file to the line that ends the loop.
+function gatherLoop(workflow) {
+  const lines = runText(workflow, 'Gather review context').split('\n');
+  const from = lines.indexOf('echo "" > /tmp/full_files.txt');
+  const to = lines.indexOf('done 3< /tmp/context_files.txt');
+  assert.ok(from >= 0 && to > from, 'the gather step starts the full-file context, then loops over the filtered list');
+  return `${lines.slice(from, to + 1).join('\n')}\n`;
+}
+
+// Runs a piece of the workflow verbatim with bash -e, the runner's default
+// shell, with /tmp/ rewritten into `scratch`.
+function runVerbatim(code, { scratch, cwd, env = {} }) {
+  const file = path.join(scratch, 'verbatim.sh');
+  fs.writeFileSync(file, code.replaceAll('/tmp/', `${scratch}/`));
+  const r = spawnSync('bash', ['-e', file], { encoding: 'utf8', cwd, env: { PATH: process.env.PATH, ...env } });
+  assert.equal(r.status, 0, r.stderr);
+}
+
+// The full-file request for a pull request whose head tree holds `files`:
+// composed, gathered and built as the workflow does it, every file under the
+// name the workflow gives it in /tmp/.
+function fullFileRequest(t, { pr, title, files, changed, diff }) {
+  const tree = tmpdir(t);
+  writeFiles(tree, files);
+  const scratch = tmpdir(t);
+  const changedFiles = changed.map((p) => `${p}\n`).join('');
+  const composed = compose(t, { tree, changedFiles, diff, outDir: scratch });
+  assert.equal(composed.status, 0, composed.stderr);
+  const workflow = fs.readFileSync(PR_REVIEW, 'utf8');
+  runVerbatim(gatherLoop(workflow), { scratch, cwd: tree });
+  const body = 'A description of the change.\n';
+  fs.writeFileSync(path.join(scratch, 'pr_title.txt'), `${title}\n`);
+  fs.writeFileSync(path.join(scratch, 'pr_body.txt'), body);
+  runVerbatim(runText(workflow, 'Build review prompt'), { scratch, cwd: scratch, env: { PR_NUMBER: String(pr) } });
+  const read = (name) => fs.readFileSync(path.join(scratch, name), 'utf8');
+  return {
+    tree,
+    scratch,
+    read,
+    changedFiles,
+    rawDiff: diff,
+    stdout: composed.stdout,
+    report: readJson(composed.outputs.report),
+    header: `PR #${pr}: ${title}\n\nDescription:\n${body}\n\nChanged files:\n${changedFiles}`,
+  };
+}
+
+// The plan for that request once the action has measured it over the budget:
+// the wider diff through the composer, then the planner over the request's
+// own files. `wideRawDiff` is the pull request's diff with 25 context lines.
+function planOverBudgetRequest(req, { measured, wideRawDiff }) {
+  const p = (name) => path.join(req.scratch, name);
+  fs.writeFileSync(p('pr_diff_wide.raw.txt'), wideRawDiff);
+  const wide = runScript([
+    '--tree', req.tree,
+    '--changed-files', p('changed_files.txt'),
+    '--diff', p('pr_diff_wide.raw.txt'),
+    '--out-diff', p('pr_diff_wide.txt'),
+    '--out-context-files', p('context_files_wide.txt'),
+    '--out-report', p('generated_files_wide.json'),
+  ]);
+  assert.equal(wide.status, 0, wide.stderr);
+  const out = p('review_plan');
+  const r = runScript([
+    '--plan-over-budget', out,
+    '--measured-tokens', String(measured),
+    '--system-prompt', p('system_prompt.txt'),
+    '--user-message', p('user_msg.txt'),
+    '--header', p('user_msg_header.txt'),
+    '--full-files', p('full_files.txt'),
+    '--diff', p('pr_diff.txt'),
+    '--wide-diff', p('pr_diff_wide.txt'),
+    '--wide-context', '25',
+  ]);
+  assert.equal(r.status, 0, r.stderr);
+  const outputs = Object.fromEntries(
+    fs
+      .readFileSync(path.join(out, 'outputs.txt'), 'utf8')
+      .split('\n')
+      .filter((l) => l !== '')
+      .map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]),
+  );
+  return { ...r, out, outputs, record: readJson(path.join(out, 'plan.json')), wideDiff: req.read('pr_diff_wide.txt') };
+}
+
+const occurrences = (text, part) => text.split(part).length - 1;
+const NOTHING_RECORDED = { generated: [], substituted: [], retained: [], unclassified: [] };
+const recorded = ({ generated, substituted, retained, unclassified }) => ({ generated, substituted, retained, unclassified });
+const COMPOSED_NOTHING =
+  'pr-review-generated-files: 0 generated path(s) excluded from the full-file context, 0 section(s) substituted, 0 retained, 0 unclassified\n';
+
+const ICON = 'apps/web/public/icon.svg';
+const LOGO = 'apps/web/public/opena2a-logo.svg';
+
+test('DATA-URI.AC1 full-file route, a file under the 200,000-byte full-file limit: the request carries the data-URI payload whole twice, in the file\'s line-numbered full source and in its diff section, and the composer records nothing for the file', (t) => {
+  const payload = pngPayload('icon', 60000);
+  assert.equal(payload.length, 80000);
+  const line = svgHolding(payload);
+  const brand = sourceFixture('apps/web/lib/brand.ts', 'brand', 3000, 600);
+  const diff = brand.section + addedSection(ICON, [line]);
+  const req = fullFileRequest(t, {
+    pr: 9101,
+    title: 'Add the product icon',
+    files: { [brand.path]: brand.text, [ICON]: `${line}\n` },
+    changed: [brand.path, ICON],
+    diff,
+  });
+
+  assert.equal(req.read('pr_diff.txt'), diff, 'the composed diff is the gathered diff, byte for byte');
+  assert.equal(req.read('context_files.txt'), req.changedFiles, 'the file stays in the full-file list');
+  assert.deepEqual(recorded(req.report), NOTHING_RECORDED);
+  assert.equal(req.stdout, COMPOSED_NOTHING);
+
+  const full = `\n${brand.block}\n=== ${ICON} ===\n${numbered([line])}`;
+  assert.equal(req.read('full_files.txt'), full, 'the loop writes the file whole, as one numbered line');
+  assert.equal(req.read('user_msg_header.txt'), req.header);
+  const user = req.read('user_msg.txt');
+  assert.equal(user, `${req.header}${FULL_HEADING}${full}${DIFF_HEADING}${diff}`);
+  assert.equal(occurrences(user, payload), 2, 'the payload is in the request twice');
+  assert.equal(occurrences(full, payload), 1, 'once in the full source');
+  assert.equal(occurrences(req.read('pr_diff.txt'), payload), 1, 'and once in the diff');
+});
+
+// The pull request that changes the logo's image: its one line, 1 MB of
+// payload, removed and added again, among a source file listed before it and
+// a document listed after it.
+function logoRequest(t, { pr, others }) {
+  const oldPayload = pngPayload('logo-old', 763500);
+  const newPayload = pngPayload('logo-new', 763500);
+  assert.equal(newPayload.length, 1018000);
+  const logoSection = oneLineReplaced(LOGO, svgHolding(oldPayload), svgHolding(newPayload));
+  const brand = sourceFixture('apps/web/lib/brand.ts', 'brand', 3000, 600);
+  const guide = sourceFixture('docs/branding.md', 'guide', 2000, 400);
+  const diff = others ? brand.section + logoSection + guide.section : logoSection;
+  const req = fullFileRequest(t, {
+    pr,
+    title: 'Replace the logo image',
+    files: others
+      ? { [brand.path]: brand.text, [LOGO]: svgHolding(newPayload), [guide.path]: guide.text }
+      : { [LOGO]: svgHolding(newPayload) },
+    changed: others ? [brand.path, LOGO, guide.path] : [LOGO],
+    diff,
+  });
+  return { req, diff, logoSection, oldPayload, newPayload, brand, guide };
+}
+
+test('DATA-URI.AC2 full-file route, a file over the 200,000-byte full-file limit: the request carries both payloads of the file\'s diff section whole and no full source for it, the full-file context ends at that file with the truncation notice, and the files listed after it have no full source either', (t) => {
+  const { req, diff, logoSection, oldPayload, newPayload, brand, guide } = logoRequest(t, { pr: 9102, others: true });
+  assert.ok(byteLength(logoSection) > 2000000, `the section is ${byteLength(logoSection)} bytes`);
+
+  assert.equal(req.read('pr_diff.txt'), diff, 'the composed diff is the gathered diff, byte for byte');
+  assert.equal(req.read('context_files.txt'), req.changedFiles, 'the file stays in the full-file list');
+  assert.deepEqual(recorded(req.report), NOTHING_RECORDED);
+  assert.equal(req.stdout, COMPOSED_NOTHING);
+
+  const full = `\n${brand.block}\n[FULL FILE CONTEXT TRUNCATED at ${byteLength(brand.text)} bytes — remaining files omitted]\n`;
+  assert.equal(req.read('full_files.txt'), full);
+  assert.ok(!full.includes(`=== ${LOGO} ===`) && !full.includes(`=== ${guide.path} ===`));
+  const user = req.read('user_msg.txt');
+  assert.equal(user, `${req.header}${FULL_HEADING}${full}${DIFF_HEADING}${diff}`);
+  assert.equal(occurrences(user, oldPayload), 1, 'the removed payload is in the request once, in the diff');
+  assert.equal(occurrences(user, newPayload), 1, 'the added payload is in the request once, in the diff');
+});
+
+test('DATA-URI.AC3 batch route: a request over the budget is cut on file boundaries with the payload file a batch of its own and first, its full source and its diff section both whole in that batch, and no byte of the payload in the other batch', (t) => {
+  const payload = pngPayload('icon', 72000);
+  assert.equal(payload.length, 96000);
+  const line = svgHolding(payload);
+  const brand = sourceFixture('apps/web/lib/brand.ts', 'brand', 60000, 20000);
+  const theme = sourceFixture('apps/web/lib/theme.ts', 'theme', 30000, 10000);
+  const iconSection = addedSection(ICON, [line]);
+  const iconBlock = `\n=== ${ICON} ===\n${numbered([line])}`;
+  const diff = brand.section + theme.section + iconSection;
+  const req = fullFileRequest(t, {
+    pr: 9103,
+    title: 'Add the product icon and its theme colours',
+    files: { [brand.path]: brand.text, [theme.path]: theme.text, [ICON]: `${line}\n` },
+    changed: [brand.path, theme.path, ICON],
+    diff,
+  });
+  assert.equal(req.read('full_files.txt'), `\n${brand.block}${theme.block}${iconBlock}`, 'all three files fit the full-file limit');
+
+  // The gathered diff stands in for the wider one: a batched plan sends
+  // neither, and the payload file has one line, so no context to widen.
+  const plan = planOverBudgetRequest(req, { measured: 230000, wideRawDiff: diff });
+  assert.equal(plan.outputs.mode, 'batch');
+  assert.equal(plan.outputs.batches, '2');
+  assert.equal(plan.record.batchRefusal, null);
+  assert.deepEqual(plan.record.batches.map((b) => b.files), [[ICON], [brand.path, theme.path]]);
+  const [lone, shared] = plan.record.batches.map((b) => b.estimatedTokens);
+  assert.ok(lone > 120000 && lone <= 180000, `the payload file is planned alone, over the packing target and up to the budget: ${lone}`);
+  assert.ok(shared <= 120000, `the source files share a batch: ${shared}`);
+
+  const batchDir = plan.outputs['batch-dir'];
+  assert.deepEqual(fs.readdirSync(batchDir).sort(), ['batch-01.txt', 'batch-02.txt']);
+  const first = fs.readFileSync(path.join(batchDir, 'batch-01.txt'), 'utf8');
+  const second = fs.readFileSync(path.join(batchDir, 'batch-02.txt'), 'utf8');
+  assert.equal(first, `REVIEW BATCH 1 OF 2\n${ICON}\n\n${req.header}${FULL_HEADING}\n${iconBlock}${DIFF_HEADING}${iconSection}`);
+  assert.equal(
+    second,
+    `REVIEW BATCH 2 OF 2\n${brand.path}\n${theme.path}\n\n${req.header}${FULL_HEADING}\n${brand.block}${theme.block}${DIFF_HEADING}${brand.section}${theme.section}`,
+  );
+  assert.equal(occurrences(first, payload), 2, 'the payload is in its batch twice: full source and diff');
+  assert.equal(occurrences(second, payload), 0);
+});
+
+test('DATA-URI.AC4 diff-only route: a pull request that changes only a payload file over the full-file limit is planned as one diff-only request, which carries both payloads of the diff section whole with 3 context lines and estimates over the 180,000-token budget', (t) => {
+  const { req, diff, oldPayload, newPayload } = logoRequest(t, { pr: 9104, others: false });
+  assert.equal(req.read('pr_diff.txt'), diff);
+  assert.equal(req.read('full_files.txt'), '\n\n[FULL FILE CONTEXT TRUNCATED at 0 bytes — remaining files omitted]\n', 'no full source: the one file is over the limit');
+  assert.equal(req.read('user_msg.txt'), `${req.header}${FULL_HEADING}${req.read('full_files.txt')}${DIFF_HEADING}${diff}`);
+
+  // A file of one line has no unchanged line, so the diff with 25 context
+  // lines is the gathered diff.
+  const plan = planOverBudgetRequest(req, { measured: 1300000, wideRawDiff: diff });
+  assert.equal(plan.wideDiff, diff, 'the wider diff is composed byte for byte too');
+  assert.equal(plan.outputs.mode, 'diff-only');
+  assert.equal(plan.record.batchRefusal, 'the full-file context does not divide into two or more batches');
+  assert.equal(plan.outputs.batches, '');
+  assert.equal(plan.outputs['batch-dir'], '');
+  assert.ok(!fs.existsSync(path.join(plan.out, 'batches')), 'no batch directory');
+  assert.equal(plan.outputs['context-lines'], '3');
+  assert.equal(plan.record.diffOnly.wideDiffUsed, false);
+  assert.match(plan.record.diffOnly.reason, /^the 25-line diff estimates [0-9]+ input tokens, over the budget$/);
+
+  assert.equal(plan.outputs['user-message-file'], path.join(plan.out, 'user_msg_diff_only.txt'));
+  const message = fs.readFileSync(plan.outputs['user-message-file'], 'utf8');
+  assert.equal(message, `DIFF-ONLY REVIEW\n\n${req.header}${DIFF_HEADING}${diff}`, 'the gate line, the header and the gathered diff');
+  assert.equal(occurrences(message, oldPayload), 1, 'the removed payload is in the request whole');
+  assert.equal(occurrences(message, newPayload), 1, 'the added payload is in the request whole');
+  const estimate = plan.record.diffOnly.estimatedTokens;
+  assert.ok(estimate > 180000, `the request is estimated at ${estimate} input tokens`);
+  assert.match(
+    plan.stdout,
+    /planned one diff-only request with 3 context lines estimated at [0-9]+ input tokens, because the full-file context does not divide into two or more batches /,
+  );
+});
+
+test('DATA-URI.AC5 a pull request that replaces a payload file by a small vector: the full-file request carries the removed payload whole in the diff beside the new file\'s full source, and over the budget it is planned as one diff-only request that still carries the payload whole', (t) => {
+  const payload = pngPayload('logo-old', 763500);
+  const vector = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 720">', '  <path d="M84 29h551v661H84z"/>', '</svg>'];
+  const diff =
+    `diff --git a/${LOGO} b/${LOGO}\nindex 1111111..2222222 100644\n--- a/${LOGO}\n+++ b/${LOGO}\n@@ -1 +1,3 @@\n` +
+    `-${svgHolding(payload)}\n\\ No newline at end of file\n${vector.map((l) => `+${l}\n`).join('')}`;
+  const req = fullFileRequest(t, {
+    pr: 9105,
+    title: 'Replace the logo image by a vector drawing',
+    files: { [LOGO]: `${vector.join('\n')}\n` },
+    changed: [LOGO],
+    diff,
+  });
+  assert.equal(req.read('pr_diff.txt'), diff, 'the composed diff is the gathered diff, byte for byte');
+  assert.deepEqual(recorded(req.report), NOTHING_RECORDED);
+  const full = `\n\n=== ${LOGO} ===\n${numbered(vector)}`;
+  assert.equal(req.read('full_files.txt'), full, 'the file at the pull request head is small, and is in the full source whole');
+  const user = req.read('user_msg.txt');
+  assert.equal(user, `${req.header}${FULL_HEADING}${full}${DIFF_HEADING}${diff}`);
+  assert.equal(occurrences(user, payload), 1, 'the removed payload is in the request once, in the diff');
+
+  // Every line of the file is in the hunk already, so the diff with 25
+  // context lines is the gathered diff.
+  const plan = planOverBudgetRequest(req, { measured: 650000, wideRawDiff: diff });
+  assert.equal(plan.outputs.mode, 'diff-only');
+  assert.equal(plan.record.batchRefusal, 'the full-file context does not divide into two or more batches');
+  assert.equal(plan.outputs['context-lines'], '3');
+  const message = fs.readFileSync(plan.outputs['user-message-file'], 'utf8');
+  assert.equal(message, `DIFF-ONLY REVIEW\n\n${req.header}${DIFF_HEADING}${diff}`, 'the gate line, the header and the gathered diff, without the full source');
+  assert.equal(occurrences(message, payload), 1, 'the removed payload is in the request whole');
+  const estimate = plan.record.diffOnly.estimatedTokens;
+  assert.ok(estimate > 180000, `the request is estimated at ${estimate} input tokens`);
 });
