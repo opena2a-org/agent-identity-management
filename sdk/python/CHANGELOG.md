@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added: the registration output says why an agent is pending
+
+- `secure()` and `register_agent()` print the reason the server gives for leaving a new agent pending. The answer of
+  `POST /api/v1/agents` carries it as `pendingReason` (for example `strict mode: the agent is verified by an
+  administrator`, `no possession proof` or `trust score below the minimum for automatic verification`), and the
+  registration output shows it on a `Reason:` line under the status: one line with `rich`, and wrapped whole over the
+  rows of the plain-text panel without it. Before, the output said `pending` and nothing more.
+- A verified agent's output is unchanged, and so is a pending one's when the answer carries no reason. A reason beside
+  a status other than `pending`, an empty one and a value that is not text print no line.
+- The reason is the server's text: control characters are removed, a line break reads as a space, a reason over 500
+  characters is cut with ` [truncated]`, and `rich` prints it with markup off.
+- `AIMConsole.agent_registered()` takes the reason as the optional `pending_reason`.
+- Tests: `tests/test_registration_pending_reason.py`.
+
 ### Fixed: `A2AClient.delete_skill` returns when the server has deleted the skill
 
 - `delete_skill` returns `{}` for the `204` with no body that `DELETE /api/v1/a2a/skills/:id` answers. It read that

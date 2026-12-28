@@ -6,6 +6,7 @@ Uses Rich library when available, falls back to simple formatting otherwise.
 """
 
 import sys
+import textwrap
 from typing import Optional, Dict, Any, List
 
 from ._dashboard import JIT_APPROVALS_PAGE
@@ -68,6 +69,20 @@ def _short_id(agent_id: str) -> str:
     return f"{agent_id[:8]}...{agent_id[-4:]}"
 
 
+# The plain-text panel's labels are 13 columns wide ("Status:      "), which
+# leaves 33 of the field's 46 columns for a value that is wrapped, not cut.
+_PANEL_LABEL = 13
+
+
+def _one_line(text: object) -> str:
+    """Server text as one terminal line: no control bytes, and every run of
+    whitespace (a newline included) read as one space. Empty for a value that
+    is not text."""
+    if not isinstance(text, str):
+        return ""
+    return " ".join(_strip_control_bytes(text).split())
+
+
 def _score_in_range(score: Optional[float]) -> bool:
     """A normalized trust score is graded only inside [0, 1]."""
     return score is not None and score == score and 0.0 <= score <= 1.0
@@ -128,9 +143,16 @@ class AIMConsole:
         trust_score: float,
         status: str,
         capabilities: Optional[List[str]] = None,
-        mcp_servers: Optional[List[str]] = None
+        mcp_servers: Optional[List[str]] = None,
+        pending_reason: Optional[str] = None
     ):
-        """Display beautiful agent registration success message."""
+        """Display beautiful agent registration success message.
+
+        ``pending_reason`` is the server's reason for leaving the agent
+        pending (``pendingReason`` in the registration answer). It is printed
+        on a line of its own under the status; without one, no such line is
+        printed.
+        """
         if self.quiet:
             return
 
@@ -139,12 +161,12 @@ class AIMConsole:
         if RICH_AVAILABLE:
             self._agent_registered_rich(
                 name, agent_id, agent_type, version,
-                trust_score, status, capabilities, mcp_servers
+                trust_score, status, capabilities, mcp_servers, pending_reason
             )
         else:
             self._agent_registered_simple(
                 name, agent_id, agent_type, version,
-                trust_score, status, capabilities, mcp_servers
+                trust_score, status, capabilities, mcp_servers, pending_reason
             )
 
     def _agent_registered_rich(
@@ -156,7 +178,8 @@ class AIMConsole:
         trust_score: float,
         status: str,
         capabilities: Optional[List[str]] = None,
-        mcp_servers: Optional[List[str]] = None
+        mcp_servers: Optional[List[str]] = None,
+        pending_reason: Optional[str] = None
     ):
         """Rich formatted agent registration output - compact professional style."""
         # Status indicator
@@ -174,6 +197,13 @@ class AIMConsole:
         self.console.print(f"  [dim]ID:[/] {id_short}  [dim]Type:[/] [magenta]{agent_type}[/]  [dim]Version:[/] {version}")
         self.console.print(f"  [dim]Status:[/] [{status_color}]{status_icon} {status}[/]  [dim]Trust:[/] {trust_str}")
 
+        # The server's words are printed with markup off: "[bold]" in a reason
+        # is read, not obeyed.
+        reason = _one_line(pending_reason)
+        if reason:
+            self.console.print("  [dim]Reason:[/]", end=" ")
+            self.console.print(reason, markup=False, emoji=False, highlight=False)
+
         if capabilities:
             cap_str = ", ".join(capabilities)
             self.console.print(f"  [dim]Capabilities:[/] {cap_str}")
@@ -189,7 +219,8 @@ class AIMConsole:
         trust_score: float,
         status: str,
         capabilities: Optional[List[str]] = None,
-        mcp_servers: Optional[List[str]] = None
+        mcp_servers: Optional[List[str]] = None,
+        pending_reason: Optional[str] = None
     ):
         """Simple formatted agent registration output."""
         print()
@@ -201,6 +232,11 @@ class AIMConsole:
         print(_panel_row(f"Type:        {agent_type}"))
         print(_panel_row(f"Version:     {version}"))
         print(_panel_row(f"Status:      {status}"))
+        # A reason is read whole: it is wrapped over as many rows as it needs.
+        reason_lines = textwrap.wrap(_one_line(pending_reason), _PANEL_FIELD - _PANEL_LABEL)
+        for index, line in enumerate(reason_lines):
+            label = "Reason:" if index == 0 else ""
+            print(_panel_row(f"{label:<{_PANEL_LABEL}}{line}"))
         # None means the server sent no score; print that rather than a number.
         if trust_score is None:
             trust_display = "N/A"

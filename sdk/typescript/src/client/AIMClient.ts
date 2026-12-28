@@ -80,6 +80,19 @@ const DEFAULT_ENFORCEMENT_SOURCE = 'aim-pdp';
  * SDKs). A missing, non-integer, zero or negative value yields undefined so
  * resolution falls through to the default.
  */
+/**
+ * Keep `pendingReason` on a registered agent only where it says something: a
+ * non-empty text on an agent the server left pending. Anything else the answer
+ * holds under that name (a reason beside another status, an empty text, a
+ * value that is not text) is removed, so the field is what its type says.
+ */
+function keepPendingReason(agent: Agent): void {
+  const reason: unknown = agent.pendingReason;
+  const pending = (agent.status as string) === 'pending';
+  if (pending && typeof reason === 'string' && reason.trim() !== '') return;
+  delete agent.pendingReason;
+}
+
 function envEnforcementTimeout(): number | undefined {
   const raw = process.env.AIM_ENFORCEMENT_TIMEOUT_MS?.trim();
   if (!raw || !/^\d+$/.test(raw)) {
@@ -491,6 +504,7 @@ export class AIMClient {
     // Initialize token manager
     this.tokenManager = new OAuthTokenManager(this.config.baseUrl, this.credentials);
 
+    keepPendingReason(agentData);
     this.agent = agentData;
     this.log('Agent registered:', this.agent.id);
 

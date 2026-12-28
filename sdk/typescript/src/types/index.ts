@@ -166,6 +166,15 @@ export interface Agent {
   agentType: string;
   version: string;
   status: AgentStatus;
+  /**
+   * Why the server left the agent pending at registration (`pendingReason` in
+   * the answer of `POST /api/v1/agents`), for example
+   * `strict mode: the agent is verified by an administrator` or
+   * `no possession proof`. Set by `registerAgent()` on an agent whose `status`
+   * is `pending` when the server gave a reason, and absent otherwise. It is
+   * the server's text, unchanged.
+   */
+  pendingReason?: string;
   trustScore: number;
   organizationId: string;
   capabilities: string[];

@@ -7104,6 +7104,14 @@ def _print_registration_success(
     if trust_score is None:
         trust_score = credentials.get("trustScore")
     status = credentials.get("status", "active")
+    # An agent the server left pending is answered with why (`pendingReason`):
+    # strict mode, no possession proof, a trust score under the minimum. It is
+    # the server's text, so it is cleaned and bounded before it is printed, and
+    # it is printed for a pending agent only.
+    pending_reason = None
+    answered_reason = credentials.get("pendingReason")
+    if status == "pending" and isinstance(answered_reason, str) and answered_reason.strip():
+        pending_reason = _sanitize_reason(answered_reason)
 
     console.agent_registered(
         name=name,
@@ -7113,5 +7121,6 @@ def _print_registration_success(
         trust_score=trust_score,
         status=status,
         capabilities=capabilities,
-        mcp_servers=mcp_servers
+        mcp_servers=mcp_servers,
+        pending_reason=pending_reason
     )
