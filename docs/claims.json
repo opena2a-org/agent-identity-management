@@ -1,0 +1,438 @@
+{
+  "schemaVersion": 1,
+  "pages": [
+    {
+      "path": "README.md",
+      "section": "What you can do",
+      "statements": [
+        "list",
+        "table",
+        "prose"
+      ]
+    },
+    {
+      "path": "docs/server-features.md",
+      "statements": [
+        "list",
+        "numbered-rows"
+      ]
+    }
+  ],
+  "retiredIds": [],
+  "suites": [
+    {
+      "path": "apps/backend",
+      "command": "go test -race -coverprofile=coverage.out -covermode=atomic ./..."
+    },
+    {
+      "path": "sdk/java",
+      "command": "mvn -B test -Dtest='org.opena2a.aim.atx.*Test,org.opena2a.aim.client.*Test,!LiveBackendTest'"
+    },
+    {
+      "path": "sdk/python",
+      "command": "python -m pytest -q -p no:cacheprovider --junitxml=/tmp/pytest-report.xml"
+    }
+  ],
+  "claims": [
+    {
+      "id": "AIM-README-001",
+      "page": "README.md",
+      "kind": "blocks",
+      "textHash": "sha256:cecdfd6803b9614dd945169bb2930e5ddab882ac4df8a03e0d9533a2e39864c0",
+      "proof": {
+        "path": "sdk/python/tests/test_enforcement_matrix.py",
+        "name": "test_explicit_denial_blocks_in_strict_mode"
+      }
+    },
+    {
+      "id": "AIM-README-002",
+      "page": "README.md",
+      "kind": "blocks",
+      "textHash": "sha256:9a60d53135a7b3ad7535a80514177a3637b5356c6ed1137b7d49097183578d5e",
+      "proof": {
+        "path": "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientServerContractTest.java",
+        "name": "performActionDoesNotRunADeniedCall"
+      }
+    },
+    {
+      "id": "AIM-README-003",
+      "page": "README.md",
+      "kind": "blocks",
+      "textHash": "sha256:fd250d17cafd67760c2bdd7ae4d354c3fc246a88069960ebcc2dbb0b97db0090",
+      "proof": null,
+      "reason": "@opena2a/aim-core is published from another repository and is not a dependency here, so no test in this repository runs it. sdk/typescript/tests/readme-local-mode.test.ts lists the example as a known failure for that reason."
+    },
+    {
+      "id": "AIM-README-004",
+      "page": "README.md",
+      "kind": "records",
+      "textHash": "sha256:4aa85f63c793650874cb9b3df2a2119308b5086aecc4c694eb8f2351d3b3b562",
+      "proof": null,
+      "reason": "@opena2a/aim-core is published from another repository and is not a dependency here, so no test in this repository runs it. sdk/typescript/tests/readme-local-mode.test.ts lists the example as a known failure for that reason."
+    },
+    {
+      "id": "AIM-README-005",
+      "page": "README.md",
+      "kind": "does",
+      "textHash": "sha256:bd43c84e865480cc2584fe24b923ec5c9a15090db49811853397e899104a9334",
+      "proof": {
+        "path": "sdk/python/tests/test_registration_possession_proof.py",
+        "name": "test_the_public_secure_call_registers_the_agent_and_returns_its_client"
+      }
+    },
+    {
+      "id": "AIM-README-006",
+      "page": "README.md",
+      "kind": "does",
+      "textHash": "sha256:888b0c6b91f7300f9924bf52058abd3fb7a4a744b4a0c07e381f6a1dd331380b",
+      "proof": {
+        "path": "sdk/python/tests/test_cli_init_bootstrap_token.py",
+        "name": "test_env_token_registers_the_agent_and_saves_a_local_key"
+      }
+    },
+    {
+      "id": "AIM-README-007",
+      "page": "README.md",
+      "kind": "records",
+      "textHash": "sha256:facf2058dd29aba801d33f658b5a763a66f662962f1c3c33abb0289343afca53",
+      "proof": {
+        "path": "apps/backend/internal/interfaces/http/handlers/verification_fga_engine_test.go",
+        "name": "TestCreateVerification_IsDecidedByTheFiveFGASteps"
+      }
+    },
+    {
+      "id": "AIM-README-008",
+      "page": "README.md",
+      "kind": "blocks",
+      "textHash": "sha256:c83a6741831244f7f195185993a1dbf561bcdd122809f968de331002bc10ed86",
+      "proof": {
+        "path": "apps/backend/internal/interfaces/http/handlers/capability_restriction_routes_test.go",
+        "name": "TestVerificationRoute_ACallOutsideTheGrantsIsDeniedOnceStrictModeIsOn"
+      }
+    },
+    {
+      "id": "AIM-README-009",
+      "page": "README.md",
+      "kind": "integrates",
+      "textHash": "sha256:b51c2d0727f5025088d5d59e2f0919b7e25d9b6285d0e12528ff9e08f1af3972",
+      "proof": null,
+      "reason": "The tests that run a real framework, sdk/python/tests/test_langchain_integration.py and test_crewai_integration.py, skip themselves when the framework is not installed, and the SDK test job does not install one."
+    },
+    {
+      "id": "AIM-README-010",
+      "page": "README.md",
+      "kind": "does",
+      "textHash": "sha256:a7db1a5b5b1e778db3baaa9a45bf45fc2a7c6a931e429d95b4b1bcfb5974457a",
+      "proof": null,
+      "reason": "The statement names no one behaviour, and no test takes several agents of one organization through the steps of the page it links."
+    },
+    {
+      "id": "AIM-README-011",
+      "page": "README.md",
+      "kind": "blocks",
+      "textHash": "sha256:9372de2040113975c175bd6da7c2339b885a50b5e3fea68ce9b1515bb2dc00a9",
+      "proof": null,
+      "reason": "Found false: the page it links says the capability verification and authorization routes do not read approvals, and no code outside the PAM service and its handler does. An approval is recorded and gates nothing."
+    },
+    {
+      "id": "AIM-README-012",
+      "page": "README.md",
+      "kind": "records",
+      "textHash": "sha256:e921d85c2aeafd8b436f33566c985e9b37661bf76079083efbc827e192d9d68d",
+      "proof": {
+        "path": "apps/backend/internal/interfaces/http/handlers/documented_behaviour_test.go",
+        "name": "TestMCPAttestationHandler_AttestMCP_RecordsAVerifiedAgentsSignedAttestation"
+      }
+    },
+    {
+      "id": "AIM-README-013",
+      "page": "README.md",
+      "kind": "integrates",
+      "textHash": "sha256:9a41a5acae322bdc3c1d3c2f94698b89dde047323883ad999aa3d27a4b1f1151",
+      "proof": {
+        "path": "apps/backend/cmd/server/pam_documented_behaviour_test.go",
+        "name": "TestAnAuditedRouteCallReachesSplunk"
+      }
+    },
+    {
+      "id": "AIM-README-014",
+      "page": "README.md",
+      "kind": "does",
+      "textHash": "sha256:b9f74e5bc994df4ddae32c2a83c276416dbfb891c5e813646779fe7bd04df2d7",
+      "proof": null,
+      "reason": "Found false: the list it links in docs/USE-CASES.md holds 12 jobs."
+    },
+    {
+      "id": "AIM-SERVER-001",
+      "page": "docs/server-features.md",
+      "kind": "blocks",
+      "textHash": "sha256:fb925d7fa5cc235a2f882a6301f35c0420e47ee21a892b5f3015a379634fc47b",
+      "proof": null,
+      "reason": "No test measures the latency of a step. \"Steps 1-4 must complete in < 10ms P99\" is a comment in apps/backend/internal/application/fga_engine.go, and nothing holds the server to it. That the step runs is held by TestCreateVerification_IsDecidedByTheFiveFGASteps."
+    },
+    {
+      "id": "AIM-SERVER-002",
+      "page": "docs/server-features.md",
+      "kind": "blocks",
+      "textHash": "sha256:69b681fb2f080f1773686cb8a503f90976a66b2b0789e8f53f4f10b6f66d2ca0",
+      "proof": null,
+      "reason": "No test measures the latency of a step. \"Steps 1-4 must complete in < 10ms P99\" is a comment in apps/backend/internal/application/fga_engine.go, and nothing holds the server to it. That the step runs is held by TestCreateVerification_IsDecidedByTheFiveFGASteps."
+    },
+    {
+      "id": "AIM-SERVER-003",
+      "page": "docs/server-features.md",
+      "kind": "blocks",
+      "textHash": "sha256:c696a679d3f80259af91a19d8afc376f67de7e6c952c95dc7a85dafd0b44f0cb",
+      "proof": null,
+      "reason": "No test measures the latency of a step. \"Steps 1-4 must complete in < 10ms P99\" is a comment in apps/backend/internal/application/fga_engine.go, and nothing holds the server to it. That the step runs is held by TestCreateVerification_IsDecidedByTheFiveFGASteps."
+    },
+    {
+      "id": "AIM-SERVER-004",
+      "page": "docs/server-features.md",
+      "kind": "blocks",
+      "textHash": "sha256:6acfab9f08ad63f4fe49ed552d40a45f1f4c427dd83494156f8a6d95a5fda9ee",
+      "proof": null,
+      "reason": "No test measures the latency of a step. \"Steps 1-4 must complete in < 10ms P99\" is a comment in apps/backend/internal/application/fga_engine.go, and nothing holds the server to it. That the step runs is held by TestCreateVerification_IsDecidedByTheFiveFGASteps."
+    },
+    {
+      "id": "AIM-SERVER-005",
+      "page": "docs/server-features.md",
+      "kind": "does",
+      "textHash": "sha256:4336bc076221ce5c7f70cec236230596c89c7584e7edeb4ddd63072978e167e5",
+      "proof": {
+        "path": "apps/backend/internal/interfaces/http/handlers/verification_intent_off_decision_path_test.go",
+        "name": "TestVerificationRoute_AnswersWhileTheIntentDaemonStillHoldsItsCheck"
+      }
+    },
+    {
+      "id": "AIM-SERVER-006",
+      "page": "docs/server-features.md",
+      "kind": "does",
+      "textHash": "sha256:bc42a66b5475acf4e8f47f83e8bca3bda66a9e676c6975d771bc5b25f1efeab9",
+      "proof": {
+        "path": "apps/backend/cmd/server/pam_documented_behaviour_test.go",
+        "name": "TestPAMDocs_TiersListsTheRegistry"
+      }
+    },
+    {
+      "id": "AIM-SERVER-007",
+      "page": "docs/server-features.md",
+      "kind": "does",
+      "textHash": "sha256:53357b2156af39b1d5d81cc2aefbf2b555329640b6009c2b2f9b46e6fffc2933",
+      "proof": {
+        "path": "apps/backend/cmd/server/pam_documented_behaviour_test.go",
+        "name": "TestPAMDocs_ACapabilityTheRegistryDoesNotHoldIsStandard"
+      }
+    },
+    {
+      "id": "AIM-SERVER-008",
+      "page": "docs/server-features.md",
+      "kind": "records",
+      "textHash": "sha256:6df409fabe92c59cd70d8bbc3425340adbc79dcdafe8511e8b38198e781036b7",
+      "proof": {
+        "path": "apps/backend/cmd/server/pam_documented_behaviour_test.go",
+        "name": "TestPAMDocs_AMemberManagerOrAdminRequestsAnApproval"
+      }
+    },
+    {
+      "id": "AIM-SERVER-009",
+      "page": "docs/server-features.md",
+      "kind": "records",
+      "textHash": "sha256:68e7b467d2b5ff87aaab7dc3c979f5a1b09932122ffbd9cd6af11a1858870579",
+      "proof": {
+        "path": "apps/backend/cmd/server/pam_documented_behaviour_test.go",
+        "name": "TestPAMDocs_ARequestWaitsFiveMinutesForAnotherAdmin"
+      }
+    },
+    {
+      "id": "AIM-SERVER-010",
+      "page": "docs/server-features.md",
+      "kind": "does",
+      "textHash": "sha256:934088e83c02291f0753b1e8c1e923b42bd34073d9b6890b17ba902f4f6a3ade",
+      "proof": {
+        "path": "apps/backend/cmd/server/pam_documented_behaviour_test.go",
+        "name": "TestPAMDocs_AnApprovalReadGivesItsStatus"
+      }
+    },
+    {
+      "id": "AIM-SERVER-011",
+      "page": "docs/server-features.md",
+      "kind": "records",
+      "textHash": "sha256:632fd7b703ee9bd0cdb4fd90a94a89ff32dfca8674f0c963476f565a3e4e6385",
+      "proof": {
+        "path": "apps/backend/cmd/server/pam_documented_behaviour_test.go",
+        "name": "TestPAMDocs_AnAdminDeclaresAnEmergencyForAtMostSixtyMinutes"
+      }
+    },
+    {
+      "id": "AIM-SERVER-012",
+      "page": "docs/server-features.md",
+      "kind": "records",
+      "textHash": "sha256:d8fc83097d683d06aa324940c77cc9b6b872d5b50ad1b02df4a1babefdad07d2",
+      "proof": {
+        "path": "apps/backend/cmd/server/pam_documented_behaviour_test.go",
+        "name": "TestPAMDocs_AnotherAdminExtendsAnEmergencyOnceByFifteenMinutes"
+      }
+    },
+    {
+      "id": "AIM-SERVER-013",
+      "page": "docs/server-features.md",
+      "kind": "records",
+      "textHash": "sha256:b7b3f2c1d72433682712bcd05ead6374a292c11d2b3dd95b7b5211ad3821c82e",
+      "proof": {
+        "path": "apps/backend/cmd/server/pam_documented_behaviour_test.go",
+        "name": "TestPAMDocs_AnAdminEndsAnEmergency"
+      }
+    },
+    {
+      "id": "AIM-SERVER-014",
+      "page": "docs/server-features.md",
+      "kind": "records",
+      "textHash": "sha256:f2a7b542fde82289c045b7bfd0ee75e12bd57d446a64c5d264720fe2788b33e5",
+      "proof": {
+        "path": "apps/backend/cmd/server/pam_documented_behaviour_test.go",
+        "name": "TestPAMDocs_AnAdminCreatesACertificationCampaign"
+      }
+    },
+    {
+      "id": "AIM-SERVER-015",
+      "page": "docs/server-features.md",
+      "kind": "records",
+      "textHash": "sha256:9b2f103050c64758a9ff5b9607d302d68e268e93ab412eff2e76a5e934e74b80",
+      "proof": {
+        "path": "apps/backend/cmd/server/pam_documented_behaviour_test.go",
+        "name": "TestPAMDocs_AManagerOrAdminDecidesWhileTheCampaignIsOpen"
+      }
+    },
+    {
+      "id": "AIM-SERVER-016",
+      "page": "docs/server-features.md",
+      "kind": "does",
+      "textHash": "sha256:3ba6971c13bec0fed6a3656a77ac202faaf9923c7b5b526123b846723f974791",
+      "proof": {
+        "path": "apps/backend/internal/interfaces/http/handlers/documented_behaviour_test.go",
+        "name": "TestIssuerDiscoveryDocumentEndpointsResolveAgainstItsAddress"
+      }
+    },
+    {
+      "id": "AIM-SERVER-017",
+      "page": "docs/server-features.md",
+      "kind": "does",
+      "textHash": "sha256:67f2c8602df5f665312f3eb75834aa19e80d4b23b2fd544d1b026077c948e0da",
+      "proof": {
+        "path": "apps/backend/internal/interfaces/http/handlers/documented_behaviour_test.go",
+        "name": "TestIssuerDiscoveryDocumentKeySignsTheListAndIsNamedByItsHash"
+      }
+    },
+    {
+      "id": "AIM-SERVER-018",
+      "page": "docs/server-features.md",
+      "kind": "does",
+      "textHash": "sha256:b205a4a3a868e8bdba819ee922e0e7891576e7b9907d01bc9745fcc7e0a51984",
+      "proof": {
+        "path": "apps/backend/internal/interfaces/http/handlers/issuer_handler_test.go",
+        "name": "TestIssuerDiscoveryDocumentListsOnlyTheActiveKey"
+      }
+    },
+    {
+      "id": "AIM-SERVER-019",
+      "page": "docs/server-features.md",
+      "kind": "does",
+      "textHash": "sha256:f454672b5cf1bc3f00af10e1e723da1ecaef1f6133e83d104554cfe02daeeff4",
+      "proof": {
+        "path": "apps/backend/internal/interfaces/http/handlers/documented_behaviour_test.go",
+        "name": "TestJWKSRouteServesTheRetiredIssuerKeyTheDiscoveryDocumentLeavesOut"
+      }
+    },
+    {
+      "id": "AIM-SERVER-020",
+      "page": "docs/server-features.md",
+      "kind": "does",
+      "textHash": "sha256:3a19937febde4d07a80e3a59715af7d3d167f1330a29b8409d987863febd389e",
+      "proof": {
+        "path": "apps/backend/internal/interfaces/http/handlers/issuer_handler_test.go",
+        "name": "TestIssuerDiscoveryDocumentSaysWhatTheListCovers"
+      }
+    },
+    {
+      "id": "AIM-SERVER-021",
+      "page": "docs/server-features.md",
+      "kind": "blocks",
+      "textHash": "sha256:b2a0d3ee9a6f759c61333d96ec6cc565e7039119e05cb78cab8f2dbb605375b1",
+      "proof": {
+        "path": "apps/backend/internal/infrastructure/atc/crl_client_test.go",
+        "name": "TestCRLClient_RefusesAListItsSignaturesDoNotCover"
+      }
+    },
+    {
+      "id": "AIM-SERVER-022",
+      "page": "docs/server-features.md",
+      "kind": "does",
+      "textHash": "sha256:b887785da686d3eb7314da1ddeb587fd12228678477a2dbe66f652e5776fb4c6",
+      "proof": {
+        "path": "apps/backend/cmd/issuer-check/main_test.go",
+        "name": "TestIssuerCheckWithoutAKeyProvesOnlyThatDocumentAndListAgree"
+      }
+    },
+    {
+      "id": "AIM-SERVER-023",
+      "page": "docs/server-features.md",
+      "kind": "does",
+      "textHash": "sha256:a032b07d0ddc9ff8cec75e6d67338dd613d6991d05c41e56ae448888ab11351e",
+      "proof": {
+        "path": "apps/backend/cmd/issuer-check/main_test.go",
+        "name": "TestIssuerCheckVerifiesUnderTheKeyGiven"
+      }
+    },
+    {
+      "id": "AIM-SERVER-024",
+      "page": "docs/server-features.md",
+      "kind": "blocks",
+      "textHash": "sha256:6c1cc8efb82c04907768418700f7852832725baa4ca5a1c6b5fa8e1ee519c5d0",
+      "proof": {
+        "path": "apps/backend/cmd/issuer-check/main_test.go",
+        "name": "TestIssuerCheckRefusesAnotherKeyThanTheOneGiven"
+      }
+    },
+    {
+      "id": "AIM-SERVER-025",
+      "page": "docs/server-features.md",
+      "kind": "blocks",
+      "textHash": "sha256:4f502f8b5e43e8d5eaddccdd469a96ef025b1c77c655e43df078180d18760aa2",
+      "proof": {
+        "path": "apps/backend/internal/infrastructure/atc/crl_number_trust_test.go",
+        "name": "TestCRLClient_RefusesAListWhoseNumberDoesNotRise"
+      }
+    },
+    {
+      "id": "AIM-SERVER-026",
+      "page": "docs/server-features.md",
+      "kind": "blocks",
+      "textHash": "sha256:c70cf3af912f4bb48c6fe901f7d674aef49a8934418ee691f444c0aafd8def5c",
+      "proof": {
+        "path": "apps/backend/internal/infrastructure/atc/crl_number_trust_test.go",
+        "name": "TestCRLClient_TakesTheNumberItHoldsOnlyWithTheSameList"
+      }
+    },
+    {
+      "id": "AIM-SERVER-027",
+      "page": "docs/server-features.md",
+      "kind": "blocks",
+      "textHash": "sha256:468fa2090a0e560183b03d5488041c768f4074eb1c04c76fb4dae282a1377fac",
+      "proof": {
+        "path": "apps/backend/internal/infrastructure/atc/crl_number_trust_test.go",
+        "name": "TestCRLClient_RefusesAListWithoutANumberOnceItHoldsOne"
+      }
+    },
+    {
+      "id": "AIM-SERVER-028",
+      "page": "docs/server-features.md",
+      "kind": "does",
+      "textHash": "sha256:3e72b5fcefe4b04c0a153675676ee11d4643c54cee5fb0e265f8150fe862fe28",
+      "proof": {
+        "path": "apps/backend/internal/infrastructure/atc/crl_number_trust_test.go",
+        "name": "TestCRLClient_AfterARestartTheFirstListIsAnyListInsideItsTimes"
+      }
+    }
+  ]
+}

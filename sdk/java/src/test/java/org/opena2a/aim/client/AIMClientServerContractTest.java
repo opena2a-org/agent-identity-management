@@ -158,6 +158,35 @@ class AIMClientServerContractTest {
         assertEquals(Arrays.asList("POST " + VERIFICATIONS_PATH, "POST " + VERIFICATIONS_PATH), paths(drain()));
     }
 
+    @Test
+    @DisplayName("performAction does not run a call the server denies")
+    void performActionDoesNotRunADeniedCall() throws Exception {
+        // The answer below is the one the server gives a denied call: 403, with the status and the reason.
+        assertTrue(Pattern.compile("if status == \"denied\" \\{\\s*statusCode = fiber\\.StatusForbidden")
+                        .matcher(read(VERIFICATION_HANDLER)).find(),
+                "the backend no longer answers a denied verification with 403; this test's answer needs revisiting");
+
+        answers.put("POST " + VERIFICATIONS_PATH, json(403,
+                "{\"id\":\"" + VERIFICATION_ID + "\",\"status\":\"denied\","
+                        + "\"denialReason\":\"Agent does not have capability db:delete\",\"trustScore\":0.8,"
+                        + "\"enforcementMode\":\"strict\",\"riskLevel\":\"high\",\"riskAutoDetected\":true}"));
+
+        List<String> ran = new ArrayList<>();
+        AIMClient client = registeredClient();
+        try {
+            assertThrows(AIMException.class,
+                    () -> client.performAction("db:delete", "users", () -> {
+                        ran.add("deleted");
+                        return "deleted";
+                    }));
+        } finally {
+            client.close();
+        }
+
+        assertEquals(Collections.emptyList(), ran, "the denied call ran");
+        assertEquals(Collections.singletonList("POST " + VERIFICATIONS_PATH), paths(drain()));
+    }
+
     // ------------------------------------------------------------------------
     // Approval poll
     // ------------------------------------------------------------------------

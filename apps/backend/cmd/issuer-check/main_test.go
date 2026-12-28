@@ -824,3 +824,31 @@ func TestIssuerCheckPrintsNoUserInformation(t *testing.T) {
 		requireNoKeyMaterial(t, stderr, nil, user, password)
 	}
 }
+
+// The document carries no signature. A server that publishes its own key and a
+// list that key signed passes a check with no key given, and is refused by a
+// check that is given the key of the issuer it stands in for.
+func TestIssuerCheckWithoutAKeyProvesOnlyThatDocumentAndListAgree(t *testing.T) {
+	issuerRing, otherRing := newRing(t), newRing(t)
+	other := newIssuer(t, otherRing, signedList(t, otherRing, &checkAgents{}))
+
+	resp, err := http.Get(other.URL + "/.well-known/atp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	document, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK || strings.Contains(string(document), `"signature`) {
+		t.Fatalf("the document answered %d with %s", resp.StatusCode, document)
+	}
+
+	if code, stdout, stderr := runCheck(other.URL); code != 0 || !strings.HasSuffix(stdout, ", read back and consistent.\n") {
+		t.Fatalf("without a key: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if code, _, _ := runCheck("-key", hex.EncodeToString(issuerKey(issuerRing)), other.URL); code != 1 {
+		t.Fatalf("with the issuer's key: exit %d", code)
+	}
+}

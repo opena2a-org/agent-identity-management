@@ -31,7 +31,7 @@ import requests
 from nacl.exceptions import BadSignatureError
 from nacl.signing import SigningKey, VerifyKey
 
-from aim_sdk import AIMClient, client
+from aim_sdk import AIMClient, client, secure
 from aim_sdk.exceptions import VerificationError
 from aim_sdk.registration_proof import (
     PROOF_REQUEST_TIMEOUT_SECONDS,
@@ -296,6 +296,21 @@ def test_an_api_key_registration_sends_a_proof_that_verifies_with_the_agents_key
     for record in server.requests:
         assert record["headers"]["x-api-key"] == API_KEY
     assert server.requests[0]["body"] == b"", "the challenge is asked for with no body"
+
+
+def test_the_public_secure_call_registers_the_agent_and_returns_its_client(stand_in):
+    server = stand_in(offers_the_route)
+
+    registered = secure(NAME, aim_url=server.url, api_key=API_KEY, capabilities=["db:read"],
+                        auto_detect=False, auto_hooks=False, force_new=True)
+
+    assert server.sent() == [f"POST {CHALLENGE_ROUTE}", f"GET {ORGANIZATION_ROUTE}", f"POST {AGENTS_ROUTE}"]
+    body = server.registration()
+    assert body["name"] == NAME
+    assert body["capabilities"] == ["db:read"]
+    assert verifies(body)
+    assert registered.public_key == body["publicKey"]
+    assert registered.agent_id == AGENT_ID
 
 
 def test_a_signed_in_registration_signs_for_the_organization_of_its_token(stand_in, monkeypatch):

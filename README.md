@@ -82,17 +82,17 @@ The same one-line shape works in [Java](#java); TypeScript has no `secure()` cal
 
 ## What you can do
 
-- Protect an agent's calls in Python: [Quick start](#quick-start).
-- Protect them in Java: [Java quick start](sdk/java/README.md#quick-start).
-- Check capabilities and keep an audit log with no server: [local mode in TypeScript](sdk/typescript/README.md#local-mode-with-opena2aaim-core).
-- Register an agent from an app or the terminal: [Register an agent](docs/use-cases/register-my-agent.md).
-- Track what an agent does: [Audit agent actions](docs/use-cases/audit-agent-actions.md).
-- Restrict what an agent can do: [Enforce capabilities](docs/use-cases/enforce-capabilities.md).
-- Add identity to your agent framework: [Embed in an app](docs/use-cases/embed-in-my-app.md).
-- Govern many agents: [Fleet governance](docs/use-cases/fleet-governance.md).
-- Gate privileged actions, attest MCP servers and forward audit logs to Splunk: [Server features](docs/server-features.md).
+- Protect an agent's calls in Python: [Quick start](#quick-start).<!--claim:AIM-README-001-->
+- Protect them in Java: [Java quick start](sdk/java/README.md#quick-start).<!--claim:AIM-README-002-->
+- Check capabilities with no server.<!--claim:AIM-README-003--> Keep an audit log with no server: [local mode in TypeScript](sdk/typescript/README.md#local-mode-with-opena2aaim-core).<!--claim:AIM-README-004-->
+- Register an agent from an app.<!--claim:AIM-README-005--> Register an agent from the terminal: [Register an agent](docs/use-cases/register-my-agent.md).<!--claim:AIM-README-006-->
+- Track what an agent does: [Audit agent actions](docs/use-cases/audit-agent-actions.md).<!--claim:AIM-README-007-->
+- Restrict what an agent can do: [Enforce capabilities](docs/use-cases/enforce-capabilities.md).<!--claim:AIM-README-008-->
+- Add identity to your agent framework: [Embed in an app](docs/use-cases/embed-in-my-app.md).<!--claim:AIM-README-009-->
+- Govern many agents: [Fleet governance](docs/use-cases/fleet-governance.md).<!--claim:AIM-README-010-->
+- Gate privileged actions.<!--claim:AIM-README-011--> Attest MCP servers.<!--claim:AIM-README-012--> Forward audit logs to Splunk: [Server features](docs/server-features.md).<!--claim:AIM-README-013-->
 
-All 11 jobs: [docs/USE-CASES.md](docs/USE-CASES.md#what-you-can-do).
+All 11 jobs: [docs/USE-CASES.md](docs/USE-CASES.md#what-you-can-do).<!--claim:AIM-README-014-->
 
 ## Deployment
 

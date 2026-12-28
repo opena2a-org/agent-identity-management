@@ -8,11 +8,11 @@ What the AIM server adds over the SDKs' local checks: the authorization engine, 
 
 | Step | Check | Latency budget |
 |---|---|---|
-| 1 | Capability | <10ms |
-| 2 | Attribute | <10ms |
-| 3 | Context | <10ms |
-| 4 | Chain | <10ms |
-| 5 | Intent (NanoMind) | not on the decision path |
+| 1 | Capability | <10ms<!--claim:AIM-SERVER-001--> |
+| 2 | Attribute | <10ms<!--claim:AIM-SERVER-002--> |
+| 3 | Context | <10ms<!--claim:AIM-SERVER-003--> |
+| 4 | Chain | <10ms<!--claim:AIM-SERVER-004--> |
+| 5 | Intent (NanoMind) | not on the decision path<!--claim:AIM-SERVER-005--> |
 
 Step 5 runs only when the policy's risk level is HIGH or MEDIUM; it is skipped for LOW. It hands the request to a NanoMind daemon (`FGA_DAEMON_URL`, default `http://127.0.0.1:47200`) without holding the decision, records the daemon's classification, and never denies. Neither compose file in this repository starts that daemon.
 
@@ -38,10 +38,10 @@ Multi-agent consensus. 3+ attesters across 2+ owners, each connecting and report
 
 Three tiers: STANDARD, PRIVILEGED, SUPER_PRIVILEGED. The routes under `/api/v1/pam` keep the approvals, break-glass declarations and certification campaigns of the caller's organization; a record of another organization is answered `404`.
 
-- `GET /api/v1/pam/tiers` lists the tier registry. A capability the registry does not hold is STANDARD.
-- A member, manager or admin requests approval for a SUPER_PRIVILEGED capability of one of the organization's agents with `POST /api/v1/pam/approvals`. The request waits five minutes for an admin other than the requester to answer `APPROVED` or `DENIED` with `POST /api/v1/pam/approvals/:id/decision`; `GET /api/v1/pam/approvals/:id` reads its status.
-- An admin declares a break-glass emergency for agents of the organization with `POST /api/v1/pam/emergencies`, for at most 60 minutes. An admin other than the declarer extends it once, by 15 minutes, with `POST /api/v1/pam/emergencies/:id/extend`, and an admin ends it with `POST /api/v1/pam/emergencies/:id/revoke`.
-- An admin creates a certification campaign with `POST /api/v1/pam/campaigns`. While it is open, a manager or admin records a decision on an agent's capability with `POST /api/v1/pam/campaigns/:id/decisions`.
+- `GET /api/v1/pam/tiers` lists the tier registry.<!--claim:AIM-SERVER-006--> A capability the registry does not hold is STANDARD.<!--claim:AIM-SERVER-007-->
+- A member, manager or admin requests approval for a SUPER_PRIVILEGED capability of one of the organization's agents with `POST /api/v1/pam/approvals`.<!--claim:AIM-SERVER-008--> The request waits five minutes for an admin other than the requester to answer `APPROVED` or `DENIED` with `POST /api/v1/pam/approvals/:id/decision`.<!--claim:AIM-SERVER-009--> `GET /api/v1/pam/approvals/:id` reads its status.<!--claim:AIM-SERVER-010-->
+- An admin declares a break-glass emergency for agents of the organization with `POST /api/v1/pam/emergencies`, for at most 60 minutes.<!--claim:AIM-SERVER-011--> An admin other than the declarer extends it once, by 15 minutes, with `POST /api/v1/pam/emergencies/:id/extend`.<!--claim:AIM-SERVER-012--> An admin ends it with `POST /api/v1/pam/emergencies/:id/revoke`.<!--claim:AIM-SERVER-013-->
+- An admin creates a certification campaign with `POST /api/v1/pam/campaigns`.<!--claim:AIM-SERVER-014--> While it is open, a manager or admin records a decision on an agent's capability with `POST /api/v1/pam/campaigns/:id/decisions`.<!--claim:AIM-SERVER-015-->
 
 Requesting and deciding an approval, and declaring, extending and revoking an emergency, write an audit log entry. The capability verification and authorization routes do not read approvals, emergency declarations or certification decisions.
 
@@ -61,9 +61,9 @@ The server publishes where its Agent Trust Credential (ATC) issuer key and revoc
 
 `GET /.well-known/atp` serves the discovery document. It is not signed and carries no private key material (`Cache-Control: public, max-age=300`).
 
-- `endpoints.revocations` is `/.well-known/atp/revocations` and `endpoints.jwks` is `/.well-known/jwks.json`, both written without a host: a reader resolves them against the address it read the document at.
-- `publicKeys` lists one key, the issuer's active `atc-issuer` key, which signs the list: its `keyId` (the hex SHA-256 of the public key, the `kid` of the key set), `algorithm` (`Ed25519`), `publicKeyHex` and `status` (`active`). It lists no retired key and no key of another purpose, because a reader accepts a list signed by any key the document lists. Retired keys stay in `/.well-known/jwks.json`.
-- `revocationScope` says what the list covers: `credential` (`atc`), `maxCredentialLifeSeconds` (`3600`, the longest life of an ATC), `entryLifeSeconds` (`3630`, how long an entry stays on the list) and `statement`: "This list covers only the Agent Trust Credentials (ATCs) of this issuer, which live at most one hour. It must not be used to judge an agent or any other credential."
+- `endpoints.revocations` is `/.well-known/atp/revocations` and `endpoints.jwks` is `/.well-known/jwks.json`, both written without a host: a reader resolves them against the address it read the document at.<!--claim:AIM-SERVER-016-->
+- `publicKeys` lists one key, the issuer's active `atc-issuer` key, which signs the list: its `keyId` (the hex SHA-256 of the public key, the `kid` of the key set), `algorithm` (`Ed25519`), `publicKeyHex` and `status` (`active`).<!--claim:AIM-SERVER-017--> It lists no retired key and no key of another purpose, because a reader accepts a list signed by any key the document lists.<!--claim:AIM-SERVER-018--> Retired keys stay in `/.well-known/jwks.json`.<!--claim:AIM-SERVER-019-->
+- `revocationScope` says what the list covers: `credential` (`atc`), `maxCredentialLifeSeconds` (`3600`, the longest life of an ATC), `entryLifeSeconds` (`3630`, how long an entry stays on the list) and `statement`: "This list covers only the Agent Trust Credentials (ATCs) of this issuer, which live at most one hour. It must not be used to judge an agent or any other credential."<!--claim:AIM-SERVER-020-->
 
 `GET /.well-known/atp/revocations` serves the revocation list. The server builds and signs one at startup, when the revoked and deleted agents in the database change (it reads them every 5 seconds), and when the list it holds is 5 minutes old. A request builds and signs nothing: it is answered from the list held, with `Cache-Control: no-cache` and an `ETag`, and `304` when `If-None-Match` is that `ETag`. Before the first list is built it is answered `503` with `{"error": "The signed revocation list is not built yet"}`.
 
@@ -83,8 +83,8 @@ The list client accepts a list of at most 10,000 entries and 12,645,536 bytes. T
 
 **What a client checks before it trusts a list.** The list client the repository ships is `CachedCRLClient` in [`apps/backend/internal/infrastructure/atc/crl_client.go`](../apps/backend/internal/infrastructure/atc/crl_client.go). `aim-issuer-check` ([`apps/backend/cmd/issuer-check`](../apps/backend/cmd/issuer-check)) checks a server's document and list with the same code. The client checks two things before it trusts a list:
 
-- **The signature.** The list must carry a verified Ed25519 signature by a key the discovery document lists. The document is not signed, so this proves only that the document and the list agree with each other. A client that already holds the issuer key names it (`TrustOnly`, or `aim-issuer-check -key <64 hex characters>`). Then a document that does not list that key is refused, and so is a list that another key signed.
-- **A crlNumber that rises.** The client keeps the `crlNumber` of the list it holds and refuses a list with a lower one. A list with the same `crlNumber` is taken only when it is the same list read again. Once the client holds a numbered list, it refuses a list without a `crlNumber`. It holds the number in memory only, so after a restart its first list is any list still inside its times.
+- **The signature.** The list must carry a verified Ed25519 signature by a key the discovery document lists.<!--claim:AIM-SERVER-021--> The document is not signed, so this proves only that the document and the list agree with each other.<!--claim:AIM-SERVER-022--> A client that already holds the issuer key names it (`TrustOnly`, or `aim-issuer-check -key <64 hex characters>`).<!--claim:AIM-SERVER-023--> Then a document that does not list that key is refused, and so is a list that another key signed.<!--claim:AIM-SERVER-024-->
+- **A crlNumber that rises.** The client keeps the `crlNumber` of the list it holds and refuses a list with a lower one.<!--claim:AIM-SERVER-025--> A list with the same `crlNumber` is taken only when it is the same list read again.<!--claim:AIM-SERVER-026--> Once the client holds a numbered list, it refuses a list without a `crlNumber`.<!--claim:AIM-SERVER-027--> It holds the number in memory only, so after a restart its first list is any list still inside its times.<!--claim:AIM-SERVER-028-->
 
 The server does not read this list when it verifies a credential: it reads the agent's status from its database. No SDK in this repository reads the list.
 

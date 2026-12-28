@@ -146,6 +146,19 @@ which asks `git` for the tree of `HEAD`, refuses to give a verdict, and its case
 also reads the untracked files that git does not ignore, so an untracked file with a link to the `opena2a`
 GitHub account fails that case until the link is changed or the file is removed or ignored.
 
+`docs/claims.json` lists each statement README.md makes under "What you can do" and each bulleted or numbered
+one in `docs/server-features.md`, with the test that proves it. When you add such a statement, write the next
+free id directly after it, as in `<!--claim:AIM-SERVER-029-->`, and add its entry; when you reword one, check
+that its test still proves it and then update its `textHash`. A statement no test proves is listed with `proof`
+`null` and the reason. `node scripts/check-claims.mjs` names what is missing and the hash a changed statement now
+has, and prints the count of claims, proven and unproven, when the index holds;
+`sdk/typescript/tests/claims-index.test.ts` runs it in the same suite.
+
+A proof has to be a test a job runs. `suites` in the index gives, for each folder of proofs, the command its job
+in `.github/workflows/ci.yml` runs there; change the two together. The check fails a proof that the command or
+the runner's configuration leaves out: a pytest mark that `sdk/python/pytest.ini` deselects, such as
+`integration`, a Java class outside the classes `-Dtest` names, a Go file behind a build tag.
+
 ### Commit Message Format
 
 We follow the [Conventional Commits](https://www.conventionalcommits.org/) specification:
