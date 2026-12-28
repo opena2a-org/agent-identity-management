@@ -215,24 +215,6 @@ interface Gap {
 // and several pages are held by open tasks, so each is listed, not mended.
 const KNOWN_GAPS: Gap[] = [
   {
-    file: 'apps/web/app/dashboard/mcp/discovery/page.tsx',
-    page: '/dashboard/mcp',
-    param: 'register',
-    reason: 'The MCP servers page never reads register, so the discovered server name is not carried into the register dialog.',
-  },
-  {
-    file: 'apps/web/app/dashboard/security/page.tsx',
-    page: '/dashboard/admin/capability-requests',
-    param: 'id',
-    reason: 'The capability requests page reads no id, so the link does not open the request it names.',
-  },
-  {
-    file: 'apps/web/app/dashboard/security/page.tsx',
-    page: '/dashboard/agents',
-    param: 'id',
-    reason: 'The agents page reads only filter and register, so the link does not open the agent it names.',
-  },
-  {
     file: 'apps/web/components/modals/threat-detail-modal.tsx',
     page: '/dashboard/agents',
     param: 'search',
