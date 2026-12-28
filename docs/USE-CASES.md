@@ -10,6 +10,7 @@ Practical guides organized by what you are trying to accomplish. Each guide incl
 | [Embed in my app](use-cases/embed-in-my-app.md) | Library/framework developers | 10 min |
 | [Fleet governance](use-cases/fleet-governance.md) | Teams managing multiple agents | 30 min |
 | [Enrol a workload by its platform's token](use-cases/enrol-a-workload.md) | Developers whose agent runs with no person present | 15 min |
+| [Enrol a machine and serve it the organisation's scan policy](use-cases/enrol-a-machine.md) | Administrators, and authors of a tool that enrols | Reference |
 
 ## Where to Start
 

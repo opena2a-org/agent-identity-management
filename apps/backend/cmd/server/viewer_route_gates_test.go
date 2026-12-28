@@ -448,6 +448,8 @@ var viewerReachable = map[string]string{
 	"POST /api/v1/oauth/device/token":                   "no sign-in: the device code in the body is the credential",
 	"POST /api/v1/onboarding/bootstrap-tokens/exchange": "no sign-in: the bootstrap token in the body, minted by a member, is the credential",
 	"POST /api/v1/workload/enroll":                      "no sign-in: the platform's signed token, checked against a stored enrolment rule, is the credential",
+	"POST /api/v1/machines/enroll":                      "no sign-in: the organization's enrolment token in the body, minted by an administrator, is the credential",
+	"POST /api/v1/machines/scan-policy":                 "no sign-in: the enrolled machine's signature in the body is the credential, and it reads only its own organization's policy",
 	"POST /api/v1/remediation/track":                    "no sign-in: public report intake from the scanners, rate limited",
 	"POST /api/v1/remediation/remediated":               "no sign-in: public report intake from the scanners, rate limited",
 	"POST /api/v1/a2a/verify":                           "no sign-in: the receiver of an A2A request verifies its signature with no credentials of its own",

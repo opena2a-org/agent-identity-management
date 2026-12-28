@@ -428,22 +428,24 @@ To roll back, restore the backup from step 2 and run the 1.0.0 images.
 
 ### Measured migration time
 
-Upgrading from 1.0.0 applies 54 migrations, `098_mcp_manifest_baselines.sql` to
-`152_mcp_server_package_identity.sql`. Measured on 2026-12-26 on an Apple M5 Ultra machine with PostgreSQL 18.7: a
+Upgrading from 1.0.0 applies 55 migrations, `098_mcp_manifest_baselines.sql` to
+`153_machines.sql`. Measured on 2026-12-27 on an Apple M5 Ultra machine with PostgreSQL 18.7: a
 database was migrated with the 97 migration files of `platform-v1.0.0`, each applied in its own transaction with its
 row in `schema_migrations`, recorded by file name as the 1.0.0 server does at start; a 1.0.0 image has no `migrate`
 command, so each file was applied with `psql` and its row inserted in the same transaction. Then `aim-server migrate`,
-built from a tree whose last migration is `152_mcp_server_package_identity.sql`, was timed against it with
+built from a tree whose last migration is `153_machines.sql`, was timed against it with
 `/usr/bin/time -p`, three runs on separate copies, each copy followed by a `CHECKPOINT` before its run, while the
-machine ran other work and its one-minute load average read 26.14 before the runs and 28.53 after them; the first run
-was the first run of that binary. Each run logged `Successfully applied 54 pending migration(s)`:
+machine ran other work and its one-minute load average read 37.96 before the runs and 37.96 after them; the first run
+was the first run of that binary. Each run logged `Successfully applied 55 pending migration(s)`:
 
 | 1.0.0 database | Wall time, three runs |
 |----------------|-----------------------|
-| only the rows the migrations write, 14 MB | 0.73 s, 0.31 s, 0.41 s |
+| only the rows the migrations write, 14 MB | 0.68 s, 0.30 s, 0.29 s |
 
 The machine ran a different amount of other work during each set of runs, so the times of one set are not compared
-with another's. The same database was timed four times on 2026-12-25 on the same machine. When the upgrade applied 53
+with another's. The same database was timed on 2026-12-26 on the same machine, when the upgrade applied 54 migrations
+and `152_mcp_server_package_identity.sql` was the last: 0.73 s, 0.31 s and 0.41 s, with a one-minute load average of
+26.14 before the runs and 28.53 after them. It was timed four times on 2026-12-25 on the same machine. When the upgrade applied 53
 migrations and `151_deleted_agent_revocations.sql` was the last: 0.83 s, 0.40 s and 0.51 s, with a one-minute load
 average of 49.58 before the runs and 50.02 after them. The other three were each timed before
 the upgrade applied `148_agent_security_contexts.sql` together with the three files numbered after it. When it applied
@@ -488,7 +490,8 @@ default to `users`, which PostgreSQL records without rewriting the table, and wr
 `151_deleted_agent_revocations.sql` only adds a table and an index and reads no existing row.
 `152_mcp_server_package_identity.sql` adds two text columns to `mcp_servers`, each with a constant default, which
 PostgreSQL records without rewriting the table, and a check, and writes no row. The database timed above holds no MCP
-server; the migration was not timed on a database that holds many.
+server; the migration was not timed on a database that holds many. `153_machines.sql` only adds three tables and an
+index and reads no existing row.
 
 The time grows with the size of the tables the migrations alter or index. The third database of the earlier
 measurement was the second with 10,000 of its `audit_logs` rows written as such role changes;
