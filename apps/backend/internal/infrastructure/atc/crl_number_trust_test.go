@@ -440,3 +440,56 @@ func TestExportedChecksCarryTheNumberAndTheTrustedKey(t *testing.T) {
 	_, err = notListed.CheckRevocationList(byK2, now)
 	requireTrustRefusal(t, err, errNotSignedByTrustedKey)
 }
+
+// The number is held in memory only: a client started after a restart holds
+// a list with a lower number than the one the client before it held, and
+// refuses one that is past its times.
+func TestCRLClient_AfterARestartTheFirstListIsAnyListInsideItsTimes(t *testing.T) {
+	signer := newEd25519Signer(t, testListKeyID)
+	now := time.Now().UTC().Truncate(time.Second)
+	a := newCRLAuthority(t, discoveryFor(signer))
+	a.setList(signList(t, numberedList(now, 7, revokedDID), signer))
+	before := newTestCRLClient(t, a, "", &now)
+	if err := before.Refresh(context.Background()); err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+
+	a.setList(signList(t, numberedList(now, 3, otherDID), signer))
+	requireRefreshOutcome(t, before.Refresh(context.Background()), CRLOutcomeRollback)
+	restarted := newTestCRLClient(t, a, "", &now)
+	if err := restarted.Refresh(context.Background()); err != nil {
+		t.Fatalf("Refresh after a restart: %v", err)
+	}
+	requireAnswer(t, restarted, otherDID, true)
+
+	a.setList(signList(t, numberedList(now.Add(-24*time.Hour), 9, revokedDID), signer))
+	late := newTestCRLClient(t, a, "", &now)
+	if err := late.Refresh(context.Background()); err == nil {
+		t.Fatal("a list past its times was held after a restart")
+	}
+	requireUnknown(t, late, revokedDID)
+}
+
+// A list with the number of the list held is taken when it is that list, and
+// refused when it is another.
+func TestCRLClient_TakesTheNumberItHoldsOnlyWithTheSameList(t *testing.T) {
+	signer := newEd25519Signer(t, testListKeyID)
+	now := time.Now().UTC().Truncate(time.Second)
+	a := newCRLAuthority(t, discoveryFor(signer))
+	held := signList(t, numberedList(now, 7, revokedDID), signer)
+	a.setList(held)
+	c := newTestCRLClient(t, a, "", &now)
+	for i := 0; i < 2; i++ {
+		if err := c.Refresh(context.Background()); err != nil {
+			t.Fatalf("read %d of the same list: %v", i+1, err)
+		}
+	}
+	a.setList(signList(t, numberedList(now, 7, otherDID), signer))
+	requireRefreshOutcome(t, c.Refresh(context.Background()), CRLOutcomeRollback)
+	a.setList(held)
+	if err := c.Refresh(context.Background()); err != nil {
+		t.Fatalf("the list held, read after a refusal: %v", err)
+	}
+	requireAnswer(t, c, revokedDID, true)
+	requireAnswer(t, c, otherDID, false)
+}
