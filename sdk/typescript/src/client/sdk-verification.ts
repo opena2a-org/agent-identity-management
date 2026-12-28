@@ -3,7 +3,8 @@
  * /api/v1/sdk-api/verifications.
  *
  * The server binds the body into its `VerificationRequest` (agentId,
- * capability, resource, context, timestamp, riskLevel, signature, publicKey)
+ * capability, resource, context, timestamp, riskLevel, declaredPurpose,
+ * purposeRef, signature, publicKey)
  * and authenticates it from the body alone: it rebuilds the signed message
  * from agentId, capability, resource, context and timestamp, requires
  * publicKey to be the agent's registered key, and verifies the Ed25519
@@ -34,6 +35,14 @@ export interface SDKVerificationRequest {
   context: Record<string, unknown>;
   timestamp: string;
   riskLevel?: string;
+  /**
+   * The agent's own statement of what the call is for. Outside the signed
+   * message, as riskLevel is. The server does not verify it and makes no
+   * decision from it.
+   */
+  declaredPurpose?: string;
+  /** A reference to the task or credential the purpose came from. */
+  purposeRef?: string;
   signature: string;
   publicKey: string;
 }
@@ -57,6 +66,8 @@ export interface VerificationFields {
   resource?: string;
   context?: Record<string, unknown>;
   riskLevel?: string;
+  declaredPurpose?: string;
+  purposeRef?: string;
 }
 
 /** A lone UTF-16 surrogate, which the server reads as U+FFFD. */
@@ -154,6 +165,8 @@ export async function signVerificationRequest(
     context,
     timestamp,
     ...(fields.riskLevel !== undefined ? { riskLevel: fields.riskLevel } : {}),
+    ...(fields.declaredPurpose !== undefined ? { declaredPurpose: fields.declaredPurpose } : {}),
+    ...(fields.purposeRef !== undefined ? { purposeRef: fields.purposeRef } : {}),
     signature: toBase64(signature),
     publicKey: toBase64(publicKey),
   };

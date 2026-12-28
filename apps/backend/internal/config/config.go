@@ -279,6 +279,10 @@ type CyberArkCCPConfig struct {
 type FGAConfig struct {
 	DaemonURL      string
 	RegistryASCURL string
+	// StoreDeclaredPurpose is AIM_STORE_DECLARED_PURPOSE: whether the purpose
+	// an agent declares for an access request is kept with the decision.
+	// False unless the variable is set to true.
+	StoreDeclaredPurpose bool
 }
 
 // TelemetryConfig holds the settings of what the server exports. Where it
@@ -501,8 +505,9 @@ func Load() (*Config, error) {
 			},
 		},
 		FGA: FGAConfig{
-			DaemonURL:      getEnv("FGA_DAEMON_URL", ""),
-			RegistryASCURL: getEnv("FGA_REGISTRY_ASC_URL", ""),
+			DaemonURL:            getEnv("FGA_DAEMON_URL", ""),
+			RegistryASCURL:       getEnv("FGA_REGISTRY_ASC_URL", ""),
+			StoreDeclaredPurpose: getEnvFlag("AIM_STORE_DECLARED_PURPOSE", "true"),
 		},
 		Telemetry: TelemetryConfig{
 			ToolCallDecisionEvents: getEnvFlag("AIM_TOOL_CALL_DECISION_EVENTS", "true"),

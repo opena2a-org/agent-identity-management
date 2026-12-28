@@ -187,6 +187,43 @@ class AIMClientServerContractTest {
         assertEquals(Collections.singletonList("POST " + VERIFICATIONS_PATH), paths(drain()));
     }
 
+    @Test
+    @DisplayName("verifyCapability sends a declared purpose unchanged, and nothing new without one")
+    void verifyCapabilitySendsTheDeclaredPurpose() throws Exception {
+        Set<String> read = jsonMembers(structBody(read(VERIFICATION_HANDLER), "VerificationRequest"));
+        assertTrue(read.contains("declaredPurpose"), "VerificationRequest members: " + read);
+        answers.put("POST " + VERIFICATIONS_PATH, json(201,
+                "{\"id\":\"" + VERIFICATION_ID + "\",\"status\":\"approved\",\"trustScore\":0.8,"
+                        + "\"enforcementMode\":\"monitoring\",\"riskLevel\":\"low\",\"riskAutoDetected\":true}"));
+
+        String purpose = "<script>alert(\"p\")</script> %s %n {0} ${jndi:x} \u00e9";
+        AIMClient client = registeredClient();
+        try {
+            client.verifyCapability("db:read", "users", RiskLevel.LOW, null, false, 300);
+            client.verifyCapability("db:read", "users", RiskLevel.LOW, null, false, 300, null);
+            client.verifyCapability("db:read", "users", RiskLevel.LOW, null, false, 300, purpose);
+        } finally {
+            client.close();
+        }
+
+        List<Set<String>> members = new ArrayList<>();
+        List<JsonNode> bodies = new ArrayList<>();
+        for (RecordedRequest request : drain()) {
+            JsonNode body = objectMapper.readTree(request.getBody().readUtf8());
+            Set<String> names = new TreeSet<>();
+            body.fieldNames().forEachRemaining(names::add);
+            members.add(names);
+            bodies.add(body);
+        }
+        assertEquals(3, bodies.size());
+        assertFalse(members.get(0).contains("declaredPurpose"));
+        assertEquals(members.get(0), members.get(1), "null sends what the shorter overload sends");
+        assertEquals(purpose, bodies.get(2).get("declaredPurpose").asText());
+        Set<String> withPurpose = new TreeSet<>(members.get(0));
+        withPurpose.add("declaredPurpose");
+        assertEquals(withPurpose, members.get(2));
+    }
+
     // ------------------------------------------------------------------------
     // Approval poll
     // ------------------------------------------------------------------------

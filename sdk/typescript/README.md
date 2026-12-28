@@ -155,6 +155,21 @@ fastify.post('/api/data', {
 
 The plugin takes the same `credentials` or `client` options as the Express middleware, or reads the same four environment variables; with `{ baseUrl, apiKey }` alone every verified route answers 401 ([#449](https://github.com/opena2a-org/agent-identity-management/issues/449)).
 
+## Declared purpose
+
+`verifyAction` can say what the action is for. This is in the source after 1.5.0 and in no published release yet.
+
+```typescript
+await client.verifyAction({
+  action: 'db:read',
+  resource: 'customers',
+  declaredPurpose: 'Summarise open tickets for the weekly report',
+  purposeRef: 'task-7f3a',
+});
+```
+
+`declaredPurpose` is the agent's own statement, free text of at most 280 characters, and `purposeRef` an optional reference to the task or credential it came from. AIM does not verify the statement and makes no decision from it: the action is allowed or denied as it is without one. The server drops it unless the deployment stores declared purposes (`AIM_STORE_DECLARED_PURPOSE=true`), which keeps the text, whatever it holds, in the decision's record. Without the options the request is the one the SDK always sent.
+
 ## Local Credential Verification (offline)
 
 An ATX (Agent Trust eXtension) credential is a signed, portable credential
