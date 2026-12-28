@@ -12,6 +12,7 @@
   "allow with the intent check dispatched": [
     "log \"NanoMind daemon unavailable for intent check\" event=\"\" scope=aim-fga severity=DEBUG span= attrs=[\"error=-\"]",
     "log \"failed to record access attestation\" event=\"\" scope=aim-fga severity=ERROR span= attrs=[\"agentId=[91 15 122 82 58 14 75 99 156 67 13 138 127 15 74 17]\" \"error=-\"]",
+    "log \"failed to record intent check result\" event=\"\" scope=aim-fga severity=ERROR span= attrs=[\"agentId=[91 15 122 82 58 14 75 99 156 67 13 138 127 15 74 17]\" \"error=-\"]",
     "log \"failed to record tool call\" event=\"\" scope=aim-fga severity=ERROR span= attrs=[\"agentId=[91 15 122 82 58 14 75 99 156 67 13 138 127 15 74 17]\" \"error=-\"]",
     "log \"fga.decision\" event=\"\" scope=aim-fga severity=INFO span=fga.authorize attrs=[\"agent.id=5b0f7a52-3a0e-4b63-9c43-0d8a7f0f4a11\" \"agent.capability=db:write\" \"fga.outcome=ALLOW\" \"fga.denied_by=\" \"fga.denied_reason=\" \"fga.latency_ms=-\"]",
     "span fga.attribute_check scope=aim/fga parent=fga.authorize kind=internal status=Unset/\"\" attrs=[\"fga.allowed=true\" \"fga.step=attribute_check\"] events=[]",

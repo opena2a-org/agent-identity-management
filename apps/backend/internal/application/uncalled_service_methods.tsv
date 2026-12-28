@@ -65,6 +65,7 @@ DetectionService.SetTransitionRecorder	start-up-later	No start-up code on this l
 DeviceAuthService.CleanupExpired	product-decision	Whether a job removes expired device codes is not decided; nothing calls it, so expired device codes stay in their table.
 DeviceAuthService.DenyDeviceCode	product-decision	Whether a user can deny a device sign-in request is not decided; no route calls it, so a pending device code is never marked denied and ends only by expiring.
 FGAEngine.EmitSDKVerificationSpan	remove	The SDK verification route emitted its trace span with it until the route went through Authorize; no handler calls it since. Task: none yet.
+FGAEngine.ListIntentCheckResults	product-decision	How an administrator reads the kept intent check answers, as counts joined to what later happened to each request, is not decided; it is not called, so no route, job or export reads a row of intent_check_results.
 GoalCheckResult.Match	test-hook	Only tests read it; nothing in the module decides by it.
 MCPAttestationService.InvalidateExpiredAttestations	product-decision	Whether a job marks expired attestations invalid is not decided; its comment calls it a background job and no start-up code schedules it, so no sweep marks an expired attestation invalid.
 MCPAttestationService.RecalculateAllConfidenceScores	product-decision	Whether a job recalculates every MCP server's confidence score is not decided; its comment calls it a background job and no start-up code schedules it, so no sweep recalculates the scores.
