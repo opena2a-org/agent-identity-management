@@ -43,12 +43,12 @@ type EmailAttachment struct {
 type ProviderType string
 
 const (
-	ProviderSMTP     ProviderType = "smtp"      // Standard SMTP server
-	ProviderAzure    ProviderType = "azure"     // Azure Communication Services
-	ProviderAWSSES   ProviderType = "aws_ses"   // Amazon SES
-	ProviderSendGrid ProviderType = "sendgrid"  // SendGrid
-	ProviderResend   ProviderType = "resend"    // Resend
-	ProviderConsole  ProviderType = "console"   // Console output (development only)
+	ProviderSMTP     ProviderType = "smtp"     // Standard SMTP server
+	ProviderAzure    ProviderType = "azure"    // Azure Communication Services
+	ProviderAWSSES   ProviderType = "aws_ses"  // Amazon SES
+	ProviderSendGrid ProviderType = "sendgrid" // SendGrid
+	ProviderResend   ProviderType = "resend"   // Resend
+	ProviderConsole  ProviderType = "console"  // Console output (development only)
 )
 
 // EmailConfig holds configuration for email providers

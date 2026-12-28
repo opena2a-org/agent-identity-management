@@ -66,10 +66,10 @@ func (s *DriftDetectionService) SetWebhookService(webhookService *WebhookService
 
 // DriftResult contains the results of drift detection
 type DriftResult struct {
-	DriftDetected     bool
-	MCPServerDrift    []string
-	CapabilityDrift   []string
-	Alert             *domain.Alert
+	DriftDetected   bool
+	MCPServerDrift  []string
+	CapabilityDrift []string
+	Alert           *domain.Alert
 }
 
 // DetectDrift checks if an agent's runtime configuration drifts from registered values
@@ -99,9 +99,9 @@ func (s *DriftDetectionService) DetectDrift(
 	// 4. If no drift detected, return early
 	if len(mcpDrift) == 0 && len(capabilityDrift) == 0 {
 		return &DriftResult{
-			DriftDetected:     false,
-			MCPServerDrift:    []string{},
-			CapabilityDrift:   []string{},
+			DriftDetected:   false,
+			MCPServerDrift:  []string{},
+			CapabilityDrift: []string{},
 		}, nil
 	}
 
@@ -119,10 +119,10 @@ func (s *DriftDetectionService) DetectDrift(
 	}
 
 	return &DriftResult{
-		DriftDetected:     true,
-		MCPServerDrift:    mcpDrift,
-		CapabilityDrift:   capabilityDrift,
-		Alert:             alert,
+		DriftDetected:   true,
+		MCPServerDrift:  mcpDrift,
+		CapabilityDrift: capabilityDrift,
+		Alert:           alert,
 	}, nil
 }
 

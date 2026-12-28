@@ -44,12 +44,12 @@ func TestAgentBehaviorBaseline_Structure(t *testing.T) {
 	orgID := uuid.New()
 
 	baseline := AgentBehaviorBaseline{
-		ID:              uuid.New(),
-		AgentID:         agentID,
-		OrganizationID:  orgID,
-		BaselineStartAt: now.Add(-7 * 24 * time.Hour),
-		BaselineEndAt:   now,
-		SamplesCount:    1000,
+		ID:                 uuid.New(),
+		AgentID:            agentID,
+		OrganizationID:     orgID,
+		BaselineStartAt:    now.Add(-7 * 24 * time.Hour),
+		BaselineEndAt:      now,
+		SamplesCount:       1000,
 		AvgCallsPerHour:    50.5,
 		StddevCallsPerHour: 15.2,
 		MaxCallsPerHour:    120,
@@ -192,8 +192,8 @@ func TestBehavioralAnomaly_PatternBreak(t *testing.T) {
 
 func TestDetectionResult_Structure(t *testing.T) {
 	tests := []struct {
-		name        string
-		result      DetectionResult
+		name              string
+		result            DetectionResult
 		expectedAnomalous bool
 		expectedBlock     bool
 		expectedAlert     bool
@@ -313,10 +313,10 @@ func TestCalculateSigma(t *testing.T) {
 
 func TestIsSignificantDeviation(t *testing.T) {
 	tests := []struct {
-		name        string
-		sigma       float64
-		threshold   float64
-		expected    bool
+		name      string
+		sigma     float64
+		threshold float64
+		expected  bool
 	}{
 		{
 			name:      "below threshold - not significant",

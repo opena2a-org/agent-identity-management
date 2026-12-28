@@ -139,14 +139,14 @@ func (s *CapabilityService) VerifyAction(
 	if !inScope {
 		// 4. Record violation
 		violation := &domain.CapabilityViolation{
-			AgentID:             agentID,
-			AttemptedCapability: requestedCapability,
+			AgentID:                agentID,
+			AttemptedCapability:    requestedCapability,
 			RegisteredCapabilities: s.capabilitiesToMap(capabilities),
-			Severity:            s.calculateSeverity(agent),
-			TrustScoreImpact:    -10,
-			IsBlocked:           false,
-			SourceIP:            sourceIP,
-			RequestMetadata:     metadata,
+			Severity:               s.calculateSeverity(agent),
+			TrustScoreImpact:       -10,
+			IsBlocked:              false,
+			SourceIP:               sourceIP,
+			RequestMetadata:        metadata,
 		}
 
 		if err := s.capabilityRepo.CreateViolation(violation); err != nil {

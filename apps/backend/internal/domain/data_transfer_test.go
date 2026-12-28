@@ -91,10 +91,10 @@ func TestDataTransferAggregate_Structure(t *testing.T) {
 
 func TestDestinationSummary_Structure(t *testing.T) {
 	tests := []struct {
-		name     string
-		summary  DestinationSummary
+		name      string
+		summary   DestinationSummary
 		hasDomain bool
-		hasIP    bool
+		hasIP     bool
 	}{
 		{
 			name: "domain only",
@@ -185,10 +185,10 @@ func TestBytesToMB(t *testing.T) {
 	}{
 		{0, 0.0},
 		{1024, 0.0009765625},
-		{1048576, 1.0},          // 1MB
-		{10485760, 10.0},        // 10MB
-		{104857600, 100.0},      // 100MB
-		{1073741824, 1024.0},    // 1GB
+		{1048576, 1.0},       // 1MB
+		{10485760, 10.0},     // 10MB
+		{104857600, 100.0},   // 100MB
+		{1073741824, 1024.0}, // 1GB
 	}
 
 	for _, tt := range tests {
@@ -303,7 +303,7 @@ func TestDataExfiltration_ThresholdCalculation(t *testing.T) {
 
 	// Simulate checking if transfer exceeds threshold
 	transfers := []struct {
-		bytes          int64
+		bytes            int64
 		exceedsThreshold bool
 	}{
 		{50 * 1024 * 1024, false},  // 50MB - under threshold

@@ -11,11 +11,11 @@ import (
 type TagCategory string
 
 const (
-	TagCategoryResourceType      TagCategory = "resource_type"
-	TagCategoryEnvironment       TagCategory = "environment"
-	TagCategoryAgentType         TagCategory = "agent_type"
+	TagCategoryResourceType       TagCategory = "resource_type"
+	TagCategoryEnvironment        TagCategory = "environment"
+	TagCategoryAgentType          TagCategory = "agent_type"
 	TagCategoryDataClassification TagCategory = "data_classification"
-	TagCategoryCustom            TagCategory = "custom"
+	TagCategoryCustom             TagCategory = "custom"
 )
 
 // Tag represents a label that can be attached to agents and MCP servers

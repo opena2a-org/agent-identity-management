@@ -27,40 +27,40 @@ const (
 
 // UserRegistrationRequest represents a user's request to register via OAuth or email/password
 type UserRegistrationRequest struct {
-	ID                   uuid.UUID                 `json:"id" db:"id"`
-	Email                string                    `json:"email" db:"email"`
-	FirstName            string                    `json:"firstName" db:"first_name"`
-	LastName             string                    `json:"lastName" db:"last_name"`
-	PasswordHash         *string                   `json:"-" db:"password_hash"` // Only for email/password registrations
-	OAuthProvider        *OAuthProvider            `json:"oauthProvider,omitempty" db:"oauth_provider"` // Nullable for manual registrations
-	OAuthUserID          *string                   `json:"oauthUserId,omitempty" db:"oauth_user_id"` // Nullable for manual registrations
-	OrganizationID       *uuid.UUID                `json:"organizationId,omitempty" db:"organization_id"`
-	Status               RegistrationRequestStatus `json:"status" db:"status"`
-	RequestedAt          time.Time                 `json:"requestedAt" db:"requested_at"`
-	ReviewedAt           *time.Time                `json:"reviewedAt,omitempty" db:"reviewed_at"`
-	ReviewedBy           *uuid.UUID                `json:"reviewedBy,omitempty" db:"reviewed_by"`
-	RejectionReason      *string                   `json:"rejectionReason,omitempty" db:"rejection_reason"`
-	ProfilePictureURL    *string                   `json:"profilePictureUrl,omitempty" db:"profile_picture_url"`
-	OAuthEmailVerified   bool                      `json:"oauthEmailVerified" db:"oauth_email_verified"`
-	Metadata             map[string]interface{}    `json:"metadata,omitempty" db:"metadata"`
-	CreatedAt            time.Time                 `json:"createdAt" db:"created_at"`
-	UpdatedAt            time.Time                 `json:"updatedAt" db:"updated_at"`
+	ID                 uuid.UUID                 `json:"id" db:"id"`
+	Email              string                    `json:"email" db:"email"`
+	FirstName          string                    `json:"firstName" db:"first_name"`
+	LastName           string                    `json:"lastName" db:"last_name"`
+	PasswordHash       *string                   `json:"-" db:"password_hash"`                        // Only for email/password registrations
+	OAuthProvider      *OAuthProvider            `json:"oauthProvider,omitempty" db:"oauth_provider"` // Nullable for manual registrations
+	OAuthUserID        *string                   `json:"oauthUserId,omitempty" db:"oauth_user_id"`    // Nullable for manual registrations
+	OrganizationID     *uuid.UUID                `json:"organizationId,omitempty" db:"organization_id"`
+	Status             RegistrationRequestStatus `json:"status" db:"status"`
+	RequestedAt        time.Time                 `json:"requestedAt" db:"requested_at"`
+	ReviewedAt         *time.Time                `json:"reviewedAt,omitempty" db:"reviewed_at"`
+	ReviewedBy         *uuid.UUID                `json:"reviewedBy,omitempty" db:"reviewed_by"`
+	RejectionReason    *string                   `json:"rejectionReason,omitempty" db:"rejection_reason"`
+	ProfilePictureURL  *string                   `json:"profilePictureUrl,omitempty" db:"profile_picture_url"`
+	OAuthEmailVerified bool                      `json:"oauthEmailVerified" db:"oauth_email_verified"`
+	Metadata           map[string]interface{}    `json:"metadata,omitempty" db:"metadata"`
+	CreatedAt          time.Time                 `json:"createdAt" db:"created_at"`
+	UpdatedAt          time.Time                 `json:"updatedAt" db:"updated_at"`
 }
 
 // OAuthConnection represents an OAuth connection for a user
 type OAuthConnection struct {
-	ID                uuid.UUID              `json:"id" db:"id"`
-	UserID            uuid.UUID              `json:"userId" db:"user_id"`
-	Provider          OAuthProvider          `json:"provider" db:"provider"`
-	ProviderUserID    string                 `json:"providerUserId" db:"provider_user_id"`
-	ProviderEmail     string                 `json:"providerEmail" db:"provider_email"`
-	AccessTokenHash   string                 `json:"-" db:"access_token_hash"` // Never expose in JSON
-	RefreshTokenHash  string                 `json:"-" db:"refresh_token_hash"` // Never expose in JSON
-	TokenExpiresAt    *time.Time             `json:"tokenExpiresAt,omitempty" db:"token_expires_at"`
-	ProfileData       map[string]interface{} `json:"profileData,omitempty" db:"profile_data"`
-	LastUsedAt        *time.Time             `json:"lastUsedAt,omitempty" db:"last_used_at"`
-	CreatedAt         time.Time              `json:"createdAt" db:"created_at"`
-	UpdatedAt         time.Time              `json:"updatedAt" db:"updated_at"`
+	ID               uuid.UUID              `json:"id" db:"id"`
+	UserID           uuid.UUID              `json:"userId" db:"user_id"`
+	Provider         OAuthProvider          `json:"provider" db:"provider"`
+	ProviderUserID   string                 `json:"providerUserId" db:"provider_user_id"`
+	ProviderEmail    string                 `json:"providerEmail" db:"provider_email"`
+	AccessTokenHash  string                 `json:"-" db:"access_token_hash"`  // Never expose in JSON
+	RefreshTokenHash string                 `json:"-" db:"refresh_token_hash"` // Never expose in JSON
+	TokenExpiresAt   *time.Time             `json:"tokenExpiresAt,omitempty" db:"token_expires_at"`
+	ProfileData      map[string]interface{} `json:"profileData,omitempty" db:"profile_data"`
+	LastUsedAt       *time.Time             `json:"lastUsedAt,omitempty" db:"last_used_at"`
+	CreatedAt        time.Time              `json:"createdAt" db:"created_at"`
+	UpdatedAt        time.Time              `json:"updatedAt" db:"updated_at"`
 }
 
 // OAuthProfile represents user profile data from OAuth provider

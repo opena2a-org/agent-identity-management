@@ -200,11 +200,11 @@ type TrustScoreHistoryEntry struct {
 	ID             uuid.UUID  `json:"id"`
 	AgentID        uuid.UUID  `json:"agentId"`
 	OrganizationID uuid.UUID  `json:"organizationId"`
-	TrustScore     float64    `json:"trustScore"` // 0-1
+	TrustScore     float64    `json:"trustScore"`              // 0-1
 	PreviousScore  *float64   `json:"previousScore,omitempty"` // 0-1, nullable
-	ChangeReason   string     `json:"reason"` // Frontend expects "reason"
-	ChangedBy      *uuid.UUID `json:"changedBy,omitempty"` // NULL for automated changes
-	RecordedAt     time.Time  `json:"timestamp"` // Frontend expects "timestamp"
+	ChangeReason   string     `json:"reason"`                  // Frontend expects "reason"
+	ChangedBy      *uuid.UUID `json:"changedBy,omitempty"`     // NULL for automated changes
+	RecordedAt     time.Time  `json:"timestamp"`               // Frontend expects "timestamp"
 	CreatedAt      time.Time  `json:"createdAt"`
 }
 

@@ -188,7 +188,7 @@ func TestPasswordHasher_IsPasswordHash_Invalid(t *testing.T) {
 	invalidHashes := []string{
 		"",
 		"not-a-hash",
-		"$1$saltsalt$hash", // MD5 format
+		"$1$saltsalt$hash",             // MD5 format
 		"$5$rounds=5000$saltsalt$hash", // SHA256 format
 		"plaintext",
 		"$2a$10$short", // Too short

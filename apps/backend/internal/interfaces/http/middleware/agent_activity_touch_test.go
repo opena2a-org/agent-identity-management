@@ -15,10 +15,10 @@ import (
 )
 
 type capturingToucher struct {
-	mu      sync.Mutex
-	calls   []uuid.UUID
-	called  atomic.Int32
-	err     error
+	mu     sync.Mutex
+	calls  []uuid.UUID
+	called atomic.Int32
+	err    error
 }
 
 func (c *capturingToucher) UpdateLastActive(_ context.Context, agentID uuid.UUID) error {

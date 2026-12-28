@@ -28,10 +28,10 @@ const (
 	TemplatePasswordReset EmailTemplate = "password_reset"
 
 	// Agent-related templates
-	TemplateAgentRegistered     EmailTemplate = "agent_registered"
-	TemplateAgentVerified       EmailTemplate = "agent_verified"
+	TemplateAgentRegistered      EmailTemplate = "agent_registered"
+	TemplateAgentVerified        EmailTemplate = "agent_verified"
 	TemplateVerificationReminder EmailTemplate = "verification_reminder"
-	TemplateVerificationFailed  EmailTemplate = "verification_failed"
+	TemplateVerificationFailed   EmailTemplate = "verification_failed"
 
 	// Alert templates
 	TemplateAlertCritical EmailTemplate = "alert_critical"
@@ -51,17 +51,17 @@ const (
 // EmailTemplateData contains data for rendering email templates
 type EmailTemplateData struct {
 	// Common fields
-	UserName    string
-	UserEmail   string
+	UserName     string
+	UserEmail    string
 	DashboardURL string
 	SupportEmail string
-	Timestamp   time.Time
+	Timestamp    time.Time
 
 	// Agent-specific fields
-	AgentID        string
-	AgentName      string
-	AgentType      string
-	TrustScore     float64
+	AgentID         string
+	AgentName       string
+	AgentType       string
+	TrustScore      float64
 	VerificationURL string
 
 	// Alert-specific fields
@@ -135,12 +135,12 @@ type SMTPConfig struct {
 
 // EmailMetrics tracks email sending metrics
 type EmailMetrics struct {
-	TotalSent       int64
-	TotalFailed     int64
-	LastSentAt      time.Time
-	LastFailedAt    time.Time
-	AverageLatency  time.Duration
-	SuccessRate     float64
-	FailuresByType  map[string]int64
-	SentByTemplate  map[EmailTemplate]int64
+	TotalSent      int64
+	TotalFailed    int64
+	LastSentAt     time.Time
+	LastFailedAt   time.Time
+	AverageLatency time.Duration
+	SuccessRate    float64
+	FailuresByType map[string]int64
+	SentByTemplate map[EmailTemplate]int64
 }

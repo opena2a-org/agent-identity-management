@@ -16,10 +16,10 @@ import (
 
 // DetectionService handles MCP detection business logic
 type DetectionService struct {
-	db                    *sql.DB
-	trustCalculator       domain.TrustScoreCalculator // ✅ NEW: For proper trust score calculation
-	agentRepo             domain.AgentRepository      // ✅ NEW: For fetching agent data
-	deduplicationWindow   time.Duration
+	db                  *sql.DB
+	trustCalculator     domain.TrustScoreCalculator // ✅ NEW: For proper trust score calculation
+	agentRepo           domain.AgentRepository      // ✅ NEW: For fetching agent data
+	deduplicationWindow time.Duration
 	// transitions, when set, records the talks_to entries a report adds
 	// (SetTransitionRecorder).
 	transitions *transition.Recorder
@@ -40,10 +40,10 @@ func NewDetectionService(
 	}
 
 	return &DetectionService{
-		db:                    db,
-		trustCalculator:       trustCalculator,
-		agentRepo:             agentRepo,
-		deduplicationWindow:   deduplicationWindow,
+		db:                  db,
+		trustCalculator:     trustCalculator,
+		agentRepo:           agentRepo,
+		deduplicationWindow: deduplicationWindow,
 	}
 }
 
@@ -543,13 +543,13 @@ func (s *DetectionService) ReportCapabilities(
 	}
 
 	return &domain.CapabilityReportResponse{
-		Success:            true,
-		AgentID:            agentID,
-		RiskLevel:          req.RiskAssessment.RiskLevel,
-		TrustScoreImpact:   req.RiskAssessment.TrustScoreImpact,
-		NewTrustScore:      newTrustScore,
+		Success:             true,
+		AgentID:             agentID,
+		RiskLevel:           req.RiskAssessment.RiskLevel,
+		TrustScoreImpact:    req.RiskAssessment.TrustScoreImpact,
+		NewTrustScore:       newTrustScore,
 		SecurityAlertsCount: countHighSeverityAlerts(req.RiskAssessment.Alerts),
-		Message:            fmt.Sprintf("Capability report processed. Risk: %s, Trust impact: %d", req.RiskAssessment.RiskLevel, req.RiskAssessment.TrustScoreImpact),
+		Message:             fmt.Sprintf("Capability report processed. Risk: %s, Trust impact: %d", req.RiskAssessment.RiskLevel, req.RiskAssessment.TrustScoreImpact),
 	}, nil
 }
 
@@ -575,10 +575,10 @@ func (s *DetectionService) GetLatestCapabilityReport(
 
 	// Query latest capability report
 	var (
-		detectedAt        time.Time
-		environmentJSON   []byte
-		aiModelsJSON      []byte
-		capabilitiesJSON  []byte
+		detectedAt         time.Time
+		environmentJSON    []byte
+		aiModelsJSON       []byte
+		capabilitiesJSON   []byte
 		riskAssessmentJSON []byte
 	)
 

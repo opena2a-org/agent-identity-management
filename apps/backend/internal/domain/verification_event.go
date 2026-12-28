@@ -173,10 +173,10 @@ type VerificationEvent struct {
 	CreatedAt   time.Time  `json:"createdAt"`
 
 	// SDK Execution Status (reported by SDK after verification decision)
-	Executed     *bool      `json:"executed,omitempty"`     // Whether the function was actually executed
-	StrictMode   *bool      `json:"strictMode,omitempty"`   // Whether SDK was in strict mode
-	ExecutedAt   *time.Time `json:"executedAt,omitempty"`   // When execution occurred
-	ExecutionError *string  `json:"executionError,omitempty"` // Error if execution failed
+	Executed       *bool      `json:"executed,omitempty"`       // Whether the function was actually executed
+	StrictMode     *bool      `json:"strictMode,omitempty"`     // Whether SDK was in strict mode
+	ExecutedAt     *time.Time `json:"executedAt,omitempty"`     // When execution occurred
+	ExecutionError *string    `json:"executionError,omitempty"` // Error if execution failed
 
 	// Additional data
 	Details  *string                `json:"details,omitempty"`

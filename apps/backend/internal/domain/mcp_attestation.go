@@ -11,7 +11,7 @@ import (
 type ConnectionType string
 
 const (
-	ConnectionTypeAutoDetected  ConnectionType = "auto_detected"
+	ConnectionTypeAutoDetected   ConnectionType = "auto_detected"
 	ConnectionTypeUserRegistered ConnectionType = "user_registered"
 	ConnectionTypeAttested       ConnectionType = "attested"
 )
@@ -35,7 +35,8 @@ type AgentMCPConnection struct {
 // IMPORTANT: Fields MUST be in alphabetical order by camelCase JSON key name to match SDK canonical JSON
 // SDK uses Python's json.dumps(sort_keys=True) which produces alphabetically sorted keys
 // SDK sends: agentId, capabilitiesFound, challenge, connectionLatencyMs, connectionSuccessful,
-//            healthCheckPassed, mcpName, mcpUrl, sdkVersion, timestamp
+//
+//	healthCheckPassed, mcpName, mcpUrl, sdkVersion, timestamp
 type AttestationPayload struct {
 	AgentID              string   `json:"agentId"`              // 1. agentId
 	CapabilitiesFound    []string `json:"capabilitiesFound"`    // 2. capabilitiesFound
@@ -53,11 +54,11 @@ type AttestationPayload struct {
 // This prevents replay attacks and proves the agent holds the private key at attestation time
 type AttestationChallenge struct {
 	ID          uuid.UUID  `json:"id"`
-	Challenge   string     `json:"challenge"`    // Random nonce (32 bytes base64)
-	AgentID     uuid.UUID  `json:"agentId"`      // Agent that requested this challenge
-	MCPServerID uuid.UUID  `json:"mcpServerId"`  // MCP server being attested
-	ExpiresAt   time.Time  `json:"expiresAt"`    // Challenge expires after 5 minutes
-	UsedAt      *time.Time `json:"usedAt"`       // Set when challenge is consumed (prevents replay)
+	Challenge   string     `json:"challenge"`   // Random nonce (32 bytes base64)
+	AgentID     uuid.UUID  `json:"agentId"`     // Agent that requested this challenge
+	MCPServerID uuid.UUID  `json:"mcpServerId"` // MCP server being attested
+	ExpiresAt   time.Time  `json:"expiresAt"`   // Challenge expires after 5 minutes
+	UsedAt      *time.Time `json:"usedAt"`      // Set when challenge is consumed (prevents replay)
 	CreatedAt   time.Time  `json:"createdAt"`
 }
 
@@ -67,7 +68,8 @@ type AttestationChallenge struct {
 // - No whitespace (compact JSON)
 // - Consistent float formatting (Python's json.dumps formats 35.0 as "35.0", not "35")
 // SDK sends: agentId, capabilitiesFound, challenge, connectionLatencyMs, connectionSuccessful,
-//            healthCheckPassed, mcpName, mcpUrl, sdkVersion, timestamp
+//
+//	healthCheckPassed, mcpName, mcpUrl, sdkVersion, timestamp
 func (ap *AttestationPayload) ToCanonicalJSON() ([]byte, error) {
 	// Build ordered map to match Python's json.dumps(sort_keys=True) exactly
 	// We use a custom approach because:
@@ -182,7 +184,7 @@ func joinStrings(parts []string, sep string) string {
 type MCPAttestation struct {
 	ID                uuid.UUID          `json:"id"`
 	MCPServerID       uuid.UUID          `json:"mcpServerId"`
-	AgentID           *uuid.UUID         `json:"agentId"`          // Nullable for manual attestations
+	AgentID           *uuid.UUID         `json:"agentId"` // Nullable for manual attestations
 	AttestationData   AttestationPayload `json:"attestationData"`
 	Signature         string             `json:"signature"`
 	SignatureVerified bool               `json:"signatureVerified"`
@@ -226,14 +228,14 @@ type AttestationWithAgentDetails struct {
 	IsValid               bool      `json:"isValid"`
 
 	// Attestation metadata - who and how
-	AttestationType      string    `json:"attestationType"`           // "sdk" or "manual"
-	AttestedBy           string    `json:"attestedBy"`                // Agent name or User name
-	AttesterType         string    `json:"attesterType"`              // "agent" or "user"
-	SignatureVerified    bool      `json:"signatureVerified"`         // Whether cryptographic signature was verified
-	SDKVersion           string    `json:"sdkVersion,omitempty"`      // SDK version used (if SDK attestation)
-	ConnectionSuccessful bool      `json:"connectionSuccessful"`      // Whether connection test succeeded
-	AgentOwnerName       string    `json:"agentOwnerName,omitempty"`  // Name of user who owns the agent (for SDK attestations)
-	AgentOwnerID         uuid.UUID `json:"agentOwnerId,omitempty"`    // ID of user who owns the agent (for SDK attestations)
+	AttestationType      string    `json:"attestationType"`          // "sdk" or "manual"
+	AttestedBy           string    `json:"attestedBy"`               // Agent name or User name
+	AttesterType         string    `json:"attesterType"`             // "agent" or "user"
+	SignatureVerified    bool      `json:"signatureVerified"`        // Whether cryptographic signature was verified
+	SDKVersion           string    `json:"sdkVersion,omitempty"`     // SDK version used (if SDK attestation)
+	ConnectionSuccessful bool      `json:"connectionSuccessful"`     // Whether connection test succeeded
+	AgentOwnerName       string    `json:"agentOwnerName,omitempty"` // Name of user who owns the agent (for SDK attestations)
+	AgentOwnerID         uuid.UUID `json:"agentOwnerId,omitempty"`   // ID of user who owns the agent (for SDK attestations)
 }
 
 // VerificationMethod represents how an MCP server was verified

@@ -133,7 +133,7 @@ func TestSignVerifyMLDSAMultipleMessages(t *testing.T) {
 		"First message",
 		"Second message with different content",
 		"A much longer message that contains more data to ensure the signature algorithm handles various message sizes correctly",
-		"", // Empty message
+		"",                          // Empty message
 		string(make([]byte, 10000)), // Large message
 	}
 
@@ -310,11 +310,11 @@ func TestDecodeMLDSAInvalidSize(t *testing.T) {
 // TestGetMLDSAKeyInfo tests key info retrieval
 func TestGetMLDSAKeyInfo(t *testing.T) {
 	tests := []struct {
-		alg       Algorithm
-		pubSize   int
-		privSize  int
-		sigSize   int
-		secLevel  string
+		alg      Algorithm
+		pubSize  int
+		privSize int
+		sigSize  int
+		secLevel string
 	}{
 		{AlgorithmMLDSA44, MLDSA44PublicKeySize, MLDSA44PrivateKeySize, MLDSA44SignatureSize, "NIST Level 2"},
 		{AlgorithmMLDSA65, MLDSA65PublicKeySize, MLDSA65PrivateKeySize, MLDSA65SignatureSize, "NIST Level 3"},

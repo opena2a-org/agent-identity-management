@@ -8,9 +8,9 @@ import (
 
 // DataTransfer represents an individual data transfer record
 type DataTransfer struct {
-	ID             uuid.UUID              `json:"id"`
-	AgentID        uuid.UUID              `json:"agentId"`
-	OrganizationID uuid.UUID              `json:"organizationId"`
+	ID             uuid.UUID `json:"id"`
+	AgentID        uuid.UUID `json:"agentId"`
+	OrganizationID uuid.UUID `json:"organizationId"`
 
 	// Transfer details
 	ActionType        string `json:"actionType"`
@@ -115,8 +115,8 @@ type DataExfiltrationConfig struct {
 // DefaultDataExfiltrationConfig returns the default configuration
 func DefaultDataExfiltrationConfig() DataExfiltrationConfig {
 	return DataExfiltrationConfig{
-		ThresholdMB:      100,  // 100MB per hour
-		TimeWindowMins:   60,   // 1 hour window
+		ThresholdMB:      100,   // 100MB per hour
+		TimeWindowMins:   60,    // 1 hour window
 		BlockOnThreshold: false, // Alert only by default
 		AlertSeverity:    AlertSeverityHigh,
 	}

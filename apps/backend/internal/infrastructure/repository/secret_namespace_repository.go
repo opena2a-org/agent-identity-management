@@ -116,7 +116,7 @@ func (r *SecretNamespaceRepository) ListByAgent(agentID uuid.UUID) ([]*secrets.S
 	for rows.Next() {
 		ns := &secrets.SecretNamespace{}
 		ops := make([]string, 0)
-	patterns := make([]string, 0)
+		patterns := make([]string, 0)
 		var backendType, status string
 
 		if err := rows.Scan(

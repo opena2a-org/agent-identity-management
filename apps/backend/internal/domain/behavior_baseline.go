@@ -10,13 +10,13 @@ import (
 type BehavioralAnomalyType string
 
 const (
-	BehavioralAnomalyVelocitySpike   BehavioralAnomalyType = "velocity_spike"    // Sudden increase in activity rate
-	BehavioralAnomalyNewCapability   BehavioralAnomalyType = "new_capability"    // First-time use of a capability
-	BehavioralAnomalyNewResource     BehavioralAnomalyType = "new_resource"      // Access to never-before-seen resource
-	BehavioralAnomalyPatternBreak    BehavioralAnomalyType = "pattern_break"     // Unusual action sequence
-	BehavioralAnomalyCrossAgent      BehavioralAnomalyType = "cross_agent"       // Coordinated unusual activity
-	BehavioralAnomalyRiskSpike       BehavioralAnomalyType = "risk_spike"        // Sudden increase in risk-weighted score
-	BehavioralAnomalyCapabilityDrift BehavioralAnomalyType = "capability_drift"  // Unusual capability usage pattern
+	BehavioralAnomalyVelocitySpike   BehavioralAnomalyType = "velocity_spike"   // Sudden increase in activity rate
+	BehavioralAnomalyNewCapability   BehavioralAnomalyType = "new_capability"   // First-time use of a capability
+	BehavioralAnomalyNewResource     BehavioralAnomalyType = "new_resource"     // Access to never-before-seen resource
+	BehavioralAnomalyPatternBreak    BehavioralAnomalyType = "pattern_break"    // Unusual action sequence
+	BehavioralAnomalyCrossAgent      BehavioralAnomalyType = "cross_agent"      // Coordinated unusual activity
+	BehavioralAnomalyRiskSpike       BehavioralAnomalyType = "risk_spike"       // Sudden increase in risk-weighted score
+	BehavioralAnomalyCapabilityDrift BehavioralAnomalyType = "capability_drift" // Unusual capability usage pattern
 )
 
 // AnomalySeverity represents the severity level of a detected anomaly
@@ -79,7 +79,7 @@ type BehavioralAnomaly struct {
 
 	// Anomaly classification
 	AnomalyType BehavioralAnomalyType `json:"anomalyType"`
-	Severity    AnomalySeverity `json:"severity"`
+	Severity    AnomalySeverity       `json:"severity"`
 
 	// Anomaly details
 	Description string `json:"description"`
@@ -104,11 +104,11 @@ type BehavioralAnomaly struct {
 
 // DetectionResult represents the result of behavioral anomaly detection
 type DetectionResult struct {
-	IsAnomalous bool               `json:"isAnomalous"`
+	IsAnomalous bool                `json:"isAnomalous"`
 	Anomalies   []BehavioralAnomaly `json:"anomalies,omitempty"`
-	ShouldBlock bool               `json:"shouldBlock"`
-	ShouldAlert bool               `json:"shouldAlert"`
-	Reason      string             `json:"reason,omitempty"`
+	ShouldBlock bool                `json:"shouldBlock"`
+	ShouldAlert bool                `json:"shouldAlert"`
+	Reason      string              `json:"reason,omitempty"`
 }
 
 // BehaviorBaselineRepository defines the interface for baseline storage

@@ -402,8 +402,8 @@ func TestToCanonicalJSON_NilValue(t *testing.T) {
 func TestConfidenceScore_SDKPoints(t *testing.T) {
 	// SDK attestations: 20 points each, max 100
 	tests := []struct {
-		agentCount      int
-		expectedPoints  float64
+		agentCount     int
+		expectedPoints float64
 	}{
 		{0, 0},
 		{1, 20},
@@ -488,8 +488,8 @@ func TestTrustScoreThresholds_BlockLogic(t *testing.T) {
 	minTrust := 0.30
 
 	tests := []struct {
-		trustScore   float64
-		shouldBlock  bool
+		trustScore  float64
+		shouldBlock bool
 	}{
 		{0.0, true},
 		{0.20, true},
@@ -637,44 +637,44 @@ func TestConnectionType_Values(t *testing.T) {
 
 func TestConsensusProgress_Calculation(t *testing.T) {
 	tests := []struct {
-		name             string
-		uniqueAgents     int
-		requiredAgents   int
-		uniqueOwners     int
-		requiredOwners   int
-		confidence       float64
+		name               string
+		uniqueAgents       int
+		requiredAgents     int
+		uniqueOwners       int
+		requiredOwners     int
+		confidence         float64
 		requiredConfidence float64
-		expectedProgress float64
+		expectedProgress   float64
 	}{
 		{
-			name:             "all requirements met",
-			uniqueAgents:     5,
-			requiredAgents:   3,
-			uniqueOwners:     3,
-			requiredOwners:   2,
-			confidence:       80.0,
+			name:               "all requirements met",
+			uniqueAgents:       5,
+			requiredAgents:     3,
+			uniqueOwners:       3,
+			requiredOwners:     2,
+			confidence:         80.0,
 			requiredConfidence: 60.0,
-			expectedProgress: 100.0,
+			expectedProgress:   100.0,
 		},
 		{
-			name:             "no progress",
-			uniqueAgents:     0,
-			requiredAgents:   3,
-			uniqueOwners:     0,
-			requiredOwners:   2,
-			confidence:       0.0,
+			name:               "no progress",
+			uniqueAgents:       0,
+			requiredAgents:     3,
+			uniqueOwners:       0,
+			requiredOwners:     2,
+			confidence:         0.0,
 			requiredConfidence: 60.0,
-			expectedProgress: 0.0,
+			expectedProgress:   0.0,
 		},
 		{
-			name:             "agents bottleneck",
-			uniqueAgents:     1,
-			requiredAgents:   3,
-			uniqueOwners:     2,
-			requiredOwners:   2,
-			confidence:       80.0,
+			name:               "agents bottleneck",
+			uniqueAgents:       1,
+			requiredAgents:     3,
+			uniqueOwners:       2,
+			requiredOwners:     2,
+			confidence:         80.0,
 			requiredConfidence: 60.0,
-			expectedProgress: 33.33, // 1/3 = 33.33%
+			expectedProgress:   33.33, // 1/3 = 33.33%
 		},
 	}
 

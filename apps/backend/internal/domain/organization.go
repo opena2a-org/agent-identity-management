@@ -25,16 +25,16 @@ type Organization struct {
 	MaxAgents       int                    `json:"maxAgents"`
 	MaxUsers        int                    `json:"maxUsers"`
 	IsActive        bool                   `json:"isActive"`
-	EnforcementMode     EnforcementMode        `json:"enforcementMode"` // strict or monitoring
-	Settings            map[string]interface{} `json:"settings"`        // Additional org settings
+	EnforcementMode EnforcementMode        `json:"enforcementMode"` // strict or monitoring
+	Settings        map[string]interface{} `json:"settings"`        // Additional org settings
 	// Post-Quantum Cryptography (PQC) settings
-	DefaultPQCAlgorithm *string                `json:"defaultPqcAlgorithm,omitempty"` // ML-DSA-44, ML-DSA-65, ML-DSA-87
-	RequirePQC          bool                   `json:"requirePqc"`                    // Require PQC keys for new agents
+	DefaultPQCAlgorithm *string `json:"defaultPqcAlgorithm,omitempty"` // ML-DSA-44, ML-DSA-65, ML-DSA-87
+	RequirePQC          bool    `json:"requirePqc"`                    // Require PQC keys for new agents
 	// Community Intelligence opt-in
 	CommunityIntelligenceEnabled     bool       `json:"communityIntelligenceEnabled"`
 	CommunityIntelligenceConsentedAt *time.Time `json:"communityIntelligenceConsentedAt,omitempty"`
-	CreatedAt           time.Time              `json:"createdAt"`
-	UpdatedAt           time.Time              `json:"updatedAt"`
+	CreatedAt                        time.Time  `json:"createdAt"`
+	UpdatedAt                        time.Time  `json:"updatedAt"`
 }
 
 // OrganizationRepository defines the interface for organization persistence

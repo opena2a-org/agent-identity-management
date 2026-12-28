@@ -19,15 +19,15 @@ const (
 
 // AuthFailure represents a failed authentication attempt
 type AuthFailure struct {
-	ID             uuid.UUID       `json:"id"`
-	OrganizationID *uuid.UUID      `json:"organizationId,omitempty"` // Nullable for unknown users
-	UserID         *uuid.UUID      `json:"userId,omitempty"`         // Nullable for unknown users
-	Email          string          `json:"email"`                    // Email attempted (always captured)
-	FailureType    AuthFailureType `json:"failureType"`
-	IPAddress      string          `json:"ipAddress"`
-	UserAgent      string          `json:"userAgent"`
+	ID             uuid.UUID              `json:"id"`
+	OrganizationID *uuid.UUID             `json:"organizationId,omitempty"` // Nullable for unknown users
+	UserID         *uuid.UUID             `json:"userId,omitempty"`         // Nullable for unknown users
+	Email          string                 `json:"email"`                    // Email attempted (always captured)
+	FailureType    AuthFailureType        `json:"failureType"`
+	IPAddress      string                 `json:"ipAddress"`
+	UserAgent      string                 `json:"userAgent"`
 	Metadata       map[string]interface{} `json:"metadata,omitempty"`
-	CreatedAt      time.Time       `json:"createdAt"`
+	CreatedAt      time.Time              `json:"createdAt"`
 }
 
 // AuthLockout represents an account lockout due to failed attempts
@@ -71,10 +71,10 @@ type AuthFailureRepository interface {
 
 // AuthFailureConfig holds configuration for failed authentication monitoring
 type AuthFailureConfig struct {
-	MaxAttempts     int           // Maximum failed attempts before lockout (default: 5)
-	TimeWindowMins  int           // Time window for counting attempts (default: 15)
-	LockoutMins     int           // Lockout duration in minutes (default: 30)
-	AlertThreshold  int           // Number of failures before creating alert (default: 3)
+	MaxAttempts    int // Maximum failed attempts before lockout (default: 5)
+	TimeWindowMins int // Time window for counting attempts (default: 15)
+	LockoutMins    int // Lockout duration in minutes (default: 30)
+	AlertThreshold int // Number of failures before creating alert (default: 3)
 }
 
 // DefaultAuthFailureConfig returns the default configuration

@@ -207,7 +207,7 @@ func main() {
 	} else {
 		fmt.Printf("%sExisting database detected%s\n", colorYellow, colorReset)
 		fmt.Printf("   Using incremental migrations\n\n")
-		
+
 		if err := applyIncrementalMigrations(ctx, db); err != nil {
 			log.Fatalf("Failed to apply incremental migrations: %v", err)
 		}
@@ -239,7 +239,7 @@ func isDatabaseFresh(ctx context.Context, db *sql.DB) (bool, error) {
 			AND table_name = 'organizations'
 		)
 	`).Scan(&exists)
-	
+
 	if err != nil {
 		return false, err
 	}
@@ -250,14 +250,14 @@ func isDatabaseFresh(ctx context.Context, db *sql.DB) (bool, error) {
 func applyConsolidatedSchema(ctx context.Context, db *sql.DB) error {
 	// Read V1 consolidated schema
 	schemaPath := "migrations/V1__consolidated_schema.sql"
-	
+
 	content, err := os.ReadFile(schemaPath)
 	if err != nil {
 		return fmt.Errorf("failed to read consolidated schema: %w", err)
 	}
 
 	fmt.Printf("%sApplying consolidated V1 schema...%s\n", colorBlue, colorReset)
-	
+
 	// Execute schema in a transaction
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -307,7 +307,7 @@ func applyIncrementalMigrations(ctx context.Context, db *sql.DB) error {
 	// Apply each pending migration
 	for _, migration := range pending {
 		fmt.Printf("%sApplying: %s%s\n", colorBlue, migration.Filename, colorReset)
-		
+
 		if err := applyMigration(ctx, db, migration); err != nil {
 			return fmt.Errorf("failed to apply migration %s: %w", migration.Filename, err)
 		}

@@ -27,7 +27,7 @@ func TestOrganizationStruct(t *testing.T) {
 		IsActive:        true,
 		EnforcementMode: EnforcementModeMonitoring,
 		Settings: map[string]interface{}{
-			"feature_flags": []string{"new_ui", "beta_features"},
+			"feature_flags":  []string{"new_ui", "beta_features"},
 			"custom_setting": "value",
 		},
 		CreatedAt: now,
@@ -60,11 +60,11 @@ func TestOrganizationSettings(t *testing.T) {
 		ID:   uuid.New(),
 		Name: "Settings Org",
 		Settings: map[string]interface{}{
-			"string_setting":  "value",
-			"int_setting":     42,
-			"bool_setting":    true,
-			"float_setting":   3.14,
-			"array_setting":   []string{"a", "b", "c"},
+			"string_setting": "value",
+			"int_setting":    42,
+			"bool_setting":   true,
+			"float_setting":  3.14,
+			"array_setting":  []string{"a", "b", "c"},
 			"nested_setting": map[string]interface{}{
 				"key": "nested_value",
 			},

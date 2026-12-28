@@ -10,12 +10,12 @@ import (
 type ThreatType string
 
 const (
-	ThreatTypeUnauthorizedAccess    ThreatType = "unauthorized_access"
-	ThreatTypeBruteForce           ThreatType = "brute_force"
-	ThreatTypeSuspiciousActivity   ThreatType = "suspicious_activity"
-	ThreatTypeDataExfiltration     ThreatType = "data_exfiltration"
-	ThreatTypeMaliciousAgent       ThreatType = "malicious_agent"
-	ThreatTypeCredentialLeak       ThreatType = "credential_leak"
+	ThreatTypeUnauthorizedAccess ThreatType = "unauthorized_access"
+	ThreatTypeBruteForce         ThreatType = "brute_force"
+	ThreatTypeSuspiciousActivity ThreatType = "suspicious_activity"
+	ThreatTypeDataExfiltration   ThreatType = "data_exfiltration"
+	ThreatTypeMaliciousAgent     ThreatType = "malicious_agent"
+	ThreatTypeCredentialLeak     ThreatType = "credential_leak"
 )
 
 // AnomalyType represents the type of anomaly detected
@@ -33,9 +33,9 @@ const (
 type IncidentStatus string
 
 const (
-	IncidentStatusOpen       IncidentStatus = "open"
+	IncidentStatusOpen          IncidentStatus = "open"
 	IncidentStatusInvestigating IncidentStatus = "investigating"
-	IncidentStatusResolved   IncidentStatus = "resolved"
+	IncidentStatusResolved      IncidentStatus = "resolved"
 	IncidentStatusFalsePositive IncidentStatus = "false_positive"
 )
 
@@ -128,10 +128,10 @@ type SeverityDistribution struct {
 // SecurityMetrics represents overall security metrics for the Security Command Center
 type SecurityMetrics struct {
 	// Primary metrics (hero section)
-	SecurityScore   int    `json:"securityScore"`   // 0-100 calculated score
-	SecurityGrade   string `json:"securityGrade"`   // A, B, C, D, F
-	SecurityStatus  string `json:"securityStatus"`  // Secure, Good, Needs Attention, At Risk, Critical
-	LastIncidentAt  string `json:"lastIncidentAt"`  // Most recent blocked action timestamp
+	SecurityScore  int    `json:"securityScore"`  // 0-100 calculated score
+	SecurityGrade  string `json:"securityGrade"`  // A, B, C, D, F
+	SecurityStatus string `json:"securityStatus"` // Secure, Good, Needs Attention, At Risk, Critical
+	LastIncidentAt string `json:"lastIncidentAt"` // Most recent blocked action timestamp
 
 	// Stat cards
 	ActionsBlocked      int     `json:"actionsBlocked"`      // From capability_violations WHERE is_blocked

@@ -608,61 +608,61 @@ func (r *SecurityRepository) GetSecurityMetrics(orgID uuid.UUID) (*domain.Securi
 		metrics.SecurityGrade = "—"
 		metrics.SecurityStatus = "No Agents"
 	} else {
-	// 1. Trust Health (40 points)
-	trustComponent := metrics.AverageTrustScore * 40
+		// 1. Trust Health (40 points)
+		trustComponent := metrics.AverageTrustScore * 40
 
-	// 2. Fleet Coverage (25 points)
-	// % of agents that are trusted (trust > 80%)
-	trustedRatio := float64(agentsTrusted) / float64(agentsTotal)
-	fleetComponent := trustedRatio * 25
+		// 2. Fleet Coverage (25 points)
+		// % of agents that are trusted (trust > 80%)
+		trustedRatio := float64(agentsTrusted) / float64(agentsTotal)
+		fleetComponent := trustedRatio * 25
 
-	// 3. Threat Response (25 points)
-	var threatComponent float64 = 25 // Full points if no violations (nothing bad attempted)
-	if totalViolations > 0 {
-		// Blocking violations is GOOD - we want high block rate
-		// 100% blocked = full points, 0% blocked = 0 points
-		blockRate := float64(blockedViolations) / float64(totalViolations)
-		threatComponent = blockRate * 25
-	}
+		// 3. Threat Response (25 points)
+		var threatComponent float64 = 25 // Full points if no violations (nothing bad attempted)
+		if totalViolations > 0 {
+			// Blocking violations is GOOD - we want high block rate
+			// 100% blocked = full points, 0% blocked = 0 points
+			blockRate := float64(blockedViolations) / float64(totalViolations)
+			threatComponent = blockRate * 25
+		}
 
-	// 4. Operational Health (10 points)
-	// Scale penalty based on fleet size - large orgs naturally have more alerts
-	// Normalize pending items to fleet size
-	pendingRatio := float64(metrics.RequiresAttention) / float64(agentsTotal)
-	if pendingRatio > 1.0 {
-		pendingRatio = 1.0
-	}
-	// Invert: fewer pending = higher score
-	opsComponent := (1.0 - pendingRatio) * 10
+		// 4. Operational Health (10 points)
+		// Scale penalty based on fleet size - large orgs naturally have more alerts
+		// Normalize pending items to fleet size
+		pendingRatio := float64(metrics.RequiresAttention) / float64(agentsTotal)
+		if pendingRatio > 1.0 {
+			pendingRatio = 1.0
+		}
+		// Invert: fewer pending = higher score
+		opsComponent := (1.0 - pendingRatio) * 10
 
-	// Calculate final score
-	score := int(trustComponent + fleetComponent + threatComponent + opsComponent)
-	if score > 100 {
-		score = 100
-	}
-	if score < 0 {
-		score = 0
-	}
-	metrics.SecurityScore = score
+		// Calculate final score
+		score := int(trustComponent + fleetComponent + threatComponent + opsComponent)
+		if score > 100 {
+			score = 100
+		}
+		if score < 0 {
+			score = 0
+		}
+		metrics.SecurityScore = score
 
-	// Determine grade and status
-	switch {
-	case score >= 90:
-		metrics.SecurityGrade = "A"
-		metrics.SecurityStatus = "Secure"
-	case score >= 80:
-		metrics.SecurityGrade = "B"
-		metrics.SecurityStatus = "Good"
-	case score >= 70:
-		metrics.SecurityGrade = "C"
-		metrics.SecurityStatus = "Needs Attention"
-	case score >= 60:
-		metrics.SecurityGrade = "D"
-		metrics.SecurityStatus = "At Risk"
-	default:
-		metrics.SecurityGrade = "F"
-		metrics.SecurityStatus = "Critical"
-	}
+		// Determine grade and status
+		switch {
+		case score >= 90:
+			metrics.SecurityGrade = "A"
+			metrics.SecurityStatus = "Secure"
+		case score >= 80:
+			metrics.SecurityGrade = "B"
+			metrics.SecurityStatus = "Good"
+		case score >= 70:
+			metrics.SecurityGrade = "C"
+			metrics.SecurityStatus = "Needs Attention"
+		case score >= 60:
+			metrics.SecurityGrade = "D"
+			metrics.SecurityStatus = "At Risk"
+		default:
+			metrics.SecurityGrade = "F"
+			metrics.SecurityStatus = "Critical"
+		}
 	} // end else (agentsTotal > 0)
 
 	// ============================================

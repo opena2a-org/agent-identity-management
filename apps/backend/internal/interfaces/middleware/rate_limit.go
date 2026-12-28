@@ -10,11 +10,11 @@ import (
 
 // RateLimitConfig holds rate limiting configuration
 type RateLimitConfig struct {
-	Cache         *cache.RedisCache
-	MaxRequests   int64
-	Window        time.Duration
-	KeyGenerator  func(fiber.Ctx) string
-	LimitReached  fiber.Handler
+	Cache        *cache.RedisCache
+	MaxRequests  int64
+	Window       time.Duration
+	KeyGenerator func(fiber.Ctx) string
+	LimitReached fiber.Handler
 }
 
 // RateLimiter creates a rate limiting middleware
@@ -68,7 +68,7 @@ func RateLimiter(config RateLimitConfig) fiber.Handler {
 func APIKeyRateLimiter(cache *cache.RedisCache) fiber.Handler {
 	return RateLimiter(RateLimitConfig{
 		Cache:       cache,
-		MaxRequests: 1000,         // 1000 requests
+		MaxRequests: 1000,          // 1000 requests
 		Window:      1 * time.Hour, // per hour
 		KeyGenerator: func(c fiber.Ctx) string {
 			apiKey := c.Get("X-API-Key")
@@ -85,7 +85,7 @@ func APIKeyRateLimiter(cache *cache.RedisCache) fiber.Handler {
 func IPRateLimiter(cache *cache.RedisCache) fiber.Handler {
 	return RateLimiter(RateLimitConfig{
 		Cache:       cache,
-		MaxRequests: 60,            // 60 requests
+		MaxRequests: 60,              // 60 requests
 		Window:      1 * time.Minute, // per minute
 		KeyGenerator: func(c fiber.Ctx) string {
 			return "ip:" + c.IP()
@@ -97,7 +97,7 @@ func IPRateLimiter(cache *cache.RedisCache) fiber.Handler {
 func UserRateLimiter(cache *cache.RedisCache) fiber.Handler {
 	return RateLimiter(RateLimitConfig{
 		Cache:       cache,
-		MaxRequests: 300,           // 300 requests
+		MaxRequests: 300,             // 300 requests
 		Window:      1 * time.Minute, // per minute
 		KeyGenerator: func(c fiber.Ctx) string {
 			userID := c.Locals("user_id")

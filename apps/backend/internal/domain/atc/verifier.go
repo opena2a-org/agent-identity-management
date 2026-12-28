@@ -34,18 +34,18 @@ type DelegationEntry struct {
 
 // ATCPayload is the CBOR-encoded ATC wire format (spec v1, fields 1-12).
 type ATCPayload struct {
-	ATCID           string            `cbor:"1,keyasint"`
-	AgentID         string            `cbor:"2,keyasint"`
-	Issuer          string            `cbor:"3,keyasint"`
-	IssuedAt        uint64            `cbor:"4,keyasint"`
-	ExpiresAt       uint64            `cbor:"5,keyasint"`
-	Capabilities    []string          `cbor:"6,keyasint"`
-	IssuerPublicKey []byte            `cbor:"7,keyasint"`
-	Ed25519Sig      []byte            `cbor:"8,keyasint"`
-	MLDSAPublicKey  []byte            `cbor:"9,keyasint,omitempty"`
-	MLDSASig        []byte            `cbor:"10,keyasint,omitempty"`
-	DelegationChain []ChainEntryCBOR  `cbor:"11,keyasint,omitempty"`
-	PQCAlgorithm    string            `cbor:"12,keyasint,omitempty"`
+	ATCID           string           `cbor:"1,keyasint"`
+	AgentID         string           `cbor:"2,keyasint"`
+	Issuer          string           `cbor:"3,keyasint"`
+	IssuedAt        uint64           `cbor:"4,keyasint"`
+	ExpiresAt       uint64           `cbor:"5,keyasint"`
+	Capabilities    []string         `cbor:"6,keyasint"`
+	IssuerPublicKey []byte           `cbor:"7,keyasint"`
+	Ed25519Sig      []byte           `cbor:"8,keyasint"`
+	MLDSAPublicKey  []byte           `cbor:"9,keyasint,omitempty"`
+	MLDSASig        []byte           `cbor:"10,keyasint,omitempty"`
+	DelegationChain []ChainEntryCBOR `cbor:"11,keyasint,omitempty"`
+	PQCAlgorithm    string           `cbor:"12,keyasint,omitempty"`
 }
 
 // ChainEntryCBOR is the CBOR wire format for a delegation chain entry.
@@ -160,18 +160,18 @@ type CRLClient interface {
 
 // ATC error codes from spec v1 Section 4.2.
 const (
-	ErrCodeMalformed          = "atc_malformed"
-	ErrCodeOversized          = "atc_oversized"
-	ErrCodeExpired            = "atc_expired"
-	ErrCodeUntrustedIssuer    = "atc_untrusted_issuer"
-	ErrCodeSignatureInvalid   = "atc_signature_invalid"
-	ErrCodePQCSigInvalid      = "atc_pqc_signature_invalid"
-	ErrCodeRevoked            = "atc_revoked"
+	ErrCodeMalformed        = "atc_malformed"
+	ErrCodeOversized        = "atc_oversized"
+	ErrCodeExpired          = "atc_expired"
+	ErrCodeUntrustedIssuer  = "atc_untrusted_issuer"
+	ErrCodeSignatureInvalid = "atc_signature_invalid"
+	ErrCodePQCSigInvalid    = "atc_pqc_signature_invalid"
+	ErrCodeRevoked          = "atc_revoked"
 	// ErrCodeRevocationUnknown: the revocation state could not be read, so the
 	// ATC is not accepted. Answered with 503 and Retry-After.
-	ErrCodeRevocationUnknown  = "atc_revocation_unknown"
-	ErrCodeChainInvalid       = "atc_chain_invalid"
-	ErrCodeInsufficientScope  = "atc_insufficient_scope"
+	ErrCodeRevocationUnknown = "atc_revocation_unknown"
+	ErrCodeChainInvalid      = "atc_chain_invalid"
+	ErrCodeInsufficientScope = "atc_insufficient_scope"
 )
 
 // ATCError is a typed error returned by ATC verification.

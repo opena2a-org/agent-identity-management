@@ -72,23 +72,23 @@ func (s *BehaviorAnalysisService) RecordActivity(
 	if baseline == nil {
 		// Create new baseline
 		baseline = &domain.AgentBehaviorBaseline{
-			ID:                uuid.New(),
-			AgentID:           agentID,
-			OrganizationID:    orgID,
-			BaselineStartAt:   now,
-			BaselineEndAt:     now,
-			SamplesCount:      0,
-			AvgCallsPerHour:   0,
+			ID:                 uuid.New(),
+			AgentID:            agentID,
+			OrganizationID:     orgID,
+			BaselineStartAt:    now,
+			BaselineEndAt:      now,
+			SamplesCount:       0,
+			AvgCallsPerHour:    0,
 			StddevCallsPerHour: 0,
-			MaxCallsPerHour:   0,
-			CapabilityUsage:   make(map[string]int),
-			ResourcePatterns:  make(map[string]int),
-			ActionSequences:   []domain.ActionSequence{},
-			AvgRiskScore:      0,
-			StddevRiskScore:   0,
-			IsMature:          false,
-			MaturityThreshold: DefaultMaturityThreshold,
-			CreatedAt:         now,
+			MaxCallsPerHour:    0,
+			CapabilityUsage:    make(map[string]int),
+			ResourcePatterns:   make(map[string]int),
+			ActionSequences:    []domain.ActionSequence{},
+			AvgRiskScore:       0,
+			StddevRiskScore:    0,
+			IsMature:           false,
+			MaturityThreshold:  DefaultMaturityThreshold,
+			CreatedAt:          now,
 		}
 	}
 
@@ -190,7 +190,7 @@ func (s *BehaviorAnalysisService) DetectAnomalies(
 				TriggerAction:     action,
 				TriggerResource:   resource,
 				Metadata: map[string]interface{}{
-					"baselineSamples": baseline.SamplesCount,
+					"baselineSamples":   baseline.SamplesCount,
 					"knownCapabilities": len(baseline.CapabilityUsage),
 				},
 				DetectedAt: now,
@@ -215,7 +215,7 @@ func (s *BehaviorAnalysisService) DetectAnomalies(
 				TriggerAction:     action,
 				TriggerCapability: capability,
 				Metadata: map[string]interface{}{
-					"resourceType": resourceType,
+					"resourceType":       resourceType,
 					"knownResourceTypes": len(baseline.ResourcePatterns),
 				},
 				DetectedAt: now,

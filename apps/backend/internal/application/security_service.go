@@ -12,7 +12,7 @@ import (
 type SecurityService struct {
 	securityRepo *repository.SecurityRepository
 	agentRepo    *repository.AgentRepository
-	alertRepo    domain.AlertRepository  // ✅ NEW: For converting alerts to threats
+	alertRepo    domain.AlertRepository // ✅ NEW: For converting alerts to threats
 }
 
 func NewSecurityService(
@@ -68,7 +68,7 @@ func (s *SecurityService) GetThreats(ctx context.Context, orgID uuid.UUID, limit
 			TargetType:     alert.ResourceType,
 			TargetID:       alert.ResourceID,
 			TargetName:     &targetName, // Agent name or short ID for display
-			IsBlocked:      false,        // Alerts don't have blocked status
+			IsBlocked:      false,       // Alerts don't have blocked status
 			CreatedAt:      alert.CreatedAt,
 			ResolvedAt:     alert.AcknowledgedAt, // Map acknowledged_at to resolved_at
 		}
