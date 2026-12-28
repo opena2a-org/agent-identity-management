@@ -76,6 +76,7 @@ MCPService.SetTransitionRecorder	start-up-later	No start-up code on this line at
 MCPService.UpdateMCPServer	duplicate	Duplicate of MCPService.UpdateMCPServerWithOutcome, which it calls and which the mounted route calls; to be removed, task: none yet.
 MCPTrustCalculator.GetLatestTrustScore	remove	A reader of an MCP server's latest trust score that no route or job calls. Task: none yet.
 MCPTrustCalculator.GetTrustScoreHistory	remove	A reader of an MCP server's trust score history that no route or job calls. Task: none yet.
+MachineService.SetClock	test-hook	Replaces the service clock; its own comment says tests only.
 OnboardingTelemetryService.SetClock	test-hook	Replaces the service clock; its own comment says tests only.
 OnboardingTelemetryService.SetDispatch	test-hook	Replaces how server-side writes are scheduled so a test can run the write before returning.
 SDKTokenService.CleanupExpiredTokens	product-decision	Whether a job deletes expired SDK tokens is not decided; its comment says it is for scheduled jobs and none calls it, so expired SDK token rows are not deleted.

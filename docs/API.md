@@ -826,6 +826,24 @@ enabled.
 
 ---
 
+#### Machines and the organization's scan policy
+
+A machine that runs tools enrols by an organization's enrolment token and then reads the organization's one scan
+policy. The bodies, the signed texts, the refusals and the fields of the machine record are in
+[Machine enrolment and the organization's scan policy](machine-enrolment.md).
+
+| Route | Who calls it | What it does |
+|-------|--------------|--------------|
+| `POST /api/v1/machines/enroll` | A machine, with no sign-in | Admits the machine by an enrolment token and a proof of its key, and answers `201` with the machine record. |
+| `GET /api/v1/machines/policy` | An enrolled machine, with no sign-in | Answers the scan policy of the machine's organization with its `version` and `hash`, by a signature of the machine's key. |
+| `POST /api/v1/admin/machine-enrollment-tokens` | An administrator | Mints an enrolment token of the organization and answers its text once. |
+| `GET /api/v1/admin/machines` | An administrator | Lists the organization's machines. |
+| `PUT /api/v1/admin/machines/{id}/state` | An administrator | Makes a machine `active`, `suspended` or `removed`. |
+| `GET /api/v1/admin/scan-policy` | An administrator | Reads the organization's scan policy. |
+| `PUT /api/v1/admin/scan-policy` | An administrator | Writes the organization's scan policy. |
+
+---
+
 #### POST /api/v1/credentials/verify
 
 Check one credential another party issued, such as one the Registry signed. The route answers whether the credential

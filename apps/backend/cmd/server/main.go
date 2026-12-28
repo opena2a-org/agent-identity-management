@@ -800,6 +800,7 @@ type Repositories struct {
 	RegChallenge         *repository.RegistrationChallengeRepository
 	IdentityChallenge    *repository.AgentIdentityChallengeRepository
 	WorkloadEnrollment   *repository.WorkloadEnrollmentRuleRepository // Workload enrolment rules (issuer, tenant claim, key set)
+	Machine              *repository.MachineRepository                // Enrolled machines, their enrolment tokens, the organization's scan policy
 }
 
 func initRepositories(db *sql.DB) (*Repositories, *repository.OAuthRepositoryPostgres) {
@@ -867,6 +868,7 @@ func initRepositories(db *sql.DB) (*Repositories, *repository.OAuthRepositoryPos
 		RegChallenge:         repository.NewRegistrationChallengeRepository(db),
 		IdentityChallenge:    repository.NewAgentIdentityChallengeRepository(db),
 		WorkloadEnrollment:   repository.NewWorkloadEnrollmentRuleRepository(db),
+		Machine:              repository.NewMachineRepository(db),
 	}, oauthRepo
 }
 
@@ -922,6 +924,8 @@ type Services struct {
 	WorkloadEnrollment *application.WorkloadEnrollmentService
 	// Stores the rules that enrolment reads, and lets an administrator manage them
 	WorkloadEnrollmentRules *application.WorkloadEnrollmentRuleService
+	// Enrols machines by an organization's enrolment token and serves the organization's scan policy
+	Machine *application.MachineService
 }
 
 func initServices(cfg *config.Config, db *sql.DB, repos *Repositories, cacheService *cache.RedisCache, oauthRepo *repository.OAuthRepositoryPostgres, jwtService *auth.JWTService, emailService domain.EmailService) (*Services, *crypto.KeyVault) {
@@ -1521,6 +1525,7 @@ func initServices(cfg *config.Config, db *sql.DB, repos *Repositories, cacheServ
 			auditService,
 		),
 		WorkloadEnrollmentRules: workloadEnrollmentRules,
+		Machine:                 application.NewMachineService(repos.Machine),
 	}, keyVault
 }
 
@@ -1579,6 +1584,8 @@ type Handlers struct {
 	// /admin/workload-enrollment-rules -- an administrator lists, creates, disables and deletes the organization's rules
 	WorkloadEnrollmentRules *handlers.WorkloadEnrollmentRuleHandler
 	CredentialVerify        *handlers.CredentialVerifyHandler // POST /credentials/verify -- a check of a credential another party issued
+	// /machines/enroll, /machines/policy and the administrator's machine, token and scan policy routes
+	Machine *handlers.MachineHandler
 }
 
 func initHandlers(services *Services, repos *Repositories, jwtService *auth.JWTService, keyVault *crypto.KeyVault, cfg *config.Config, db *sql.DB) *Handlers {
@@ -1743,6 +1750,7 @@ func initHandlers(services *Services, repos *Repositories, jwtService *auth.JWTS
 
 		WorkloadEnrollment:      handlers.NewWorkloadEnrollmentHandler(services.WorkloadEnrollment),
 		WorkloadEnrollmentRules: handlers.NewWorkloadEnrollmentRuleHandler(services.WorkloadEnrollmentRules, services.Audit),
+		Machine:                 handlers.NewMachineHandler(services.Machine, services.Audit),
 		AccountDeletion: handlers.NewAccountDeletionHandler(
 			repos.User,
 			services.Auth, // verifies the password with the sign-in's lockout and failure records
@@ -2004,6 +2012,15 @@ func setupRoutes(v1 fiber.Router, h *Handlers, services *Services, jwtService *a
 	// the platform's token, checked against a stored rule's own key set, and
 	// the proof of the key. Registered here for the same reason as above.
 	v1.Post("/workload/enroll", middleware.StrictRateLimitMiddleware(), h.WorkloadEnrollment.Enroll)
+
+	// A machine's own routes (no sign-in): it enrols by an organization's
+	// enrolment token, strictly rate-limited as the other routes whose
+	// credential is in the body, and reads its organization's scan policy by a
+	// signature of the key it enrolled with. The read carries the general
+	// limit: a signature cannot be guessed, and the machines of one
+	// organization often share one address.
+	v1.Post("/machines/enroll", middleware.StrictRateLimitMiddleware(), h.Machine.Enroll)
+	v1.Get("/machines/policy", middleware.RateLimitMiddleware(), h.Machine.ReadPolicy)
 
 	// Public routes (NO authentication required) - Self-registration API
 	public := v1.Group("/public")
@@ -2309,6 +2326,14 @@ func setupRoutes(v1 fiber.Router, h *Handlers, services *Services, jwtService *a
 	admin.Post("/workload-enrollment-rules", h.WorkloadEnrollmentRules.CreateRule)
 	admin.Post("/workload-enrollment-rules/:id/disable", h.WorkloadEnrollmentRules.DisableRule)
 	admin.Delete("/workload-enrollment-rules/:id", h.WorkloadEnrollmentRules.DeleteRule)
+
+	// Enrolled machines: the tokens that admit them, the machines and their
+	// state, and the one scan policy the organization serves to them
+	admin.Post("/machine-enrollment-tokens", h.Machine.MintToken)
+	admin.Get("/machines", h.Machine.ListMachines)
+	admin.Put("/machines/:id/state", h.Machine.SetMachineState)
+	admin.Get("/scan-policy", h.Machine.GetPolicy)
+	admin.Put("/scan-policy", h.Machine.PutPolicy)
 
 	// Audit logs
 	admin.Get("/audit-logs", h.Admin.GetAuditLogs)
