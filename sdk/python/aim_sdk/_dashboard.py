@@ -17,15 +17,13 @@ JIT_APPROVALS_PAGE = "/dashboard/admin/jit-requests"
 def dashboard_url_for(aim_url: str) -> str:
     """Return the dashboard URL for the AIM server at ``aim_url``.
 
-    The hosted API hosts map to their dashboards, port 8080 maps to port 3000,
-    and a trailing ``/api`` path is dropped. Any other URL is returned as it is,
+    The hosted API host maps to its dashboard, port 8080 maps to port 3000, and
+    a trailing ``/api`` path is dropped. Any other URL is returned as it is,
     for a deployment that serves the dashboard and the API on one origin.
     """
     base = aim_url.rstrip("/")
     if "api.aim.opena2a.org" in base:
         return "https://aim.opena2a.org"
-    if "api.community.opena2a.org" in base:
-        return "https://community.opena2a.org"
     if ":8080" in base:
         return base.replace(":8080", ":3000")
     if base.endswith("/api"):

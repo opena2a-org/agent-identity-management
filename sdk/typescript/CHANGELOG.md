@@ -7,6 +7,12 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed: `api.aim.opena2a.org` is the one API host with a hosted dashboard address built in
+
+- `npx @opena2a/aim-sdk init` no longer maps the `api.community` host of `opena2a.org` to a dashboard address of its
+  own. That host is now treated as any other: the dashboard link is built on the address the server reports, and on
+  the API address when it reports none.
+
 ### Added: an attached runtime module's prompt-source detection is recorded with the verification that shares its correlation ID
 
 - `AIMClient.attachRuntime(runtime)` attaches a runtime module instance, for example `AgentRuntimeProtection` from
