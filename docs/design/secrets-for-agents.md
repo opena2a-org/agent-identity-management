@@ -31,7 +31,7 @@ Five words are used with one meaning each:
 In this repository, at commit `d88383382eafcd32ec79dc4f6af19c792115ecaa`:
 
 - `apps/backend/internal/interfaces/http/handlers/secrets_handler.go`, `apps/backend/internal/application/secrets_service.go`, the four files of `apps/backend/internal/domain/secrets` and the seven backends under `apps/backend/internal/infrastructure/secrets`;
-- the table the secrets audit entries are kept in, in `apps/backend/migrations/087_create_aim_secrets.sql`, and the file that writes them, `apps/backend/internal/infrastructure/repository/secret_audit_repository.go`;
+- the tables the namespaces and the secrets audit entries are kept in, in `apps/backend/migrations/087_create_aim_secrets.sql`, and the two files that write to them, `apps/backend/internal/infrastructure/repository/secret_namespace_repository.go` and `apps/backend/internal/infrastructure/repository/secret_audit_repository.go`;
 - where the routes and the backends are set up, in `apps/backend/cmd/server/main.go`;
 - the agent route the broker calls, in `apps/backend/internal/interfaces/http/handlers/agent_handler.go`;
 - the secrets and grant code of the SDKs under `sdk/python`, `sdk/typescript` and `sdk/java`;
@@ -54,7 +54,7 @@ Every route is rate limited. A user is a person signed in to this server. A user
 | `POST /api/v1/secrets/namespaces` | A user with the role member, manager or admin. | The new namespace record. No value. | One entry in the organisation's audit log: create, `secret_namespace`, the namespace, the user, the name of the backend. | `apps/backend/internal/interfaces/http/handlers/secrets_handler.go` |
 | `GET /api/v1/secrets/namespaces` | A user of any role. | The namespace records of one agent. No value. | Nothing. | `apps/backend/internal/interfaces/http/handlers/secrets_handler.go` |
 | `GET /api/v1/secrets/namespaces/:id` | A user of any role. | One namespace record. No value. | Nothing. | `apps/backend/internal/interfaces/http/handlers/secrets_handler.go` |
-| `DELETE /api/v1/secrets/namespaces/:id` | A user with the role member, manager or admin. | A message. The namespace and its credential are deleted. | One entry in the organisation's audit log: delete, `secret_namespace`. | `apps/backend/internal/interfaces/http/handlers/secrets_handler.go` |
+| `DELETE /api/v1/secrets/namespaces/:id` | A user with the role member, manager or admin. | A message. The namespace, its credential and its secrets audit entries are deleted. | One entry in the organisation's audit log: delete, `secret_namespace`. The table `secret_audit_log` deletes an entry with its namespace, so the record of the namespace's resolve attempts is gone. | `apps/backend/internal/interfaces/http/handlers/secrets_handler.go`, `apps/backend/migrations/087_create_aim_secrets.sql` |
 | `POST /api/v1/secrets/namespaces/:id/credentials` | A user with the role member, manager or admin. | A message. The route takes a blob of at most 1 MiB and keeps it as it is sent. It returns no value. | One entry in the organisation's audit log: create, `secret_credential`. Its metadata names the backend and nothing of the credential. | `apps/backend/internal/interfaces/http/handlers/secrets_handler.go` |
 | `POST /api/v1/secrets/namespaces/:id/rotate` | A user with the role member, manager or admin, whose session is not revoked. | A message. A new version is kept. It returns no value. | One entry in the organisation's audit log: update, `secret_credential`. A rotation refused for a revoked session is recorded too. | `apps/backend/internal/interfaces/http/handlers/secrets_handler.go` |
 | `GET /api/v1/secrets/audit` | A user of any role. | The secrets audit entries of one agent, filtered by `since`, `limit` and `offset`. | Nothing. | `apps/backend/internal/interfaces/http/handlers/secrets_handler.go` |
@@ -343,7 +343,7 @@ No record, no use: a release by the server (row 9) is refused when its record ca
 
 Where a person sees it:
 
-- Today, three places that do not join. Resolve attempts are read through `GET /api/v1/secrets/audit`, but only those that left an entry (section 1.2). Changes made by a person are in the organisation's audit log. A use made through a broker is in a file on the broker's machine.
+- Today, three places that do not join. Resolve attempts are read through `GET /api/v1/secrets/audit`, but only those that left an entry, and only until their namespace is deleted (section 1.2). Changes made by a person are in the organisation's audit log. A use made through a broker is in a file on the broker's machine.
 - Proposed, one place. The broker reports each use to this server (rows 10 and 18). The server keeps it beside the secrets audit entries. A person reads the uses by agent, by grant and by connection, through the audit route and in the interface (section 9.1). The broker's own log stays, so a use is not lost while the server cannot be reached.
 
 ## 8. Abuse
@@ -364,7 +364,7 @@ The right column describes the design. Where it says "as read" or "today", it de
 | A grant name is all the agent holds. | The name itself tells what stands behind it. | A grant name is a word a person chose. As read, the profile forbids an address, a product name or a mode in it. The server refuses a name that holds the connection's own address. |
 | Each use is recorded. | A record is read to learn a secret, or a customer's data. | A record holds no value, no token and no body. What it keeps of a path is question 10 of section 10. |
 | The server knows the connections. | Someone who reads the server's database learns the values. | For a connection in the customer's store, the server holds a reference and no value. For a value the server keeps, see question 16 of section 10. |
-| The rule has an exception where a broker cannot do the work. | A developer says a broker cannot do the work, to keep using resolve. | An organisation can turn resolve off for its agents (row 23). Today's secrets audit records resolve in part: as read, it keeps an entry only for an attempt whose namespace record was found (section 1.2). The interface must be able to show which agents still use it. |
+| The rule has an exception where a broker cannot do the work. | A developer says a broker cannot do the work, to keep using resolve. | An organisation can turn resolve off for its agents (row 23). Today's secrets audit records resolve in part: as read, it keeps an entry only for an attempt whose namespace record was found, and only until that namespace is deleted (section 1.2). The interface must be able to show which agents still use it. |
 
 ## 9. Build order
 
