@@ -215,16 +215,16 @@ func TestMCPServerCapability_JSONSerialization(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 
 	capability := MCPServerCapability{
-		ID:             uuid.New(),
-		MCPServerID:    uuid.New(),
-		Name:           "test_tool",
-		CapabilityType: MCPCapabilityTypeTool,
-		Description:    "Test tool for serialization",
+		ID:               uuid.New(),
+		MCPServerID:      uuid.New(),
+		Name:             "test_tool",
+		CapabilityType:   MCPCapabilityTypeTool,
+		Description:      "Test tool for serialization",
 		CapabilitySchema: json.RawMessage(`{"type":"object"}`),
-		DetectedAt:     now,
-		IsActive:       true,
-		CreatedAt:      now,
-		UpdatedAt:      now,
+		DetectedAt:       now,
+		IsActive:         true,
+		CreatedAt:        now,
+		UpdatedAt:        now,
 	}
 
 	// Serialize to JSON

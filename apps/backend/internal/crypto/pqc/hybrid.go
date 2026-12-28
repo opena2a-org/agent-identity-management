@@ -149,13 +149,13 @@ func HybridVerifyWithSeparateKeys(ed25519PubKey, mldsaPubKey, message []byte, si
 
 // EncodedHybridKeyPair represents a hybrid key pair with base64-encoded keys
 type EncodedHybridKeyPair struct {
-	Algorithm            Algorithm `json:"algorithm"`
-	Ed25519PublicKey     string    `json:"ed25519PublicKey"`
-	Ed25519PrivateKey    string    `json:"ed25519PrivateKey,omitempty"`
-	MLDSAPublicKey       string    `json:"mldsaPublicKey"`
-	MLDSAPrivateKey      string    `json:"mldsaPrivateKey,omitempty"`
-	MLDSAVariant         Algorithm `json:"mldsaVariant"`
-	CreatedAt            time.Time `json:"createdAt"`
+	Algorithm         Algorithm `json:"algorithm"`
+	Ed25519PublicKey  string    `json:"ed25519PublicKey"`
+	Ed25519PrivateKey string    `json:"ed25519PrivateKey,omitempty"`
+	MLDSAPublicKey    string    `json:"mldsaPublicKey"`
+	MLDSAPrivateKey   string    `json:"mldsaPrivateKey,omitempty"`
+	MLDSAVariant      Algorithm `json:"mldsaVariant"`
+	CreatedAt         time.Time `json:"createdAt"`
 }
 
 // EncodeHybridKeyPair encodes a hybrid key pair to base64

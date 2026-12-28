@@ -147,7 +147,7 @@ func TestValidateEmail_InvalidEmails(t *testing.T) {
 		"test@com",
 		"test space@example.com",
 		"test@example",
-		"ab",                      // too short
+		"ab",                               // too short
 		strings.Repeat("a", 250) + "@b.co", // too long
 	}
 
@@ -252,13 +252,13 @@ func TestValidateUUID_InvalidUUIDs(t *testing.T) {
 	invalidUUIDs := []string{
 		"",
 		"not-a-uuid",
-		"123e4567-e89b-12d3-a456",              // too short
+		"123e4567-e89b-12d3-a456",               // too short
 		"123e4567-e89b-12d3-a456-4266141740001", // too long
-		"123e4567-e89b-62d3-a456-426614174000", // invalid version (6)
-		"123e4567-e89b-12d3-c456-426614174000", // invalid variant (c)
-		"123e4567e89b12d3a456426614174000",     // no dashes
-		"123e4567-e89b-12d3-a456_426614174000", // underscore instead of dash
-		"gggg4567-e89b-12d3-a456-426614174000", // invalid hex chars
+		"123e4567-e89b-62d3-a456-426614174000",  // invalid version (6)
+		"123e4567-e89b-12d3-c456-426614174000",  // invalid variant (c)
+		"123e4567e89b12d3a456426614174000",      // no dashes
+		"123e4567-e89b-12d3-a456_426614174000",  // underscore instead of dash
+		"gggg4567-e89b-12d3-a456-426614174000",  // invalid hex chars
 	}
 
 	for _, uuid := range invalidUUIDs {

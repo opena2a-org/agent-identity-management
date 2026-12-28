@@ -429,7 +429,7 @@ func TestAlert_AccountLocked(t *testing.T) {
 		ResourceID:     uuid.New(),
 		SourceIP:       "192.168.1.50",
 		Metadata: map[string]interface{}{
-			"failed_attempts": 5,
+			"failed_attempts":  5,
 			"lockout_duration": "30m",
 			"unlock_at":        time.Now().Add(30 * time.Minute).Format(time.RFC3339),
 		},

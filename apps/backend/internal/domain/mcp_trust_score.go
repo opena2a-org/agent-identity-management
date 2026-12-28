@@ -52,13 +52,13 @@ type MCPTrustScoreFactors struct {
 
 // MCPTrustScore represents a calculated trust score for an MCP server
 type MCPTrustScore struct {
-	ID             uuid.UUID             `json:"id"`
-	MCPServerID    uuid.UUID             `json:"mcpServerId"`
-	Score          float64               `json:"score"`      // 0-1
-	Factors        MCPTrustScoreFactors  `json:"factors"`
-	Confidence     float64               `json:"confidence"` // 0-1, how confident we are in the score
-	LastCalculated time.Time             `json:"lastCalculated"`
-	CreatedAt      time.Time             `json:"createdAt"`
+	ID             uuid.UUID            `json:"id"`
+	MCPServerID    uuid.UUID            `json:"mcpServerId"`
+	Score          float64              `json:"score"` // 0-1
+	Factors        MCPTrustScoreFactors `json:"factors"`
+	Confidence     float64              `json:"confidence"` // 0-1, how confident we are in the score
+	LastCalculated time.Time            `json:"lastCalculated"`
+	CreatedAt      time.Time            `json:"createdAt"`
 }
 
 // MCPTrustScoreRepository defines the interface for MCP trust score persistence

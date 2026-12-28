@@ -633,16 +633,34 @@ func feFromBytes(f *fieldElement, s *[32]byte) {
 	carry[9] = (h9 + 1<<24) >> 25
 	h0 += carry[9] * 19
 	h9 -= carry[9] << 25
-	carry[1] = (h1 + 1<<24) >> 25; h2 += carry[1]; h1 -= carry[1] << 25
-	carry[3] = (h3 + 1<<24) >> 25; h4 += carry[3]; h3 -= carry[3] << 25
-	carry[5] = (h5 + 1<<24) >> 25; h6 += carry[5]; h5 -= carry[5] << 25
-	carry[7] = (h7 + 1<<24) >> 25; h8 += carry[7]; h7 -= carry[7] << 25
+	carry[1] = (h1 + 1<<24) >> 25
+	h2 += carry[1]
+	h1 -= carry[1] << 25
+	carry[3] = (h3 + 1<<24) >> 25
+	h4 += carry[3]
+	h3 -= carry[3] << 25
+	carry[5] = (h5 + 1<<24) >> 25
+	h6 += carry[5]
+	h5 -= carry[5] << 25
+	carry[7] = (h7 + 1<<24) >> 25
+	h8 += carry[7]
+	h7 -= carry[7] << 25
 
-	carry[0] = (h0 + 1<<25) >> 26; h1 += carry[0]; h0 -= carry[0] << 26
-	carry[2] = (h2 + 1<<25) >> 26; h3 += carry[2]; h2 -= carry[2] << 26
-	carry[4] = (h4 + 1<<25) >> 26; h5 += carry[4]; h4 -= carry[4] << 26
-	carry[6] = (h6 + 1<<25) >> 26; h7 += carry[6]; h6 -= carry[6] << 26
-	carry[8] = (h8 + 1<<25) >> 26; h9 += carry[8]; h8 -= carry[8] << 26
+	carry[0] = (h0 + 1<<25) >> 26
+	h1 += carry[0]
+	h0 -= carry[0] << 26
+	carry[2] = (h2 + 1<<25) >> 26
+	h3 += carry[2]
+	h2 -= carry[2] << 26
+	carry[4] = (h4 + 1<<25) >> 26
+	h5 += carry[4]
+	h4 -= carry[4] << 26
+	carry[6] = (h6 + 1<<25) >> 26
+	h7 += carry[6]
+	h6 -= carry[6] << 26
+	carry[8] = (h8 + 1<<25) >> 26
+	h9 += carry[8]
+	h8 -= carry[8] << 26
 
 	f[0] = int32(h0)
 	f[1] = int32(h1)
@@ -673,16 +691,35 @@ func feToBytes(s *[32]byte, f *fieldElement) {
 	q = (h[9] + q) >> 25
 
 	h[0] += 19 * q
-	carry0 := h[0] >> 26; h[1] += carry0; h[0] -= carry0 << 26
-	carry1 := h[1] >> 25; h[2] += carry1; h[1] -= carry1 << 25
-	carry2 := h[2] >> 26; h[3] += carry2; h[2] -= carry2 << 26
-	carry3 := h[3] >> 25; h[4] += carry3; h[3] -= carry3 << 25
-	carry4 := h[4] >> 26; h[5] += carry4; h[4] -= carry4 << 26
-	carry5 := h[5] >> 25; h[6] += carry5; h[5] -= carry5 << 25
-	carry6 := h[6] >> 26; h[7] += carry6; h[6] -= carry6 << 26
-	carry7 := h[7] >> 25; h[8] += carry7; h[7] -= carry7 << 25
-	carry8 := h[8] >> 26; h[9] += carry8; h[8] -= carry8 << 26
-	carry9 := h[9] >> 25;                 h[9] -= carry9 << 25
+	carry0 := h[0] >> 26
+	h[1] += carry0
+	h[0] -= carry0 << 26
+	carry1 := h[1] >> 25
+	h[2] += carry1
+	h[1] -= carry1 << 25
+	carry2 := h[2] >> 26
+	h[3] += carry2
+	h[2] -= carry2 << 26
+	carry3 := h[3] >> 25
+	h[4] += carry3
+	h[3] -= carry3 << 25
+	carry4 := h[4] >> 26
+	h[5] += carry4
+	h[4] -= carry4 << 26
+	carry5 := h[5] >> 25
+	h[6] += carry5
+	h[5] -= carry5 << 25
+	carry6 := h[6] >> 26
+	h[7] += carry6
+	h[6] -= carry6 << 26
+	carry7 := h[7] >> 25
+	h[8] += carry7
+	h[7] -= carry7 << 25
+	carry8 := h[8] >> 26
+	h[9] += carry8
+	h[8] -= carry8 << 26
+	carry9 := h[9] >> 25
+	h[9] -= carry9 << 25
 
 	s[0] = byte(h[0])
 	s[1] = byte(h[0] >> 8)
@@ -736,10 +773,21 @@ func feMul(r, a, b *fieldElement) {
 	b0, b1, b2, b3, b4 := int64(b[0]), int64(b[1]), int64(b[2]), int64(b[3]), int64(b[4])
 	b5, b6, b7, b8, b9 := int64(b[5]), int64(b[6]), int64(b[7]), int64(b[8]), int64(b[9])
 
-	b1_19 := 19 * b1; b2_19 := 19 * b2; b3_19 := 19 * b3; b4_19 := 19 * b4
-	b5_19 := 19 * b5; b6_19 := 19 * b6; b7_19 := 19 * b7; b8_19 := 19 * b8; b9_19 := 19 * b9
+	b1_19 := 19 * b1
+	b2_19 := 19 * b2
+	b3_19 := 19 * b3
+	b4_19 := 19 * b4
+	b5_19 := 19 * b5
+	b6_19 := 19 * b6
+	b7_19 := 19 * b7
+	b8_19 := 19 * b8
+	b9_19 := 19 * b9
 
-	a1_2 := 2 * a1; a3_2 := 2 * a3; a5_2 := 2 * a5; a7_2 := 2 * a7; a9_2 := 2 * a9
+	a1_2 := 2 * a1
+	a3_2 := 2 * a3
+	a5_2 := 2 * a5
+	a7_2 := 2 * a7
+	a9_2 := 2 * a9
 
 	h0 := a0*b0 + a1_2*b9_19 + a2*b8_19 + a3_2*b7_19 + a4*b6_19 + a5_2*b5_19 + a6*b4_19 + a7_2*b3_19 + a8*b2_19 + a9_2*b1_19
 	h1 := a0*b1 + a1*b0 + a2*b9_19 + a3*b8_19 + a4*b7_19 + a5*b6_19 + a6*b5_19 + a7*b4_19 + a8*b3_19 + a9*b2_19
@@ -753,21 +801,53 @@ func feMul(r, a, b *fieldElement) {
 	h9 := a0*b9 + a1*b8 + a2*b7 + a3*b6 + a4*b5 + a5*b4 + a6*b3 + a7*b2 + a8*b1 + a9*b0
 
 	var carry [10]int64
-	carry[0] = (h0 + (1 << 25)) >> 26; h1 += carry[0]; h0 -= carry[0] << 26
-	carry[4] = (h4 + (1 << 25)) >> 26; h5 += carry[4]; h4 -= carry[4] << 26
-	carry[1] = (h1 + (1 << 24)) >> 25; h2 += carry[1]; h1 -= carry[1] << 25
-	carry[5] = (h5 + (1 << 24)) >> 25; h6 += carry[5]; h5 -= carry[5] << 25
-	carry[2] = (h2 + (1 << 25)) >> 26; h3 += carry[2]; h2 -= carry[2] << 26
-	carry[6] = (h6 + (1 << 25)) >> 26; h7 += carry[6]; h6 -= carry[6] << 26
-	carry[3] = (h3 + (1 << 24)) >> 25; h4 += carry[3]; h3 -= carry[3] << 25
-	carry[7] = (h7 + (1 << 24)) >> 25; h8 += carry[7]; h7 -= carry[7] << 25
-	carry[4] = (h4 + (1 << 25)) >> 26; h5 += carry[4]; h4 -= carry[4] << 26
-	carry[8] = (h8 + (1 << 25)) >> 26; h9 += carry[8]; h8 -= carry[8] << 26
-	carry[9] = (h9 + (1 << 24)) >> 25; h0 += carry[9] * 19; h9 -= carry[9] << 25
-	carry[0] = (h0 + (1 << 25)) >> 26; h1 += carry[0]; h0 -= carry[0] << 26
+	carry[0] = (h0 + (1 << 25)) >> 26
+	h1 += carry[0]
+	h0 -= carry[0] << 26
+	carry[4] = (h4 + (1 << 25)) >> 26
+	h5 += carry[4]
+	h4 -= carry[4] << 26
+	carry[1] = (h1 + (1 << 24)) >> 25
+	h2 += carry[1]
+	h1 -= carry[1] << 25
+	carry[5] = (h5 + (1 << 24)) >> 25
+	h6 += carry[5]
+	h5 -= carry[5] << 25
+	carry[2] = (h2 + (1 << 25)) >> 26
+	h3 += carry[2]
+	h2 -= carry[2] << 26
+	carry[6] = (h6 + (1 << 25)) >> 26
+	h7 += carry[6]
+	h6 -= carry[6] << 26
+	carry[3] = (h3 + (1 << 24)) >> 25
+	h4 += carry[3]
+	h3 -= carry[3] << 25
+	carry[7] = (h7 + (1 << 24)) >> 25
+	h8 += carry[7]
+	h7 -= carry[7] << 25
+	carry[4] = (h4 + (1 << 25)) >> 26
+	h5 += carry[4]
+	h4 -= carry[4] << 26
+	carry[8] = (h8 + (1 << 25)) >> 26
+	h9 += carry[8]
+	h8 -= carry[8] << 26
+	carry[9] = (h9 + (1 << 24)) >> 25
+	h0 += carry[9] * 19
+	h9 -= carry[9] << 25
+	carry[0] = (h0 + (1 << 25)) >> 26
+	h1 += carry[0]
+	h0 -= carry[0] << 26
 
-	r[0] = int32(h0); r[1] = int32(h1); r[2] = int32(h2); r[3] = int32(h3); r[4] = int32(h4)
-	r[5] = int32(h5); r[6] = int32(h6); r[7] = int32(h7); r[8] = int32(h8); r[9] = int32(h9)
+	r[0] = int32(h0)
+	r[1] = int32(h1)
+	r[2] = int32(h2)
+	r[3] = int32(h3)
+	r[4] = int32(h4)
+	r[5] = int32(h5)
+	r[6] = int32(h6)
+	r[7] = int32(h7)
+	r[8] = int32(h8)
+	r[9] = int32(h9)
 }
 
 func feSquare(r, a *fieldElement) {
@@ -787,28 +867,44 @@ func feInvert(out, z *fieldElement) {
 	feSquare(&t2, &t0)
 	feMul(&t1, &t1, &t2)
 	feSquare(&t2, &t1)
-	for i = 1; i < 5; i++ { feSquare(&t2, &t2) }
+	for i = 1; i < 5; i++ {
+		feSquare(&t2, &t2)
+	}
 	feMul(&t1, &t2, &t1)
 	feSquare(&t2, &t1)
-	for i = 1; i < 10; i++ { feSquare(&t2, &t2) }
+	for i = 1; i < 10; i++ {
+		feSquare(&t2, &t2)
+	}
 	feMul(&t2, &t2, &t1)
 	feSquare(&t3, &t2)
-	for i = 1; i < 20; i++ { feSquare(&t3, &t3) }
+	for i = 1; i < 20; i++ {
+		feSquare(&t3, &t3)
+	}
 	feMul(&t2, &t3, &t2)
 	feSquare(&t2, &t2)
-	for i = 1; i < 10; i++ { feSquare(&t2, &t2) }
+	for i = 1; i < 10; i++ {
+		feSquare(&t2, &t2)
+	}
 	feMul(&t1, &t2, &t1)
 	feSquare(&t2, &t1)
-	for i = 1; i < 50; i++ { feSquare(&t2, &t2) }
+	for i = 1; i < 50; i++ {
+		feSquare(&t2, &t2)
+	}
 	feMul(&t2, &t2, &t1)
 	feSquare(&t3, &t2)
-	for i = 1; i < 100; i++ { feSquare(&t3, &t3) }
+	for i = 1; i < 100; i++ {
+		feSquare(&t3, &t3)
+	}
 	feMul(&t2, &t3, &t2)
 	feSquare(&t2, &t2)
-	for i = 1; i < 50; i++ { feSquare(&t2, &t2) }
+	for i = 1; i < 50; i++ {
+		feSquare(&t2, &t2)
+	}
 	feMul(&t1, &t2, &t1)
 	feSquare(&t1, &t1)
-	for i = 1; i < 5; i++ { feSquare(&t1, &t1) }
+	for i = 1; i < 5; i++ {
+		feSquare(&t1, &t1)
+	}
 	feMul(out, &t1, &t0)
 }
 

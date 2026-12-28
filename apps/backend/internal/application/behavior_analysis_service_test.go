@@ -573,10 +573,10 @@ func TestNewBehaviorAnalysisService_StoresDependencies(t *testing.T) {
 
 func TestBaselineMaturity_Logic(t *testing.T) {
 	tests := []struct {
-		name          string
-		samplesCount  int
-		threshold     int
-		shouldMature  bool
+		name         string
+		samplesCount int
+		threshold    int
+		shouldMature bool
 	}{
 		{
 			name:         "below threshold",
@@ -852,8 +852,8 @@ func TestVelocityStats_MaxUpdate(t *testing.T) {
 func TestAlertTrigger_HighSeverity(t *testing.T) {
 	// Test that high/critical severities trigger alerts
 	tests := []struct {
-		severity     domain.AnomalySeverity
-		shouldAlert  bool
+		severity    domain.AnomalySeverity
+		shouldAlert bool
 	}{
 		{domain.AnomalySeverityLow, false},
 		{domain.AnomalySeverityMedium, false},
@@ -872,8 +872,8 @@ func TestAlertTrigger_HighSeverity(t *testing.T) {
 func TestBlockTrigger_CriticalOnly(t *testing.T) {
 	// Test that only critical severity triggers blocking
 	tests := []struct {
-		severity     domain.AnomalySeverity
-		shouldBlock  bool
+		severity    domain.AnomalySeverity
+		shouldBlock bool
 	}{
 		{domain.AnomalySeverityLow, false},
 		{domain.AnomalySeverityMedium, false},

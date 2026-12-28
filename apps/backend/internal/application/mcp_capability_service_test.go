@@ -303,9 +303,9 @@ func TestMCPPromptArgument_Optional(t *testing.T) {
 
 func TestURLParsing_BaseURLExtraction(t *testing.T) {
 	tests := []struct {
-		name          string
-		originalURL   string
-		expectedBase  string
+		name         string
+		originalURL  string
+		expectedBase string
 	}{
 		{
 			name:         "simple URL without path",
@@ -352,8 +352,8 @@ func TestURLParsing_BaseURLExtraction(t *testing.T) {
 
 func TestCapabilitiesURLConstruction(t *testing.T) {
 	tests := []struct {
-		name                   string
-		baseURL                string
+		name                    string
+		baseURL                 string
 		expectedCapabilitiesURL string
 	}{
 		{

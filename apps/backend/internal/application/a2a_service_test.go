@@ -164,14 +164,14 @@ func TestA2ATrustScore_Fields(t *testing.T) {
 	responseTime := 500
 
 	trustScore := domain.A2ATrustScore{
-		AgentID:          agentID,
-		TasksCompleted:   95,
-		TasksFailed:      5,
-		PeerTrustAverage: &peerAvg,
-		UniquePeersCount: 10,
+		AgentID:           agentID,
+		TasksCompleted:    95,
+		TasksFailed:       5,
+		PeerTrustAverage:  &peerAvg,
+		UniquePeersCount:  10,
 		AvgResponseTimeMs: &responseTime,
-		A2ATrustScore:    &score,
-		ComputedAt:       &now,
+		A2ATrustScore:     &score,
+		ComputedAt:        &now,
 	}
 
 	assert.Equal(t, agentID, trustScore.AgentID)

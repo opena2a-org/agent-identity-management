@@ -16,10 +16,10 @@ import (
 
 // MockAuditLogRepository is a mock implementation of AuditLogRepository
 type MockAuditLogRepository struct {
-	logs           []*domain.AuditLog
-	logsByID       map[uuid.UUID]*domain.AuditLog
-	createErr      error
-	getByIDErr     error
+	logs       []*domain.AuditLog
+	logsByID   map[uuid.UUID]*domain.AuditLog
+	createErr  error
+	getByIDErr error
 }
 
 func NewMockAuditLogRepository() *MockAuditLogRepository {

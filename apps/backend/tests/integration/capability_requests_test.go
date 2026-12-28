@@ -16,8 +16,8 @@ func TestCreateCapabilityRequestUnauthorized(t *testing.T) {
 	baseURL := getBaseURL()
 
 	payload := map[string]interface{}{
-		"agent_id":     "123e4567-e89b-12d3-a456-426614174000",
-		"capability":   "file_system_write",
+		"agent_id":      "123e4567-e89b-12d3-a456-426614174000",
+		"capability":    "file_system_write",
 		"justification": "Need write access for log files",
 	}
 	jsonData, err := json.Marshal(payload)
@@ -160,4 +160,3 @@ func TestGetCapabilityRequestWithInvalidID(t *testing.T) {
 
 	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, "Should return 401 without auth token")
 }
-

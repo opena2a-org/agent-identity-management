@@ -85,18 +85,18 @@ type DetectedMCPSummary struct {
 	Name            string            `json:"name"`
 	ConfidenceScore float64           `json:"confidenceScore"`
 	DetectedBy      []DetectionMethod `json:"detectedBy"`
-	FirstDetected   *time.Time        `json:"firstDetected,omitempty"`  // Pointer to omit zero time for manual MCPs
-	LastSeen        *time.Time        `json:"lastSeen,omitempty"`       // Pointer to omit zero time for manual MCPs
-	IsManual        bool              `json:"isManual"`                 // True if manually added (not auto-detected by SDK)
+	FirstDetected   *time.Time        `json:"firstDetected,omitempty"` // Pointer to omit zero time for manual MCPs
+	LastSeen        *time.Time        `json:"lastSeen,omitempty"`      // Pointer to omit zero time for manual MCPs
+	IsManual        bool              `json:"isManual"`                // True if manually added (not auto-detected by SDK)
 }
 
 // AgentCapabilityReport represents a capability detection report from SDK
 type AgentCapabilityReport struct {
-	DetectedAt     string                    `json:"detectedAt"`
-	Environment    ProgrammingEnvironment    `json:"environment"`
-	AIModels       []AIModelUsage            `json:"aiModels"`
-	Capabilities   AgentCapabilities         `json:"capabilities"`
-	RiskAssessment RiskAssessment            `json:"riskAssessment"`
+	DetectedAt     string                 `json:"detectedAt"`
+	Environment    ProgrammingEnvironment `json:"environment"`
+	AIModels       []AIModelUsage         `json:"aiModels"`
+	Capabilities   AgentCapabilities      `json:"capabilities"`
+	RiskAssessment RiskAssessment         `json:"riskAssessment"`
 }
 
 // ProgrammingEnvironment describes the agent's runtime environment
@@ -161,12 +161,12 @@ type NetworkCapability struct {
 
 // CodeExecutionCapability describes code execution capabilities
 type CodeExecutionCapability struct {
-	Eval            bool     `json:"eval"`
-	Exec            bool     `json:"exec"`
-	ShellCommands   bool     `json:"shellCommands"`
-	ChildProcesses  bool     `json:"childProcesses"`
-	VMExecution     bool     `json:"vmExecution"`
-	DetectionMethod string   `json:"detectionMethod"`
+	Eval            bool   `json:"eval"`
+	Exec            bool   `json:"exec"`
+	ShellCommands   bool   `json:"shellCommands"`
+	ChildProcesses  bool   `json:"childProcesses"`
+	VMExecution     bool   `json:"vmExecution"`
+	DetectionMethod string `json:"detectionMethod"`
 }
 
 // CredentialAccessCapability describes credential access capabilities
@@ -188,28 +188,28 @@ type BrowserAutomationCapability struct {
 
 // RiskAssessment contains risk scoring and security alerts
 type RiskAssessment struct {
-	OverallRiskScore  int              `json:"overallRiskScore"`
-	RiskLevel         string           `json:"riskLevel"`
-	TrustScoreImpact  int              `json:"trustScoreImpact"`
-	Alerts            []SecurityAlert  `json:"alerts"`
+	OverallRiskScore int             `json:"overallRiskScore"`
+	RiskLevel        string          `json:"riskLevel"`
+	TrustScoreImpact int             `json:"trustScoreImpact"`
+	Alerts           []SecurityAlert `json:"alerts"`
 }
 
 // SecurityAlert represents a security concern
 type SecurityAlert struct {
-	Severity           string `json:"severity"`
-	Capability         string `json:"capability"`
-	Message            string `json:"message"`
-	Recommendation     string `json:"recommendation"`
-	TrustScoreImpact   int    `json:"trustScoreImpact"`
+	Severity         string `json:"severity"`
+	Capability       string `json:"capability"`
+	Message          string `json:"message"`
+	Recommendation   string `json:"recommendation"`
+	TrustScoreImpact int    `json:"trustScoreImpact"`
 }
 
 // CapabilityReportResponse is the response after processing capability report
 type CapabilityReportResponse struct {
-	Success            bool      `json:"success"`
-	AgentID            uuid.UUID `json:"agentId"`
-	RiskLevel          string    `json:"riskLevel"`
-	TrustScoreImpact   int       `json:"trustScoreImpact"`
-	NewTrustScore      float64   `json:"newTrustScore"`
-	SecurityAlertsCount int      `json:"securityAlertsCount"`
-	Message            string    `json:"message"`
+	Success             bool      `json:"success"`
+	AgentID             uuid.UUID `json:"agentId"`
+	RiskLevel           string    `json:"riskLevel"`
+	TrustScoreImpact    int       `json:"trustScoreImpact"`
+	NewTrustScore       float64   `json:"newTrustScore"`
+	SecurityAlertsCount int       `json:"securityAlertsCount"`
+	Message             string    `json:"message"`
 }

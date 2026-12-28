@@ -27,13 +27,13 @@ type MCPService struct {
 	verificationEventRepo domain.VerificationEventRepository
 	userRepo              *repository.UserRepository
 	cryptoService         *infracrypto.ED25519Service
-	keyVault              *crypto.KeyVault       // ✅ For secure private key storage
-	capabilityService     *MCPCapabilityService  // ✅ For automatic capability detection
+	keyVault              *crypto.KeyVault                          // ✅ For secure private key storage
+	capabilityService     *MCPCapabilityService                     // ✅ For automatic capability detection
 	capabilityRepo        *repository.MCPServerCapabilityRepository // ✅ For creating SDK capabilities
 	connectionRepo        *repository.AgentMCPConnectionRepository  // ✅ For tracking agent-MCP connections
-	httpClient            *http.Client           // ✅ For real MCP server communication
-	agentRepo             *repository.AgentRepository // ✅ For querying connected agents
-	tagRepo               *repository.TagRepository   // ✅ For tagging MCP servers during registration
+	httpClient            *http.Client                              // ✅ For real MCP server communication
+	agentRepo             *repository.AgentRepository               // ✅ For querying connected agents
+	tagRepo               *repository.TagRepository                 // ✅ For tagging MCP servers during registration
 	// trustCalculator is the only source of an MCP server's trust score. This
 	// service assigns no score of its own; it asks the calculator and stores
 	// what it returns. Required, not optional: a nil calculator leaves every
@@ -128,7 +128,7 @@ type CreateMCPServerRequest struct {
 	PublicKey         string   `json:"publicKey"`
 	VerificationURL   string   `json:"verificationUrl"`
 	Capabilities      []string `json:"capabilities"`
-	TagIds            []string `json:"tagIds,omitempty"`          // ✅ Tags to apply during registration
+	TagIds            []string `json:"tagIds,omitempty"`            // ✅ Tags to apply during registration
 	RegisteredByAgent string   `json:"registeredByAgent,omitempty"` // Agent to link the server to. Tracking only: it never verifies the server.
 }
 
@@ -332,12 +332,12 @@ func (s *MCPService) CreateMCPServer(ctx context.Context, req *CreateMCPServerRe
 		VerificationURL:     strings.TrimSpace(req.VerificationURL), // ✅ Trim spaces
 		Capabilities:        req.Capabilities,
 		VerificationMethod:  verificationMethod,
-		RegisteredByAgent:   agentID,         // ✅ Track which agent registered this MCP (for SDK registrations)
+		RegisteredByAgent:   agentID, // ✅ Track which agent registered this MCP (for SDK registrations)
 		CreatedBy:           userID,
-		CreatedByName:       createdByName,   // ✅ Audit trail: creator name
-		CreatedByEmail:      createdByEmail,  // ✅ Audit trail: creator email
-		CreatedBySDKTokenID: sdkTokenID,      // ✅ SDK token tracking for revocation
-		CreatedByAPIKeyID:   apiKeyID,        // ✅ API key tracking for revocation
+		CreatedByName:       createdByName,  // ✅ Audit trail: creator name
+		CreatedByEmail:      createdByEmail, // ✅ Audit trail: creator email
+		CreatedBySDKTokenID: sdkTokenID,     // ✅ SDK token tracking for revocation
+		CreatedByAPIKeyID:   apiKeyID,       // ✅ API key tracking for revocation
 	}
 
 	if err := s.mcpRepo.Create(server); err != nil {

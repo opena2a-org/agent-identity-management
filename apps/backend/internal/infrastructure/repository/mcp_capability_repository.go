@@ -370,12 +370,12 @@ type CapabilityDriftAlert struct {
 
 // CapabilityDriftStats provides aggregate drift statistics
 type CapabilityDriftStats struct {
-	TotalAlerts        int `json:"totalAlerts"`
-	AddedCapabilities  int `json:"addedCapabilities"`
+	TotalAlerts         int `json:"totalAlerts"`
+	AddedCapabilities   int `json:"addedCapabilities"`
 	RemovedCapabilities int `json:"removedCapabilities"`
-	HighSeverity       int `json:"highSeverity"`
-	MediumSeverity     int `json:"mediumSeverity"`
-	LowSeverity        int `json:"lowSeverity"`
+	HighSeverity        int `json:"highSeverity"`
+	MediumSeverity      int `json:"mediumSeverity"`
+	LowSeverity         int `json:"lowSeverity"`
 	UnacknowledgedCount int `json:"unacknowledgedCount"`
 }
 
@@ -668,16 +668,16 @@ func (r *MCPServerCapabilityRepository) UpsertFromAttestation(serverID uuid.UUID
 
 		_, err := r.db.Exec(
 			query,
-			uuid.New(),                                    // id
-			serverID,                                      // mcp_server_id
-			name,                                          // name (e.g., "brave_web_search")
-			domain.MCPCapabilityTypeTool,                  // capability_type (assume tools for attestations)
+			uuid.New(),                   // id
+			serverID,                     // mcp_server_id
+			name,                         // name (e.g., "brave_web_search")
+			domain.MCPCapabilityTypeTool, // capability_type (assume tools for attestations)
 			fmt.Sprintf("Verified via agent attestation"), // description
-			now,            // detected_at
-			now,            // last_verified_at
-			true,           // is_active
-			now,            // created_at
-			now,            // updated_at
+			now,  // detected_at
+			now,  // last_verified_at
+			true, // is_active
+			now,  // created_at
+			now,  // updated_at
 		)
 
 		if err != nil {

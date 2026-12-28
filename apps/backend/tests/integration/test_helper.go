@@ -16,10 +16,10 @@ import (
 
 // TestConfig holds configuration for integration tests
 type TestConfig struct {
-	BaseURL      string
-	AdminEmail   string
+	BaseURL       string
+	AdminEmail    string
 	AdminPassword string
-	TestTimeout  time.Duration
+	TestTimeout   time.Duration
 }
 
 var testBaseURLDeprecationOnce sync.Once
@@ -112,11 +112,11 @@ func GetTestConfig() *TestConfig {
 
 // TestContext holds test state and helpers
 type TestContext struct {
-	Config      *TestConfig
-	AdminToken  string
-	UserToken   string
-	Client      *http.Client
-	T           *testing.T
+	Config     *TestConfig
+	AdminToken string
+	UserToken  string
+	Client     *http.Client
+	T          *testing.T
 }
 
 // NewTestContext creates a new test context

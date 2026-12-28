@@ -24,11 +24,11 @@ import (
 //   - Usage Patterns (5%): Normal vs anomalous usage
 //   - User Feedback (5%): Admin ratings and notes
 type MCPTrustCalculator struct {
-	mcpServerRepo       domain.MCPServerRepository
-	attestationRepo     domain.MCPAttestationRepository
-	capabilityRepo      domain.MCPServerCapabilityRepository
-	alertRepo           domain.AlertRepository
-	mcpTrustScoreRepo   domain.MCPTrustScoreRepository
+	mcpServerRepo     domain.MCPServerRepository
+	attestationRepo   domain.MCPAttestationRepository
+	capabilityRepo    domain.MCPServerCapabilityRepository
+	alertRepo         domain.AlertRepository
+	mcpTrustScoreRepo domain.MCPTrustScoreRepository
 }
 
 // NewMCPTrustCalculator creates a new MCP trust calculator
@@ -65,14 +65,14 @@ func NewMCPTrustCalculatorWithRepo(
 
 // Factor weights for MCP trust score calculation
 var mcpFactorWeights = map[string]float64{
-	"attestation_consensus":    0.25, // Factor 1 - 25%
-	"connection_health":        0.15, // Factor 2 - 15%
-	"capability_stability":     0.15, // Factor 3 - 15%
-	"security_posture":         0.15, // Factor 4 - 15%
-	"organization_compliance":  0.10, // Factor 5 - 10%
-	"age":                      0.10, // Factor 6 - 10%
-	"usage_patterns":           0.05, // Factor 7 - 5%
-	"user_feedback":            0.05, // Factor 8 - 5%
+	"attestation_consensus":   0.25, // Factor 1 - 25%
+	"connection_health":       0.15, // Factor 2 - 15%
+	"capability_stability":    0.15, // Factor 3 - 15%
+	"security_posture":        0.15, // Factor 4 - 15%
+	"organization_compliance": 0.10, // Factor 5 - 10%
+	"age":                     0.10, // Factor 6 - 10%
+	"usage_patterns":          0.05, // Factor 7 - 5%
+	"user_feedback":           0.05, // Factor 8 - 5%
 }
 
 // Calculate calculates trust score for an MCP server
@@ -153,7 +153,7 @@ func (c *MCPTrustCalculator) calculateAttestationConsensus(server *domain.MCPSer
 	confidenceScore := server.ConfidenceScore
 
 	// Thresholds for full verification
-	const requiredAgents = 3    // Need 3+ unique agents
+	const requiredAgents = 3        // Need 3+ unique agents
 	const requiredConfidence = 60.0 // Need 60%+ confidence score
 
 	// If we have the attestation repository, get more accurate counts

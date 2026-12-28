@@ -144,16 +144,16 @@ func (c *RedisCache) Close() error {
 // Common cache keys and TTLs
 const (
 	// Agent cache
-	AgentCachePrefix    = "agent:"
-	AgentCacheTTL       = 5 * time.Minute
-	AgentListCacheKey   = "agents:org:"
-	AgentListCacheTTL   = 2 * time.Minute
+	AgentCachePrefix  = "agent:"
+	AgentCacheTTL     = 5 * time.Minute
+	AgentListCacheKey = "agents:org:"
+	AgentListCacheTTL = 2 * time.Minute
 
 	// User cache
-	UserCachePrefix     = "user:"
-	UserCacheTTL        = 10 * time.Minute
-	UserProviderPrefix  = "user:provider:"
-	UserProviderTTL     = 10 * time.Minute
+	UserCachePrefix    = "user:"
+	UserCacheTTL       = 10 * time.Minute
+	UserProviderPrefix = "user:provider:"
+	UserProviderTTL    = 10 * time.Minute
 
 	// Trust score cache
 	TrustScoreCachePrefix = "trust:"

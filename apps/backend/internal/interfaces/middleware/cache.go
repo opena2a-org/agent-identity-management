@@ -11,10 +11,10 @@ import (
 
 // CacheConfig holds cache middleware configuration
 type CacheConfig struct {
-	Cache      *cache.RedisCache
-	Expiration time.Duration
+	Cache        *cache.RedisCache
+	Expiration   time.Duration
 	KeyGenerator func(fiber.Ctx) string
-	Skip       func(fiber.Ctx) bool
+	Skip         func(fiber.Ctx) bool
 }
 
 // CacheMiddleware creates HTTP response caching middleware

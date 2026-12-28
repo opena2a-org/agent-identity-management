@@ -34,11 +34,11 @@ func TestAgentCreation_WithAllFields(t *testing.T) {
 	agentName := fmt.Sprintf("Full Agent %d", time.Now().UnixNano())
 	agentDisplayName := fmt.Sprintf("Full Display Agent %d", time.Now().UnixNano())
 	body := map[string]interface{}{
-		"name":             agentName,
-		"displayName":      agentDisplayName,
-		"description":      "A comprehensive test agent with all fields",
-		"agentType":        "ai_agent",
-		"version":          "2.0.0",
+		"name":        agentName,
+		"displayName": agentDisplayName,
+		"description": "A comprehensive test agent with all fields",
+		"agentType":   "ai_agent",
+		"version":     "2.0.0",
 		"metadata": map[string]interface{}{
 			"model":      "gpt-4",
 			"department": "engineering",

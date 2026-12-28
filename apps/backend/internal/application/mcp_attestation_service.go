@@ -136,15 +136,15 @@ func getWarnAgentTrustThreshold() float64 {
 
 // MCPAttestationService handles Agent Attestation operations
 type MCPAttestationService struct {
-	attestationRepo  *repository.MCPAttestationRepository
-	agentRepo        *repository.AgentRepository
-	mcpRepo          *repository.MCPServerRepository
-	userRepo         *repository.UserRepository
-	connectionRepo   *repository.AgentMCPConnectionRepository
-	capabilityRepo   *repository.MCPServerCapabilityRepository
-	alertRepo        *repository.AlertRepository
-	cryptoService    *infracrypto.ED25519Service
-	manifestService  *MCPManifestService
+	attestationRepo *repository.MCPAttestationRepository
+	agentRepo       *repository.AgentRepository
+	mcpRepo         *repository.MCPServerRepository
+	userRepo        *repository.UserRepository
+	connectionRepo  *repository.AgentMCPConnectionRepository
+	capabilityRepo  *repository.MCPServerCapabilityRepository
+	alertRepo       *repository.AlertRepository
+	cryptoService   *infracrypto.ED25519Service
+	manifestService *MCPManifestService
 }
 
 // SetManifestService wires the manifest/drift service in after construction. It is optional: when
@@ -164,13 +164,13 @@ func NewMCPAttestationService(
 	capabilityRepo *repository.MCPServerCapabilityRepository,
 ) *MCPAttestationService {
 	return &MCPAttestationService{
-		attestationRepo:  attestationRepo,
-		agentRepo:        agentRepo,
-		mcpRepo:          mcpRepo,
-		userRepo:         userRepo,
-		connectionRepo:   connectionRepo,
-		capabilityRepo:   capabilityRepo,
-		cryptoService:    infracrypto.NewED25519Service(),
+		attestationRepo: attestationRepo,
+		agentRepo:       agentRepo,
+		mcpRepo:         mcpRepo,
+		userRepo:        userRepo,
+		connectionRepo:  connectionRepo,
+		capabilityRepo:  capabilityRepo,
+		cryptoService:   infracrypto.NewED25519Service(),
 	}
 }
 
@@ -185,21 +185,21 @@ func NewMCPAttestationServiceWithAlerts(
 	alertRepo *repository.AlertRepository,
 ) *MCPAttestationService {
 	return &MCPAttestationService{
-		attestationRepo:  attestationRepo,
-		agentRepo:        agentRepo,
-		mcpRepo:          mcpRepo,
-		userRepo:         userRepo,
-		connectionRepo:   connectionRepo,
-		capabilityRepo:   capabilityRepo,
-		alertRepo:        alertRepo,
-		cryptoService:    infracrypto.NewED25519Service(),
+		attestationRepo: attestationRepo,
+		agentRepo:       agentRepo,
+		mcpRepo:         mcpRepo,
+		userRepo:        userRepo,
+		connectionRepo:  connectionRepo,
+		capabilityRepo:  capabilityRepo,
+		alertRepo:       alertRepo,
+		cryptoService:   infracrypto.NewED25519Service(),
 	}
 }
 
 // AttestMCPRequest represents the request to attest an MCP server
 type AttestMCPRequest struct {
 	Attestation domain.AttestationPayload `json:"attestation"`
-	Signature   string                     `json:"signature"`
+	Signature   string                    `json:"signature"`
 }
 
 // AttestMCPResponse represents the response after attestation
@@ -213,9 +213,9 @@ type AttestMCPResponse struct {
 
 // ChallengeResponse represents a server-generated challenge for proof of key possession
 type ChallengeResponse struct {
-	Challenge   string    `json:"challenge"`    // Base64-encoded random nonce
-	ExpiresAt   time.Time `json:"expiresAt"`    // When the challenge expires (5 minutes)
-	MCPServerID string    `json:"mcpServerId"`  // MCP server this challenge is for
+	Challenge   string    `json:"challenge"`   // Base64-encoded random nonce
+	ExpiresAt   time.Time `json:"expiresAt"`   // When the challenge expires (5 minutes)
+	MCPServerID string    `json:"mcpServerId"` // MCP server this challenge is for
 }
 
 // GenerateChallenge creates a server-side nonce for proof of private key possession
@@ -283,13 +283,13 @@ func (s *MCPAttestationService) GenerateChallenge(
 // BEFORE any status / trust / signature path that would leak victim
 // state or write into the victim's alert table:
 //
-//	1. Parse agent_id from the body payload.
-//	2. Load the path-MCP. Not-found → ErrAttestationFailed.
-//	3. Load the body-Agent.  Not-found → ErrAttestationFailed.
-//	4. ORG ISOLATION: mcpServer.OrganizationID == agent.OrganizationID.
-//	   Mismatch → ErrAttestationFailed.
-//	5. Only NOW: status, trust score, alert writes, signature, challenge,
-//	   timestamp, persistence.
+//  1. Parse agent_id from the body payload.
+//  2. Load the path-MCP. Not-found → ErrAttestationFailed.
+//  3. Load the body-Agent.  Not-found → ErrAttestationFailed.
+//  4. ORG ISOLATION: mcpServer.OrganizationID == agent.OrganizationID.
+//     Mismatch → ErrAttestationFailed.
+//  5. Only NOW: status, trust score, alert writes, signature, challenge,
+//     timestamp, persistence.
 //
 // All early-gate failures collapse to a single sentinel
 // (ErrAttestationFailed) so the HTTP layer cannot leak which check
@@ -1027,22 +1027,22 @@ func toolSetKey(names []string) string {
 
 // ConsensusStatus represents the current multi-agent consensus status for an MCP server
 type ConsensusStatus struct {
-	MCPServerID         string  `json:"mcpServerId"`
-	Status              string  `json:"status"`            // "pending", "verified", etc.
-	IsVerified          bool    `json:"isVerified"`
-	UniqueAgents        int     `json:"uniqueAgents"`      // Current count
-	RequiredAgents      int     `json:"requiredAgents"`    // Threshold
-	UniqueOwners        int     `json:"uniqueOwners"`      // Current count
-	RequiredOwners      int     `json:"requiredOwners"`    // Threshold
-	ConfidenceScore     float64 `json:"confidenceScore"`   // Current score
-	RequiredConfidence  float64 `json:"requiredConfidence"`// Threshold
-	AttestationsAgree   bool    `json:"attestationsAgree"` // Every attesting agent connected and reported the same tool set
-	AgreeingAgents      int     `json:"agreeingAgents"`    // Largest group of agents that connected and reported the same tool set
-	ConnectionFailures  int     `json:"connectionFailures"`// Agents whose latest attestation reports a failed connection
-	DistinctToolSets    int     `json:"distinctToolSets"`  // Distinct tool sets reported by agents that connected
-	ConsensusReached    bool    `json:"consensusReached"`  // All criteria met
-	ProgressPercent     float64 `json:"progressPercent"`   // Overall progress 0-100
-	MissingCriteria     []string `json:"missingCriteria"`  // What's still needed
+	MCPServerID        string   `json:"mcpServerId"`
+	Status             string   `json:"status"` // "pending", "verified", etc.
+	IsVerified         bool     `json:"isVerified"`
+	UniqueAgents       int      `json:"uniqueAgents"`       // Current count
+	RequiredAgents     int      `json:"requiredAgents"`     // Threshold
+	UniqueOwners       int      `json:"uniqueOwners"`       // Current count
+	RequiredOwners     int      `json:"requiredOwners"`     // Threshold
+	ConfidenceScore    float64  `json:"confidenceScore"`    // Current score
+	RequiredConfidence float64  `json:"requiredConfidence"` // Threshold
+	AttestationsAgree  bool     `json:"attestationsAgree"`  // Every attesting agent connected and reported the same tool set
+	AgreeingAgents     int      `json:"agreeingAgents"`     // Largest group of agents that connected and reported the same tool set
+	ConnectionFailures int      `json:"connectionFailures"` // Agents whose latest attestation reports a failed connection
+	DistinctToolSets   int      `json:"distinctToolSets"`   // Distinct tool sets reported by agents that connected
+	ConsensusReached   bool     `json:"consensusReached"`   // All criteria met
+	ProgressPercent    float64  `json:"progressPercent"`    // Overall progress 0-100
+	MissingCriteria    []string `json:"missingCriteria"`    // What's still needed
 }
 
 // thresholdsMet reports whether the agent, owner and confidence thresholds are met, without the
@@ -1559,9 +1559,9 @@ func (s *MCPAttestationService) RecordManualAttestation(
 	// 3. Create attestation record (manual type, no cryptographic signature)
 	now := time.Now().UTC()
 	attestation := &domain.MCPAttestation{
-		ID:            uuid.New(),
-		MCPServerID:   mcpServerID,
-		AgentID:       nil, // No agent involved in manual attestations
+		ID:          uuid.New(),
+		MCPServerID: mcpServerID,
+		AgentID:     nil, // No agent involved in manual attestations
 		AttestationData: domain.AttestationPayload{
 			AgentID:              userID.String(), // Use user ID as the "agent" for tracking
 			MCPURL:               mcpServer.URL,

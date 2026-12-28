@@ -19,10 +19,10 @@ import (
 
 // AzureEmailService implements email sending using Azure Communication Services
 type AzureEmailService struct {
-	endpoint         string      // Azure Communication Service endpoint
-	accessKey        string      // Azure Communication Service access key
-	fromAddress      string      // Sender email address
-	fromName         string      // Sender display name
+	endpoint         string // Azure Communication Service endpoint
+	accessKey        string // Azure Communication Service access key
+	fromAddress      string // Sender email address
+	fromName         string // Sender display name
 	httpClient       *http.Client
 	templateRenderer *TemplateRenderer
 	metrics          *emailMetrics
@@ -42,10 +42,10 @@ type emailMetrics struct {
 
 // azureEmailRequest is the request payload for Azure Communication Services Email API
 type azureEmailRequest struct {
-	SenderAddress string              `json:"senderAddress"`
-	Content       azureEmailContent   `json:"content"`
+	SenderAddress string               `json:"senderAddress"`
+	Content       azureEmailContent    `json:"content"`
 	Recipients    azureEmailRecipients `json:"recipients"`
-	Headers       map[string]string   `json:"headers,omitempty"`
+	Headers       map[string]string    `json:"headers,omitempty"`
 }
 
 // azureEmailContent represents the email content

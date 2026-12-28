@@ -35,23 +35,23 @@ const SDKTokenMetadataFamilyCreatedAt = "familyCreatedAt"
 
 // SDKToken represents a tracked SDK refresh token for security and revocation
 type SDKToken struct {
-	ID               uuid.UUID              `json:"id"`
-	UserID           uuid.UUID              `json:"userId"`
-	OrganizationID   uuid.UUID              `json:"organizationId"`
-	TokenHash        string                 `json:"-"` // Never expose in JSON
-	TokenID          string                 `json:"tokenId"`
-	DeviceName       *string                `json:"deviceName,omitempty"`
-	DeviceFingerprint *string               `json:"deviceFingerprint,omitempty"`
-	IPAddress        *string                `json:"ipAddress,omitempty"`
-	UserAgent        *string                `json:"userAgent,omitempty"`
-	LastUsedAt       *time.Time             `json:"lastUsedAt,omitempty"`
-	LastIPAddress    *string                `json:"lastIpAddress,omitempty"`
-	UsageCount       int                    `json:"usageCount"`
-	CreatedAt        time.Time              `json:"createdAt"`
-	ExpiresAt        time.Time              `json:"expiresAt"`
-	RevokedAt        *time.Time             `json:"revokedAt,omitempty"`
-	RevokeReason     *string                `json:"revokeReason,omitempty"`
-	Metadata         map[string]interface{} `json:"metadata,omitempty"`
+	ID                uuid.UUID              `json:"id"`
+	UserID            uuid.UUID              `json:"userId"`
+	OrganizationID    uuid.UUID              `json:"organizationId"`
+	TokenHash         string                 `json:"-"` // Never expose in JSON
+	TokenID           string                 `json:"tokenId"`
+	DeviceName        *string                `json:"deviceName,omitempty"`
+	DeviceFingerprint *string                `json:"deviceFingerprint,omitempty"`
+	IPAddress         *string                `json:"ipAddress,omitempty"`
+	UserAgent         *string                `json:"userAgent,omitempty"`
+	LastUsedAt        *time.Time             `json:"lastUsedAt,omitempty"`
+	LastIPAddress     *string                `json:"lastIpAddress,omitempty"`
+	UsageCount        int                    `json:"usageCount"`
+	CreatedAt         time.Time              `json:"createdAt"`
+	ExpiresAt         time.Time              `json:"expiresAt"`
+	RevokedAt         *time.Time             `json:"revokedAt,omitempty"`
+	RevokeReason      *string                `json:"revokeReason,omitempty"`
+	Metadata          map[string]interface{} `json:"metadata,omitempty"`
 }
 
 // IsActive returns true if token is not revoked and not expired

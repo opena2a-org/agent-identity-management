@@ -84,7 +84,7 @@ func TestComplianceEvidence_Manual(t *testing.T) {
 		Title:          "Quarterly Access Review",
 		Description:    "Manual review of user access permissions",
 		Data: map[string]interface{}{
-			"reviewed_by":   "security-team",
+			"reviewed_by":    "security-team",
 			"users_reviewed": 25,
 		},
 		CollectedAt: now,
@@ -479,8 +479,8 @@ func TestSecurityAlertsReport_Structure(t *testing.T) {
 		UnacknowledgedCount: 15,
 		AcknowledgedCount:   85,
 		AlertsByType: map[string]int{
-			"trust_score_low": 25,
-			"auth_failure":    40,
+			"trust_score_low":  25,
+			"auth_failure":     40,
 			"api_key_expiring": 20,
 			"unusual_activity": 15,
 		},

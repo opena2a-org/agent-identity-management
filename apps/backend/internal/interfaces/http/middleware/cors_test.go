@@ -21,8 +21,8 @@ func TestVercelPreviewOriginAllowed(t *testing.T) {
 
 	denied := []string{
 		"https://evil.vercel.app",
-		"https://aim-cloud-git-x-evil.vercel.app",     // wrong suffix
-		"http://aim-cloud-git-x-opena2a.vercel.app",   // not https
+		"https://aim-cloud-git-x-evil.vercel.app",             // wrong suffix
+		"http://aim-cloud-git-x-opena2a.vercel.app",           // not https
 		"https://aim-cloud-git-x-opena2a.vercel.app.evil.com", // suffix smuggling
 		"https://notaim-cloud-opena2a.vercel.app",
 		"https://aim-backend-git-x-opena2a.vercel.app", // not cloud/frontend
@@ -93,10 +93,10 @@ func TestValidateAndSanitizeCORSOrigins_AcceptsValidOrigins(t *testing.T) {
 func TestValidateAndSanitizeCORSOrigins_MixedOrigins(t *testing.T) {
 	origins := []string{
 		"https://valid.example.com",
-		"*",                         // Should be rejected
+		"*", // Should be rejected
 		"https://another-valid.com",
-		"*.bad.com",                 // Should be rejected
-		"",                          // Should be rejected
+		"*.bad.com", // Should be rejected
+		"",          // Should be rejected
 		"http://localhost:3000",
 	}
 	result := ValidateAndSanitizeCORSOrigins(origins)

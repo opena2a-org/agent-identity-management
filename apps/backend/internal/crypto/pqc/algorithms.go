@@ -64,20 +64,20 @@ const (
 
 // Common errors
 var (
-	ErrUnsupportedAlgorithm     = errors.New("unsupported algorithm")
-	ErrInvalidPublicKeySize     = errors.New("invalid public key size")
-	ErrInvalidPrivateKeySize    = errors.New("invalid private key size")
-	ErrInvalidSignatureSize     = errors.New("invalid signature size")
-	ErrSignatureVerifyFailed    = errors.New("signature verification failed")
-	ErrEd25519SignatureInvalid  = errors.New("Ed25519 signature verification failed")
-	ErrMLDSASignatureInvalid    = errors.New("ML-DSA signature verification failed")
-	ErrHybridSignatureInvalid   = errors.New("hybrid signature verification failed: both signatures must be valid")
-	ErrKeyGenerationFailed      = errors.New("key generation failed")
-	ErrSigningFailed            = errors.New("signing failed")
-	ErrMissingEd25519Signature  = errors.New("missing Ed25519 signature in hybrid mode")
-	ErrMissingMLDSASignature    = errors.New("missing ML-DSA signature in hybrid mode")
-	ErrMissingEd25519PublicKey  = errors.New("missing Ed25519 public key in hybrid mode")
-	ErrMissingMLDSAPublicKey    = errors.New("missing ML-DSA public key in hybrid mode")
+	ErrUnsupportedAlgorithm    = errors.New("unsupported algorithm")
+	ErrInvalidPublicKeySize    = errors.New("invalid public key size")
+	ErrInvalidPrivateKeySize   = errors.New("invalid private key size")
+	ErrInvalidSignatureSize    = errors.New("invalid signature size")
+	ErrSignatureVerifyFailed   = errors.New("signature verification failed")
+	ErrEd25519SignatureInvalid = errors.New("Ed25519 signature verification failed")
+	ErrMLDSASignatureInvalid   = errors.New("ML-DSA signature verification failed")
+	ErrHybridSignatureInvalid  = errors.New("hybrid signature verification failed: both signatures must be valid")
+	ErrKeyGenerationFailed     = errors.New("key generation failed")
+	ErrSigningFailed           = errors.New("signing failed")
+	ErrMissingEd25519Signature = errors.New("missing Ed25519 signature in hybrid mode")
+	ErrMissingMLDSASignature   = errors.New("missing ML-DSA signature in hybrid mode")
+	ErrMissingEd25519PublicKey = errors.New("missing Ed25519 public key in hybrid mode")
+	ErrMissingMLDSAPublicKey   = errors.New("missing ML-DSA public key in hybrid mode")
 )
 
 // KeyPair represents a generic cryptographic key pair
@@ -120,16 +120,16 @@ type HybridPublicKey struct {
 
 // AlgorithmInfo provides metadata about a cryptographic algorithm
 type AlgorithmInfo struct {
-	ID              Algorithm `json:"id"`
-	Name            string    `json:"name"`
-	Family          string    `json:"family"`
-	SecurityLevel   string    `json:"securityLevel"`
-	NISTStandard    string    `json:"nistStandard,omitempty"`
-	PublicKeySize   int       `json:"publicKeySize"`
-	PrivateKeySize  int       `json:"privateKeySize"`
-	SignatureSize   int       `json:"signatureSize"`
-	Recommended     bool      `json:"recommended"`
-	QuantumResistant bool     `json:"quantumResistant"`
+	ID               Algorithm `json:"id"`
+	Name             string    `json:"name"`
+	Family           string    `json:"family"`
+	SecurityLevel    string    `json:"securityLevel"`
+	NISTStandard     string    `json:"nistStandard,omitempty"`
+	PublicKeySize    int       `json:"publicKeySize"`
+	PrivateKeySize   int       `json:"privateKeySize"`
+	SignatureSize    int       `json:"signatureSize"`
+	Recommended      bool      `json:"recommended"`
+	QuantumResistant bool      `json:"quantumResistant"`
 }
 
 // SupportedAlgorithms returns information about all supported algorithms

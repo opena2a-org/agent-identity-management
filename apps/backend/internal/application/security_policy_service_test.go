@@ -584,9 +584,9 @@ func TestTrustScoreEvaluation_ThresholdLogic(t *testing.T) {
 func TestEnforcementAction_SwitchLogic(t *testing.T) {
 	// Test the enforcement action switch logic
 	tests := []struct {
-		action         domain.EnforcementAction
-		expectedBlock  bool
-		expectedAlert  bool
+		action        domain.EnforcementAction
+		expectedBlock bool
+		expectedAlert bool
 	}{
 		{domain.EnforcementBlockAndAlert, true, true},
 		{domain.EnforcementAlertOnly, false, true},
@@ -684,7 +684,7 @@ func TestDefaultPolicyStructure(t *testing.T) {
 func TestAgentStatusForTrustScoreEvaluation(t *testing.T) {
 	// Only evaluate active/verified agents
 	tests := []struct {
-		status        domain.AgentStatus
+		status         domain.AgentStatus
 		shouldEvaluate bool
 	}{
 		{domain.AgentStatusVerified, true},
@@ -716,10 +716,10 @@ func TestDuplicateAlertPrevention_Cutoff(t *testing.T) {
 	now := time.Now()
 
 	tests := []struct {
-		name         string
-		isLocked     bool
-		alertAge     time.Duration
-		shouldSkip   bool
+		name       string
+		isLocked   bool
+		alertAge   time.Duration
+		shouldSkip bool
 	}{
 		{
 			name:       "locked - alert 30 mins ago - skip",
@@ -1573,4 +1573,3 @@ func TestSecurityPolicyService_EvaluateAuthFailures_NilAlertRepo(t *testing.T) {
 	// Should not panic when alertRepo is nil
 	service.EvaluateAuthFailures("test@example.com", uuid.New(), 3, false)
 }
-

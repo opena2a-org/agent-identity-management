@@ -14,13 +14,13 @@ import (
 
 // MockSDKTokenRepository is a mock implementation of SDKTokenRepository
 type MockSDKTokenRepository struct {
-	tokens          map[uuid.UUID]*domain.SDKToken
-	tokensByHash    map[string]*domain.SDKToken
-	tokensByTokenID map[string]*domain.SDKToken
-	createErr       error
-	getByIDErr      error
-	getByHashErr    error
-	revokeErr       error
+	tokens           map[uuid.UUID]*domain.SDKToken
+	tokensByHash     map[string]*domain.SDKToken
+	tokensByTokenID  map[string]*domain.SDKToken
+	createErr        error
+	getByIDErr       error
+	getByHashErr     error
+	revokeErr        error
 	deleteExpiredErr error
 }
 

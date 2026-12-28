@@ -225,10 +225,10 @@ func TestGetComplianceChecks_SOC2(t *testing.T) {
 	checks := service.getComplianceChecks("soc2")
 
 	// Should have base checks plus SOC2-specific checks
-	assert.Contains(t, checks, "apiKeyRotationNeeded")      // Base check
-	assert.Contains(t, checks, "roleSegregation")           // SOC2 specific
-	assert.Contains(t, checks, "accessControlGaps")         // SOC2 specific
-	assert.Contains(t, checks, "auditCompleteness")         // SOC2 specific
+	assert.Contains(t, checks, "apiKeyRotationNeeded") // Base check
+	assert.Contains(t, checks, "roleSegregation")      // SOC2 specific
+	assert.Contains(t, checks, "accessControlGaps")    // SOC2 specific
+	assert.Contains(t, checks, "auditCompleteness")    // SOC2 specific
 }
 
 func TestGetComplianceChecks_ISO27001(t *testing.T) {
@@ -249,10 +249,10 @@ func TestGetComplianceChecks_HIPAA(t *testing.T) {
 	checks := service.getComplianceChecks("hipaa")
 
 	// Should have base checks plus HIPAA-specific checks
-	assert.Contains(t, checks, "apiKeyRotationNeeded")       // Base check
-	assert.Contains(t, checks, "phiAccessLogging")           // HIPAA specific
-	assert.Contains(t, checks, "encryptionCompliance")       // HIPAA specific
-	assert.Contains(t, checks, "breachNotificationReady")    // HIPAA specific
+	assert.Contains(t, checks, "apiKeyRotationNeeded")    // Base check
+	assert.Contains(t, checks, "phiAccessLogging")        // HIPAA specific
+	assert.Contains(t, checks, "encryptionCompliance")    // HIPAA specific
+	assert.Contains(t, checks, "breachNotificationReady") // HIPAA specific
 }
 
 func TestGetComplianceChecks_GDPR(t *testing.T) {
@@ -261,10 +261,10 @@ func TestGetComplianceChecks_GDPR(t *testing.T) {
 	checks := service.getComplianceChecks("gdpr")
 
 	// Should have base checks plus GDPR-specific checks
-	assert.Contains(t, checks, "apiKeyRotationNeeded")       // Base check
-	assert.Contains(t, checks, "dataRetentionPolicy")        // GDPR specific
-	assert.Contains(t, checks, "consentManagement")          // GDPR specific
-	assert.Contains(t, checks, "rightToErasure")             // GDPR specific
+	assert.Contains(t, checks, "apiKeyRotationNeeded") // Base check
+	assert.Contains(t, checks, "dataRetentionPolicy")  // GDPR specific
+	assert.Contains(t, checks, "consentManagement")    // GDPR specific
+	assert.Contains(t, checks, "rightToErasure")       // GDPR specific
 }
 
 // ========================================

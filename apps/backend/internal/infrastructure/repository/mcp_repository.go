@@ -51,10 +51,10 @@ func (r *MCPServerRepository) Create(server *domain.MCPServer) error {
 		server.VerificationURL,
 		capabilitiesJSON, // Use JSON bytes instead of pq.Array
 		server.TrustScore,
-		server.RegisteredByAgent, // Can be nil for user-registered servers
-		userRef(server.CreatedBy), // User who created this server; NULL for none
-		server.CreatedByName,      // ✅ Audit trail: creator name
-		server.CreatedByEmail,     // ✅ Audit trail: creator email
+		server.RegisteredByAgent,   // Can be nil for user-registered servers
+		userRef(server.CreatedBy),  // User who created this server; NULL for none
+		server.CreatedByName,       // ✅ Audit trail: creator name
+		server.CreatedByEmail,      // ✅ Audit trail: creator email
 		server.CreatedBySDKTokenID, // ✅ SDK token tracking
 		server.CreatedByAPIKeyID,   // ✅ API key tracking
 		time.Now().UTC(),

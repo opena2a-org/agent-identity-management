@@ -38,10 +38,10 @@ func LoadEmailConfigFromEnv() (domain.EmailConfig, error) {
 	provider := getEnv("EMAIL_PROVIDER", "azure")
 
 	config := domain.EmailConfig{
-		Provider:     provider,
-		FromAddress:  getEnv("EMAIL_FROM_ADDRESS", ""),
-		FromName:     getEnv("EMAIL_FROM_NAME", "Agent Identity Management"),
-		TemplateDir:  getEnv("EMAIL_TEMPLATES_DIR", ""),
+		Provider:           provider,
+		FromAddress:        getEnv("EMAIL_FROM_ADDRESS", ""),
+		FromName:           getEnv("EMAIL_FROM_NAME", "Agent Identity Management"),
+		TemplateDir:        getEnv("EMAIL_TEMPLATES_DIR", ""),
 		RateLimitPerMinute: getEnvAsInt("EMAIL_RATE_LIMIT_PER_MINUTE", 60),
 	}
 
@@ -68,11 +68,11 @@ func LoadEmailConfigFromEnv() (domain.EmailConfig, error) {
 
 	case "smtp":
 		config.SMTP = domain.SMTPConfig{
-			Host:       getEnv("SMTP_HOST", ""),
-			Port:       getEnvAsInt("SMTP_PORT", 587),
-			Username:   getEnv("SMTP_USERNAME", ""),
-			Password:   getEnv("SMTP_PASSWORD", ""),
-			TLSEnabled: getEnvAsBool("SMTP_TLS_ENABLED", true),
+			Host:           getEnv("SMTP_HOST", ""),
+			Port:           getEnvAsInt("SMTP_PORT", 587),
+			Username:       getEnv("SMTP_USERNAME", ""),
+			Password:       getEnv("SMTP_PASSWORD", ""),
+			TLSEnabled:     getEnvAsBool("SMTP_TLS_ENABLED", true),
 			MaxConnections: getEnvAsInt("SMTP_MAX_CONNECTIONS", 10),
 		}
 

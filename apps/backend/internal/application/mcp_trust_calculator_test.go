@@ -187,11 +187,11 @@ func TestMCPTrustCalculator_CalculateAttestationConsensus_StatusModifiers(t *tes
 	calculator := &MCPTrustCalculator{}
 
 	tests := []struct {
-		name           string
-		status         domain.MCPServerStatus
-		attestations   int
-		confidence     float64
-		expectedRange  [2]float64 // min, max
+		name          string
+		status        domain.MCPServerStatus
+		attestations  int
+		confidence    float64
+		expectedRange [2]float64 // min, max
 	}{
 		{
 			name:          "verified with attestations",

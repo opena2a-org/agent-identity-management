@@ -221,4 +221,3 @@ func TestAddTagsToAgentWithEmptyArray(t *testing.T) {
 
 	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, "Should return 401 without auth token")
 }
-

@@ -50,14 +50,14 @@ type AuditActivitySummary struct {
 
 // ComplianceService handles compliance reporting
 type ComplianceService struct {
-	auditRepo       domain.AuditLogRepository
-	agentRepo       domain.AgentRepository
-	userRepo        domain.UserRepository
-	alertRepo       domain.AlertRepository
-	evidenceRepo    domain.ComplianceEvidenceRepository
-	snapshotRepo    domain.ComplianceSnapshotRepository
-	mcpRepo         domain.MCPServerRepository
-	accessReviews   AccessReviewRecords
+	auditRepo     domain.AuditLogRepository
+	agentRepo     domain.AgentRepository
+	userRepo      domain.UserRepository
+	alertRepo     domain.AlertRepository
+	evidenceRepo  domain.ComplianceEvidenceRepository
+	snapshotRepo  domain.ComplianceSnapshotRepository
+	mcpRepo       domain.MCPServerRepository
+	accessReviews AccessReviewRecords
 }
 
 // AccessReviewRecords reads the access reviews the product records: the
@@ -658,16 +658,16 @@ func determineComplianceLevel(avgTrustScore float64, verificationRate float64) s
 func (s *ComplianceService) getComplianceChecks(checkType string) []string {
 	// Actionable checks that provide specific insights and remediation guidance
 	baseChecks := []string{
-		"apiKeyRotationNeeded",          // Keys older than 90 days
-		"trustScoreDegradation",         // Agents with declining trust
-		"capabilityViolations",          // Agents with capability violations
-		"adminAccessReview",             // Admin users needing review
-		"auditLogGaps",                  // Gaps in audit log coverage
-		"inactiveAgents",                // Agents not used in 30+ days
-		"unverifiedAgentBacklog",        // Pending verification queue
-		"orphanedResources",             // Resources without active owner
-		"inactiveMCPServers",            // MCP servers not used in 30+ days
-		"unverifiedMCPBacklog",          // MCP servers pending verification
+		"apiKeyRotationNeeded",   // Keys older than 90 days
+		"trustScoreDegradation",  // Agents with declining trust
+		"capabilityViolations",   // Agents with capability violations
+		"adminAccessReview",      // Admin users needing review
+		"auditLogGaps",           // Gaps in audit log coverage
+		"inactiveAgents",         // Agents not used in 30+ days
+		"unverifiedAgentBacklog", // Pending verification queue
+		"orphanedResources",      // Resources without active owner
+		"inactiveMCPServers",     // MCP servers not used in 30+ days
+		"unverifiedMCPBacklog",   // MCP servers pending verification
 	}
 
 	switch checkType {
@@ -1979,10 +1979,10 @@ func (s *ComplianceService) CollectEvidence(
 			evidence.Title = "Audit Log Coverage Report"
 			evidence.Description = fmt.Sprintf("Audit log analysis showing %d total logs across %d action types", len(logs), len(actionCounts))
 			evidence.Data = map[string]interface{}{
-				"totalLogs":      len(logs),
-				"actionTypes":    len(actionCounts),
+				"totalLogs":       len(logs),
+				"actionTypes":     len(actionCounts),
 				"actionBreakdown": actionCounts,
-				"collectedAt":    now.Format(time.RFC3339),
+				"collectedAt":     now.Format(time.RFC3339),
 			}
 		}
 
@@ -2008,9 +2008,9 @@ func (s *ComplianceService) CollectEvidence(
 			evidence.Description = fmt.Sprintf("Review of %d admin users and their access patterns", len(adminUsers))
 			evidence.EvidenceType = domain.EvidenceTypeAccessReview
 			evidence.Data = map[string]interface{}{
-				"adminCount":  len(adminUsers),
-				"adminUsers":  adminUsers,
-				"reviewDate":  now.Format(time.RFC3339),
+				"adminCount": len(adminUsers),
+				"adminUsers": adminUsers,
+				"reviewDate": now.Format(time.RFC3339),
 			}
 		}
 
@@ -2763,8 +2763,8 @@ func auditActorLabel(log *domain.AuditLog, userEmails map[uuid.UUID]string) stri
 // buildSecurityAlertsReport creates the security alerts section
 func (s *ComplianceService) buildSecurityAlertsReport(orgID uuid.UUID) domain.SecurityAlertsReport {
 	report := domain.SecurityAlertsReport{
-		AlertsByType:  make(map[string]int),
-		RecentAlerts:  []domain.AlertEntry{},
+		AlertsByType: make(map[string]int),
+		RecentAlerts: []domain.AlertEntry{},
 	}
 
 	if s.alertRepo == nil {
