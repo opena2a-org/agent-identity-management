@@ -1651,6 +1651,8 @@ Authorization: Bearer YOUR_JWT_TOKEN
 
 The compliance routes need an administrator's session. `GET /api/v1/compliance/status` returns the organization's current compliance status, and `GET /api/v1/compliance/metrics`, `/trending` and `/evidence` return its metrics, score history and collected evidence.
 
+`GET /api/v1/compliance/access-review`, also served at `/api/v1/compliance/audit-log/access-review`, returns the organization's users with `totalUsers`, `totalAgents` and `usersWithAccess`, and two review dates. `lastReviewDate` is the UTC date (`YYYY-MM-DD`) of the newest reviewer's decision recorded in a certification campaign of the organization (`POST /api/v1/pam/campaigns/:id/decisions`, served with `PAM_ENABLED=true`); it is `null` when the organization's campaigns hold no decision. A campaign with no decision gives no date. The decisions are read whether or not `PAM_ENABLED` is set now, so one recorded while it was set still gives the date. They are decisions about agents' capabilities: nothing records a review of the users the report lists, and the date says nothing about them. The admin list that `POST /api/v1/compliance/evidence/collect` stores for `checkName` `admin_access_review` is made on one request, holds no reviewer's decision, and does not change the date. `nextReviewDate` is always `null`: no setting holds a review interval, so no record says when the next review is due. Both keys are always present, and neither is worked out from the current date.
+
 #### GET /api/v1/compliance/export
 
 Download a compliance report as a file.

@@ -982,6 +982,38 @@ func (s *PAMService) ListCertificationDecisions(ctx context.Context, orgID, camp
 	return decisions, rows.Err()
 }
 
+// CertificationRecords reads the certification decisions PAMService records.
+// It is built whether or not the PAM routes are served: a decision recorded
+// while they were served stays in the database when they are turned off.
+type CertificationRecords struct {
+	db *sql.DB
+}
+
+func NewCertificationRecords(db *sql.DB) *CertificationRecords {
+	return &CertificationRecords{db: db}
+}
+
+// LatestCertificationDecisionAt returns when the newest reviewer's decision
+// in a certification campaign of the organization was recorded, and nil when
+// the organization has none. A decision that replaced an earlier one for the
+// same agent and capability carries the time of the replacement.
+func (r *CertificationRecords) LatestCertificationDecisionAt(ctx context.Context, orgID uuid.UUID) (*time.Time, error) {
+	var decidedAt sql.NullTime
+	err := r.db.QueryRowContext(ctx,
+		`SELECT MAX(d.decided_at)
+		 FROM certification_decisions d
+		 JOIN certification_campaigns c ON c.id = d.campaign_id
+		 WHERE c.organization_id = $1 AND d.decision IS NOT NULL`, orgID,
+	).Scan(&decidedAt)
+	if err != nil {
+		return nil, err
+	}
+	if !decidedAt.Valid {
+		return nil, nil
+	}
+	return &decidedAt.Time, nil
+}
+
 // ============================================================================
 // Helpers
 // ============================================================================
