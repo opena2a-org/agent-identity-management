@@ -1,0 +1,112 @@
+package main
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// The [2.0.0] section of CHANGELOG.md opens with "Moving from 1.0.0", the part
+// an operator of 1.0.0 reads to learn what the move needs. The tests in this
+// file hold statements of that part to the tree: each one first shows that the
+// code is as the statement says, and then that the part says it and names the
+// file it was read from. A statement that is cut from the part, or code that
+// no longer matches it, is a finding here.
+
+// movingFrom100Heading opens the part inside the release section.
+const movingFrom100Heading = "### Moving from 1.0.0"
+
+// movingFrom100Part returns the lines of a release section between the
+// "Moving from 1.0.0" heading and the next third-level heading, with each run
+// of white space made one space so a phrase is found across a line break. It
+// reports whether the section has the heading.
+func movingFrom100Part(section string) (string, bool) {
+	var part []string
+	found, in := false, false
+	for _, line := range strings.Split(section, "\n") {
+		if strings.HasPrefix(line, "### ") {
+			in = strings.TrimSpace(line) == movingFrom100Heading
+			found = found || in
+			continue
+		}
+		if in {
+			part = append(part, line)
+		}
+	}
+	return strings.Join(strings.Fields(strings.Join(part, " ")), " "), found
+}
+
+// movingFrom100Findings returns one line for each phrase the part does not
+// hold. An empty result means the part states every one.
+func movingFrom100Findings(part string, phrases []string) []string {
+	var findings []string
+	for _, phrase := range phrases {
+		if !strings.Contains(part, phrase) {
+			findings = append(findings, "CHANGELOG.md, \"Moving from 1.0.0\": the part does not say "+phrase)
+		}
+	}
+	return findings
+}
+
+// requireMovingFrom100States fails when the part of the tree's CHANGELOG.md
+// lacks one of the phrases, or when a file the statement names is not in the
+// tree or is not named in the part.
+func requireMovingFrom100States(t *testing.T, phrases, files []string) {
+	t.Helper()
+	section, released := changelogReleaseSection(aim03ReadRepoFile(t, "CHANGELOG.md"), "2.0.0")
+	require.True(t, released, "CHANGELOG.md has no [2.0.0] section")
+	part, found := movingFrom100Part(section)
+	require.True(t, found, "the [2.0.0] section of CHANGELOG.md has no %q part", movingFrom100Heading)
+	for _, file := range files {
+		aim03ReadRepoFile(t, file)
+		phrases = append(phrases, "`"+file+"`")
+	}
+	assert.Empty(t, movingFrom100Findings(part, phrases))
+}
+
+func TestMovingFrom100PartAndFindings(t *testing.T) {
+	section := strings.Join([]string{
+		"### Moving from 1.0.0",
+		"",
+		"- Set `A_SETTING` before",
+		"  the move.",
+		"",
+		"### Added: something else",
+		"",
+		"- `B_SETTING` is new.",
+	}, "\n")
+	part, found := movingFrom100Part(section)
+	require.True(t, found)
+	assert.Equal(t, "- Set `A_SETTING` before the move.", part)
+	assert.Empty(t, movingFrom100Findings(part, []string{"`A_SETTING` before the move"}), "a phrase is found across a line break")
+	assert.Equal(t,
+		[]string{"CHANGELOG.md, \"Moving from 1.0.0\": the part does not say `B_SETTING`"},
+		movingFrom100Findings(part, []string{"`A_SETTING`", "`B_SETTING`"}),
+		"a phrase under another heading is not a statement of the part")
+
+	_, found = movingFrom100Part("### Added: something else\n\n- `B_SETTING` is new.")
+	assert.False(t, found, "a section without the heading has no such part")
+}
+
+// 1.0.0 sent telemetry in plaintext whatever the endpoint was: its main set
+// Insecure in the configuration it passed to telemetry.Init. This release's
+// main sets neither an endpoint nor that field, so the OTEL_EXPORTER_OTLP_*
+// variables decide, and a `host:port` endpoint on a host that is not loopback
+// gets TLS (TestResolveTransport_EndpointAndTLS in internal/telemetry holds
+// that rule). The part tells the operator of a plaintext collector what to set.
+func TestMovingFrom100StatesThePlaintextCollectorStep(t *testing.T) {
+	cfg := telemetryConfig()
+	require.Empty(t, cfg.Endpoint, "main names an OTLP endpoint, so the variables no longer decide it")
+	require.False(t, cfg.Insecure, "main forces a plaintext OTLP connection, as 1.0.0 did")
+
+	requireMovingFrom100States(t,
+		[]string{
+			"`OTEL_EXPORTER_OTLP_ENDPOINT`",
+			"`host:port`",
+			"`http://host:port`",
+			"`OTEL_EXPORTER_OTLP_INSECURE=true`",
+		},
+		[]string{"apps/backend/internal/telemetry/transport.go"})
+}

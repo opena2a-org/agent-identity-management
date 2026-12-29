@@ -82,12 +82,18 @@ By hand, and when:
 2. Before the move, set `KEYVAULT_MASTER_KEY` to the value 1.0.0 ran with, replace a placeholder `JWT_SECRET`, set
    `METRICS_AUTH_TOKEN` when Prometheus scrapes from another host or the root `docker-compose.yml` is used, and set
    `HOST` when the server runs outside a container and other hosts reach it.
-3. Stop every 1.0.0 instance before the first 2.0.0 instance starts. A 1.0.0 instance that still runs writes agent
+3. Before the move, look at `OTEL_EXPORTER_OTLP_ENDPOINT` and its per-signal forms. 1.0.0 sent telemetry in plaintext
+   whatever the endpoint said. Now an endpoint written as `host:port` whose host is not `localhost`, in 127.0.0.0/8
+   or `::1` connects with TLS while `OTEL_EXPORTER_OTLP_INSECURE` is unset. For a collector that serves plaintext
+   on such a host, write the endpoint as `http://host:port` or set `OTEL_EXPORTER_OTLP_INSECURE=true`. Without
+   either the server starts and its telemetry does not reach that collector (`resolveTransport` in
+   `apps/backend/internal/telemetry/transport.go`).
+4. Stop every 1.0.0 instance before the first 2.0.0 instance starts. A 1.0.0 instance that still runs writes agent
    private keys in the old format, and they are not converted
    (`apps/backend/internal/application/agent_private_key_migration.go`).
-4. Start 2.0.0. The log line that begins `Agent private key migration to v2` reads `failures=0` and `recorded=true`
+5. Start 2.0.0. The log line that begins `Agent private key migration to v2` reads `failures=0` and `recorded=true`
    when every key converted.
-5. After the move, point Prometheus at the new listener and use the new gauge name. Every dashboard user signs in
+6. After the move, point Prometheus at the new listener and use the new gauge name. Every dashboard user signs in
    again, and each SDK install that holds credentials issued by 1.0.0 gets new ones.
 
 ### Added: a test holds the move from 1.0.0, and the release notes are for 2.0.0
@@ -97,6 +103,9 @@ By hand, and when:
   the migration files of the tree. It fails when a later migration does not apply, when `schema_migrations` does not
   record each file once, or when a second start changes it. It runs with the integration tests, needs
   `TEST_DATABASE_URL`, and is skipped in a checkout that does not hold the tag.
+- `apps/backend/cmd/server/moving_from_platform_v1_0_0_test.go` holds statements of the part above to the tree. Each
+  test first shows that the code is as the statement says, and then fails when the part does not say it or does not
+  name the file it was read from.
 - The draft release notes are `docs/releases/platform-v2.0.0.md`. Entries below that name
   `docs/releases/platform-v1.1.0.md` mean that file. The notes say that a pull of `latest` moves to 2.0.0 and that
   `1` stays on 1.0.0.
