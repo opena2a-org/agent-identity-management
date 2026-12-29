@@ -36,7 +36,9 @@ written to the child's standard output or standard error:
   modules) pass no record on to the root logger, which is the program's to set
   up, and write to no stream of the program. The security log still goes to its
   file (AIM_SECURITY_LOG_FILE); its copy of errors on standard error, and the
-  copy AIM_SECURITY_LOG_STDOUT asks for, are left out in the child.
+  copy AIM_SECURITY_LOG_STDOUT asks for, are left out in the child. With no
+  file the log is written nowhere, and with it the OpenAI and Anthropic calls,
+  which the hooks record there only: the line that names the agent says so.
 - A record the HTTP library logs while the SDK sends a report is dropped where
   it is made, in the thread that reports and nowhere else. The program's own
   requests are logged as the program has set up.
@@ -76,6 +78,9 @@ NOT_LOADED = (
     "aim-sdk run: the program did not load the SDK's instrumentation, so nothing it did was reported "
     "(it must be a Python program whose environment has this aim-sdk, not started with -E, -I or -S)"
 )
+# The end of the line that names the agent, when the security log has no file. The hooks record an OpenAI or
+# Anthropic call in that log only, and in the started program the log is written to its file and nowhere else.
+NO_LOG_FILE = "; OpenAI and Anthropic calls are recorded nowhere: the security log has no file (AIM_SECURITY_LOG_FILE)"
 USAGE = "Usage: aim-sdk run [--name NAME] [--quiet] -- <program> [argument ...], e.g. aim-sdk run -- python agent.py"
 
 EXIT_FAILED = 1
@@ -196,12 +201,15 @@ def run(command, name=None, quiet=False):
     # Standard output belongs to the program: the copy of the security log that
     # AIM_SECURITY_LOG_STDOUT asks for is not written into it by this command either.
     from . import security_logging  # noqa: F401  (sets the log's handlers up)
-    _security_log_to_its_file_only(but=(sys.stderr,))
+    security = _security_log_to_its_file_only(but=(sys.stderr,))
     client = _register(name)
     if client is None:
         return EXIT_FAILED
     if not quiet:
-        _say(f"aim-sdk run: agent '{_terminal_line(name)}', record at {_terminal_line(_record_address(client))}")
+        # The started program sets the log up from the same environment, so what holds here holds there.
+        no_file = "" if _has_a_file(security) else NO_LOG_FILE
+        _say(f"aim-sdk run: agent '{_terminal_line(name)}', record at {_terminal_line(_record_address(client))}"
+             f"{no_file}")
     return _run_child(command, client)
 
 
@@ -320,6 +328,10 @@ def _security_log_to_its_file_only(but=()):
     security.handlers[:] = [handler for handler in security.handlers
                             if isinstance(handler, logging.FileHandler) or getattr(handler, "stream", None) in but]
     return security
+
+
+def _has_a_file(security):
+    return any(isinstance(handler, logging.FileHandler) for handler in security.handlers)
 
 
 def _nothing(record):

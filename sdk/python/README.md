@@ -86,7 +86,9 @@ It registers the agent as `secure()` does, writes one line to standard error, an
 aim-sdk run: agent 'agent', record at https://aim.example.com/dashboard/agents/550e8400-e29b-41d4-a716-446655440000
 ```
 
-The line is from a run against a stand-in server with made-up values (`tests/test_run_command.py`); yours names your dashboard and your agent. The program's output is passed through and its exit code is the command's. `run` is in 3.0.0 and later, and not in 2.0.3. More under [CLI commands](#cli-commands).
+The line is from a run against a stand-in server with made-up values (`tests/test_run_command.py`); yours names your dashboard and your agent. The program's output is passed through and its exit code is the command's. More under [CLI commands](#cli-commands).
+
+`run` is in no release yet: it is in a source build of this repository, which reports its version as `3.0.0+source`. 3.0.0 answers `aim-sdk run -- python agent.py` with `aim-sdk: error: argument command: invalid choice: 'run' (choose from login, init, logout, status, version, help, demo)`, and 2.0.3 with the same line and fewer choices.
 
 To register a first agent without a browser round trip, use `aim-sdk init`. `init` is in 3.0.0 and later. It is not in 2.0.3: 2.0.3 answers `aim-sdk init` with `aim-sdk: error: argument command: invalid choice: 'init' (choose from login, logout, status, version)`. A source build of this repository has it too, and reports its version as `3.0.0+source`: from the root of a clone, `pip install "./sdk/python[rich]"`.
 
@@ -309,7 +311,7 @@ aim-sdk status                   # Show the SDK sign-in and the agents saved on 
 aim-sdk --version                # Show SDK version
 ```
 
-2.0.3 has `login` with `--url` and `--force`, `logout`, `status`, `version` and `--version`; it does not have `init`, `demo`, `run`, `help`, `status --json`, `version --json`, `login --no-browser` or `login --allow-http`, which are in 3.0.0 and later.
+2.0.3 has `login` with `--url` and `--force`, `logout`, `status`, `version` and `--version`; it does not have `init`, `demo`, `help`, `status --json`, `version --json`, `login --no-browser` or `login --allow-http`, which are in 3.0.0 and later. `run` is in no release yet: neither 2.0.3 nor 3.0.0 has it, and a source build of this repository does.
 
 The demo agent registers in your own organization under agent type `demo`:
 visibly a demo in every list, excluded from adoption and trust analytics,
@@ -325,6 +327,15 @@ and re-runs reconnect to the same agent instead of creating new ones.
   starts a sign-in itself.
 - **What is reported.** What the hooks report after `secure()`, no more: see [Auto-instrumentation](#auto-instrumentation).
   A hook is installed when the program imports the library. With LangChain and CrewAI that includes tool input and output.
+- **Where it goes.** LangChain tool runs and CrewAI task completions go to AIM. OpenAI and Anthropic calls go to the
+  security log, as after `secure()`, and under `run` that log is written to the file `AIM_SECURITY_LOG_FILE` names
+  and nowhere else: `AIM_SECURITY_LOG_STDOUT` and a handler on your root logger get no copy, since the program's
+  output is left as it is. With no `AIM_SECURITY_LOG_FILE` set those calls are recorded nowhere, and the line before
+  the program starts ends with
+  `; OpenAI and Anthropic calls are recorded nowhere: the security log has no file (AIM_SECURITY_LOG_FILE)`.
+  The SDK's other lines stay out of the program's output too, and are written nowhere: the warning for a library
+  whose hook could not be installed, and the console line of a report the server failed on. A report the server
+  refuses is a warning in the security log's file.
 - **Output.** One line on standard error before the program starts, which `--quiet` leaves out. The exit code is the
   program's, 128 plus the signal's number when a signal ended it, or 127 when the program is not found.
 - **How it is loaded.** For the one process it starts, the command puts a folder of this package with a

@@ -766,6 +766,9 @@ def test_the_output_of_a_program_is_the_same_bytes_with_and_without_the_command(
     if reports:
         # The model call is in the security log: the hooks were loaded and the logger still writes its file.
         assert '"llm_call"' in security_log()
+    if server.verification_status == 403:
+        # The README says of the command that a refused report is in the security log's file.
+        assert '"severity":"WARNING"' in security_log() and '"result":"DENIED"' in security_log()
 
 
 def test_a_security_log_file_that_cannot_be_written_puts_nothing_on_standard_error(env):
@@ -815,3 +818,95 @@ def test_a_python_process_in_which_loading_fails_runs_the_program_unchanged_and_
     assert plain.stdout == "an answer\n" and "the agent's own line" in plain.stderr
     assert server.sent("POST", "/api/v1/sdk-api/verifications") == []
     assert '"llm_call"' not in security_log()
+
+
+# ---------------------------------------------------------------------------
+# Which release has the command, and where a model call goes with no log file.
+#
+# The changelog had the command under 3.0.0 and the README said "`run` is in
+# 3.0.0 and later". The tree of 3.0.0 has no such command: the line below is
+# what `python -m aim_sdk run -- python agent.py` printed in that tree.
+#
+# In the started program the security log has its file and nothing else, so
+# with no AIM_SECURITY_LOG_FILE the OpenAI and Anthropic calls, which the hooks
+# record in that log only, are recorded nowhere. Neither the README nor the
+# command said so, and every test above sets a log file.
+# ---------------------------------------------------------------------------
+
+CHANGELOG = SDK_ROOT / "CHANGELOG.md"
+ANSWER_OF_3_0_0 = ("aim-sdk: error: argument command: invalid choice: 'run' "
+                   "(choose from login, init, logout, status, version, help, demo)")
+
+
+def changelog_sections_with_the_command():
+    """The headings of the changelog's sections that name the command: 'Unreleased', or a version."""
+    parts = re.split(r"^## \[([^\]]+)\].*$", CHANGELOG.read_text(encoding="utf-8"), flags=re.MULTILINE)
+    return [heading for heading, text in zip(parts[1::2], parts[2::2]) if "aim-sdk run" in text]
+
+
+def sentences_about_the_command(page):
+    return [sentence for sentence in re.split(r"(?<=[.:])\s+", page) if "`run`" in sentence]
+
+
+def test_the_changelog_has_the_command_in_one_section_and_in_none_of_a_release_without_it():
+    sections = changelog_sections_with_the_command()
+
+    assert len(sections) == 1, sections
+    if sections != ["Unreleased"]:
+        assert tuple(int(part) for part in sections[0].split(".")) > (3, 0, 0), (
+            f"the changelog gives `aim-sdk run` to {sections[0]}, which does not have it")
+
+
+def test_the_readme_gives_the_command_to_the_release_the_changelog_gives_it_to():
+    readme = README.read_text(encoding="utf-8")
+    said = sentences_about_the_command(readme)
+    section = changelog_sections_with_the_command()[0]
+
+    assert [s for s in said if "3.0.0 and later" in s] == [], "3.0.0 has no `run`"
+    # What 3.0.0 answers is quoted, so a reader of that release knows the line they get.
+    assert readme.count(ANSWER_OF_3_0_0) == 1
+    where = "`run` is in no release yet" if section == "Unreleased" else f"`run` is in {section} and later"
+    assert len([s for s in said if where in s]) == 2, (
+        f"the quick start and the list of commands must each say: {where}")
+
+
+def test_with_no_log_file_the_command_says_that_model_calls_are_recorded_nowhere(server, program, env):
+    sign_in(server)
+    del env["AIM_SECURITY_LOG_FILE"]
+    # What secure() in code would write a copy to: standard output, and the handler the program sets on the root.
+    env["AIM_SECURITY_LOG_STDOUT"] = "true"
+    command = [sys.executable, program(LOGGING_AT_THE_LOWEST_LEVEL)]
+
+    plain = subprocess.run(command, cwd=Path.home(), env=env, capture_output=True, text=True, timeout=60)
+    home_before = sorted(str(path) for path in Path.home().rglob("*") if path.is_file())
+    under = aim_sdk_run(env, "--", *command)
+    quiet = aim_sdk_run(env, "--quiet", "--", *command)
+
+    assert (under.returncode, under.stdout) == (plain.returncode, plain.stdout)
+    assert under.stderr == record_line("report_agent") + run_command.NO_LOG_FILE + "\n" + plain.stderr
+    assert (quiet.returncode, quiet.stdout, quiet.stderr) == (plain.returncode, plain.stdout, plain.stderr)
+    assert "\n" not in run_command.NO_LOG_FILE and "AIM_SECURITY_LOG_FILE" in run_command.NO_LOG_FILE
+    # The model call is on no stream and in no file; the tool run reaches the server as before.
+    assert "llm_call" not in under.stdout + under.stderr
+    written = [path for path in Path.home().rglob("*") if path.is_file() and str(path) not in home_before]
+    assert all("llm_call" not in path.read_text(encoding="utf-8", errors="replace") for path in written), written
+    assert not (Path.home() / "security.log").exists()
+    assert len(server.sent("POST", "/api/v1/sdk-api/verifications")) == 2
+    # The README says the same of the command, in the words the command uses.
+    listed = README.read_text(encoding="utf-8").split("`aim-sdk run -- <program> [argument ...]` runs", 1)[1]
+    listed = " ".join(listed.split("\n\n", 2)[1].split())
+    assert "With no `AIM_SECURITY_LOG_FILE` set those calls are recorded nowhere" in listed
+    assert "`AIM_SECURITY_LOG_STDOUT`" in listed and "root logger" in listed
+    assert run_command.NO_LOG_FILE in listed
+    # The other lines secure() writes and the started program does not: rows of the table above hold them.
+    assert "the warning for a library whose hook could not be installed" in listed
+    assert "the console line of a report the server failed on" in listed
+
+
+def test_with_a_log_file_the_line_before_the_program_says_nothing_of_the_log(server, program, env):
+    sign_in(server)
+
+    ran = aim_sdk_run(env, "--", sys.executable, program(), "a", "b")
+
+    assert ran.stderr.splitlines()[0] == record_line("report_agent")
+    assert '"llm_call"' in security_log()

@@ -7,23 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [3.0.0] - 2026-12-28
-
-### Changed: the two changes 2.0.0 announced for 3.0.0 are announced for 4.0.0, and 3.0.0 has neither
-
-- 2.0.0 announced two changes for 3.0.0: an action is blocked when AIM cannot be reached and the process holds no
-  enforcement mode, and `verify_capability()` returns a `VerificationDecision` in place of a dict. Neither is in
-  3.0.0. The action still runs with a `PendingEnforcementChange` warning, and `verify_capability()` still returns
-  the dict with its `DeprecationWarning`.
-- Both warnings now name 4.0.0, and so do the docstrings and the README's enforcement mode section. They named
-  3.0.0, so this release would have printed that a change starts in the version that prints it.
-- This release is 3.0.0 because names and behaviour 2.0.3 had are gone, each under its own entry below:
-  `PolicyCache` is no longer exported from `aim_sdk` (import it from `aim_sdk.auto_hooks`),
-  `aim_sdk.cli.print_banner` is removed, and `report_capabilities` raises `VerificationError` where it swallowed a
-  failed registration. The README's upgrading section names them, and the move of stored keys to the system key
-  store.
-- Tests: `tests/test_announced_changes_name_a_later_version.py`, `tests/test_cited_commands.py`.
-
 ### Added: `aim-sdk run -- <program>` runs an agent program under the SDK with no code change
 
 - The command registers the agent as `secure()` does, with the stored sign-in or by the platform's token when
@@ -54,7 +37,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A Python process in which the hooks fail to load after it has read what was handed over runs the program with nothing
   written to its output, and the command says at the end that nothing was reported. Before, Python wrote "Error in
   sitecustomize" to the program's standard error.
+- With no `AIM_SECURITY_LOG_FILE` set the security log is written nowhere in the started process, and the OpenAI and
+  Anthropic calls, which the hooks record in that log only, are recorded nowhere. The line that names the agent then
+  ends with `; OpenAI and Anthropic calls are recorded nowhere: the security log has no file (AIM_SECURITY_LOG_FILE)`.
+  LangChain tool runs and CrewAI task completions are sent to AIM either way. The README's list for the command says
+  where each kind of report goes, and which lines of the SDK are written nowhere under it.
+- 3.0.0 does not have the command and answers `aim-sdk run` with `invalid choice: 'run'`. The README says that `run`
+  is in no release yet, and quotes that answer.
 - Tests: `tests/test_run_command.py`.
+
+## [3.0.0] - 2026-12-28
+
+### Changed: the two changes 2.0.0 announced for 3.0.0 are announced for 4.0.0, and 3.0.0 has neither
+
+- 2.0.0 announced two changes for 3.0.0: an action is blocked when AIM cannot be reached and the process holds no
+  enforcement mode, and `verify_capability()` returns a `VerificationDecision` in place of a dict. Neither is in
+  3.0.0. The action still runs with a `PendingEnforcementChange` warning, and `verify_capability()` still returns
+  the dict with its `DeprecationWarning`.
+- Both warnings now name 4.0.0, and so do the docstrings and the README's enforcement mode section. They named
+  3.0.0, so this release would have printed that a change starts in the version that prints it.
+- This release is 3.0.0 because names and behaviour 2.0.3 had are gone, each under its own entry below:
+  `PolicyCache` is no longer exported from `aim_sdk` (import it from `aim_sdk.auto_hooks`),
+  `aim_sdk.cli.print_banner` is removed, and `report_capabilities` raises `VerificationError` where it swallowed a
+  failed registration. The README's upgrading section names them, and the move of stored keys to the system key
+  store.
+- Tests: `tests/test_announced_changes_name_a_later_version.py`, `tests/test_cited_commands.py`.
 
 ### Added: the registration output says why an agent is pending
 
