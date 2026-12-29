@@ -203,7 +203,7 @@ This repository ships multiple independently versioned artifacts (the platform i
 | Platform (backend + frontend release artifacts) | `platform-v` | `platform-v1.0.0` | root `package.json`; `apps/web/package.json` and the newest release section of `CHANGELOG.md` carry the same version |
 | Python SDK | `sdk-py-v` | `sdk-py-v1.23.0` | `sdk/python/VERSION` |
 | TypeScript SDK | `sdk-ts-v` | `sdk-ts-v1.0.0` | `sdk/typescript/package.json` |
-| Java SDK | `sdk-java-v` | `sdk-java-v1.0.0` | `sdk/java/VERSION` and `sdk/java/pom.xml` |
+| Java SDK | `sdk-java-v` | `sdk-java-v2.0.0` | `sdk/java/VERSION` and `sdk/java/pom.xml` |
 
 **Bare `v<X.Y.Z>` tags are retired for new releases.** Historical bare tags from `v0.2.0` through `v1.23.0` remain in the tag history as immutable artifacts. They were de-facto Python SDK releases despite the ambiguous naming, and removing them would break external references. Do not create new bare-`v*` tags.
 
@@ -226,7 +226,7 @@ git tag -a sdk-py-v1.23.0 -m "Python SDK v1.23.0"
 git push origin sdk-py-v1.23.0
 ```
 
-The `.github/workflows/release.yml` workflow currently filters on `platform-v*` and generates SBOMs on each platform tag push. Per-SDK publishing workflows (PyPI, npm, Maven Central) will be added under their own tag prefixes in follow-up work; until those land, SDK tags only mark the release point in git history.
+The `.github/workflows/release.yml` workflow runs on a push of a tag with any of these four prefixes. A platform tag generates SBOMs. An SDK tag publishes that SDK, to PyPI, npm or Maven Central, at the version its source of truth carries, and the job fails when the tag names another version. A published version cannot be changed or taken back, so push an SDK tag only from a commit of `main` whose checks pass.
 
 ## 🔄 Pull Request Process
 

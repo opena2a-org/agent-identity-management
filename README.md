@@ -109,7 +109,7 @@ Local only mode keeps its own event format in `~/.opena2a/aim-core/audit.jsonl`,
 | SDK | Install | Mode | API |
 |---|---|---|---|
 | Python | `pip install aim-sdk` | Server | `secure("name")` + `@perform_action` |
-| Java | `cd sdk/java && mvn install` (from source) | Server | `AIMClient.secure("name")` + `@SecureAction` |
+| Java | [`org.opena2a:aim-sdk`](sdk/java/README.md#maven), or `cd sdk/java && mvn install` (from source) | Server | `AIMClient.secure("name")` + `@SecureAction` |
 | TypeScript | `npm install @opena2a/aim-core` | Local | `new AIMCore({ agentName })` |
 
 Each SDK's README: [Python](sdk/python/README.md), [Java](sdk/java/README.md), [TypeScript](sdk/typescript/README.md); examples for all three are in [`examples/`](examples/).

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-29
+
 ### Security
 
 - **Breaking change for code that calls `requireSignedRequests` or `maxTimestampAge`.** `A2ASecuritySettings`
@@ -134,6 +136,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sign-in time, the `8760h` and `365 * 24 * time.Hour` defaults and the maximum-age refusal body, and from
   `apps/web/lib/hub-tabs.ts` that the dashboard's Developers tabs include SDK & docs and Credentials. On the
   previous client both refusal cases fail: each sent `POST /api/v1/auth/sdk/recover`.
+- The SDK reports itself as 2.0.0, the version `pom.xml` and `VERSION` state: `AIM-Java-SDK/2.0.0` in its
+  `User-Agent`, `aim-sdk-java@2.0.0` as the `sdkVersion` of the detection and security events and the SBOM it sends,
+  `2.0.0` as the attestation's `sdkVersion` and the MCP client's `clientInfo` version, and
+  `pkg:maven/org.opena2a/aim-sdk@2.0.0` as its SBOM component. Each said 1.0.0.
+- The javadoc of `MCPIntegration.verifyAction` says who the server of platform 2.0.0 admits to
+  `POST /api/v1/mcp-servers/{id}/verify-capability`: a signed-in user with the member role or higher. A token below
+  that role is answered `403`, and `verifyAction` returns false, as it does for any refused request.
 
 ### Deprecated
 
@@ -322,3 +331,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   into `getAgentId()`, `getPublicKey()` and, for a card that carries an attestation, `getAimAttestation()` (the
   attestation's signature) and `getAimAttestationExpiresAt()`. Test: `A2AClientServerContractTest` reads the three
   routes, the query parameters their handlers read and the members they answer with from the backend source.
+- `MCPIntegrationServerContractTest` reads the route `MCPIntegration.verifyAction` posts to as the server registers
+  it: `mcpServers.Post("/:id/verify-capability", middleware.MemberMiddleware(), h.MCP.VerifyMCPCapability)` in
+  `apps/backend/cmd/server/main.go`. It looked for that route with nothing between the path and the handler, and the
+  server has registered it behind the member role gate since #1311: `mvn -B test
+  -Dtest=MCPIntegrationServerContractTest` ran 20 tests with 20 failures, each `apps/backend/cmd/server/main.go
+  registers no Post route for h.MCP.VerifyMCPCapability`, and `mvn deploy` runs that test. It now runs 21 tests with no
+  failure. The added test answers the route as the gate does for a role below member, `403` with the refusal read
+  from `apps/backend/internal/interfaces/http/middleware/admin.go`, and holds that `verifyAction` returns false.

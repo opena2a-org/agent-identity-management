@@ -27,6 +27,15 @@ import { basename, join, relative, resolve, sep } from 'path';
  * network is used. KNOWN_GAPS lists the gaps of the tree today; an unlisted
  * gap fails, a listed entry that is no longer a gap fails, and so does
  * collecting fewer ranges than FLOOR.
+ *
+ * A record of a release is not held to today's version. Two places are
+ * records: a line under the heading of a released version in a changelog
+ * (`## [1.2.3] - 2026-01-02` in a CHANGELOG.md; the Unreleased section is not
+ * one), and a file under docs/releases/. Such a line says what was true at
+ * that release and is not edited when a version moves. It is still read: a
+ * record that names a version later than the declared one fails, because no
+ * release held a version the tree has not reached. Every other line is held
+ * as before.
  */
 
 interface Gap {
@@ -186,11 +195,39 @@ function npmSatisfies(v: string, range: string): boolean {
 
 interface Found extends Gap {
   ok: boolean;
+  /** The line is a record of a release: see isReleaseRecord. */
+  releaseRecord: boolean;
 }
 const found: Found[] = [];
 
+/** `## [1.2.3] - 2026-01-02`, `## 1.2.3` or `## v1.2.3`: the heading of a released version. */
+const RELEASED_HEADING = /^##\s+\[?[vV]?\d+\.\d+(?:\.\d+)?[^\]\s]*\]?(?:\s|$)/;
+
+/**
+ * Is the line at `index` of `src` a record of a release? Yes in a file under docs/releases/, and
+ * in a changelog when the nearest `## ` heading above the line is that of a released version.
+ */
+function isReleaseRecord(file: string, src: string, index: number): boolean {
+  if (file.startsWith('docs/releases/')) return true;
+  if (!/^changelog\.(md|markdown)$/i.test(basename(file))) return false;
+  const above = src.slice(0, index).split('\n');
+  let inFence = false;
+  let heading: string | null = null;
+  for (const line of above) {
+    if (/^\s*(```|~~~)/.test(line)) inFence = !inFence;
+    else if (!inFence && /^##\s/.test(line)) heading = line;
+  }
+  return heading !== null && RELEASED_HEADING.test(heading);
+}
+
+/** The first version a range names: 1.0.0 of `1.0.0`, 2.0 of `>=2.0,<3`, 1.2.0 of `^1.2.0`. */
+const firstVersionOf = (range: string) => nums(range.replace(/^[^\d]*/, ''));
+
 function record(file: string, src: string, index: number, range: string, declared: string, ok: boolean) {
-  found.push({ file, line: lineOf(src, index), range, declared, ok });
+  const releaseRecord = isReleaseRecord(file, src, index);
+  // A record is held to this only: it names no version later than the declared one.
+  if (releaseRecord && !ok) ok = cmpNums(firstVersionOf(range), nums(declared)) <= 0;
+  found.push({ file, line: lineOf(src, index), range, declared, ok, releaseRecord });
 }
 
 const all = walk(REPO_ROOT);
@@ -254,16 +291,27 @@ function scanNpmText(file: string, src: string) {
   }
 }
 
+function scanMarkdown(file: string, src: string) {
+  scanPython(file, src);
+  scanMaven(file, src);
+  scanGradleCoordinates(file, src);
+  scanNpmText(file, src);
+}
+
+/** What the test finds in one Markdown text at a repository path, without adding it to the tree's findings. */
+function findingsIn(file: string, src: string): Found[] {
+  const before = found.length;
+  scanMarkdown(file, src);
+  return found.splice(before);
+}
+
 for (const f of all) {
   const src = isMd(f) || isDepFile(f) ? readFileSync(f, 'utf8') : null;
   if (src === null) continue;
   const b = basename(f);
   const file = rel(f);
   if (isMd(f)) {
-    scanPython(file, src);
-    scanMaven(file, src);
-    scanGradleCoordinates(file, src);
-    scanNpmText(file, src);
+    scanMarkdown(file, src);
     continue;
   }
   const exampleSide = inDir(f, ['examples/', 'docs/examples/']);
@@ -312,5 +360,70 @@ describe('own SDK version ranges', () => {
     const now = new Set(found.filter((f) => !f.ok).map(key));
     const gone = KNOWN_GAPS.map(key).filter((k) => !now.has(k));
     expect(gone).toEqual([]);
+  });
+
+  describe('a record of a release is not held to today\'s version', () => {
+    // A version the Java SDK does not declare today, and the declared one with its major raised.
+    const older = '0.0.1';
+    const later = `${nums(javaVersion)[0] + 1}.0.0`;
+    const coordinate = (v: string) => `Depend on \`${javaGroup}:${javaArtifact}:${v}\`.\n`;
+    const dependency = (v: string) =>
+      `<dependency>\n  <groupId>${javaGroup}</groupId>\n  <artifactId>${javaArtifact}</artifactId>\n  <version>${v}</version>\n</dependency>\n`;
+    const changelog = (section: string, body: string) =>
+      `# Changelog\n\n## [Unreleased]\n\n${section === 'Unreleased' ? body : ''}\n## ${section === 'Unreleased' ? '[9.9.9] - 2026-01-01' : section}\n\n### Changed\n\n${section === 'Unreleased' ? '' : body}`;
+    const gaps = (file: string, src: string) => findingsIn(file, src).filter((f) => !f.ok).map((f) => `${f.file}:${f.line} ${f.range}`);
+
+    it('reads the test\'s own versions as it expects', () => {
+      expect(mavenSatisfies(javaVersion, older)).toBe(false);
+      expect(mavenSatisfies(javaVersion, later)).toBe(false);
+      expect(findingsIn('docs/sdk/java.md', coordinate(javaVersion)).map((f) => f.ok)).toEqual([true]);
+    });
+
+    it('still fails a line outside a record that names another version', () => {
+      expect(gaps('docs/sdk/java.md', coordinate(older))).toEqual([`docs/sdk/java.md:1 ${older}`]);
+      expect(gaps('sdk/java/README.md', dependency(older))).toEqual([`sdk/java/README.md:1 ${older}`]);
+      expect(gaps('README.md', coordinate(older))).toEqual([`README.md:1 ${older}`]);
+      // docs/releases/ is the record; a page beside it, or one that only has "releases" in its name, is not.
+      expect(gaps('docs/releases.md', coordinate(older))).toEqual([`docs/releases.md:1 ${older}`]);
+      expect(gaps('docs/guides/releases/notes.md', coordinate(older))).toEqual([`docs/guides/releases/notes.md:1 ${older}`]);
+      // A file that is not a changelog gains nothing from a version heading.
+      expect(gaps('docs/sdk/java.md', `## [1.0.0] - 2026-06-01\n\n${coordinate(older)}`)).toEqual([`docs/sdk/java.md:3 ${older}`]);
+    });
+
+    it('still fails a changelog line that is not under a released version', () => {
+      for (const file of ['CHANGELOG.md', 'sdk/java/CHANGELOG.md']) {
+        expect(gaps(file, changelog('Unreleased', coordinate(older)))).toEqual([`${file}:5 ${older}`]);
+        expect(gaps(file, changelog('Unreleased', dependency(older)))).toEqual([`${file}:5 ${older}`]);
+        // Above the first heading, and under a heading that is no version.
+        expect(gaps(file, `# Changelog\n\n${coordinate(older)}`)).toEqual([`${file}:3 ${older}`]);
+        expect(gaps(file, `# Changelog\n\n## Notes on 1.0.0\n\n${coordinate(older)}`)).toEqual([`${file}:5 ${older}`]);
+      }
+    });
+
+    it('does not hold a line under a released version\'s heading, or a file under docs/releases, to today\'s version', () => {
+      for (const heading of ['[1.0.0] - 2026-06-01', '[1.0.0]', '1.0.0', 'v1.0.0 (2026-06-01)', '[2.0.0-rc.1] - 2026-06-01']) {
+        const read = findingsIn('CHANGELOG.md', changelog(heading, coordinate(older) + dependency(older)));
+        expect(read.map((f) => [f.range, f.ok, f.releaseRecord]), heading).toEqual([[older, true, true], [older, true, true]]);
+      }
+      expect(gaps('sdk/java/CHANGELOG.md', changelog('[1.0.0] - 2026-06-01', coordinate(older)))).toEqual([]);
+      expect(gaps('docs/releases/platform-v2.0.0.md', coordinate(older) + dependency(older))).toEqual([]);
+      // A `## ` line inside a code fence is not a heading: the section stays the one above the fence.
+      const fenced = `# Changelog\n\n## [Unreleased]\n\n\`\`\`md\n## [1.0.0] - 2026-06-01\n\`\`\`\n\n${coordinate(older)}`;
+      expect(gaps('CHANGELOG.md', fenced)).toEqual([`CHANGELOG.md:9 ${older}`]);
+    });
+
+    it('fails a record that names a version later than the declared one', () => {
+      expect(gaps('CHANGELOG.md', changelog('[1.0.0] - 2026-06-01', coordinate(later)))).toEqual([`CHANGELOG.md:10 ${later}`]);
+      expect(gaps('docs/releases/platform-v2.0.0.md', dependency(later))).toEqual([`docs/releases/platform-v2.0.0.md:1 ${later}`]);
+    });
+
+    it('finds the tree\'s records where the rule says they are', () => {
+      const records = found.filter((f) => f.releaseRecord);
+      expect(records.length).toBeGreaterThan(0);
+      for (const r of records) {
+        expect(r.file.startsWith('docs/releases/') || /(^|\/)CHANGELOG\.md$/.test(r.file), key(r)).toBe(true);
+      }
+      expect(found.length).toBeGreaterThanOrEqual(FLOOR);
+    });
   });
 });

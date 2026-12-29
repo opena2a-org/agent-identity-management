@@ -32,7 +32,7 @@ public class UserService {
         return userRepository.findById(id);
     }
 
-    @SecureAction(capability = "payment:process", riskLevel = RiskLevel.HIGH)
+    @SecureAction(capability = "payment:process", resource = "stripe", riskLevel = RiskLevel.HIGH)
     public PaymentResult processPayment(PaymentRequest request) {
         return paymentService.process(request);
     }
@@ -43,21 +43,21 @@ public class UserService {
 
 ### Maven
 
-The SDK is not on Maven Central. Build it from source, from the repository root:
-
-```bash
-cd sdk/java
-mvn install
-```
-
-`mvn install` compiles the SDK, runs its tests and places `org.opena2a:aim-sdk:1.0.0` in your local Maven repository. Then add the dependency to your `pom.xml`:
+Add the dependency to your `pom.xml`:
 
 ```xml
 <dependency>
     <groupId>org.opena2a</groupId>
     <artifactId>aim-sdk</artifactId>
-    <version>1.0.0</version>
+    <version>2.0.0</version>
 </dependency>
+```
+
+The `sdk-java-v2.0.0` release tag of this repository publishes 2.0.0 to Maven Central, and no earlier version is there. When Maven does not find 2.0.0, that tag is not published yet: build the SDK from source instead. From the repository root, `mvn install` compiles the SDK, runs its tests and places `org.opena2a:aim-sdk:2.0.0` in your local Maven repository:
+
+```bash
+cd sdk/java
+mvn install
 ```
 
 ### Configure credentials
@@ -241,7 +241,7 @@ AIMClient agent = new AIMClient.Builder()
 import org.opena2a.aim.exceptions.*;
 
 try {
-    agent.performAction("db:delete", "users", () -> deleteAllUsers());
+    int deleted = agent.performAction("db:delete", "users", () -> deleteAllUsers());
 } catch (ActionDeniedException e) {
     // Capability denied — capability + resource available via getters
 } catch (VerificationException e) {
@@ -294,7 +294,7 @@ The version of each library is pinned in [`pom.xml`](pom.xml).
 
 ## Versioning
 
-[Semantic Versioning 2.0.0](https://semver.org/). Current: 1.0.0. SDK 1.x.x is compatible with backend 1.x.x.
+[Semantic Versioning 2.0.0](https://semver.org/). Current: 2.0.0. Every server route this SDK requests is one the server of platform 2.0.0 registers: two tests of this repository read each request path in the SDK's source and the server's route table, and neither lists an exception for Java. No test runs this SDK against a platform 1.x server.
 
 ## Related
 

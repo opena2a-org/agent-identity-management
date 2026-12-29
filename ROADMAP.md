@@ -1,6 +1,6 @@
 # AIM roadmap
 
-Last updated: 2026-10-11
+Last updated: 2026-12-29
 
 This file lists what AIM provides today and what may come next. Only Shipped lines carry versions and dates, each taken from the linked release or image. Requests and bug reports go through GitHub issues.
 
@@ -33,10 +33,10 @@ This file lists what AIM provides today and what may come next. Only Shipped lin
 ## Planned
 
 - **Deployment:** Publishing a platform release with the changes the changelog lists as unreleased, so self-hosters can run them from a versioned image.
+- **SDKs:** Publishing the Java SDK to Maven Central, so a JVM project can add it as a dependency instead of building it from source.
 
 ## Under consideration
 
-- **SDKs:** Publishing the Java SDK to Maven Central, so a JVM project can add it as a dependency instead of building it from source.
 - **SDKs:** Adding agent registration and API key creation to the `aim-sdk` command-line tool, so scripts and pipelines can manage agents.
 - **Registering agents:** Integrating with GitHub Copilot, so an organization can audit the actions Copilot takes.
 - **Dashboard:** Adding PDF reports of agent activity and security alerts, so auditors can review them outside the dashboard.
