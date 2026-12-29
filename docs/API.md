@@ -1547,7 +1547,7 @@ A failed read answers 500 with `{"error": "Failed to read the audit record chain
 
 #### The chain as a file: `aim-breakglass chain export` and `chain verify`
 
-No route sends the records of a chain. The deployment's operator writes them to a local file with `aim-breakglass`, the command that runs next to the server, and checks that file with the same command and no database.
+No route sends the records of a chain. The deployment's operator writes them to a local file with `aim-breakglass`, the command that runs next to the server, and checks that file with the same command and no database. [Verify an exported record chain](guides/verify-exported-chain.md) walks through it, from the export to the public key and the check.
 
 `aim-breakglass chain export --organization <id> --out <file>` reads the organization's chain from the server's database in sequence order and writes one JSON line per record to a new file. The file is created for its owner alone, a file that exists is left as it is, and nothing is sent anywhere else. An organization with no chain, or a chain with no record, exits 1 and writes no file.
 
