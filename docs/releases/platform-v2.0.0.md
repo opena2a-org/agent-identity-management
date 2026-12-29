@@ -154,6 +154,132 @@ A deployment that pulls the `latest` tag receives these changes with 2.0.0; see 
   `/api/v1/admin/community-intelligence/push` (POST). The six-hourly push job is gone with them. CHANGELOG: the
   `### Removed` list entry that begins "The community-intelligence push".
 
+### Also removed, renamed or changed since 1.0.0
+
+The "Moving from 1.0.0" part of the CHANGELOG has a line for each of these, with the file it was read from. Each is
+named here with the entry behind it.
+
+- Upgrade the dashboard with or before the API: every earlier dashboard opens pages only when the `access_token`
+  cookie is present and sends visitors back to sign-in without it. CHANGELOG: *Security: the API no longer uses
+  cookies for sign-in*.
+- The `features` object of `GET /api/v1/status` has no `oauth` member. CHANGELOG: *Fixed: `GET /api/v1/status` reports
+  no `oauth` feature, and the trust-score paragraph names both verification routes (#685)*.
+- The entries of `GET /api/v1/revocations` carry no `name` and no `revokedAt`. CHANGELOG: the `### Security` list
+  entry that begins "The revocation list no longer exposes `name`".
+- Three dashboard controls and the client methods `testMCPConnection`, `healthCheckMCP` and `deleteA2AAgentCard` are
+  removed. CHANGELOG: *Removed: three dashboard controls that called routes the server does not have*.
+- `jit_access: true` no longer changes the answer to a verification the server does not allow in monitoring mode.
+  CHANGELOG: *Changed: a verification the server does not allow is denied in monitoring mode with or without
+  `jit_access`*.
+- An SDK credential's access token is answered `403` on routes the SDKs do not call, and the default API key of
+  `POST /api/v1/agents` is valid for 90 days instead of 365. CHANGELOG: *Changed: an access token from an SDK
+  credential reaches the routes the SDKs call and no administrator route*.
+- The trust score routes answer `"score": null` for an unscored agent. CHANGELOG: *Changed: an agent with no
+  verification events is unscored on the trust score routes (AIP-SPEC §6.1, algorithm version 2)*.
+- The Registry bridge sends only for an organization whose administrator turned its setting on. CHANGELOG: *Changed:
+  the Registry bridge sends only for an organization whose administrator turned its setting on, and sends a counted
+  success rate and a typed package identity or leaves them out*.
+- `/.well-known/aip` names other `trustScore` and `audit` routes. CHANGELOG: *Fixed: `/.well-known/aip` names the
+  trust score, audit log and verification routes the server serves*.
+- `limit` and `offset` are capped on four list routes. CHANGELOG: *Security: the agent alert, agent violation, admin
+  alert and A2A violation routes cap limit and offset (#855)*.
+- The quick start publishes the API and the dashboard on `127.0.0.1`. CHANGELOG: *Changed: the quick-start publishes
+  the API and the dashboard on `127.0.0.1`, and the guide says `docker-compose.yml` publishes them on every interface
+  (#792)*.
+- The `path` label of the HTTP request metrics is the route's path. CHANGELOG: *Fixed: HTTP request metrics count a
+  request a route served under that route's path, so the values a caller puts in a path add no series*.
+- `ATC_CRL_ENDPOINT` has no default. CHANGELOG: *Added: with `REGISTRY_URL` set, the server reads the revocation list
+  an authority's discovery document names, and `ATC_CRL_ENDPOINT` has no default*.
+- The `aim-dashboard` image takes no `NEXT_PUBLIC_API_URL` build argument. CHANGELOG: *Changed: the `aim-dashboard`
+  image takes no `NEXT_PUBLIC_API_URL` build argument, and its browser code holds no `http://localhost:8080`*.
+- `docker-compose.yml` reads the dashboard's API URL from `FRONTEND_API_URL`. CHANGELOG: *Fixed: `docker-compose.yml`
+  takes the dashboard's API URL from `FRONTEND_API_URL`, and the deployment guide says to set it behind a reverse
+  proxy*.
+- The dashboard reads `NEXT_PUBLIC_API_URL` from its environment. CHANGELOG: *Fixed: the dashboard reads
+  `NEXT_PUBLIC_API_URL` from its environment when it renders a page, and the page's `connect-src` lists that API*.
+- The webhook signature is `v1=<hex>` over the timestamp and the body, and the bare-hex form is no longer sent.
+  CHANGELOG: *Security: a webhook signature covers the time the attempt was sent, so a receiver can refuse a replayed
+  delivery*.
+- A webhook subscription to an unknown event or with an unknown field is refused. CHANGELOG: *Changed: a webhook's
+  signing secret reaches its owner once, can be rotated, and a subscription to an unknown event or with an unknown
+  field is refused*.
+- `GET /api/v1/detection/agents/:id/capabilities/latest` answers 204 where it answered 404. CHANGELOG: *Changed:
+  `GET /api/v1/detection/agents/:id/capabilities/latest` answers 204 for an agent that has sent no capability report*.
+- A downloaded SDK's credential ends `SDK_TOKEN_FAMILY_MAX_AGE` after its download. CHANGELOG: *Changed: a downloaded
+  SDK's credential ends `SDK_TOKEN_FAMILY_MAX_AGE` after its download, and a credential-minting route needs a
+  sign-in's access token*.
+- `PUT /api/v1/a2a/cards/:id` replaces the agent card document. CHANGELOG: *Changed: `PUT /api/v1/a2a/cards/:id`
+  replaces the agent card document*.
+- A reverse proxy in front of a `-frontend` dashboard passes the public host name on in `Host`. CHANGELOG: *Security:
+  every dashboard page is served with a Content-Security-Policy*.
+- Three fields leave the `agent` object of the suspend, reactivate and revoke responses, and a credential's
+  `capabilities` are the active grants. CHANGELOG: *Changed: an agent's trust credential carries its active capability
+  grants, not the list reported at registration*.
+- A credential issuer has to sign with both suites and read the 0-100 scale. CHANGELOG: *Fixed: an issued trust
+  credential is returned only when it carries both signature suites and the values AIM asked for*.
+- `ENVIRONMENT=development` no longer loosens the rate limits. CHANGELOG: *Security: the rate limits no longer loosen
+  when ENVIRONMENT is development*.
+- The dashboard no longer proxies `/metrics`. CHANGELOG: *Changed: breaking: `/metrics` moves off the API port to its
+  own listener, loopback by default*.
+- Webhook, MCP server and agent card requests follow no redirect. CHANGELOG: *Fixed: webhook, MCP server and agent
+  card requests follow no redirect and connect only to the addresses registration admits*.
+- An agent's activity returns no network address, user agent or personal metadata to a non-admin. CHANGELOG: *Fixed:
+  an agent's activity returns no network address, user agent or personal metadata to a non-admin*.
+- The per-agent and per-MCP-server audit logs do the same. CHANGELOG: *Fixed: the per-agent and per-MCP-server audit
+  logs return no network address, user agent or metadata to a non-admin*.
+- With `AIM_BASE_URL` set, an assertion has to sign `AIM_BASE_URL` as `aud`. CHANGELOG: *Fixed: the token endpoint
+  accepts an assertion addressed to the server's address and port when `AIM_BASE_URL` is unset*.
+- `POST /api/v1/public/agents/register` answers 401 without a user access token. CHANGELOG: *Fixed:
+  `POST /api/v1/public/agents/register` answers 401 without a user access token, and the API reference says it needs
+  one*.
+- The backend scripts that approved registrations and signed admin tokens are removed. CHANGELOG: *Removed: backend
+  scripts that approved registrations and signed admin tokens outside the service*.
+- A reset link sent before the upgrade stops working. CHANGELOG: *Fixed: password reset tokens are stored as a SHA-256
+  digest*.
+- `docker-compose.yml` passes `DEFAULT_ADMIN_PASSWORD` only to `docker compose run --rm bootstrap`. CHANGELOG:
+  *Changed: the developer compose stack passes `DEFAULT_ADMIN_PASSWORD` only to a one-shot bootstrap run*.
+- `/dashboard/api-keys` and `/dashboard/sdk-tokens` redirect to `/dashboard/credentials`. CHANGELOG: *Changed: the
+  dashboard's Compliance and Credentials pages have new addresses*.
+- The old success URL of a newly registered agent redirects to the agent's page. CHANGELOG: *Changed: a newly
+  registered agent's page shows its first-run steps, and the old success URL redirects*.
+- Migration 114 puts `rules.minTrustScore` of the MCP policies on the 0 to 1 scale. CHANGELOG: *Fixed: MCP security
+  policy rules mean what the admin page says*.
+- A lifecycle act the agent's status does not allow answers 409 `agentStatusTransitionRefused`. CHANGELOG: *Fixed: a
+  revoked agent can no longer be reactivated, verified or suspended*.
+- A deployment that pinned the previous shared signing key pins the `atc-issuer` key instead. CHANGELOG: *Changed:
+  each server signing purpose has its own key, and the public keys are published*.
+- The SDK token list returns `parentToken` and `rotatedFrom`. CHANGELOG: *Changed: the SDK token list returns token
+  metadata with camelCase keys*.
+- The device code poll interval is 10 seconds. CHANGELOG: *Fixed: a CLI login on a production stack is no longer
+  throttled while it waits for approval*.
+- `providerDid` in `/.well-known/aip` is `did:web:` and the host of `FRONTEND_URL`. CHANGELOG: *Changed:
+  `/.well-known/aip` identifies the provider as `did:web:<provider-host>`*.
+- `ADMIN_PASSWORD` no longer resets a changed password. CHANGELOG: *Changed: `ADMIN_PASSWORD` seeds the first
+  administrator and no longer resets a changed password*.
+- Migration 112 rewrites the `trust_score_low` thresholds. CHANGELOG: *Fixed: a trust-score policy is evaluated at the
+  threshold it is seeded with*.
+- MCP servers registered before the upgrade get a calculated trust score on the 0 to 1 scale. CHANGELOG: *Fixed: MCP
+  servers registered before the upgrade get a calculated trust score*.
+- A sign-in ends `JWT_SESSION_MAX_AGE` after it began. CHANGELOG: *Security: a sign-in ends a fixed time after it
+  began, however often it is refreshed*.
+- `PUT /api/v1/a2a/trust/:id` answers 405, and the A2A composite scores no agent it has no data for. CHANGELOG:
+  *Changed: the A2A composite no longer scores an agent it has no data for, and its PUT refuses*.
+- `/_next/image` returns 404. CHANGELOG: the `### Security` list entry on the self-hosted image optimizer.
+- `/result` of an SDK verification no longer writes the decision, and it and `/execution-status` need agent
+  authentication. CHANGELOG: the `### Security` list entry on the two SDK verification routes that served
+  unauthenticated writes.
+- `POST /api/v1/oauth/token` requires `aud` and `exp`. CHANGELOG: the `### Security` list entry that begins
+  "`POST /api/v1/oauth/token` had no agent-status check".
+- Service tokens carry no role. CHANGELOG: the `### Security` list entry that begins "OAuth service tokens carried".
+- An agent's credentials and SDK download require a signed-in member. CHANGELOG: the `### Security` list entry on the
+  two routes that return an agent's private key material.
+- The rate limiter reads the rightmost `X-Forwarded-For` hop that is not in `TRUSTED_PROXIES`. CHANGELOG: the
+  `### Security` list entry that begins "The public `did:aip` resolver answers a pending".
+- The FGA context check denies when `contextRules.onUnavailable` is absent. CHANGELOG: the `### Security` list entry
+  that begins "The FGA context check no longer fails open".
+- Migration 106 makes every `TIMESTAMP` column `TIMESTAMPTZ`. CHANGELOG: the `### Fixed` list entry that begins
+  "Timestamp columns no longer depend on the writer's time zone".
+
 ### Added for operators
 
 - `aim-server migrate` applies the pending migrations and exits, and can provision a database role for the server that
