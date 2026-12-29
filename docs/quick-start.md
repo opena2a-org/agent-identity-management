@@ -56,9 +56,9 @@ pip install "aim-sdk[rich]"
 aim-sdk login
 ```
 
-The `[rich]` extra is optional and formats what the SDK prints; plain `pip install aim-sdk` works. The release on PyPI saves its credentials in files under `~/.aim/`. The SDK in this repository uses the system key store where it can ([where each keeps them](#notes-on-the-root-readmes-quick-start)).
+The `[rich]` extra is optional and formats what the SDK prints; plain `pip install aim-sdk` works. aim-sdk 2.0.3 and earlier saves its credentials in files under `~/.aim/`. aim-sdk 3.0.0 and later uses the system key store where it can ([where each keeps them](#notes-on-the-root-readmes-quick-start)). `aim-sdk --version` prints which you have.
 
-The SDK in this repository signs in with a code: `aim-sdk login --url http://localhost:8080` prints it, and you approve it on your dashboard's `/device` page. The release on PyPI, aim-sdk 2.0.3, has no device sign-in: with it, `aim-sdk login --url http://localhost:8080` prints `Opening browser for authentication...` and an `http://localhost:8080/auth/login?response_type=code&...` address, then waits, and the API at that address registers no `/auth/login` route. [#789](https://github.com/opena2a-org/agent-identity-management/issues/789) tracks publishing this repository's SDK to PyPI.
+The SDK in this repository signs in with a code: `aim-sdk login --url http://localhost:8080` prints it, and you approve it on your dashboard's `/device` page. Releases from aim-sdk 3.0.0 on sign in the same way. Releases before it, such as aim-sdk 2.0.3, have no device sign-in: with 2.0.3, `aim-sdk login --url http://localhost:8080` prints `Opening browser for authentication...` and an `http://localhost:8080/auth/login?response_type=code&...` address, then waits, and the API at that address registers no `/auth/login` route. [#789](https://github.com/opena2a-org/agent-identity-management/issues/789) tracks publishing this repository's SDK to PyPI.
 
 ### Sign in from your dashboard
 
@@ -113,7 +113,7 @@ from aim_sdk import secure
 agent = secure("weather-agent", capabilities=["weather:read"])
 ```
 
-`secure()` signs in with the file you copied in Step 3, generates an Ed25519 keypair and registers the agent. It keeps the keypair and the sign-in in the system key store, or in files under `~/.aim/` where no key store can be used, and prints which in a line that starts `Key store:`. An SDK that prints no such line, such as the release on PyPI, keeps both in files under `~/.aim/`.
+`secure()` signs in with the file you copied in Step 3, generates an Ed25519 keypair and registers the agent. It keeps the keypair and the sign-in in the system key store, or in files under `~/.aim/` where no key store can be used, and prints which in a line that starts `Key store:`. An SDK that prints no such line, such as aim-sdk 2.0.3, keeps both in files under `~/.aim/`.
 
 ### 4.2 Verify the Agent
 
@@ -587,11 +587,13 @@ The first request after sign-in presents the refresh token `aim-sdk login` saved
 
 `aim-sdk login` uses the OAuth 2.0 device grant (RFC 8628): the CLI prints a code and you approve it on your dashboard's `/device` page. `secure()` generates an Ed25519 keypair and registers the agent with the AIM backend.
 
-The SDK built from this repository keeps the sign-in and each agent's keypair in the operating system's key store (the Keychain on macOS, the Secret Service on Linux, the Credential Manager on Windows). `~/.aim/sdk_credentials.json` and `~/.aim/agents/<name>.json` then hold references and no token or key, and a sign-in or key an earlier run left in those files is moved when it is first read. Where no key store can be used, as in a container, or with `AIM_KEY_STORE=file`, those files hold the token and the key, readable by their owner only. The SDK prints which it uses in one line on stderr that starts `Key store:`, and `aim-sdk status` prints it too. The release on PyPI has no system key store and always uses the files. More: [Credential storage](../sdk/python/README.md#credential-storage).
+The root README tells releases apart by this device sign-in and names no version. aim-sdk 3.0.0 is the first release with it, and aim-sdk 2.0.3 is the last release before it. With 2.0.3, `aim-sdk login` prints no code ([what it prints](#step-3-install-the-aim-sdk-15-seconds)). `aim-sdk --version` prints which release you have.
 
-The SDK built from this repository printed `[OK]` above where the release on PyPI prints `✓`. Without the `rich` extra (`pip install aim-sdk`), the same fields print in a panel.
+aim-sdk 3.0.0 and later, like the SDK built from this repository, keeps the sign-in and each agent's keypair in the operating system's key store (the Keychain on macOS, the Secret Service on Linux, the Credential Manager on Windows). `~/.aim/sdk_credentials.json` and `~/.aim/agents/<name>.json` then hold references and no token or key, and a sign-in or key an earlier run left in those files is moved when it is first read. Where no key store can be used, as in a container, or with `AIM_KEY_STORE=file`, those files hold the token and the key, readable by their owner only. The SDK prints which it uses in one line on stderr that starts `Key store:`, and `aim-sdk status` prints it too. aim-sdk 2.0.3 and earlier has no system key store and always uses the files. More: [Credential storage](../sdk/python/README.md#credential-storage).
 
-The decorator files a capability request for `db:write`, the server refuses the call, and the agent's audit log records the denial with the same reason. The release on PyPI also prints `✓ Registered db:write (medium)` after the first line; the SDK built from this repository does not.
+The SDK built from this repository printed `[OK]` above, as aim-sdk 3.0.0 does, where aim-sdk 2.0.3 prints `✓`. Without the `rich` extra (`pip install aim-sdk`), the same fields print in a panel.
+
+The decorator files a capability request for `db:write`, the server refuses the call, and the agent's audit log records the denial with the same reason. The refusal the root README shows is the one aim-sdk 2.0.3 printed. aim-sdk 2.0.3 also prints `✓ Registered db:write (medium)` after the first line; aim-sdk 3.0.0 and the SDK built from this repository do not.
 
 A stack started from the quickstart defaults has no security policy configured, so there the reason names AIM's built-in `default_policy` where the output above reads 'Capability Violation Detection'. An `ActionDeniedError` is a `PermissionError`, so an existing `except PermissionError` handler catches it.
 

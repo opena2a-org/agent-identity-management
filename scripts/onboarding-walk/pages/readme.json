@@ -156,7 +156,7 @@
       }
     },
     {
-      "text": "`aim-sdk login` prints a code you approve on your dashboard's `/device` page; the PyPI release does not yet ([self-hosted sign-in], [#789]).",
+      "text": "`aim-sdk login` prints a code you approve on your dashboard's `/device` page; [releases before this sign-in] do not ([self-hosted sign-in], [#789]).",
       "trip": false,
       "why": "says what `aim-sdk login` does"
     },

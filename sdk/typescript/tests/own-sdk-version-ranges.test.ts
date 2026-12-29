@@ -37,10 +37,7 @@ interface Gap {
 }
 
 /** Gaps found when this test was added. */
-const KNOWN_GAPS: readonly Gap[] = [
-  // VERSIONING.md pins the Python SDK to a version that is not the one setup.py builds.
-  { file: 'sdk/python/docs/VERSIONING.md', line: 334, range: '==1.1.0', declared: '2.0.3' },
-];
+const KNOWN_GAPS: readonly Gap[] = [];
 
 /** Ranges collected when this test was added. */
 const FLOOR = 13;

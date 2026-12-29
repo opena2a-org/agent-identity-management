@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-28
+
+### Changed: the two changes 2.0.0 announced for 3.0.0 are announced for 4.0.0, and 3.0.0 has neither
+
+- 2.0.0 announced two changes for 3.0.0: an action is blocked when AIM cannot be reached and the process holds no
+  enforcement mode, and `verify_capability()` returns a `VerificationDecision` in place of a dict. Neither is in
+  3.0.0. The action still runs with a `PendingEnforcementChange` warning, and `verify_capability()` still returns
+  the dict with its `DeprecationWarning`.
+- Both warnings now name 4.0.0, and so do the docstrings and the README's enforcement mode section. They named
+  3.0.0, so this release would have printed that a change starts in the version that prints it.
+- This release is 3.0.0 because names and behaviour 2.0.3 had are gone, each under its own entry below:
+  `PolicyCache` is no longer exported from `aim_sdk` (import it from `aim_sdk.auto_hooks`),
+  `aim_sdk.cli.print_banner` is removed, and `report_capabilities` raises `VerificationError` where it swallowed a
+  failed registration. The README's upgrading section names them, and the move of stored keys to the system key
+  store.
+- Tests: `tests/test_announced_changes_name_a_later_version.py`, `tests/test_cited_commands.py`.
+
 ### Added: the registration output says why an agent is pending
 
 - `secure()` and `register_agent()` print the reason the server gives for leaving a new agent pending. The answer of

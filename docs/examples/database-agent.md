@@ -100,7 +100,7 @@ docker exec -i test-postgres psql -U postgres -d testdb < schema.sql
 
 ## Step 2: Save Credentials (30 seconds)
 
-There is no agent to register in the dashboard: `secure()` registers `database-agent` the first time the script runs, with the credentials in the SDK you downloaded. It generates the agent's Ed25519 keypair locally and saves it to `~/.aim/agents/database-agent.json`; later runs load that file. An agent of the same name registered in the dashboard first would make that registration fail, because AIM keeps agent names unique within an organization.
+There is no agent to register in the dashboard: `secure()` registers `database-agent` the first time the script runs, with the credentials in the SDK you downloaded. It generates the agent's Ed25519 keypair locally and saves it to `~/.aim/agents/database-agent.json`, or with aim-sdk 3.0.0 and later to the system key store where one works, leaving a reference in that file; later runs load that file. An agent of the same name registered in the dashboard first would make that registration fail, because AIM keeps agent names unique within an organization.
 
 ```bash
 export DATABASE_URL="postgresql://postgres:testpass@localhost:5432/testdb"

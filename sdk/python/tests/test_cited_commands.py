@@ -79,7 +79,7 @@ def test_enforcement_messages_are_actually_produced():
     assert len(messages) > 10, f"only {len(messages)} messages produced"
     assert any("denied" in m for m in messages)
     assert any("could not" in m for m in messages)
-    assert any("3.0.0" in m for m in messages)
+    assert any("4.0.0" in m for m in messages)
 
 
 @pytest.mark.parametrize("message", _all_enforcement_messages())

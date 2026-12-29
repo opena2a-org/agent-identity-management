@@ -102,6 +102,86 @@ def test_a_record_holds_no_sign_in_and_no_path_of_the_machine(name):
     assert not re.search(r"eyJ[\w-]+\.[\w-]+\.|Aa1!|/Users/|/home/(?!walk|projects)\w|BEGIN [A-Z ]*PRIVATE", text)
 
 
+def _passed_over_unaccounted(record, plan, base=REPO_ROOT):
+    """The lines a record passed over that the page no longer has and no note accounts for,
+    and the lines the page's routes pass over now that the record does not know."""
+    checked = record.get("checkedAgain", {})
+    noted = {(n["file"], n["was"]): n["now"] for n in checked.get("passedOverNow", [])}
+    gained = {(n["file"], n["text"]) for n in checked.get("passedOverNew", [])}
+    found, used = [], set()
+    for route, kept in zip(plan["routes"], record["routes"]):
+        now = {(p["file"], p["text"]) for p in walk.read_route(plan, route, base)[1]}
+        then = set()
+        for line in kept["passedOver"]:
+            key = (line["file"], line["text"])
+            if key not in now and key in noted:
+                used.add(key)
+                key = (line["file"], noted[key])
+            then.add(key)
+        new = gained & now - then
+        used |= new
+        then |= new
+        found += [f"route {route['name']}: the record passed over a line the page no longer has: {text}"
+                  for _, text in sorted(then - now)]
+        found += [f"route {route['name']}: the page has a line passed over that the record does not know: {text}"
+                  for _, text in sorted(now - then)]
+    found += [f"checkedAgain notes a line no route passed over, or one the page still has: {was}"
+              for _, was in sorted(set(noted) - used)]
+    found += [f"checkedAgain notes a new line no route passes over, or one the record has: {text}"
+              for _, text in sorted(gained - used)]
+    if checked:
+        if not checked.get("how", "").strip() or checked.get("on", "") < record["date"][:10]:
+            found.append("checkedAgain must say how the check was made, on a day not before the walk")
+        path, _, name = checked.get("test", "").partition("::")
+        if (REPO_ROOT / path).resolve() != Path(__file__).resolve() or not callable(globals().get(name)):
+            found.append(f"checkedAgain names a test this file does not hold: {checked.get('test')!r}")
+    return found
+
+
+@pytest.mark.parametrize("name", PLANS)
+def test_a_line_a_record_passed_over_is_on_the_page_or_its_new_wording_is_noted(name):
+    """A record quotes each line its routes passed over as the page had it on the day of
+    the walk. Such a line is no step, so rewording it changes nothing the walk measured and
+    the drift check above does not see it. The record is not edited then: it keeps the line
+    of that day, and the check made since is written beside it under `checkedAgain`, with
+    its day, how it was made, the line as it was and as it is, and this test. A line the
+    page gained since, which a route passes over, is noted there too, by its file and text."""
+    found = _passed_over_unaccounted(_record(PLANS[name]), PLANS[name])
+    assert not found, "walk the page again, or note the check under checkedAgain:\n" + "\n".join(found)
+
+
+def test_a_reworded_line_that_no_note_accounts_for_fails(readme, copied):
+    plan, record = copy.deepcopy(readme[0]), copy.deepcopy(readme[1])
+    assert _passed_over_unaccounted(record, plan, copied) == []
+    note = next(n for n in plan["steps"] if n.get("trip") is False and "`/device` page" in n["text"])
+    reworded = note["text"].replace("prints a code", "prints a short code")
+    _plant(copied, "`aim-sdk login` prints a code you approve", "`aim-sdk login` prints a short code you approve")
+    note["text"] = reworded
+    assert walk.differences(record, plan, copied) == [], "a line passed over is no step of the walk"
+    found = _passed_over_unaccounted(record, plan, copied)
+    assert any("no longer has" in line for line in found) and any(reworded in line for line in found)
+    for kept in record["checkedAgain"]["passedOverNow"]:
+        kept["now"] = reworded
+    assert _passed_over_unaccounted(record, plan, copied) == []
+    del record["checkedAgain"]
+    assert any("the PyPI release does not yet" in line for line in _passed_over_unaccounted(record, plan))
+
+
+def test_a_passed_over_line_the_page_gained_fails_until_it_is_noted(readme, copied):
+    plan, record = copy.deepcopy(readme[0]), copy.deepcopy(readme[1])
+    line = record["routes"][0]["passedOver"].pop(0)
+    found = _passed_over_unaccounted(record, plan, copied)
+    assert found and all("does not know" in said and line["text"] in said for said in found)
+    notes = record["checkedAgain"].setdefault("passedOverNew", [])
+    notes.append({"file": line["file"], "text": line["text"]})
+    assert _passed_over_unaccounted(record, plan, copied) == []
+    notes.append({"file": line["file"], "text": "a line the page does not have"})
+    found = _passed_over_unaccounted(record, plan, copied)
+    assert len(found) == 1 and "a line the page does not have" in found[0]
+    notes[-1]["text"] = record["routes"][0]["passedOver"][0]["text"]
+    assert any("or one the record has" in said for said in _passed_over_unaccounted(record, plan, copied))
+
+
 def test_no_step_of_a_page_is_named_in_the_walk():
     source = (SCRIPTS / "walk.py").read_text(encoding="utf-8")
     texts = {n["text"] for plan in PLANS.values() for n in plan["steps"]}

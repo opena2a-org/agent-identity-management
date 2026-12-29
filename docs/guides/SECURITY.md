@@ -117,12 +117,12 @@ def write_data():
 
 ### 1. **Credential Storage**
 
-SDK credentials are stored as JSON at `~/.aim/sdk_credentials.json`, and each
+With aim-sdk 2.0.3 and earlier, and with 3.0.0 and later where no system key store works or `AIM_KEY_STORE=file` is set, SDK credentials are stored as JSON at `~/.aim/sdk_credentials.json`, and each
 registered agent's credentials at `~/.aim/agents/<agent-name>.json`. Each file is
 readable only by the owner (`0600`), and the SDK creates `~/.aim/` and `~/.aim/agents/`
 as `0700`. When it writes to either folder and finds group or other permissions on it,
 it removes those, keeps the owner's, and prints a line naming the folder with its old
-and new modes. The two credential files are the single source of truth. There is **no** encrypted shadow file.
+and new modes. The two credential files are the single source of truth. There is **no** encrypted shadow file. Where a system key store works, aim-sdk 3.0.0 and later keeps the tokens and the keys there, and the two files hold references and no token or key.
 An earlier `~/.aim/credentials.encrypted` scheme was removed; the SDK migrates
 away from any leftover encrypted file.
 
@@ -139,7 +139,7 @@ agent = register_agent(name="my-agent")
   (dashboard → Developers → Credentials → SDK tokens) and stored server-side only as a SHA-256 hash
 - Full revocation and audit trail per token
 
-> **Not encrypted at rest.** Credentials are plaintext on disk, protected by file
+> **Not encrypted at rest.** Credentials the SDK keeps in these files are plaintext on disk, protected by file
 > permissions. On a single-user machine an encryption key would have lived in the
 > same OS keyring beside the file, adding little protection against a process
 > running as the user. Whether to re-introduce encryption-at-rest is tracked in
@@ -321,7 +321,7 @@ echo "*.json" >> .gitignore
 
 ### 2. **Protect the Credential File**
 
-Credentials are stored plaintext at `~/.aim/sdk_credentials.json`, so the file
+Unless aim-sdk 3.0.0 or later keeps them in the system key store, credentials are stored plaintext at `~/.aim/sdk_credentials.json`, so the file
 permissions are the protection. Verify they are owner-only:
 ```bash
 ls -l ~/.aim/sdk_credentials.json
@@ -495,7 +495,7 @@ AIM token security supports SOC 2 requirements:
 
 ### For Developers
 
-- [ ] Know that `~/.aim/sdk_credentials.json` and `~/.aim/agents/<agent-name>.json` are plaintext JSON protected by file permissions only (there is no `.encrypted` file)
+- [ ] Know that `~/.aim/sdk_credentials.json` and `~/.aim/agents/<agent-name>.json` are plaintext JSON protected by file permissions only (there is no `.encrypted` file), unless aim-sdk 3.0.0 or later keeps the tokens and keys in the system key store
 - [ ] Check file permissions (0o600)
 - [ ] Add .aim/ to .gitignore
 - [ ] Never commit credentials

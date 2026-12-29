@@ -97,7 +97,7 @@ if _TYPE_CHECKING:
         ConfigurationError,
         StaleCredentialsError,
     )
-    # The typed three-state decision. Exported as a NAME in 2.0.0 so that 3.0.0,
+    # The typed three-state decision. Exported as a NAME in 2.0.0 so that 4.0.0,
     # where verify_capability returns one instead of a dict, introduces no new symbol.
     from .decision import (
         VerificationDecision,

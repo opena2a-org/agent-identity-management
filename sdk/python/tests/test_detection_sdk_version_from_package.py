@@ -279,8 +279,11 @@ def test_version_moved_past_2_0_2_and_changelog_names_the_fix():
     assert headings, "CHANGELOG has no release headings"
     assert headings[0] == version
 
+    # The fix shipped in 2.0.3, so its notes are read in that release's own
+    # section, which stays where it is as newer releases are cut above it.
     sections = re.split(r"^## \[", changelog, flags=re.MULTILINE)[1:]
-    top_section = next(s for s in sections if s.startswith(version + "]"))
-    assert "#464" in top_section
-    assert "MCP detection" in top_section
-    assert "installed package version" in top_section
+    assert any(s.startswith(version + "]") for s in sections)
+    fix_section = next(s for s in sections if s.startswith("2.0.3]"))
+    assert "#464" in fix_section
+    assert "MCP detection" in fix_section
+    assert "installed package version" in fix_section

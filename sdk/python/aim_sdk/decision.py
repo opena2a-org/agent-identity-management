@@ -165,7 +165,7 @@ class VerificationDecision:
         Project an ALLOW decision onto the dict `verify_capability` has always
         returned, plus the two additive mode keys.
 
-        This is the ONLY place the legacy shape is constructed. 3.0.0 flips
+        This is the ONLY place the legacy shape is constructed. 4.0.0 flips
         `verify_capability` to return the decision itself by dropping this call --
         if that flip ever needs more than one line, a caller has started
         hand-building the dict somewhere else and that is the defect.

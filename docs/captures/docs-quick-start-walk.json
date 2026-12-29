@@ -5,6 +5,24 @@
   "commit": "9e7a907b2c5a8efb70ca8ebc029b971c1ee7907f",
   "uncommittedChanges": false,
   "date": "2026-12-27T17:33:14Z",
+  "checkedAgain": {
+    "on": "2026-12-29",
+    "how": "no new walk and nothing run: `python3 scripts/onboarding-walk/walk.py docs/quick-start.md --check` compared this record with the page. The commands, the lines that send a reader away and the outputs the page shows are those of the walk of 2026-12-27. Two lines the route passes over differ: the install command for the hosted service now asks for the `rich` extra, and the page gained a command for later sign-ins; the record keeps the lines of that day",
+    "passedOverNow": [
+      {
+        "file": "docs/quick-start.md",
+        "was": "pip install aim-sdk",
+        "now": "pip install \"aim-sdk[rich]\""
+      }
+    ],
+    "passedOverNew": [
+      {
+        "file": "docs/quick-start.md",
+        "text": "aim-sdk login --url http://localhost:8080"
+      }
+    ],
+    "test": "sdk/python/tests/test_onboarding_walk.py::test_a_line_a_record_passed_over_is_on_the_page_or_its_new_wording_is_noted"
+  },
   "machine": {
     "system": "Darwin 27.2.0",
     "processor": "arm64",

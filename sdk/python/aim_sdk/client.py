@@ -90,7 +90,7 @@ def _get_client_version():
         return "0.0.0"
 __version__ = _get_client_version()
 
-# Warn once per process that verify_capability's dict return goes away in 3.0.0.
+# Warn once per process that verify_capability's dict return goes away in 4.0.0.
 _WARNED_LEGACY_RETURN = False
 
 # A 429 is our OWN rate limiter declining to answer, not a decision. The
@@ -643,7 +643,7 @@ class AIMClient:
 
     The verification entry point is :meth:`verify_capability`. ``verify_action``
     is a deprecated alias for it and will be removed in a future version. Since
-    2.0.0 ``verify_capability`` returns a dict, and in aim-sdk 3.0.0 it returns a
+    2.0.0 ``verify_capability`` returns a dict, and in aim-sdk 4.0.0 it returns a
     typed :class:`aim_sdk.decision.VerificationDecision` instead -- the same
     object the deprecation warning on the dict return names. Read
     ``verification_id``, ``approved_by`` and ``expires_at`` as attributes and
@@ -1776,7 +1776,7 @@ class AIMClient:
             - mode: str (the organization's enforcement mode; new in 2.0.0)
             - mode_source: str (where that mode came from; new in 2.0.0)
 
-            DEPRECATED SHAPE: in 3.0.0 this returns a
+            DEPRECATED SHAPE: in 4.0.0 this returns a
             :class:`~aim_sdk.decision.VerificationDecision` instead of a dict.
 
         Raises:
@@ -1816,7 +1816,7 @@ class AIMClient:
 
     def _warn_legacy_return_shape(self) -> None:
         """
-        Announce, once per process, that the dict return goes away in 3.0.0.
+        Announce, once per process, that the dict return goes away in 4.0.0.
 
         Required by the deprecation timeline in ``docs/VERSIONING.md``: a shape
         that changes in a major must have warned in a prior minor.
@@ -1834,7 +1834,7 @@ class AIMClient:
         _WARNED_LEGACY_RETURN = True
         warnings.warn(
             "verify_capability() returns a dict today and will return a typed "
-            "aim_sdk.decision.VerificationDecision in aim-sdk 3.0.0. The 'verified' "
+            "aim_sdk.decision.VerificationDecision in aim-sdk 4.0.0. The 'verified' "
             "key is superseded by the decision's outcome. Reading 'verification_id', "
             "'approved_by' and 'expires_at' keeps working via attributes of the same "
             "name.",
