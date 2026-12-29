@@ -274,13 +274,15 @@ func TestToolCallDecision_APlantedPathWithoutTheEventIsAFault(t *testing.T) {
 
 // The names that belong to the event alone are written in the table's file and
 // in no other source file, the demo's and the documentation's included, so a
-// rename is a change of one file.
+// rename is a change of one file. docs/DEPLOYMENT.md alone lists them too, for
+// operators; sdk/typescript/tests/docs-decision-event-attributes.test.ts fails
+// when its list and the table differ.
 func TestToolCallDecisionNames_AreWrittenOnlyInTheTable(t *testing.T) {
 	names := ToolCallDecisionNames
 	files := serverSource(t)
 	for _, path := range []string{
 		"../../deployments/otel-demo/README.md", "../../deployments/otel-demo/tool-call-decision/main.go",
-		"../../docs/OBSERVABILITY.md", "../../../../docs/DEPLOYMENT.md", "../../../../CHANGELOG.md", "../../.env.example",
+		"../../docs/OBSERVABILITY.md", "../../../../CHANGELOG.md", "../../.env.example",
 		"tool_call_decision.go", "genai_attrs.go", "init.go",
 	} {
 		raw, err := os.ReadFile(path)

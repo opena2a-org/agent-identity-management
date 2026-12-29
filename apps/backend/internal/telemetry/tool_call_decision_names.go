@@ -4,8 +4,11 @@ package telemetry
 //
 // This file is the one place they are written: the emitter reads them from
 // ToolCallDecisionNames, the tests and the collector demo do too, and the
-// documentation points here instead of repeating them. A rename upstream is an
-// edit of this table and of nothing else.
+// documentation points here instead of repeating them. The one exception is
+// docs/DEPLOYMENT.md, which lists them for operators: a test of the TypeScript
+// SDK, tests/docs-decision-event-attributes.test.ts, reads this file and fails
+// when the two differ. A rename upstream is an edit of this table and of that
+// section, and of nothing else.
 //
 // The event follows a proposal that may change. Each row says where its name
 // was taken from and on which day. Confirmed is false for a name nobody has

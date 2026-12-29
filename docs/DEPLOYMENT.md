@@ -1417,7 +1417,41 @@ Every `fga.authorize` decision lands as a parent span, a child of its request's 
 
 ### Tool call decision events
 
-`AIM_TOOL_CALL_DECISION_EVENTS=true` makes the backend also emit one OpenTelemetry event, as a log record, for each decision on an agent's tool call: allowed, denied, let through in monitoring mode, or waiting for an admin. Unset, or any value but `true`, it is off. The event follows a proposal that may change; its names are in one dated table. It carries the decision, the rule, the tool's registered name, the capability and the agent's identifier, and none of the call's arguments. See [`OBSERVABILITY.md`](../apps/backend/docs/OBSERVABILITY.md#tool-call-decision-event-off-by-default).
+The backend can emit one OpenTelemetry event, named `gen_ai.tool.call.decision`, for each decision it makes on an agent's tool call. It is off by default. One setting turns it on, read when the server starts:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `AIM_TOOL_CALL_DECISION_EVENTS` | `false` | Exactly `true` turns the event on. Unset, empty or any other value, `TRUE` and `1` included, leaves it off |
+
+With the event on, the start log says `OpenTelemetry: tool call decision events on (AIM_TOOL_CALL_DECISION_EVENTS)`. The setting does nothing while telemetry is off or failed to start.
+
+`docker-compose.yml` and `docker-compose.quickstart.yml` hand the `backend` service only the variables its `environment` lists, and this setting and the `OTEL_*` variables are not among them. With either file, add the setting and your collector's `OTEL_EXPORTER_OTLP_ENDPOINT` to that `environment`; in `.env` alone they do not reach the server.
+
+**When it is emitted.** Once for each call these routes decide, with the answer the route gives:
+
+| Route | Emitted for |
+|---|---|
+| `POST /api/v1/agents/:id/authorize` | every decision |
+| `POST /api/v1/agents/:id/verify-capability` | every decision |
+| `POST /api/v1/verifications` and `POST /api/v1/sdk-api/verifications` | every decision, and the refusal of an authenticated agent whose status does not permit it to act |
+
+A request refused before its agent is authenticated emits none, and neither does one answered with a 500 because the decision failed. An admin's later answer to a pending request emits none.
+
+**Where it goes.** The event is an OpenTelemetry log record with an event name and severity INFO. It is exported over OTLP/gRPC with the backend's other logs, to the endpoint [Collector endpoint and TLS](#collector-endpoint-and-tls) describes for logs: `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, else `OTEL_EXPORTER_OTLP_ENDPOINT`, else `localhost:4317`. It is not written to the server's own log output or to the database. Where the decision ran the FGA engine, the record has the trace and span id of its `fga.authorize` span.
+
+**What it carries.** Every attribute is a string:
+
+| Attribute | Meaning | Where its value comes from |
+|---|---|---|
+| `aim.tool_call.decision` | The decision. `allow`: no rule objected. `deny`: the call was refused. `monitored`: a rule objected and the call was let through, because the organization is in monitoring mode or the policy only alerts. `pending`: the call is refused for now and an admin is asked | The answer the route gives the agent |
+| `aim.tool_call.rule` | The rule the decision rests on. For `allow` it is `capability_grant`; for `monitored` it is the first rule that objected | A fixed identifier in the server's code: a `Rule` constant of [`tool_call_decision.go`](../apps/backend/internal/telemetry/tool_call_decision.go), or the engine step that denied (`attribute_check`, `context_check` or `chain_check`). Never the name an admin gave a policy |
+| `gen_ai.tool.name` | The tool's name as registered | The server's records: the entry equal to the requested capability among the agent's active grants, then the capabilities it was registered with, then the capability definitions. Left out when there is none, as when only a wildcard grant covers the call |
+| `gen_ai.agent.capability` | The capability the call asked for | The request. Left out when the text does not have the form of a name: letters, digits and `_ . * -`, in parts joined by colons, at most 128 characters |
+| `gen_ai.agent.id` | The agent's AIP identifier, `did:aip:aim_<uuid>` | Built from the id of the agent the server resolved. Left out when the authorize route cannot read the agent as it emits the event |
+
+The event carries no resource, context, metadata or argument of the call, and no reason text.
+
+The event follows an upstream proposal that may change. Its names are held in one table, [`tool_call_decision_names.go`](../apps/backend/internal/telemetry/tool_call_decision_names.go), where each row says where the name was taken from and on which day; the two `aim.` names are the server's own. More in [`OBSERVABILITY.md`](../apps/backend/docs/OBSERVABILITY.md#tool-call-decision-event-off-by-default).
 
 ### Prometheus metric names
 
