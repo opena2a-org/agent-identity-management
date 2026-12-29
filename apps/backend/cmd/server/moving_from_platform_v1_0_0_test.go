@@ -281,3 +281,108 @@ func TestMovingFrom100ListsTheFieldsRemovedFromTheRevocationList(t *testing.T) {
 		[]string{"`GET /api/v1/revocations`", "no longer carry `name` or `revokedAt`", "`GetRevocationList`"},
 		[]string{source})
 }
+
+// The walk of the [2.0.0] section: an entry that removes or renames a route,
+// a field, a metric, a setting, a flag or a default has a line in the part.
+// Each row names the file the line was read from, a text that file holds while
+// the line is true, a text it must not hold, and the words of the line.
+func TestMovingFrom100HasALineForEachRemovalTheSectionNames(t *testing.T) {
+	const handlers = "apps/backend/internal/interfaces/http/handlers/"
+	for _, line := range []struct {
+		file, holds, lacks string
+		phrases            []string
+	}{
+		{"apps/web/lib/redirects.ts", `{ source: "/dashboard/api-keys", destination: "/dashboard/credentials" }`, "",
+			[]string{"`/dashboard/api-keys` and `/dashboard/sdk-tokens` answer with a 308 redirect to `/dashboard/credentials`", "`/dashboard/agents/:id/success`"}},
+		{"apps/web/next.config.ts", "unoptimized: true", `source: "/metrics"`,
+			[]string{"The dashboard no longer proxies `/metrics` to the backend", "`/_next/image` returns 404"}},
+		{"apps/web/lib/api.ts", "", "testMCPConnection",
+			[]string{"`testMCPConnection`, `healthCheckMCP` and `deleteA2AAgentCard` are removed", "`Test Connection` and `Run Health Check`"}},
+		{"apps/web/lib/api.ts", "", "deleteA2AAgentCard", nil},
+		{"apps/backend/internal/infrastructure/metrics/prometheus.go", `const unmatchedPathLabel = "unmatched"`, "",
+			[]string{"The `path` label of `aim_http_requests_total` and `aim_http_request_duration_seconds`", "`unmatched`"}},
+		{"apps/backend/internal/application/webhook_service.go", `req.Header.Set("X-Webhook-Timestamp", timestamp)`, "",
+			[]string{"`X-Webhook-Signature: v1=<hex>`", "The bare-hex form, the HMAC of the body alone, is no longer sent, and no compatibility mode keeps it"}},
+		{handlers + "webhook_handler.go", `"unknown field: "`, "",
+			[]string{"A subscription to an unknown event or with an unknown field is refused"}},
+		{"apps/backend/internal/infrastructure/utils/egress_client.go", "http.ErrUseLastResponse", "",
+			[]string{"follow no redirect", "needs to be registered with its final URL"}},
+		{handlers + "a2a_handler.go", "cardUrl or cardData is required: this route replaces the agent card", "",
+			[]string{"`PUT /api/v1/a2a/cards/:id` replaces the agent card document"}},
+		{handlers + "a2a_failures.go", "fiber.StatusMethodNotAllowed", "",
+			[]string{"`PUT /api/v1/a2a/trust/:id` answers 405"}},
+		{handlers + "trust_score_handler.go", "score.IsUnscored()", "",
+			[]string{"`\"score\": null` for an unscored agent"}},
+		{handlers + "agent_handler.go", `"agentStatusTransitionRefused"`, "lastCapabilityCheckAt",
+			[]string{"`agentStatusTransitionRefused`", "`lastCapabilityCheckAt`, `lastHeartbeat` and `keyRotationGraceUntil` are no longer in these three responses"}},
+		{handlers + "oauth_token_handler.go", "Assertion is missing a valid exp claim", "",
+			[]string{"`POST /api/v1/oauth/token` requires `aud` and `exp`", "has to sign `AIM_BASE_URL`"}},
+		{"apps/backend/cmd/server/main.go", `agentsHeld.Get("/:id/credentials", middleware.MemberMiddleware(), h.Agent.GetCredentials)`, "",
+			[]string{"`GET /api/v1/agents/:id/credentials` and `GET /api/v1/agents/:id/sdk` require a signed-in member"}},
+		{"apps/backend/cmd/server/main.go", `agentsHeld.Get("/:id/sdk", middleware.MemberMiddleware(), h.Agent.DownloadSDK)`, "", nil},
+		{"apps/backend/cmd/server/main.go", `public.Post("/agents/register", middleware.MemberUnlessAnonymousMiddleware(), h.PublicAgent.Register)`, "",
+			[]string{"`POST /api/v1/public/agents/register` answers 401 without a user access token"}},
+		{handlers + "verification_handler.go", `ExecutionOutcomeNotAcceptedCode = "executionOutcomeNotAccepted"`, "",
+			[]string{"`/result` no longer writes the decision", "`jit_access: true`"}},
+		{handlers + "detection_handler.go", "c.SendStatus(fiber.StatusNoContent)", "",
+			[]string{"`GET /api/v1/detection/agents/:id/capabilities/latest` answers 204"}},
+		{handlers + "sdk_token_handler.go", "camelCase", "",
+			[]string{"`parent_token` and `rotated_from` are `parentToken` and `rotatedFrom`"}},
+		{handlers + "aip_handler.go", "providerDid", "did:aip:provider_opena2a",
+			[]string{"`providerDid` is `did:web:` followed by the host of `FRONTEND_URL`"}},
+		{"apps/backend/internal/application/device_auth_service.go", "const defaultPollInterval = 10", "",
+			[]string{"a poll interval of 10 seconds"}},
+		{handlers + "pagination.go", "func ParsePaginationWithDefaults(", "",
+			[]string{"A `limit` above 100 is read as 100", "an `offset` above 10000 as 10000 on all four"}},
+		{"apps/backend/internal/infrastructure/auth/jwt.go", `getEnv("SDK_TOKEN_FAMILY_MAX_AGE", "8760h")`, "",
+			[]string{"`JWT_SESSION_MAX_AGE` (8 hours by default)", "`SDK_TOKEN_FAMILY_MAX_AGE` (`8760h` by default)"}},
+		{"apps/backend/internal/interfaces/http/middleware/rate_limit.go", `os.Getenv("ENVIRONMENT") == "test"`, `== "development"`,
+			[]string{"only `ENVIRONMENT=test` still raises both limits tenfold", "the rightmost `X-Forwarded-For` hop that is not in `TRUSTED_PROXIES`"}},
+		{"apps/backend/internal/application/fga_engine.go", "onUnavailable", "",
+			[]string{"`contextRules.onUnavailable`"}},
+		{"apps/backend/internal/config/config.go", `getEnv("ATC_CRL_ENDPOINT", "")`, "",
+			[]string{"`ATC_CRL_ENDPOINT` has no default"}},
+		{"apps/backend/internal/application/registry_bridge_service.go", "!org.CommunityIntelligenceEnabled", "",
+			[]string{"The variable alone sends nothing"}},
+		{"apps/backend/cmd/server/auto_init.go", "ADMIN_PASSWORD not applied", "",
+			[]string{"`ADMIN_PASSWORD` seeds the first administrator and no longer resets a changed password"}},
+		{"infrastructure/docker/Dockerfile.frontend", "", "ARG NEXT_PUBLIC_API_URL",
+			[]string{"The `aim-dashboard` image takes no `NEXT_PUBLIC_API_URL` build argument", "`FRONTEND_API_URL`"}},
+		{"apps/web/lib/runtime-config.ts", `export const API_URL_VARIABLE = "NEXT_PUBLIC_API_URL";`, "", nil},
+		{"apps/backend/internal/application/registration_service.go", "sha256.Sum256([]byte(resetToken))", "",
+			[]string{"a reset link sent before the upgrade stops working"}},
+		{"apps/backend/internal/application/atc_issuance_service.go", "", "",
+			[]string{"until the issuer signs with both suites and reads the 0-100 scale"}},
+		{"apps/backend/migrations/104_normalize_mcp_trust_score_scale.sql", "", "", []string{"migration 104 rescales existing rows"}},
+		{"apps/backend/migrations/106_convert_naked_timestamps_to_timestamptz.sql", "TIMESTAMPTZ", "", []string{"`TIMESTAMPTZ`"}},
+		{"apps/backend/migrations/112_trust_score_low_threshold_key_and_scale.sql", "trust_threshold", "",
+			[]string{"'Critical Trust Score Block' blocks an evaluable agent below 0.50 (it blocked below 0.30)"}},
+		{"apps/backend/migrations/114_rescale_mcp_policy_min_trust_score.sql", "minTrustScore", "", []string{"`rules.minTrustScore`"}},
+		{"apps/backend/internal/application/mcp_trust_rescore.go", "mcp_trust_rescored_after_scale_migration", "",
+			[]string{"MCP servers registered before the upgrade get a calculated trust score"}},
+		{"apps/web/lib/content-security-policy.ts", "frame-ancestors", "", []string{"pass the public host name on in `Host`"}},
+		{"apps/backend/internal/crypto/signing_keys.go", `PurposeATCIssuer SigningPurpose = "atc-issuer"`, "",
+			[]string{"must pin the `atc-issuer` key from `/.well-known/jwks.json` instead"}},
+		{"docs/security/token-rotation.md", "", "", []string{"valid for 90 days instead of 365"}},
+	} {
+		source := aim03ReadRepoFile(t, line.file)
+		if line.holds != "" {
+			assert.Contains(t, source, line.holds, "%s no longer holds the text its line of the part was read from", line.file)
+		}
+		if line.lacks != "" {
+			assert.NotContains(t, source, line.lacks, "%s holds a text its line of the part says is gone", line.file)
+		}
+		requireMovingFrom100States(t, line.phrases, []string{line.file})
+	}
+	for _, compose := range []struct{ file, holds, lacks string }{
+		{"docker-compose.quickstart.yml", `"127.0.0.1:${AIM_BACKEND_PORT:-8080}:8080"`, ""},
+		{"docker-compose.yml", "NEXT_PUBLIC_API_URL=${FRONTEND_API_URL:-", ""},
+	} {
+		assert.Contains(t, aim03ReadRepoFile(t, compose.file), compose.holds)
+		requireMovingFrom100States(t, nil, []string{compose.file})
+	}
+	_, err := os.Stat(filepath.Join("..", "..", "scripts", "approval"))
+	assert.True(t, os.IsNotExist(err), "apps/backend/scripts/approval is back")
+	requireMovingFrom100States(t,
+		[]string{"The backend scripts that approved registrations and signed admin tokens outside the service are removed", "`apps/backend/scripts`"}, nil)
+}

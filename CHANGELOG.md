@@ -34,6 +34,8 @@ Migrations:
 - Migration 154 reads `audit_logs` and `verification_events` once each while they are locked, so the first start
   takes longer on large tables (`docs/DEPLOYMENT.md`, "Audit Rows When a User, an Organization, an Agent or an MCP
   Server Is Deleted").
+- Migration 106 makes every `TIMESTAMP` (without time zone) column `TIMESTAMPTZ`
+  (`apps/backend/migrations/106_convert_naked_timestamps_to_timestamptz.sql`).
 - After the migrations, the first start converts each stored agent private key to a new format, once
   (`apps/backend/internal/application/agent_private_key_migration.go`). 1.0.0 cannot read the new format.
 
@@ -95,6 +97,106 @@ Removed or renamed:
 - The entries of the revocation list, `GET /api/v1/revocations`, no longer carry `name` or `revokedAt`
   (`GetRevocationList` in `apps/backend/internal/interfaces/http/handlers/lifecycle_handler.go`).
 - The dashboard's `/dashboard/admin/compliance` redirects to `/dashboard/compliance` (`apps/web/lib/redirects.ts`).
+- Dashboard pages: `/dashboard/api-keys` and `/dashboard/sdk-tokens` answer with a 308 redirect to
+  `/dashboard/credentials`, and the old success URL `/dashboard/agents/:id/success` redirects to
+  `/dashboard/agents/:id` (`apps/web/lib/redirects.ts`).
+- The dashboard no longer proxies `/metrics` to the backend; the dashboard origin answers 404 there. `/_next/image`
+  returns 404 (`apps/web/next.config.ts`).
+- The manual attestation form of an MCP server no longer offers `Test Connection` and `Run Health Check`, the agent
+  cards tab of the A2A page no longer shows a delete icon, and the dashboard client's methods `testMCPConnection`,
+  `healthCheckMCP` and `deleteA2AAgentCard` are removed with them (`apps/web/lib/api.ts`).
+- The `path` label of `aim_http_requests_total` and `aim_http_request_duration_seconds` is the path of the route that
+  served the request, and `unmatched` otherwise. A query on a path as a caller sent it needs the route's path
+  (`PrometheusMiddleware` in `apps/backend/internal/infrastructure/metrics/prometheus.go`).
+- Each webhook delivery carries `X-Webhook-Timestamp: <Unix seconds>` and `X-Webhook-Signature: v1=<hex>`, the
+  HMAC-SHA256 under the webhook's secret of `<timestamp>.<raw body>`. The bare-hex form, the HMAC of the body alone,
+  is no longer sent, and no compatibility mode keeps it (`signDelivery` in
+  `apps/backend/internal/application/webhook_service.go`). A subscription to an unknown event or with an unknown field
+  is refused (`apps/backend/internal/interfaces/http/handlers/webhook_handler.go`).
+- Webhook, MCP server and agent card requests follow no redirect, so an endpoint that redirects needs to be registered
+  with its final URL (`apps/backend/internal/infrastructure/utils/egress_client.go`).
+- `PUT /api/v1/a2a/cards/:id` replaces the agent card document: it takes the registration body, `cardUrl` or
+  `cardData` (`apps/backend/internal/interfaces/http/handlers/a2a_handler.go`). `PUT /api/v1/a2a/trust/:id` answers
+  405, and the A2A composite no longer scores an agent it has no data for: such an agent reads `unscored`
+  (`apps/backend/internal/interfaces/http/handlers/a2a_failures.go`).
+- `GET /api/v1/agents/:id/trust-score` and `GET /api/v1/trust-score/agents/:id` answer `"score": null` for an unscored
+  agent, one with no verification event in the last 30 days
+  (`apps/backend/internal/interfaces/http/handlers/trust_score_handler.go`).
+- An MCP server's trust score is on one 0 to 1 scale: migration 104 rescales existing rows
+  (`apps/backend/migrations/104_normalize_mcp_trust_score_scale.sql`), and MCP servers registered before the upgrade
+  get a calculated trust score (`apps/backend/internal/application/mcp_trust_rescore.go`). Migration 114 puts
+  `rules.minTrustScore` of the `mcp_*` security policies on that scale
+  (`apps/backend/migrations/114_rescale_mcp_policy_min_trust_score.sql`). Migration 112 rewrites the `trust_score_low`
+  policies: after it, 'Critical Trust Score Block' blocks an evaluable agent below 0.50 (it blocked below 0.30) and
+  'Low Trust Score Alert' alerts below 0.70
+  (`apps/backend/migrations/112_trust_score_low_threshold_key_and_scale.sql`).
+- The agent lifecycle routes read one transition table, and any other status is refused with 409 and the code
+  `agentStatusTransitionRefused`: a revoked agent can no longer be reactivated, verified or suspended
+  (`apps/backend/internal/interfaces/http/handlers/agent_handler.go`).
+- `GET /api/v1/agents/:id/activity` returns no network address, user agent or personal metadata to a non-admin, and
+  `GET /api/v1/agents/:id/audit-logs` and `GET /api/v1/mcp-servers/:id/audit-logs` return no network address, user
+  agent or metadata to one (`apps/backend/internal/interfaces/http/handlers/agent_handler.go`).
+- `POST /api/v1/oauth/token` requires `aud` and `exp` in the assertion. With `AIM_BASE_URL` set, only `AIM_BASE_URL`
+  and `AIM_BASE_URL` followed by `/api/v1` are accepted as `aud`: a client that signs `aud` with another address of
+  the server has to sign `AIM_BASE_URL` (`apps/backend/internal/interfaces/http/handlers/oauth_token_handler.go`).
+  Service tokens carry their own issuer and no role.
+- The `agent` object in the responses of `POST /api/v1/agents/:id/suspend`, `POST /api/v1/agents/:id/reactivate` and
+  `POST /api/v1/agents/:id/revoke` is the agent as `GET /api/v1/agents/:id` returns it, with `capabilities` read from
+  the active grants. `lastCapabilityCheckAt`, `lastHeartbeat` and `keyRotationGraceUntil` are no longer in these three
+  responses (`apps/backend/internal/interfaces/http/handlers/agent_handler.go`).
+- `POST /api/v1/agents/:id/atc`: issuance through an issuer that signs with Ed25519 only, or reads `trustScore` on the
+  0-1 scale, fails until the issuer signs with both suites and reads the 0-100 scale. The credential's `capabilities`
+  are the agent's active grants, not the list reported at registration
+  (`apps/backend/internal/application/atc_issuance_service.go`).
+- `POST /api/v1/public/agents/register` answers 401 without a user access token, and
+  `GET /api/v1/agents/:id/credentials` and `GET /api/v1/agents/:id/sdk` require a signed-in member; viewers get 403
+  (the route lines in `apps/backend/cmd/server/main.go`).
+- `POST /api/v1/sdk-api/verifications/:id/result` and `.../execution-status` sit behind the SDK API group's agent
+  authentication with an agent ownership check, and `/result` no longer writes the decision.
+  `POST /api/v1/verifications` and `POST /api/v1/sdk-api/verifications` answer a request the server does not allow
+  `403` `denied` in an organization in monitoring mode, whether or not the request's `context` carries
+  `jit_access: true` (`apps/backend/internal/interfaces/http/handlers/verification_handler.go`).
+- `GET /api/v1/detection/agents/:id/capabilities/latest` answers 204 with no body, where it answered 404, for an agent
+  that has sent no capability report (`apps/backend/internal/interfaces/http/handlers/detection_handler.go`).
+- `GET /api/v1/users/me/sdk-tokens` returns every metadata key in camelCase: `parent_token` and `rotated_from` are
+  `parentToken` and `rotatedFrom` (`apps/backend/internal/interfaces/http/handlers/sdk_token_handler.go`).
+- In `/.well-known/aip`, `providerDid` is `did:web:` followed by the host of `FRONTEND_URL`, where it was
+  `did:aip:provider_opena2a`, and `trustScore` and `audit` name `/api/v1/agents/{agentId}/trust-score` and
+  `/api/v1/agents/{agentId}/audit-logs` (`apps/backend/internal/interfaces/http/handlers/aip_handler.go`).
+- `POST /api/v1/oauth/device/code` hands out a poll interval of 10 seconds, where it handed out 5
+  (`defaultPollInterval` in `apps/backend/internal/application/device_auth_service.go`).
+- A `limit` above 100 is read as 100 on `GET /api/v1/agents/:id/alerts`, `GET /api/v1/agents/:id/violations` and
+  `GET /api/v1/a2a/security/violations`, a `limit` above 1000 as 1000 on `GET /api/v1/admin/alerts`, and an `offset`
+  above 10000 as 10000 on all four (`ParsePaginationWithDefaults` in
+  `apps/backend/internal/interfaces/http/handlers/pagination.go`).
+- The access token a downloaded SDK's refresh yields is answered `403` on every route the SDKs do not call, or `401`
+  where the route hands out a credential. `POST /api/v1/agents` returns a default API key only to a live sign-in,
+  valid for 90 days instead of 365 (`docs/security/token-rotation.md` lists what is reached).
+- A sign-in ends `JWT_SESSION_MAX_AGE` (8 hours by default) after it began, however often it is refreshed. A
+  downloaded SDK's credential ends `SDK_TOKEN_FAMILY_MAX_AGE` (`8760h` by default) after its download, and the holder
+  downloads a new SDK with a sign-in (`apps/backend/internal/infrastructure/auth/jwt.go`).
+- The rate limits no longer loosen when `ENVIRONMENT` is `development`; only `ENVIRONMENT=test` still raises both
+  limits tenfold. The rate limiter's client address is the rightmost `X-Forwarded-For` hop that is not in
+  `TRUSTED_PROXIES` (`apps/backend/internal/interfaces/http/middleware/rate_limit.go`).
+- The FGA context check follows `contextRules.onUnavailable` (`deny` or `allow`), and an absent key, an unknown value
+  or an unparseable document means `deny` (`apps/backend/internal/application/fga_engine.go`).
+- `ATC_CRL_ENDPOINT` has no default; its default was `https://registry.opena2a.org/api/v1/crl/latest`
+  (`apps/backend/internal/config/config.go`).
+- With `REGISTRY_BRIDGE_ENABLED=true` the Registry bridge builds a batch only for an active organization whose
+  `community_intelligence_enabled` setting is on. The variable alone sends nothing (`buildOrgContribution` in
+  `apps/backend/internal/application/registry_bridge_service.go`).
+- `ADMIN_PASSWORD` seeds the first administrator and no longer resets a changed password
+  (`apps/backend/cmd/server/auto_init.go`).
+- The `aim-dashboard` image takes no `NEXT_PUBLIC_API_URL` build argument
+  (`infrastructure/docker/Dockerfile.frontend`). The dashboard reads `NEXT_PUBLIC_API_URL` from its environment when
+  it renders a page (`apps/web/lib/runtime-config.ts`), and `docker-compose.yml` takes the dashboard's API URL from
+  `FRONTEND_API_URL`.
+- `docker-compose.quickstart.yml` publishes the API and the dashboard on `127.0.0.1`, and `docker-compose.yml` passes
+  `DEFAULT_ADMIN_PASSWORD` only to a one-shot bootstrap run: the backend no longer has the variable.
+- The backend scripts that approved registrations and signed admin tokens outside the service are removed; none is
+  left under `apps/backend/scripts`.
+- A password reset token is stored as a SHA-256 digest: a reset link sent before the upgrade stops working
+  (`apps/backend/internal/application/registration_service.go`).
 - The image tag `edge` is no longer written. This release writes `2.0.0`, `2.0`, `2` and `latest`; `1.0.0`, `1.0`
   and `1` stay on 1.0.0 (`.github/workflows/docker-publish.yml`). Both compose files at the root name the images by
   `latest`.
@@ -128,6 +230,18 @@ By hand, and when:
    `access_token` cookie is present and sends visitors back to sign-in without it. The dashboard of this release
    opens pages from the sign-in it stores and from no cookie (`gateVerdict` in
    `apps/web/components/route-gate.tsx`).
+9. Before the move, where a reverse proxy stands in front of the dashboard: set `FRONTEND_API_URL` when the root
+   `docker-compose.yml` is used, and in front of a `-frontend` dashboard pass the public host name on in `Host`
+   (`apps/web/lib/content-security-policy.ts`). To open a quick-start dashboard from another machine, change
+   `127.0.0.1` to `0.0.0.0` in the two entries of the install's `docker-compose.quickstart.yml`.
+10. After the move, a deployment that pinned the previous shared signing key elsewhere must pin the `atc-issuer` key
+    from `/.well-known/jwks.json` instead (`apps/backend/internal/crypto/signing_keys.go`). An admin who wants the
+    Registry bridge to send for the organization turns the setting on with `PUT /api/v1/admin/registry-contribution`.
+    A webhook receiver checks the `v1=` signature. A user whose reset link was sent before the upgrade requests a new
+    one, and a lost administrator password is recovered with the password-reset flow, not with `ADMIN_PASSWORD`. With
+    the root `docker-compose.yml`, the default admin is made with `docker compose run --rm bootstrap`. Approve a
+    registration with `POST /api/v1/admin/registration-requests/:id/approve`, and create the first admin with
+    `aim-bootstrap`.
 
 ### Added: a test holds the move from 1.0.0, and the release notes are for 2.0.0
 
