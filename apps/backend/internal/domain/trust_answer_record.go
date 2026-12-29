@@ -80,6 +80,24 @@ type TrustAnswerRecordPart struct {
 	Evidence []string                  `json:"evidence"`
 }
 
+// TrustAnswerRecordNotChecked is one entry of what was not checked beside a
+// figure. Section 5.23: what was not checked is every part that is unknown,
+// every facet that is not proven, and everything the signer did not verify
+// itself.
+//
+// An unknown part is named as a part is named everywhere else in the record,
+// by its subject, so that the check can hold the list to the parts of the
+// record. The record holds no facet and cannot tell what a signer verified,
+// so those two are said in words and the check asks only that an entry names
+// something.
+type TrustAnswerRecordNotChecked struct {
+	// Part is the part that is unknown, when the entry is about one.
+	Part *TrustAnswerRecordSubject `json:"part,omitempty"`
+	// What says what was not checked when the entry is not about a part: a
+	// facet that is not proven, or a thing the signer did not verify itself.
+	What string `json:"what,omitempty"`
+}
+
 // TrustAnswerRecordFigure is a figure as the record keeps it. Section 5.23: a
 // figure never travels alone. Beside it the record holds the part that
 // bounded it, what was not checked and the version of the rule that made it.
@@ -95,9 +113,11 @@ type TrustAnswerRecordFigure struct {
 	BoundedBy TrustAnswerRecordSubject `json:"boundedBy"`
 	// NotChecked lists what was not checked: every part that is unknown,
 	// every facet that is not proven, and everything the signer did not
-	// verify itself. A list with no entry says that nothing was left
-	// unchecked. A figure with no list at all (nil) lacks it.
-	NotChecked []string `json:"notChecked"`
+	// verify itself. Every part of the record whose standing is unknown has
+	// an entry here that names it. A list with no entry says that nothing
+	// was left unchecked, and so it is allowed only in a record with no
+	// unknown part. A figure with no list at all (nil) lacks it.
+	NotChecked []TrustAnswerRecordNotChecked `json:"notChecked"`
 	// RuleVersion is the version of the rule that made the figure.
 	RuleVersion string `json:"ruleVersion"`
 }
@@ -152,6 +172,10 @@ const (
 	// TrustAnswerRecordRuleFigureNotChecked: a figure has with it what was
 	// not checked (section 5.23, row 12).
 	TrustAnswerRecordRuleFigureNotChecked TrustAnswerRecordRule = "figure-has-what-was-not-checked"
+	// TrustAnswerRecordRuleNotCheckedUnknownParts: what was not checked
+	// beside a figure is every part that is unknown (section 5.23). A list
+	// that leaves out an unknown part of the record is refused.
+	TrustAnswerRecordRuleNotCheckedUnknownParts TrustAnswerRecordRule = "what-was-not-checked-names-every-unknown-part"
 	// TrustAnswerRecordRuleFigureRuleVersion: a figure has with it the
 	// version of the rule that made it (section 5.23, row 12).
 	TrustAnswerRecordRuleFigureRuleVersion TrustAnswerRecordRule = "figure-has-the-version-of-its-rule"
@@ -173,7 +197,9 @@ func (e *TrustAnswerRecordRefusal) Error() string {
 // for it and returns nil for a record the page allows. A record the page does
 // not allow is refused with a *TrustAnswerRecordRefusal that names the rule,
 // and the first rule that fails is the one named: the decision, then each
-// part in order, then each figure in order.
+// part in order, then each figure in order. Within a figure the order is its
+// value, the part that bounded it, its list of what was not checked, the
+// unknown parts that list must name, and the version of its rule.
 //
 // The check is pure. It reads the record and changes nothing in it, and the
 // same record always gets the same result.
@@ -201,6 +227,15 @@ func CheckTrustAnswerRecord(r TrustAnswerRecord) error {
 		}
 	}
 
+	// The parts whose standing is unknown, in the order of the record. What
+	// was not checked beside a figure names each of them.
+	var unknown []TrustAnswerRecordSubject
+	for _, part := range r.Parts {
+		if part.Standing == TrustAnswerRecordStandingUnknown {
+			unknown = append(unknown, part.Subject)
+		}
+	}
+
 	for i, figure := range r.Figures {
 		if !isTrustAnswerRecordValue(string(figure.Value)) {
 			return &TrustAnswerRecordRefusal{
@@ -208,34 +243,67 @@ func CheckTrustAnswerRecord(r TrustAnswerRecord) error {
 				Detail: fmt.Sprintf("figure %d has the value %q, which is not a value from 0 to 1 in the fixed form", i, string(figure.Value)),
 			}
 		}
-		if strings.TrimSpace(figure.BoundedBy.Kind) == "" || strings.TrimSpace(figure.BoundedBy.ID) == "" {
-			return &TrustAnswerRecordRefusal{
-				Rule:   TrustAnswerRecordRuleFigureBoundingPart,
-				Detail: fmt.Sprintf("figure %d does not name the part that bounded it by kind and identifier", i),
-			}
-		}
-		if figure.NotChecked == nil {
-			return &TrustAnswerRecordRefusal{
-				Rule:   TrustAnswerRecordRuleFigureNotChecked,
-				Detail: fmt.Sprintf("figure %d has no list of what was not checked", i),
-			}
-		}
-		for j, entry := range figure.NotChecked {
-			if strings.TrimSpace(entry) == "" {
-				return &TrustAnswerRecordRefusal{
-					Rule:   TrustAnswerRecordRuleFigureNotChecked,
-					Detail: fmt.Sprintf("figure %d has an entry %d of what was not checked that names nothing", i, j),
-				}
-			}
-		}
-		if strings.TrimSpace(figure.RuleVersion) == "" {
-			return &TrustAnswerRecordRefusal{
-				Rule:   TrustAnswerRecordRuleFigureRuleVersion,
-				Detail: fmt.Sprintf("figure %d does not name the version of the rule that made it", i),
-			}
+		if refusal := checkTrustAnswerRecordBeside(fmt.Sprintf("figure %d", i), figure.BoundedBy, figure.NotChecked, figure.RuleVersion, unknown); refusal != nil {
+			return refusal
 		}
 	}
 
+	return nil
+}
+
+// checkTrustAnswerRecordBeside checks the three things that travel beside a
+// figure (section 5.23): the part that bounded it, what was not checked and
+// the version of the rule that made it. which says whose they are, for the
+// refusal. unknown is every part of the record whose standing is unknown, and
+// each of them has to be named in what was not checked.
+func checkTrustAnswerRecordBeside(which string, boundedBy TrustAnswerRecordSubject, notChecked []TrustAnswerRecordNotChecked, ruleVersion string, unknown []TrustAnswerRecordSubject) *TrustAnswerRecordRefusal {
+	if strings.TrimSpace(boundedBy.Kind) == "" || strings.TrimSpace(boundedBy.ID) == "" {
+		return &TrustAnswerRecordRefusal{
+			Rule:   TrustAnswerRecordRuleFigureBoundingPart,
+			Detail: fmt.Sprintf("%s does not name the part that bounded it by kind and identifier", which),
+		}
+	}
+	if notChecked == nil {
+		return &TrustAnswerRecordRefusal{
+			Rule:   TrustAnswerRecordRuleFigureNotChecked,
+			Detail: fmt.Sprintf("%s has no list of what was not checked", which),
+		}
+	}
+	for j, entry := range notChecked {
+		if entry.Part == nil && strings.TrimSpace(entry.What) == "" {
+			return &TrustAnswerRecordRefusal{
+				Rule:   TrustAnswerRecordRuleFigureNotChecked,
+				Detail: fmt.Sprintf("%s has an entry %d of what was not checked that names nothing", which, j),
+			}
+		}
+		if entry.Part != nil && (strings.TrimSpace(entry.Part.Kind) == "" || strings.TrimSpace(entry.Part.ID) == "") {
+			return &TrustAnswerRecordRefusal{
+				Rule:   TrustAnswerRecordRuleFigureNotChecked,
+				Detail: fmt.Sprintf("%s has an entry %d of what was not checked that does not name its part by kind and identifier", which, j),
+			}
+		}
+	}
+	for _, subject := range unknown {
+		named := false
+		for _, entry := range notChecked {
+			if entry.Part != nil && *entry.Part == subject {
+				named = true
+				break
+			}
+		}
+		if !named {
+			return &TrustAnswerRecordRefusal{
+				Rule:   TrustAnswerRecordRuleNotCheckedUnknownParts,
+				Detail: fmt.Sprintf("%s has a list of what was not checked that leaves out the unknown part %q %q", which, subject.Kind, subject.ID),
+			}
+		}
+	}
+	if strings.TrimSpace(ruleVersion) == "" {
+		return &TrustAnswerRecordRefusal{
+			Rule:   TrustAnswerRecordRuleFigureRuleVersion,
+			Detail: fmt.Sprintf("%s does not name the version of the rule that made it", which),
+		}
+	}
 	return nil
 }
 
