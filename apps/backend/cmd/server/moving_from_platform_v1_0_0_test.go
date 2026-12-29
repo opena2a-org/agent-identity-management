@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -66,6 +68,32 @@ func requireMovingFrom100States(t *testing.T, phrases, files []string) {
 		phrases = append(phrases, "`"+file+"`")
 	}
 	assert.Empty(t, movingFrom100Findings(part, phrases))
+}
+
+// backendSourcesNaming returns the non-test Go files under apps/backend/cmd
+// and apps/backend/internal that hold the text.
+func backendSourcesNaming(t *testing.T, text string) []string {
+	t.Helper()
+	backend, err := filepath.Abs(filepath.Join("..", ".."))
+	require.NoError(t, err)
+	var holders []string
+	for _, dir := range []string{"cmd", "internal"} {
+		err := filepath.WalkDir(filepath.Join(backend, dir), func(p string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+				return err
+			}
+			content, err := os.ReadFile(p) //nolint:gosec // G304: a path under the backend's own tree
+			if err != nil {
+				return err
+			}
+			if strings.Contains(string(content), text) {
+				holders = append(holders, p)
+			}
+			return nil
+		})
+		require.NoError(t, err)
+	}
+	return holders
 }
 
 func TestMovingFrom100PartAndFindings(t *testing.T) {
@@ -142,4 +170,24 @@ func TestMovingFrom100StatesTheListedPlatformAdminStep(t *testing.T) {
 			"apps/backend/internal/application/registration_service.go",
 			"docs/DEPLOYMENT.md",
 		})
+}
+
+// 1.0.0 registered four community-intelligence routes and an admin push
+// trigger. No source of this release's backend names the path, and the part
+// lists each route by its method and path.
+func TestMovingFrom100ListsTheRemovedCommunityIntelligenceRoutes(t *testing.T) {
+	require.Empty(t, backendSourcesNaming(t, "community-intelligence"),
+		"a backend source names a community-intelligence path, so the routes are not all removed")
+	require.NotEmpty(t, backendSourcesNaming(t, `v1.Group("/admin")`),
+		"positive control: the scan of the backend's sources finds nothing at all")
+
+	requireMovingFrom100States(t,
+		[]string{
+			"`POST /api/v1/community-intelligence/enable`",
+			"`POST /api/v1/community-intelligence/disable`",
+			"`GET /api/v1/community-intelligence/status`",
+			"`GET /api/v1/community-intelligence/benchmarks`",
+			"`POST /api/v1/admin/community-intelligence/push`",
+		},
+		[]string{"apps/backend/cmd/server/main.go"})
 }
