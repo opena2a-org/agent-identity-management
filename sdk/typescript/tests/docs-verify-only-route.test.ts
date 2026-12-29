@@ -49,6 +49,14 @@ import { join } from 'path';
  * the body is one field while a refusal holds more; and the sentence on the
  * requests refused before the check lists the status codes the middleware
  * sets.
+ *
+ * Judged of what a call stores: the paragraph that begins "Verify-only means"
+ * says the verdict is stored, and names the keys of the metadata the handler
+ * hands to its audit log and no other field, while the handler hands one; the
+ * sentence on the entry's metadata lists the same keys; the paragraph says the
+ * credential is not stored, while the handler hands the request body to
+ * nothing but the verifier; and each SQL write of the middleware before the
+ * handler is stated in the paragraph by its sentence of GATE_WRITES.
  */
 
 const REPO_ROOT = join(__dirname, '..', '..', '..');
@@ -91,6 +99,15 @@ const STATUS_CODES: Readonly<Record<string, string>> = {
 const ONE_ROW: Readonly<Record<string, string>> = {
   '401': 'each is a request without credentials the server accepts, and the caller does the same about each: signs in',
   '429': 'the limiter has one answer',
+};
+
+/**
+ * The SQL writes of the middleware before the handler, and the words of the
+ * paragraph on verify-only that state each. A write outside this list fails
+ * the test until the paragraph states it.
+ */
+const GATE_WRITES: Readonly<Record<string, string>> = {
+  'UPDATE api_keys SET last_used_at': 'A call made with an API key also sets the time that key was last used',
 };
 
 interface Sources {
@@ -299,6 +316,15 @@ function gates(main: string): string[] {
  * one it does.
  */
 function gateRefusals(src: Sources): Refusal[] {
+  const { reached, constants } = gateFuncs(src);
+  return reached.flatMap((func) => answersOf(func.body, `${func.file}: ${func.name}`, constants));
+}
+
+/**
+ * The functions gateRefusals reads, each with its file and body, and the
+ * string constants of the middleware package.
+ */
+function gateFuncs(src: Sources): { reached: { name: string; file: string; body: string }[]; constants: Map<string, string> } {
   const funcs = new Map<string, { file: string; body: string }>();
   const constants = new Map<string, string>();
   for (const [file, go] of Object.entries(src.middleware)) {
@@ -323,7 +349,84 @@ function gateRefusals(src: Sources): Refusal[] {
       if (funcs.has(other) && !reached.has(other)) queue.push(other);
     }
   }
-  return [...reached].flatMap((name) => answersOf(funcs.get(name)!.body, `${funcs.get(name)!.file}: ${name}`, constants));
+  return { reached: [...reached].map((name) => ({ name, ...funcs.get(name)! })), constants };
+}
+
+/** The SQL writes in the functions of gateFuncs, each as far as its table, and the column of an UPDATE. */
+function gateWrites(src: Sources): string[] {
+  const bodies = gateFuncs(src).reached.map((func) => func.body);
+  return unique(bodies.flatMap((body) => body.match(/\b(UPDATE \w+ SET \w+|INSERT INTO \w+|DELETE FROM \w+)\b/g) ?? []));
+}
+
+/**
+ * What the handler hands to its audit log: the keys of the metadata, and
+ * whether the request body is among the arguments or the metadata's values.
+ * No call of the audit log gives no keys.
+ */
+function stored(src: Sources): { metadata: string[]; credential: boolean } {
+  const verify = funcBody(src.handler, 'Verify', HANDLER);
+  const calls = [...verify.matchAll(/\bh\.audit\.\w+\(([\s\S]*?)\); err != nil \{/g)].map((m) => m[1]);
+  if (calls.length !== (verify.match(/\bh\.audit\./g) ?? []).length || calls.length > 1) {
+    throw new Error('cannot read how Verify calls its audit log');
+  }
+  if (calls.length === 0) return { metadata: [], credential: false };
+  const args = calls[0].split(',').map((arg) => arg.trim());
+  if (args[args.length - 1] !== 'metadata') throw new Error(`the last argument of the audit log's call is not metadata: ${calls[0]}`);
+  const map = /^\tmetadata := map\[string\]interface\{\}\{\n([\s\S]*?)^\t\}$/m.exec(verify)?.[1];
+  if (map === undefined || (verify.match(/\bmetadata\b/g) ?? []).length !== 2) throw new Error('cannot read the metadata Verify hands to its audit log');
+  const entries = map.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
+    const entry = /^"(\w+)":\s*(.+),$/.exec(line);
+    if (!entry) throw new Error(`cannot read this line of the metadata: ${line}`);
+    return { key: entry[1], value: entry[2] };
+  });
+  const body = /^\t(\w+) := c\.Body\(\)$/m.exec(verify)?.[1];
+  if (body === undefined) throw new Error('Verify does not read the request body into a variable');
+  const holdsBody = (go: string) => new RegExp(`\\b${body}\\b|\\bc\\.Body(Raw)?\\(`).test(go);
+  return {
+    metadata: entries.map((entry) => entry.key),
+    credential: args.slice(0, -1).some(holdsBody) || entries.some((entry) => holdsBody(entry.value)),
+  };
+}
+
+/** What the section says a call stores and what the handler and the middleware before it store disagree on, one line each. */
+function storedDisagreements(src: Sources, section: string): string[] {
+  const paragraphs = withoutFences(section).split(/\n\s*\n/).map((p) => p.replace(/\s+/g, ' ').trim());
+  const meaning = paragraphs.filter((p) => p.startsWith('Verify-only means'));
+  if (meaning.length !== 1) return [`the section has ${meaning.length} paragraphs that begin "Verify-only means", not one`];
+  const [paragraph] = meaning;
+  const { metadata, credential } = stored(src);
+  const found: string[] = [];
+
+  const denied = /\bstores (neither|nothing|no verdict)\b|\bnor the verdict\b|\b(does not|never) stores? the verdict\b|\bverdict is not stored\b/.test(paragraph);
+  const affirmed = /\bIt stores the verdict\b/.test(paragraph);
+  if (metadata.length > 0 && (denied || !affirmed)) {
+    found.push(`does not say the verdict is stored, and the handler hands it to its audit log: ${metadata.join(', ')}`);
+  }
+  if (metadata.length === 0 && affirmed) found.push('says the verdict is stored, and the handler hands nothing to its audit log');
+  const named = codeSpans(paragraph).filter(fieldLike);
+  found.push(
+    ...metadata.filter((key) => !named.includes(key)).map((key) => `stored in the audit log entry and not named where the section says what a call stores: ${key}`),
+    ...named.filter((key) => !metadata.includes(key)).map((key) => `named where the section says what a call stores and not stored in the audit log entry: ${key}`),
+  );
+  const entry = /Its metadata is the answer's \w+ members \(([^)]*)\)/.exec(section.replace(/\s+/g, ' '));
+  const listed = entry ? codeSpans(entry[1]) : [];
+  if (listed.join(' ') !== metadata.join(' ')) {
+    found.push(`the metadata of the audit log entry is listed as ${listed.join(', ')}, and the handler hands ${metadata.join(', ')}`);
+  }
+
+  const kept = /\bIt does not store the credential\b/.test(paragraph);
+  if (credential && kept) found.push('says the credential is not stored, and the handler hands the request body to its audit log');
+  if (!credential && !kept) found.push('does not say the credential is not stored, and the handler hands the request body to the verifier alone');
+
+  const writes = gateWrites(src);
+  for (const write of writes) {
+    if (!(write in GATE_WRITES)) found.push(`the middleware before the handler writes "${write}", and this test knows no sentence that states it`);
+    else if (!paragraph.includes(GATE_WRITES[write])) found.push(`the middleware before the handler writes "${write}", and the section does not say: ${GATE_WRITES[write]}`);
+  }
+  for (const [write, sentence] of Object.entries(GATE_WRITES)) {
+    if (!writes.includes(write) && paragraph.includes(sentence)) found.push(`says "${sentence}", and the middleware before the handler has no "${write}"`);
+  }
+  return found;
 }
 
 /** Every answer the route gives in place of a verdict: the middleware's, then the handler's own. */
@@ -465,6 +568,7 @@ function disagreements(src: Sources, page: string): string[] {
     ...errorFields.filter((f) => !spans.includes(f)).map((f) => `in the answer without a verdict and not named: ${f}`),
     ...['200', ...statuses].filter((s) => !spans.includes(s)).map((s) => `a status code of the handler and not named: ${s}`),
     ...refusalDisagreements(src, section),
+    ...storedDisagreements(src, section),
     ...unique(spans.filter((s) => fieldLike(s) && !known.has(s) && !members.includes(s))).map((s) => `named and not a field: ${s}`),
   ];
 }
@@ -536,11 +640,19 @@ describe('the section of docs/API.md on the route that checks a credential anoth
     expect(read(HANDLER)).toContain('It registers no agent, issues no key');
     const section = sectionOf(read(PAGE), '#### POST /api/v1/credentials/verify') ?? '';
     expect(section).toContain('It registers no agent, issues no key and signs nobody in');
-    expect(section.replace(/\s+/g, ' ')).toContain('the one thing it writes is the audit log entry');
+    expect(section.replace(/\s+/g, ' ')).toContain('that entry is the one thing the handler writes');
     // The handler holds no store but the audit log, and writes to it once.
     const fields = structBody(read(HANDLER), 'CredentialVerifyHandler', HANDLER);
     expect(fields.match(/\b\w*(Repo|Repository|Service|Store|DB)\b/g)).toBeNull();
     expect(funcBody(read(HANDLER), 'Verify', HANDLER).match(/\bh\.\w+\.\w+\(/g)).toEqual(['h.audit.LogAction(']);
+  });
+
+  it('says what a call stores as the handler stores it: the verdict in the audit log entry, and not the credential', () => {
+    const src = sources();
+    expect(stored(src)).toEqual({ metadata: ['accepted', 'reason', 'issuerDid', 'agentId'], credential: false });
+    expect(stored(src).metadata).toEqual(responseFields(src));
+    expect(gateWrites(src)).toEqual(['UPDATE api_keys SET last_used_at']);
+    expect(storedDisagreements(src, sectionOf(read(PAGE), '#### POST /api/v1/credentials/verify') ?? '')).toEqual([]);
   });
 
   it('writes each name of OTHER_NAMES, and none is a field', () => {
@@ -686,6 +798,63 @@ describe('a planted difference', () => {
     expect(disagreements(more, page)).toEqual([
       'in the answer without a verdict and not named: route',
       `the row of the 403 "${PASSWORD_403}" does not state route: changePassword`,
+    ]);
+  });
+
+  const MEANING_FROM = 'It does\nnot store the credential. It stores the verdict in one place, the audit log entry described below, whose metadata is\n';
+
+  it('is found when the section says the verdict is not stored, or lists other members of the entry than the handler stores', () => {
+    const neither = plant(page, MEANING_FROM, 'It stores\nneither the credential nor the verdict, and the one thing it writes is the audit log entry described below, whose metadata is\n');
+    expect(disagreements(src, neither)).toEqual([
+      'does not say the verdict is stored, and the handler hands it to its audit log: accepted, reason, issuerDid, agentId',
+      'does not say the credential is not stored, and the handler hands the request body to the verifier alone',
+    ]);
+    const fewer = plant(page, 'the answer\'s four members (`accepted`, `reason`, `issuerDid`, `agentId`); that entry', 'three of the answer\'s members (`accepted`, `reason`, `issuerDid`); that entry');
+    expect(disagreements(src, fewer)).toEqual(['stored in the audit log entry and not named where the section says what a call stores: agentId']);
+    const entry = plant(page, 'four members (`accepted`, `reason`, `issuerDid`, `agentId`) and nothing else', 'four members (`accepted`, `reason`, `issuerDid`) and nothing else');
+    expect(disagreements(src, entry)).toEqual([
+      'the metadata of the audit log entry is listed as accepted, reason, issuerDid, and the handler hands accepted, reason, issuerDid, agentId',
+    ]);
+    const gone = page.split('\n\n').filter((p) => !p.startsWith('Verify-only means')).join('\n\n');
+    expect(disagreements(src, gone)).toEqual(['the section has 0 paragraphs that begin "Verify-only means", not one']);
+  });
+
+  it('is found when the handler stores something else than the section says', () => {
+    const more = plant(src.handler, '\t\t"agentId":   verdict.AgentID,\n', '\t\t"agentId":   verdict.AgentID,\n\t\t"anchors":   len(h.anchors.Issuers),\n');
+    expect(disagreements({ ...src, handler: more }, page)).toEqual([
+      'stored in the audit log entry and not named where the section says what a call stores: anchors',
+      'the metadata of the audit log entry is listed as accepted, reason, issuerDid, agentId, and the handler hands accepted, reason, issuerDid, agentId, anchors',
+    ]);
+    const fewer = plant(src.handler, '\t\t"agentId":   verdict.AgentID,\n', '');
+    expect(disagreements({ ...src, handler: fewer }, page)).toEqual([
+      'named where the section says what a call stores and not stored in the audit log entry: agentId',
+      'the metadata of the audit log entry is listed as accepted, reason, issuerDid, agentId, and the handler hands accepted, reason, issuerDid',
+    ]);
+    const body = plant(src.handler, '\t\t"agentId":   verdict.AgentID,\n', '\t\t"agentId":   verdict.AgentID,\n\t\t"text":      string(credential),\n');
+    expect(disagreements({ ...src, handler: body }, page)).toEqual([
+      'stored in the audit log entry and not named where the section says what a call stores: text',
+      'the metadata of the audit log entry is listed as accepted, reason, issuerDid, agentId, and the handler hands accepted, reason, issuerDid, agentId, text',
+      'says the credential is not stored, and the handler hands the request body to its audit log',
+    ]);
+    const unread = plant(src.handler, 'c.IP(), c.Get("User-Agent"), metadata); err != nil {', 'c.IP(), c.Get("User-Agent"), auditMetadata(verdict)); err != nil {');
+    expect(() => disagreements({ ...src, handler: unread }, page)).toThrow("the last argument of the audit log's call is not metadata");
+  });
+
+  it('is found when the middleware before the handler writes something the section does not state', () => {
+    const lastUse = 'A call made with an API key also sets the time that key was last used, as on every route that takes an API\nkey. ';
+    expect(disagreements(src, plant(page, lastUse, ''))).toEqual([
+      'the middleware before the handler writes "UPDATE api_keys SET last_used_at", and the section does not say: A call made with an API key also sets the time that key was last used',
+    ]);
+    const counted = withMiddleware('admin.go', 'func MemberOrAPIKeyMiddleware() fiber.Handler {\n', 'func MemberOrAPIKeyMiddleware() fiber.Handler {\n\tconst count = `INSERT INTO credential_checks (user_id) VALUES ($1)`\n');
+    expect(disagreements(counted, page)).toEqual([
+      'the middleware before the handler writes "INSERT INTO credential_checks", and this test knows no sentence that states it',
+    ]);
+    const unused = {
+      ...src,
+      middleware: { ...src.middleware, 'api_key.go': src.middleware['api_key.go'].split('UPDATE api_keys SET last_used_at = NOW()').join('SELECT last_used_at FROM api_keys') },
+    };
+    expect(disagreements(unused, page)).toEqual([
+      'says "A call made with an API key also sets the time that key was last used", and the middleware before the handler has no "UPDATE api_keys SET last_used_at"',
     ]);
   });
 

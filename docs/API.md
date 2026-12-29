@@ -832,10 +832,12 @@ Check one credential another party issued, such as one the Registry signed. The 
 is accepted and, if not, why. It registers no agent, issues no key and signs nobody in: a credential the route accepts
 is still not a credential for any other route of this server.
 
-Verify-only means that a call does that and nothing more. It creates no agent, user, key, token or session; it stores
-neither the credential nor the verdict, and the one thing it writes is the audit log entry described below; and it
-grants nothing, to the caller or to the agent the credential names: no capability, no trust score and no change of an
-agent's status.
+Verify-only means that a call does that and nothing more. It creates no agent, user, key, token or session. It does
+not store the credential. It stores the verdict in one place, the audit log entry described below, whose metadata is
+the answer's four members (`accepted`, `reason`, `issuerDid`, `agentId`); that entry is the one thing the handler
+writes. A call made with an API key also sets the time that key was last used, as on every route that takes an API
+key. And the call grants nothing, to the caller or to the agent the credential names: no capability, no trust score
+and no change of an agent's status.
 
 The caller is a member, manager or administrator of an organization (JWT), or an API key. A viewer is answered `403`.
 The route is rate limited by address, 100 requests a minute.
