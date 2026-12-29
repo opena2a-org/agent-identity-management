@@ -334,8 +334,8 @@ and re-runs reconnect to the same agent instead of creating new ones.
   the program starts ends with
   `; OpenAI and Anthropic calls are recorded nowhere: the security log has no file (AIM_SECURITY_LOG_FILE)`.
   The SDK's other lines stay out of the program's output too, and are written nowhere: the warning for a library
-  whose hook could not be installed, and the console line of a report the server failed on. A report the server
-  refuses is a warning in the security log's file.
+  whose hook could not be installed, the warning for an `AIM_ENFORCEMENT_TIMEOUT_MS` the SDK cannot read, and the
+  console line of a report the server failed on. A report the server refuses is a warning in the security log's file.
 - **Output.** One line on standard error before the program starts, which `--quiet` leaves out. The exit code is the
   program's, 128 plus the signal's number when a signal ended it, or 127 when the program is not found.
 - **How it is loaded.** For the one process it starts, the command puts a folder of this package with a

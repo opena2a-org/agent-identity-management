@@ -146,6 +146,11 @@ _enforcement_env_warned_lock = threading.Lock()
 
 
 def _warn_enforcement_env_once(value: str, message: str) -> None:
+    if console.quiet:
+        # Not shown, so not counted as shown: the first client made where the
+        # console writes still warns. Under `aim-sdk run` the SDK makes a
+        # client in the program before the program can make one of its own.
+        return
     with _enforcement_env_warned_lock:
         if value in _enforcement_env_warned:
             return

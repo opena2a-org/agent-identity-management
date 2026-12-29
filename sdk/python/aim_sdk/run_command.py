@@ -44,6 +44,14 @@ written to the child's standard output or standard error:
   requests are logged as the program has set up.
 - A warning of the SDK's own code is not raised while the instrumentation
   loads, and the code that reports raises none.
+- No line of the SDK's console is written by the SDK at work: while the
+  instrumentation loads, while the client the hooks report with is made, in
+  any method a hook calls on that client, and while a hook is installed at the
+  program's import of a framework. An error line is left out like any other.
+  It is by thread: a program that calls the SDK itself gets the SDK's lines for
+  its own calls, and a warning the SDK gives once is not used up unseen.
+- While the instrumentation loads, a line the SDK writes with print() reaches
+  no stream of the program either.
 - A security log file that cannot be written puts no traceback of the logging
   module on standard error.
 - A Python process in which the instrumentation fails to load runs the program
@@ -54,6 +62,7 @@ the program.
 """
 
 import contextlib
+import functools
 import io
 import json
 import logging
@@ -65,6 +74,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 from base64 import b64encode
 
 from .client import AIMClient
@@ -357,27 +367,69 @@ def _keep_the_sdks_lines_out_of_the_programs_output():
         logging.getLogger(name).addFilter(not_while_reporting)
 
 
+@contextlib.contextmanager
+def _the_sdk_at_work():
+    """What the SDK does in this thread inside the block: no line of its console, none of the HTTP library's."""
+    from .console import silent_in_this_thread
+
+    with silent_in_this_thread(), _reporting_in_this_thread():
+        yield
+
+
 class _HookClient(AIMClient):
     """
     The client the hooks report with in the child. It sends what secure()'s
     client sends for them, and leaves the program's output alone: no console
     line, no deprecation warning about a call the program did not make, and
     no line of the HTTP library's about a request the program did not make.
+
+    That holds for the making of the client and for every method a hook can
+    call on it, not for one of them: each runs as the SDK at work.
     """
 
-    def verify_action(self, action_type, resource=None, context=None, timeout_seconds=300, telemetry=None):
-        from .console import quiet_in_this_thread
+    def __init__(self, **agent):
+        with _the_sdk_at_work():
+            super().__init__(**agent)
 
-        with quiet_in_this_thread(), _reporting_in_this_thread():
-            self._decide_capability(
-                capability=action_type,
-                resource=resource,
-                context=context,
-                timeout_seconds=timeout_seconds,
-                telemetry=telemetry,
-                _deadline=time.monotonic() + self.enforcement_timeout,
-            )
+    def __getattribute__(self, name):
+        found = super().__getattribute__(name)
+        if name.startswith("_") or not isinstance(found, types.MethodType):
+            return found
+
+        @functools.wraps(found)
+        def at_work(*arguments, **named):
+            with _the_sdk_at_work():
+                return found(*arguments, **named)
+
+        return at_work
+
+    def verify_action(self, action_type, resource=None, context=None, timeout_seconds=300, telemetry=None):
+        self._decide_capability(
+            capability=action_type,
+            resource=resource,
+            context=context,
+            timeout_seconds=timeout_seconds,
+            telemetry=telemetry,
+            _deadline=time.monotonic() + self.enforcement_timeout,
+        )
         return {}
+
+
+@contextlib.contextmanager
+def _before_the_programs_first_line():
+    """
+    Whatever the SDK does while it loads, it writes to no stream of the program.
+
+    Not every line of the SDK goes through its console: those about the stored
+    sign-in and the key store, for two, are written with print() to standard
+    output or standard error. No line of the program has run yet, so for this
+    block the two names lead nowhere, and the program finds them as they were.
+    """
+    from .console import silent_in_this_thread
+
+    nowhere = io.StringIO()
+    with silent_in_this_thread(), contextlib.redirect_stdout(nowhere), contextlib.redirect_stderr(nowhere):
+        yield
 
 
 def attach(descriptor):
@@ -390,6 +442,7 @@ def attach(descriptor):
     if not handed_over:
         return  # A Python process before this one read it, and is the one that reports.
     agent = json.loads(handed_over)
-    leave_decision_to_status()
-    _keep_the_sdks_lines_out_of_the_programs_output()
-    activate_hooks_on_import(_HookClient(**agent))
+    with _before_the_programs_first_line():
+        leave_decision_to_status()
+        _keep_the_sdks_lines_out_of_the_programs_output()
+        activate_hooks_on_import(_HookClient(**agent))

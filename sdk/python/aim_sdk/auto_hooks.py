@@ -18,6 +18,7 @@ import time
 import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple, TYPE_CHECKING
 
+from .console import silent_in_this_thread
 from .exceptions import VerificationUnavailableError
 
 if TYPE_CHECKING:
@@ -495,7 +496,9 @@ class _HookOnImport(importlib.abc.MetaPathFinder):
             exec_module(module)
             framework = self._packages.pop(fullname, None)
             if framework:
-                _install_hook(framework, self._client)
+                # In the program's own thread, at its import of the framework.
+                with silent_in_this_thread():
+                    _install_hook(framework, self._client)
 
         try:
             if exec_module:
@@ -509,7 +512,10 @@ def activate_hooks_on_import(client: 'AIMClient') -> None:
     Install the hook of each framework already imported, and of each other one
     when the program imports it. For `aim-sdk run`, which loads the hooks before
     the program's first line; secure() hooks what is imported when it is called.
+    No line of the SDK's console is written while a hook is installed: the
+    output is the program's.
     """
-    activate_hooks(client)
+    with silent_in_this_thread():
+        activate_hooks(client)
     packages = {package: framework for package, framework in _HOOKED_PACKAGES.items() if package not in sys.modules}
     sys.meta_path.insert(0, _HookOnImport(client, packages))

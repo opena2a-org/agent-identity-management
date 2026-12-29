@@ -702,6 +702,13 @@ A_SHAPE_THE_HOOK_DOES_NOT_KNOW = """
     print("a line on standard error", file=sys.stderr)
     """
 
+MAKES_A_CLIENT_OF_ITS_OWN = NO_LOGGING_SET_UP + """
+    from aim_sdk.client import AIMClient
+
+    AIMClient(agent_id="made-up-agent", api_key="made-up", aim_url="http://127.0.0.1:9")
+    print("made a client")
+    """
+
 EXITS_WITH_A_CODE = """
     import sys
 
@@ -741,6 +748,12 @@ ROWS = {
     "a report the server refuses": (LOGGING_AT_THE_LOWEST_LEVEL, directly, {}, 403, 1),
     "a report the server fails on": (NO_LOGGING_SET_UP, directly, {}, 500, 1),
     "a server that cannot be reached": (LOGGING_AT_THE_LOWEST_LEVEL, directly, {}, None, None),
+    # The SDK warns of a deadline it cannot read where a client is made, and one is made in the started program.
+    "a deadline with a unit": (NO_LOGGING_SET_UP, directly, {"AIM_ENFORCEMENT_TIMEOUT_MS": "5s"}, 200, 1),
+    "a deadline that is not whole": (NO_LOGGING_SET_UP, directly, {"AIM_ENFORCEMENT_TIMEOUT_MS": "2.5"}, 200, 1),
+    "a deadline of nothing": (NO_LOGGING_SET_UP, directly, {"AIM_ENFORCEMENT_TIMEOUT_MS": "0"}, 200, 1),
+    "a program that makes a client of its own is warned of the deadline as before": (
+        MAKES_A_CLIENT_OF_ITS_OWN, directly, {"AIM_ENFORCEMENT_TIMEOUT_MS": "5s"}, 200, 1),
 }
 
 
@@ -901,6 +914,7 @@ def test_with_no_log_file_the_command_says_that_model_calls_are_recorded_nowhere
     # The other lines secure() writes and the started program does not: rows of the table above hold them.
     assert "the warning for a library whose hook could not be installed" in listed
     assert "the console line of a report the server failed on" in listed
+    assert "the warning for an `AIM_ENFORCEMENT_TIMEOUT_MS` the SDK cannot read" in listed
 
 
 def test_with_a_log_file_the_line_before_the_program_says_nothing_of_the_log(server, program, env):
@@ -910,3 +924,176 @@ def test_with_a_log_file_the_line_before_the_program_says_nothing_of_the_log(ser
 
     assert ran.stderr.splitlines()[0] == record_line("report_agent")
     assert '"llm_call"' in security_log()
+
+
+# ---------------------------------------------------------------------------
+# The SDK at work in the started program writes no line of its console.
+#
+# The client the hooks report with was made outside the block that keeps the
+# console quiet, so the warning for a deadline the SDK cannot read
+# (AIM_ENFORCEMENT_TIMEOUT_MS=5s, 2.5 or 0) was the first line of the program's
+# standard output. The rows named "a deadline ..." above hold that. The tests
+# here hold the other places of the same kind, each of which wrote before:
+#  - any method a hook calls on that client other than the one that was quiet,
+#  - an error line, which quiet leaves in,
+#  - a hook installed while the instrumentation loads, and one installed when
+#    the program imports a framework,
+#  - a line the SDK writes with print() while the instrumentation loads,
+#  - a warning the SDK gives once, used up where no one saw it.
+# ---------------------------------------------------------------------------
+
+def says_every_kind_of_line(*arguments, **named):
+    from aim_sdk.console import console
+
+    console.error("a made-up error line", details="its made-up details")
+    console.warning("a made-up warning line")
+    console.info("a made-up line")
+    console.success("a made-up line")
+    console.capability_registered("made-up", "low")
+    return "answered"
+
+
+def key_pair():
+    from nacl.encoding import Base64Encoder
+    from nacl.signing import SigningKey
+
+    key = SigningKey.generate()
+    return {"public_key": key.verify_key.encode(encoder=Base64Encoder).decode("ascii"),
+            "private_key": base64.b64encode(bytes(key)).decode("ascii")}
+
+
+@pytest.mark.parametrize("rich", [True, False], ids=["with rich", "without rich"])
+def test_silent_is_every_line_of_the_console_the_error_line_too_and_one_thread_only(rich, monkeypatch, capsys):
+    from aim_sdk import console as console_module
+
+    class Formatted:
+        """Stands where the Rich console stands: the lines the console formats are written to it."""
+
+        def print(self, *line, **how):
+            print(*line)
+
+    monkeypatch.setattr(console_module, "RICH_AVAILABLE", rich)
+    monkeypatch.setattr(console_module.console, "console", Formatted() if rich else None)
+    in_another_thread = threading.Thread(target=console_module.console.error, args=("the other thread's line",))
+
+    with console_module.silent_in_this_thread():
+        assert says_every_kind_of_line() == "answered"
+        assert console_module.console.quiet
+        in_another_thread.start()
+        in_another_thread.join()
+    written = capsys.readouterr()
+
+    assert "made-up" not in written.out + written.err
+    assert "the other thread's line" in written.out
+    # And after the block this thread writes as before.
+    assert not console_module.console.quiet
+    says_every_kind_of_line()
+    assert capsys.readouterr().out.count("made-up") >= 6
+
+
+def test_making_the_hooks_client_and_every_method_a_hook_can_call_on_it_writes_no_console_line(monkeypatch, capsys):
+    import inspect
+
+    from aim_sdk import client as client_module
+
+    monkeypatch.setenv("AIM_ENFORCEMENT_TIMEOUT_MS", "5s")
+    client_module.reset_enforcement_timeout_warning_state()
+    client = run_command._HookClient(agent_id=AGENT_ID, aim_url="http://127.0.0.1:9", **key_pair())
+    assert capsys.readouterr() == ("", "")
+
+    methods = [name for name, found in vars(client_module.AIMClient).items()
+               if inspect.isfunction(found) and not name.startswith("_")]
+    assert "log_action_result" in methods and len(methods) > 20
+    # The one the hooks' client has of its own sends a report: the rows above run it.
+    methods.remove("verify_action")
+    assert not any(name in vars(run_command._HookClient) for name in methods)
+    for name in methods:
+        monkeypatch.setattr(client_module.AIMClient, name, says_every_kind_of_line)
+        assert getattr(client, name)(verification_id="made-up", success=True) == "answered", name
+        assert capsys.readouterr() == ("", ""), name
+
+    # The same call on a client the program made itself writes, and so does the warning the hooks' client
+    # did not show: it was not used up.
+    plain = client_module.AIMClient(agent_id="made-up-agent", api_key="made-up", aim_url="http://127.0.0.1:9")
+    assert "AIM_ENFORCEMENT_TIMEOUT_MS=5s" in " ".join(capsys.readouterr().out.split())
+    plain.log_action_result(verification_id="made-up", success=True)
+    assert "a made-up error line" in capsys.readouterr().out
+    client_module.reset_enforcement_timeout_warning_state()
+
+
+def test_a_hook_installed_at_the_start_or_at_the_programs_import_of_a_framework_writes_no_console_line(
+        monkeypatch, capsys, tmp_path):
+    import importlib
+
+    from aim_sdk import auto_hooks
+
+    installed = []
+
+    def hook(client):
+        installed.append(says_every_kind_of_line())
+        return True
+
+    (tmp_path / "made_up_framework.py").write_text("", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setattr(sys, "meta_path", list(sys.meta_path))
+    monkeypatch.setattr(auto_hooks, "_detect_frameworks", lambda: {"imported-already": True})
+    monkeypatch.setattr(auto_hooks, "_HOOK_MAP", {"imported-already": hook, "imported-later": hook})
+    monkeypatch.setattr(auto_hooks, "_HOOKED_PACKAGES", {"made_up_framework": "imported-later"})
+
+    auto_hooks.activate_hooks_on_import(object())
+    assert installed == ["answered"]
+    try:
+        importlib.import_module("made_up_framework")
+    finally:
+        sys.modules.pop("made_up_framework", None)
+
+    assert installed == ["answered", "answered"]
+    assert capsys.readouterr() == ("", "")
+
+
+def test_a_line_the_sdk_prints_while_the_instrumentation_loads_reaches_no_stream_of_the_program(env):
+    """In a process set up as the started one is: the loader of the stored sign-in stands for any print() of the SDK."""
+    code = textwrap.dedent("""
+        import json
+        import os
+        import sys
+
+        from aim_sdk import client, run_command
+
+        def load(*arguments, **named):
+            print("a made-up line of the SDK on standard output")
+            print("a made-up line of the SDK on standard error", file=sys.stderr)
+            client.console.error("a made-up error line")
+
+        client.load_sdk_credentials = load
+        unread, handed_over = os.pipe()
+        os.write(handed_over, os.environ["HANDED_OVER"].encode("ascii"))
+        os.close(handed_over)
+        streams = sys.stdout, sys.stderr
+        run_command.attach(unread)
+        print("the program's streams are its own:", (sys.stdout, sys.stderr) == streams)
+        print("hooks wait for an import:", any(type(f).__name__ == "_HookOnImport" for f in sys.meta_path))
+        """)
+    env["HANDED_OVER"] = json.dumps({"agent_id": AGENT_ID, "aim_url": "http://127.0.0.1:9", **key_pair()})
+
+    ran = subprocess.run([sys.executable, "-c", code], cwd=Path.home(), env=env, capture_output=True, text=True,
+                         timeout=60)
+
+    assert (ran.returncode, ran.stdout, ran.stderr) == (
+        0, "the program's streams are its own: True\nhooks wait for an import: True\n", "")
+
+
+def test_the_warning_for_a_strict_mode_value_is_not_used_up_where_it_is_not_shown(monkeypatch, capsys):
+    from aim_sdk import strict_mode
+    from aim_sdk.console import silent_in_this_thread
+
+    monkeypatch.setattr(strict_mode, "_warned_values", set())
+    variables = {strict_mode.ENV_VAR: "made-up"}
+
+    with silent_in_this_thread():
+        assert strict_mode.strict_mode_override(variables) is False
+    assert capsys.readouterr() == ("", "")
+
+    for _ in range(2):
+        strict_mode.strict_mode_override(variables)
+    assert capsys.readouterr().out.count("Warning:") == 1

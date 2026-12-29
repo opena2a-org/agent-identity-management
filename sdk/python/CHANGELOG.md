@@ -42,6 +42,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ends with `; OpenAI and Anthropic calls are recorded nowhere: the security log has no file (AIM_SECURITY_LOG_FILE)`.
   LangChain tool runs and CrewAI task completions are sent to AIM either way. The README's list for the command says
   where each kind of report goes, and which lines of the SDK are written nowhere under it.
+- No line of the SDK's console is written into the started program's output: not while the hooks load and the client
+  they report with is made, not in a method a hook calls on that client, and not while a hook is installed when the
+  program imports its library. Before, an `AIM_ENFORCEMENT_TIMEOUT_MS` the SDK cannot read (`5s`, `2.5`, `0`) put the
+  SDK's warning before the program's first line. A program that calls the SDK itself gets the SDK's lines for its own
+  calls as before. For `secure()` in code too: a warning the SDK gives once for a value of that variable or of
+  `AIM_STRICT_MODE` is not counted as given while `set_quiet()` keeps it from being shown.
 - 3.0.0 does not have the command and answers `aim-sdk run` with `invalid choice: 'run'`. The README says that `run`
   is in no release yet, and quotes that answer.
 - Tests: `tests/test_run_command.py`.
