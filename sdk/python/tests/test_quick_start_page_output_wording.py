@@ -85,45 +85,45 @@ def factor(label):
 
 # (line of the page, the wording shown) -> what the sources print instead.
 GAPS = {
-    (156, "🌤️  Weather in San Francisco:"): EXAMPLE,
-    (157, "Temperature: 62.5°F"): EXAMPLE,
-    (158, "Conditions: clear sky"): EXAMPLE,
-    (159, "Humidity: 65%"): EXAMPLE,
-    (174, "✅ ACTIVE"):
+    (162, "🌤️  Weather in San Francisco:"): EXAMPLE,
+    (163, "Temperature: 62.5°F"): EXAMPLE,
+    (164, "Conditions: clear sky"): EXAMPLE,
+    (165, "Humidity: 65%"): EXAMPLE,
+    (180, "✅ ACTIVE"):
         "The agent page prints the agent's status word in a badge, its first letter capitalised, with no tick before it.",
-    (175, "Trust Score: 0.835 (Good)"):
+    (181, "Trust Score: 0.835 (Good)"):
         "The agent page prints 'Trust Score:'; no source string prints it with a '(Good)' grade after the score.",
-    (176, "Last Verified: 3 seconds ago"):
+    (182, "Last Verified: 3 seconds ago"):
         "No source string prints 'Last Verified:'; the agent page prints 'Last Updated:'.",
-    (177, "Total Actions: 1"):
+    (183, "Total Actions: 1"):
         "The agent page's audit log tab prints 'Total Actions' as a label of its own, with no colon.",
-    (182, '✅ get_weather("San Francisco")  |  3 seconds ago  |  SUCCESS'):
+    (188, '✅ get_weather("San Francisco")  |  3 seconds ago  |  SUCCESS'):
         "No source string prints an activity row of a tick, a call, its age between bars and 'SUCCESS'.",
-    (183, "Response time: 245ms"):
+    (189, "Response time: 245ms"):
         "No source string prints 'Response time'.",
-    (189, "✅ Verification Status:     100% (1.00)  [25%]"): factor("Verification status"),
-    (190, "✅ Uptime & Availability:   100% (1.00)  [15%]"): factor("Uptime & availability"),
-    (191, "✅ Action Success Rate:     100% (1.00)  [15%]"): factor("Action success rate"),
-    (192, "✅ Security Alerts:           0  (1.00)  [15%]"): factor("Security alerts"),
-    (193, "➖ Compliance Score:    No snapshot (excluded)  [10%]"): factor("Compliance score"),
-    (194, "✅ Age & History:           New  (0.30)  [ 5%]"): factor("Age & history"),
-    (195, "✅ Drift Detection:         None (1.00)  [ 3%]"): factor("Drift detection"),
-    (196, "➖ User Feedback:          None  (excluded)  [ 2%]"): factor("User feedback"),
-    (197, "⚠️  Execution Isolation:  Not attested (0.30)  [10%]"): factor("Execution isolation"),
-    (199, "Overall Trust Score: 0.835 / 1.00"):
+    (195, "✅ Verification Status:     100% (1.00)  [25%]"): factor("Verification status"),
+    (196, "✅ Uptime & Availability:   100% (1.00)  [15%]"): factor("Uptime & availability"),
+    (197, "✅ Action Success Rate:     100% (1.00)  [15%]"): factor("Action success rate"),
+    (198, "✅ Security Alerts:           0  (1.00)  [15%]"): factor("Security alerts"),
+    (199, "➖ Compliance Score:    No snapshot (excluded)  [10%]"): factor("Compliance score"),
+    (200, "✅ Age & History:           New  (0.30)  [ 5%]"): factor("Age & history"),
+    (201, "✅ Drift Detection:         None (1.00)  [ 3%]"): factor("Drift detection"),
+    (202, "➖ User Feedback:          None  (excluded)  [ 2%]"): factor("User feedback"),
+    (203, "⚠️  Execution Isolation:  Not attested (0.30)  [10%]"): factor("Execution isolation"),
+    (205, "Overall Trust Score: 0.835 / 1.00"):
         CARD + "titles the figure 'Overall trust score', in sentence case and with no colon.",
-    (211, "📝 2025-10-21 14:32:15 UTC  |  Agent registered"):
+    (217, "📝 2025-10-21 14:32:15 UTC  |  Agent registered"):
         "The SDK prints '[OK] Agent registered:' and the agent's name; no source string prints an audit row "
         "of this mark, a time, a bar and 'Agent registered'.",
-    (212, "📝 2025-10-21 14:35:42 UTC  |  Action verified: get_weather"):
+    (218, "📝 2025-10-21 14:35:42 UTC  |  Action verified: get_weather"):
         "The SDK's MCP integration prints 'Action verified:' and a verification id; no source string prints "
         "an audit row of this mark, a time, a bar and 'Action verified:'.",
-    (218, "No security alerts. Your agent is behaving normally."):
+    (224, "No security alerts. Your agent is behaving normally."):
         "The security page prints 'No security alerts'; no source string prints 'Your agent is behaving normally.'",
-    (224, "✅ SOC 2 Compliance:  100%"): FRAMEWORK,
-    (225, "✅ HIPAA Compliance:  100%"): FRAMEWORK,
-    (226, "✅ GDPR Compliance:   100%"): FRAMEWORK,
-    (228, "Export Report: [CSV] [PDF] [JSON]"):
+    (230, "✅ SOC 2 Compliance:  100%"): FRAMEWORK,
+    (231, "✅ HIPAA Compliance:  100%"): FRAMEWORK,
+    (232, "✅ GDPR Compliance:   100%"): FRAMEWORK,
+    (234, "Export Report: [CSV] [PDF] [JSON]"):
         "The compliance page has an 'Export Report' button; no source string prints it with a colon and "
         "'[CSV] [PDF] [JSON]' after it.",
 }
