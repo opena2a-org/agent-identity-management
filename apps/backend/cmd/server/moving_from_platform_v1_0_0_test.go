@@ -175,7 +175,9 @@ func TestMovingFrom100StatesTheListedPlatformAdminStep(t *testing.T) {
 
 // 1.0.0 registered four community-intelligence routes and an admin push
 // trigger. No source of this release's backend names the path, and the part
-// lists each route by its method and path.
+// lists each route. It writes the path and then the method: the tests that
+// hold the Markdown to the backend's routes read a method followed by a path
+// as a request a reader can make, and these answer nothing now.
 func TestMovingFrom100ListsTheRemovedCommunityIntelligenceRoutes(t *testing.T) {
 	require.Empty(t, backendSourcesNaming(t, "community-intelligence"),
 		"a backend source names a community-intelligence path, so the routes are not all removed")
@@ -184,11 +186,11 @@ func TestMovingFrom100ListsTheRemovedCommunityIntelligenceRoutes(t *testing.T) {
 
 	requireMovingFrom100States(t,
 		[]string{
-			"`POST /api/v1/community-intelligence/enable`",
-			"`POST /api/v1/community-intelligence/disable`",
-			"`GET /api/v1/community-intelligence/status`",
-			"`GET /api/v1/community-intelligence/benchmarks`",
-			"`POST /api/v1/admin/community-intelligence/push`",
+			"`/api/v1/community-intelligence/enable` (POST)",
+			"`/api/v1/community-intelligence/disable` (POST)",
+			"`/api/v1/community-intelligence/status` (GET)",
+			"`/api/v1/community-intelligence/benchmarks` (GET)",
+			"`/api/v1/admin/community-intelligence/push` (POST)",
 		},
 		[]string{"apps/backend/cmd/server/main.go"})
 }

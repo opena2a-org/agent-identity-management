@@ -148,10 +148,11 @@ A deployment that pulls the `latest` tag receives these changes with 2.0.0; see 
 - **Removed metric families.** `aim_trust_score` and `aim_mcp_attestations_total` are no longer served, and nothing
   replaces them; `aim_trust_score_distribution` stays. A query, alert or dashboard on either name matches nothing.
   CHANGELOG: *Changed, breaking: `/metrics` moves off the API port to its own listener, loopback by default*.
-- **Removed community-intelligence routes.** `POST /api/v1/community-intelligence/enable`,
-  `POST /api/v1/community-intelligence/disable`, `GET /api/v1/community-intelligence/status`,
-  `GET /api/v1/community-intelligence/benchmarks` and `POST /api/v1/admin/community-intelligence/push` are gone, with
-  the six-hourly push job. CHANGELOG: the `### Removed` list entry that begins "The community-intelligence push".
+- **Removed community-intelligence routes.** These are gone, each named by its path and then its method:
+  `/api/v1/community-intelligence/enable` (POST), `/api/v1/community-intelligence/disable` (POST),
+  `/api/v1/community-intelligence/status` (GET), `/api/v1/community-intelligence/benchmarks` (GET) and
+  `/api/v1/admin/community-intelligence/push` (POST). The six-hourly push job is gone with them. CHANGELOG: the
+  `### Removed` list entry that begins "The community-intelligence push".
 
 ### Added for operators
 

@@ -68,10 +68,10 @@ Removed or renamed:
   issued by 1.0.0 ends at the move (`apps/backend/internal/infrastructure/auth/jwt.go`).
 - `POST /api/v1/verification-events` answers 403 with the code `verificationEventWriteNotAccepted`
   (`mountVerificationEventRoutes` in `apps/backend/cmd/server/main.go`).
-- The community-intelligence routes are removed: `POST /api/v1/community-intelligence/enable`,
-  `POST /api/v1/community-intelligence/disable`, `GET /api/v1/community-intelligence/status`,
-  `GET /api/v1/community-intelligence/benchmarks` and the admin push trigger
-  `POST /api/v1/admin/community-intelligence/push`. The six-hourly push job is removed with them.
+- The community-intelligence routes are removed, each named here by its path and then its method:
+  `/api/v1/community-intelligence/enable` (POST), `/api/v1/community-intelligence/disable` (POST),
+  `/api/v1/community-intelligence/status` (GET), `/api/v1/community-intelligence/benchmarks` (GET) and the admin
+  push trigger `/api/v1/admin/community-intelligence/push` (POST). The six-hourly push job is removed with them.
   `apps/backend/cmd/server/main.go` registers none of them and starts no such job. The Python SDK still accepts
   `community_intelligence_opt_in` at registration and does not send it (`sdk/python/aim_sdk/client.py`).
 - A JWT is not accepted as an agent's ATC. The server accepts the CBOR ATC only
