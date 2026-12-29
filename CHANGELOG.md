@@ -71,6 +71,15 @@ Removed or renamed:
 - Outside a container the API listens on `127.0.0.1` unless `HOST` is set; 1.0.0 listened on every address. The
   `aim-server` image sets `HOST=0.0.0.0` (`ListenHost` in `apps/backend/internal/config/config.go`,
   `infrastructure/docker/Dockerfile.backend`).
+- An admin whose address is on `AIM_PLATFORM_ADMINS` is a platform admin only when the start seed (`ADMIN_EMAIL` and
+  `ADMIN_PASSWORD`) or `aim-bootstrap` made the account. Any other listed account is answered `403` by
+  `GET /api/v1/platform-admin/onboarding-metrics`
+  (`apps/backend/internal/interfaces/http/middleware/platform_admin_allowlist.go`) and, once a second organization
+  holds a user, does not list or decide the registration requests that have no organization
+  (`MayReviewUnassignedRequests` in `apps/backend/internal/application/registration_service.go`). The first start
+  marks, once, the active admins of the `admin.opena2a.org` organization whose address is on the list at that start,
+  and logs the count. It marks no listed admin of another organization and no address listed later
+  (`markListedSeedOrganizationAdmins` in `apps/backend/cmd/server/auto_init.go`).
 - The dashboard's `/dashboard/admin/compliance` redirects to `/dashboard/compliance` (`apps/web/lib/redirects.ts`).
 - The image tag `edge` is no longer written. This release writes `2.0.0`, `2.0`, `2` and `latest`; `1.0.0`, `1.0`
   and `1` stay on 1.0.0 (`.github/workflows/docker-publish.yml`). Both compose files at the root name the images by
@@ -93,7 +102,12 @@ By hand, and when:
    (`apps/backend/internal/application/agent_private_key_migration.go`).
 5. Start 2.0.0. The log line that begins `Agent private key migration to v2` reads `failures=0` and `recorded=true`
    when every key converted.
-6. After the move, point Prometheus at the new listener and use the new gauge name. Every dashboard user signs in
+6. After the first start, run `aim-bootstrap` once for each admin listed in `AIM_PLATFORM_ADMINS` whose organization
+   is not `admin.opena2a.org`, and later for each address put on the list after that start. Give it the account's
+   address as it is stored and its organization's domain. The run sets the account's password to the one given, and
+   the account changes it at the next sign-in. Until the run the account is not a platform admin (`docs/DEPLOYMENT.md`,
+   "Docker", gives the command).
+7. After the move, point Prometheus at the new listener and use the new gauge name. Every dashboard user signs in
    again, and each SDK install that holds credentials issued by 1.0.0 gets new ones.
 
 ### Added: a test holds the move from 1.0.0, and the release notes are for 2.0.0

@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/interfaces/http/middleware"
 )
 
 // The [2.0.0] section of CHANGELOG.md opens with "Moving from 1.0.0", the part
@@ -109,4 +111,35 @@ func TestMovingFrom100StatesThePlaintextCollectorStep(t *testing.T) {
 			"`OTEL_EXPORTER_OTLP_INSECURE=true`",
 		},
 		[]string{"apps/backend/internal/telemetry/transport.go"})
+}
+
+// The platform admin routes admit an admin whose address is on
+// AIM_PLATFORM_ADMINS only when the start seed or aim-bootstrap made the
+// account. The first start marks the listed admins of the seed organization
+// and no other, so a listed admin of another organization is refused until
+// aim-bootstrap is run for it. The part says so, and names the organization
+// and the route by the constants the server uses.
+func TestMovingFrom100StatesTheListedPlatformAdminStep(t *testing.T) {
+	require.Contains(t, middleware.PlatformAdminRequiredMessage, "aim-bootstrap",
+		"the refusal of the platform admin routes no longer names aim-bootstrap")
+	marking := aim03ReadRepoFile(t, "apps/backend/cmd/server/auto_init.go")
+	require.Contains(t, marking, "organization_id IN (SELECT id FROM organizations WHERE domain = $2)",
+		"the first start no longer marks the listed admins of one organization only")
+	require.Contains(t, marking, "`, address, adminSeedOrgDomain)",
+		"the organization whose listed admins the first start marks is no longer adminSeedOrgDomain")
+
+	requireMovingFrom100States(t,
+		[]string{
+			"`AIM_PLATFORM_ADMINS`",
+			"`" + adminSeedOrgDomain + "`",
+			"`GET /api/v1" + onboardingMetricsPath + "`",
+			"`403`",
+			"`aim-bootstrap`",
+		},
+		[]string{
+			"apps/backend/internal/interfaces/http/middleware/platform_admin_allowlist.go",
+			"apps/backend/cmd/server/auto_init.go",
+			"apps/backend/internal/application/registration_service.go",
+			"docs/DEPLOYMENT.md",
+		})
 }
