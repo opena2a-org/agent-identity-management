@@ -3,10 +3,10 @@ import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 
 /**
- * The server has one route that checks a credential another party issued and
- * does nothing else. The API reference states the route, and this test holds
- * the reference to the Go source: the method and path, the fields of the
- * request, and the fields of the response.
+ * The server has one route that checks a credential another party issued.
+ * The API reference states the route, and this test holds the reference to
+ * the Go source: the method and path, the fields of the request, the fields
+ * of the response, and what a call writes.
  *
  * Read, at test time and without changing them:
  *   - apps/backend/cmd/server/main.go: the function mountCredentialVerifyRoute,
@@ -26,6 +26,23 @@ import { join } from 'path';
  *     handler, and each function of the package they reach. Each answer they
  *     set, `c.Status(fiber.StatusX).JSON(fiber.Map{...})`, is a refusal of
  *     the route: its status code and the members of its body;
+ *   - apps/backend/internal/infrastructure/atx/signed_bytes.go and verify.go
+ *     again: the list revocationListMembers, the loop of readCredential that
+ *     refuses a text carrying one of its members, and the reason word
+ *     VerifyWithin answers that refusal with;
+ *   - apps/backend/cmd/server/main.go again: each handler registered for every
+ *     route (`app.Use`), and for every route of v1 ahead of the route
+ *     (`v1.Use` in setupRoutes before mountCredentialVerifyRoute is called);
+ *   - the middleware package's analytics_tracking.go: the table and columns of
+ *     apiCallInsertQuery, which AnalyticsTracking inserts for each request;
+ *   - the middleware package's sdk_token_tracking.go and the repository's
+ *     sdk_token_repository.go: the header the tracking reads and the columns
+ *     RecordUsage sets;
+ *   - the repository's audit_log_repository.go: the table Create inserts an
+ *     audit log entry into;
+ *   - apps/backend/internal/record/trace and
+ *     apps/backend/internal/infrastructure/metrics (their files that are not
+ *     tests): that neither holds a database;
  *   - docs/API.md: the section under the heading "#### METHOD PATH" of the
  *     route.
  *
@@ -57,6 +74,22 @@ import { join } from 'path';
  * credential is not stored, while the handler hands the request body to
  * nothing but the verifier; and each SQL write of the middleware before the
  * handler is stated in the paragraph by its sentence of GATE_WRITES.
+ *
+ * Judged of the members of a revocation list: one sentence of the section
+ * names each member of revocationListMembers and no other, gives their number,
+ * and says a text that carries one is answered 200 with accepted false and the
+ * reason word the verifier answers.
+ *
+ * Judged of the list of what a call writes, the table whose first column is
+ * "Table": it has one row for the table of the audit log while the handler
+ * writes an entry, one for each table a handler of CHAIN_WRITES writes to
+ * while main.go registers that handler ahead of the route, and one for the
+ * table of each write of GATE_WRITES the middleware makes; the row of a table
+ * names each column the source writes and no other, and the header the write
+ * depends on; and the table has no row for a table none of these writes to. A
+ * handler main.go registers ahead of the route that is not in CHAIN_WRITES
+ * fails the test, as does one listed there as writing nothing whose source
+ * holds an SQL write or a database.
  */
 
 const REPO_ROOT = join(__dirname, '..', '..', '..');
@@ -65,6 +98,12 @@ const HANDLER = 'apps/backend/internal/interfaces/http/handlers/credential_verif
 const CREDENTIAL = 'apps/backend/internal/infrastructure/atx/signed_bytes.go';
 const VERIFIER = 'apps/backend/internal/infrastructure/atx/verify.go';
 const MIDDLEWARE = 'apps/backend/internal/interfaces/http/middleware';
+const AUDIT_REPO = 'apps/backend/internal/infrastructure/repository/audit_log_repository.go';
+const SDK_TOKEN_REPO = 'apps/backend/internal/infrastructure/repository/sdk_token_repository.go';
+const TRACE = 'apps/backend/internal/record/trace';
+const METRICS = 'apps/backend/internal/infrastructure/metrics';
+const ANALYTICS = 'analytics_tracking.go';
+const SDK_TRACKING = 'sdk_token_tracking.go';
 const PAGE = 'docs/API.md';
 const MOUNT = 'mountCredentialVerifyRoute';
 
@@ -110,6 +149,35 @@ const GATE_WRITES: Readonly<Record<string, string>> = {
   'UPDATE api_keys SET last_used_at': 'A call made with an API key also sets the time that key was last used',
 };
 
+/** One write a call makes to the database: its table, the columns it sets when the test compares them, where the source makes it, and the header it depends on. */
+interface Write {
+  table: string;
+  columns?: string[];
+  by: string;
+  header?: string;
+}
+
+/**
+ * The handlers main.go registers ahead of the route, for every route or for
+ * every route of v1, and the write each makes to the database: a function
+ * that reads the write from the source, or null for a handler that makes
+ * none. A handler outside this list fails the test until it is listed.
+ */
+const CHAIN_WRITES: Readonly<Record<string, ((src: Sources) => Write) | null>> = {
+  'middleware.RecoveryMiddleware': null,
+  'trace.Middleware': null,
+  'middleware.HTTPServerSpans': null,
+  'middleware.SecurityHeadersMiddleware': null,
+  'middleware.LoggerMiddleware': null,
+  'metrics.PrometheusMiddleware': null,
+  'middleware.AnalyticsTracking': apiCallsWrite,
+  'middleware.CORSMiddleware': null,
+  'middleware.NewSDKTokenTrackingMiddleware': sdkTokensWrite,
+};
+
+/** The numbers the section writes as words. */
+const COUNT_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+
 interface Sources {
   main: string;
   handler: string;
@@ -117,14 +185,21 @@ interface Sources {
   verifier: string;
   /** The files of the middleware package that are not tests, by name. */
   middleware: Readonly<Record<string, string>>;
+  auditRepo: string;
+  sdkTokenRepo: string;
+  /** The files of the trace package that are not tests, one after the other, and those of the metrics package. */
+  trace: string;
+  metrics: string;
 }
 
 const read = (file: string) => readFileSync(join(REPO_ROOT, file), 'utf8');
 
-function middlewareSources(): Record<string, string> {
-  const files = readdirSync(join(REPO_ROOT, MIDDLEWARE)).filter((f) => f.endsWith('.go') && !f.endsWith('_test.go')).sort();
-  return Object.fromEntries(files.map((f) => [f, read(`${MIDDLEWARE}/${f}`)]));
+function packageSources(dir: string): Record<string, string> {
+  const files = readdirSync(join(REPO_ROOT, dir)).filter((f) => f.endsWith('.go') && !f.endsWith('_test.go')).sort();
+  return Object.fromEntries(files.map((f) => [f, read(`${dir}/${f}`)]));
 }
+
+const middlewareSources = () => packageSources(MIDDLEWARE);
 
 const sources = (): Sources => ({
   main: read(MAIN),
@@ -132,6 +207,10 @@ const sources = (): Sources => ({
   credential: read(CREDENTIAL),
   verifier: read(VERIFIER),
   middleware: middlewareSources(),
+  auditRepo: read(AUDIT_REPO),
+  sdkTokenRepo: read(SDK_TOKEN_REPO),
+  trace: Object.values(packageSources(TRACE)).join('\n'),
+  metrics: Object.values(packageSources(METRICS)).join('\n'),
 });
 
 const withoutComments = (go: string) => go.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
@@ -324,7 +403,7 @@ function gateRefusals(src: Sources): Refusal[] {
  * The functions gateRefusals reads, each with its file and body, and the
  * string constants of the middleware package.
  */
-function gateFuncs(src: Sources): { reached: { name: string; file: string; body: string }[]; constants: Map<string, string> } {
+function gateFuncs(src: Sources, from?: string[]): { reached: { name: string; file: string; body: string }[]; constants: Map<string, string> } {
   const funcs = new Map<string, { file: string; body: string }>();
   const constants = new Map<string, string>();
   for (const [file, go] of Object.entries(src.middleware)) {
@@ -339,7 +418,7 @@ function gateFuncs(src: Sources): { reached: { name: string; file: string; body:
     for (const [, name, value] of code.matchAll(/^const (\w+) = ("(?:[^"\\]|\\.)*")$/gm)) constants.set(name, JSON.parse(value) as string);
   }
   const reached = new Set<string>();
-  const queue = gates(src.main);
+  const queue = from ? [...from] : gates(src.main);
   for (let name = queue.shift(); name !== undefined; name = queue.shift()) {
     if (reached.has(name)) continue;
     const func = funcs.get(name);
@@ -426,6 +505,228 @@ function storedDisagreements(src: Sources, section: string): string[] {
   for (const [write, sentence] of Object.entries(GATE_WRITES)) {
     if (!writes.includes(write) && paragraph.includes(sentence)) found.push(`says "${sentence}", and the middleware before the handler has no "${write}"`);
   }
+  return found;
+}
+
+/**
+ * The members of a revocation list the verifier looks for, and the reason
+ * word it answers a text that carries one: readCredential refuses each member
+ * of revocationListMembers with one error, VerifyWithin answers that error
+ * with one reason, and Verify, the handler's verifier, is VerifyWithin.
+ */
+function listRefusal(src: Sources): { members: string[]; reason: string } {
+  const members = stringList(src.credential, 'revocationListMembers', CREDENTIAL);
+  const loop = /^\tfor _, name := range revocationListMembers \{\n\t\tif _, listed := obj\[name\]; listed \{\n\t\t\treturn nil, fmt\.Errorf\("%w: [^"]*", (Err\w+), name\)\n\t\t\}\n\t\}$/m.exec(
+    funcBody(src.credential, 'readCredential', CREDENTIAL),
+  );
+  if (!loop) throw new Error(`${CREDENTIAL}: readCredential does not refuse each member of revocationListMembers with one error`);
+  const within = funcBody(src.verifier, 'VerifyWithin', VERIFIER);
+  const answered = new RegExp(`^\\t\\tcase errors\\.Is\\(err, ${loop[1]}\\):\\n\\t\\t\\treturn refuse\\((Reason\\w+), `, 'm').exec(within);
+  if (
+    !answered ||
+    !/^\tc, err := readCredential\(credential\)$/m.test(within) ||
+    !/^\treturn VerifyWithin\(credential, /m.test(funcBody(src.verifier, 'Verify', VERIFIER))
+  ) {
+    throw new Error(`${VERIFIER}: cannot read the reason Verify answers ${loop[1]} with`);
+  }
+  const reason = new RegExp(`^\\s*${answered[1]} Reason = "(\\w+)"$`, 'm').exec(withoutComments(src.verifier))?.[1];
+  if (reason === undefined) throw new Error(`${VERIFIER}: no reason word for ${answered[1]}`);
+  return { members, reason };
+}
+
+/**
+ * What the section says of the members of a revocation list and what the
+ * verifier does with them disagree on, one line each. The status code is 200
+ * because the handler answers every verdict with c.JSON, which responseFields
+ * holds it to.
+ */
+function listRefusalDisagreements(src: Sources, section: string): string[] {
+  const { members, reason } = listRefusal(src);
+  const prose = withoutFences(section).replace(/\s+/g, ' ');
+  const stated = [...prose.matchAll(/the (\w+) members of a revocation list's body, ([^:.]*): a text that carries one of them ([^.]*)\./g)];
+  if (stated.length !== 1) {
+    return [`the section says in ${stated.length} sentences, not one, which members of a revocation list the check refuses: ${members.join(', ')}`];
+  }
+  const [, count, list, answer] = stated[0];
+  const named = codeSpans(list);
+  const found = [
+    ...members.filter((m) => !named.includes(m)).map((m) => `a member of a revocation list the verifier refuses and not named as refused: ${m}`),
+    ...named.filter((m) => !members.includes(m)).map((m) => `named as a member of a revocation list the verifier refuses and not one: ${m}`),
+  ];
+  if (COUNT_WORDS[members.length] !== count) {
+    found.push(`says the verifier looks for ${count} members of a revocation list, and it looks for ${members.length}`);
+  }
+  const spans = codeSpans(answer);
+  if (!['200', 'false', reason].every((span) => spans.includes(span))) {
+    found.push(`does not say a text that carries a member of a revocation list is answered 200 with accepted false and the reason ${reason}`);
+  }
+  return found;
+}
+
+/**
+ * The handlers that run for a request to the route ahead of its group: each
+ * `app.Use(...)` of main.go, then each `v1.Use(...)` of setupRoutes that
+ * precedes the call of mountCredentialVerifyRoute. A handler is named
+ * `package.Function`, and one that is the Handler() of a value by the
+ * constructor setupRoutes makes the value with.
+ */
+function chain(main: string): string[] {
+  const code = withoutComments(main);
+  const ofApp = [...code.matchAll(/^\s*app\.Use\((.*)\)\s*$/gm)].map(([line, call]) => {
+    const handler = /^(\w+)\.(\w+)\([\w., ]*\)$/.exec(call);
+    if (!handler) throw new Error(`cannot read the handler of this line of ${MAIN}: ${line.trim()}`);
+    return `${handler[1]}.${handler[2]}`;
+  });
+  const routes = funcBody(main, 'setupRoutes', MAIN);
+  const mounted = routes.search(new RegExp(`^\\s*${MOUNT}\\(v1, `, 'm'));
+  if (mounted === -1) throw new Error(`setupRoutes does not call ${MOUNT} on v1`);
+  const ofV1 = [...routes.slice(0, mounted).matchAll(/^\s*v1\.Use\((.*)\)\s*$/gm)].map(([line, call]) => {
+    const value = /^(\w+)\.Handler\(\)$/.exec(call)?.[1];
+    const made = value && new RegExp(`^\\s*${value} := (\\w+)\\.(New\\w+)\\(`, 'm').exec(routes);
+    if (!made) throw new Error(`cannot read the handler of this line of setupRoutes: ${line.trim()}`);
+    return `${made[1]}.${made[2]}`;
+  });
+  return [...ofApp, ...ofV1];
+}
+
+/** The names of the columns in a list of SQL, `a, b, c` or `a = $1, b = b + 1`. */
+function columnsOf(list: string, where: string): string[] {
+  return list.split(',').map((item) => item.trim()).filter(Boolean).map((item) => {
+    const column = /^(\w+)(?: = .+)?$/.exec(item);
+    if (!column) throw new Error(`cannot read this column of ${where}: ${item}`);
+    return column[1];
+  });
+}
+
+/**
+ * The row AnalyticsTracking writes for each request: it hands the record to
+ * recordAPICall, which is logAPICall, which calls insertAPICall, which
+ * executes apiCallInsertQuery.
+ */
+function apiCallsWrite(src: Sources): Write {
+  const go = src.middleware[ANALYTICS];
+  const file = `${MIDDLEWARE}/${ANALYTICS}`;
+  if (go === undefined) throw new Error(`no ${file}`);
+  const code = withoutComments(go);
+  const links = [
+    /\bgo recordAPICall\(db, APICallLog\{/.test(funcBody(go, 'AnalyticsTracking', file)),
+    /^var recordAPICall = logAPICall$/m.test(code),
+    /\binsertAPICall\(db,/.test(funcBody(go, 'logAPICall', file)),
+    /\bExecContext\(ctx, apiCallInsertQuery, args\.\.\.\)/.test(funcBody(go, 'insertAPICall', file)),
+  ];
+  const insert = /^const apiCallInsertQuery = `\s*INSERT INTO (\w+) \(([^)]*)\)\s*VALUES /m.exec(code);
+  if (links.includes(false) || !insert) throw new Error(`cannot read how AnalyticsTracking records a call in ${file}`);
+  return { table: insert[1], columns: columnsOf(insert[2], 'apiCallInsertQuery'), by: `${ANALYTICS}: AnalyticsTracking` };
+}
+
+/**
+ * The row the SDK token tracking updates: for a request that carries its
+ * header it calls RecordUsage of the repository with the header's value.
+ */
+function sdkTokensWrite(src: Sources): Write {
+  const file = `${MIDDLEWARE}/${SDK_TRACKING}`;
+  if (src.middleware[SDK_TRACKING] === undefined) throw new Error(`no ${file}`);
+  const handler = funcBody(src.middleware[SDK_TRACKING], 'Handler', file);
+  const header = /^\s*sdkTokenHeader := c\.Get\("([\w-]+)", ""\)$/m.exec(handler)?.[1];
+  const recorded = /\bif sdkTokenHeader != "" \{[\s\S]*?\bm\.sdkTokenRepo\.RecordUsage\(tokenID, ip\)[\s\S]*?\}\(sdkTokenHeader, ipAddress\)/.test(handler);
+  const update = /\bUPDATE (\w+)\s+SET ([\s\S]*?)\s+WHERE /.exec(funcBody(src.sdkTokenRepo, 'RecordUsage', SDK_TOKEN_REPO));
+  if (header === undefined || !recorded || !update) throw new Error(`cannot read how the SDK token tracking records a use in ${file} and ${SDK_TOKEN_REPO}`);
+  return { table: update[1], columns: columnsOf(update[2], 'RecordUsage'), by: `${SDK_TRACKING}: Handler`, header };
+}
+
+/** The entry the handler writes through its audit log, while it writes one: the table the repository's Create inserts into. */
+function auditWrite(src: Sources): Write | undefined {
+  if (stored(src).metadata.length === 0) return undefined;
+  const table = /\bINSERT INTO (\w+) \(/.exec(funcBody(src.auditRepo, 'Create', AUDIT_REPO))?.[1];
+  if (table === undefined) throw new Error(`cannot read the table of an audit log entry from ${AUDIT_REPO}`);
+  return { table, by: `${HANDLER}: Verify` };
+}
+
+/** What a handler CHAIN_WRITES lists as writing nothing to the database holds of one: the SQL writes its functions reach, or the database its package imports. */
+function writesOfQuiet(src: Sources, handler: string): string[] {
+  const [pkg, name] = handler.split('.');
+  if (pkg === 'middleware') {
+    const bodies = gateFuncs(src, [name]).reached.map((func) => func.body);
+    return unique(bodies.flatMap((body) => body.match(/\b(UPDATE \w+ SET \w+|INSERT INTO \w+|DELETE FROM \w+)\b/g) ?? []));
+  }
+  const go = pkg === 'trace' ? src.trace : pkg === 'metrics' ? src.metrics : undefined;
+  if (go === undefined || !new RegExp(`^func ${name}\\(`, 'm').test(go)) throw new Error(`this test does not read the source of ${handler}`);
+  return /"database\/sql"/.test(go) ? ['database/sql'] : [];
+}
+
+/**
+ * What a call writes to the database, as the test reads it from the source,
+ * and the faults of the reading: a handler ahead of the route that
+ * CHAIN_WRITES does not list, and one it lists as writing nothing that does.
+ * The writes of the middleware before the handler are those GATE_WRITES
+ * lists; another is reported by storedDisagreements.
+ */
+function callWrites(src: Sources): { writes: Write[]; faults: string[] } {
+  const writes: Write[] = [];
+  const faults: string[] = [];
+  const audit = auditWrite(src);
+  if (audit) writes.push(audit);
+  for (const handler of chain(src.main)) {
+    if (!(handler in CHAIN_WRITES)) {
+      faults.push(`${MAIN} registers ${handler} ahead of the route, and this test does not know what it writes`);
+      continue;
+    }
+    const write = CHAIN_WRITES[handler];
+    if (write) writes.push(write(src));
+    else faults.push(...writesOfQuiet(src, handler).map((sql) => `${handler} writes "${sql}", and this test lists it as writing nothing to the database`));
+  }
+  for (const sql of gateWrites(src).filter((write) => write in GATE_WRITES)) writes.push(gateWrite(sql));
+  return { writes, faults };
+}
+
+/** The table and column of a write of GATE_WRITES, `UPDATE table SET column`. */
+function gateWrite(sql: string): Write {
+  const update = /^UPDATE (\w+) SET (\w+)$/.exec(sql);
+  if (!update) throw new Error(`cannot read the table and column of this write of GATE_WRITES: ${sql}`);
+  return { table: update[1], columns: [update[2]], by: 'the middleware before the handler' };
+}
+
+/** The rows of the section's list of what a call writes, the table whose first column is "Table"; undefined without one. */
+function writeRows(section: string): { table: string; what: string; when: string }[] | undefined {
+  const lines = section.split('\n');
+  const header = lines.findIndex((line) => /^\| Table \|/.test(line));
+  if (header === -1) return undefined;
+  const rows = lines.slice(header + 2);
+  const end = rows.findIndex((line) => !line.startsWith('|'));
+  return rows.slice(0, end === -1 ? undefined : end).map((row) => {
+    const cells = /^\| `(\w+)` \| (.*) \| (.*) \|$/.exec(row);
+    if (!cells) throw new Error(`this row is not a table, what is written and when: ${row}`);
+    return { table: cells[1], what: cells[2], when: cells[3] };
+  });
+}
+
+/** What the section's list of what a call writes and the writes the test reads from the source disagree on, one line each. */
+function writeDisagreements(src: Sources, section: string): string[] {
+  const { writes, faults } = callWrites(src);
+  const rows = writeRows(section);
+  if (rows === undefined) return [...faults, 'the section has no list of what a call writes: a table whose first column is "Table"'];
+  const found = [...faults];
+  for (const write of writes) {
+    const rowsOf = rows.filter((row) => row.table === write.table);
+    if (rowsOf.length !== 1) {
+      found.push(`a call writes to ${write.table} (${write.by}), and the section's list of what a call writes names it in ${rowsOf.length} rows, not one`);
+      continue;
+    }
+    if (write.columns) {
+      const named = codeSpans(rowsOf[0].what).filter((span) => /^[a-z][a-z0-9_]*$/.test(span));
+      found.push(
+        ...write.columns.filter((column) => !named.includes(column)).map((column) => `written to ${write.table} and not named in its row: ${column}`),
+        ...named.filter((column) => !write.columns!.includes(column)).map((column) => `named in the row of ${write.table} and not written to it: ${column}`),
+      );
+    }
+    if (write.header !== undefined && !codeSpans(rowsOf[0].when).includes(write.header)) {
+      found.push(`the row of ${write.table} does not name the header ${write.header}`);
+    }
+  }
+  const tables = [...writes.map((write) => write.table), ...Object.keys(GATE_WRITES).map((sql) => gateWrite(sql).table)];
+  found.push(
+    ...rows.filter((row) => !tables.includes(row.table)).map((row) => `the section's list of what a call writes names ${row.table}, and this test reads no write to it from the source`),
+  );
   return found;
 }
 
@@ -558,7 +859,17 @@ function disagreements(src: Sources, page: string): string[] {
   const members = namedMembers(section);
   const example = exampleFields(section);
   const spans = codeSpans(section);
-  const known = new Set([...request, ...response, ...errorFields, ...errorValues, ...anchorFields(src), ...Object.keys(OTHER_NAMES)]);
+  const columns = callWrites(src).writes.flatMap((write) => write.columns ?? []);
+  const known = new Set([
+    ...request,
+    ...response,
+    ...errorFields,
+    ...errorValues,
+    ...anchorFields(src),
+    ...Object.keys(OTHER_NAMES),
+    ...listRefusal(src).members,
+    ...columns,
+  ]);
   return [
     ...request.filter((f) => !members.includes(f)).map((f) => `in the request and not named: ${f}`),
     ...members.filter((f) => !request.includes(f)).map((f) => `named and not in the request: ${f}`),
@@ -569,6 +880,8 @@ function disagreements(src: Sources, page: string): string[] {
     ...['200', ...statuses].filter((s) => !spans.includes(s)).map((s) => `a status code of the handler and not named: ${s}`),
     ...refusalDisagreements(src, section),
     ...storedDisagreements(src, section),
+    ...listRefusalDisagreements(src, section),
+    ...writeDisagreements(src, section),
     ...unique(spans.filter((s) => fieldLike(s) && !known.has(s) && !members.includes(s))).map((s) => `named and not a field: ${s}`),
   ];
 }
@@ -653,6 +966,63 @@ describe('the section of docs/API.md on the route that checks a credential anoth
     expect(stored(src).metadata).toEqual(responseFields(src));
     expect(gateWrites(src)).toEqual(['UPDATE api_keys SET last_used_at']);
     expect(storedDisagreements(src, sectionOf(read(PAGE), '#### POST /api/v1/credentials/verify') ?? '')).toEqual([]);
+  });
+
+  it('names each member of a revocation list the verifier looks for as refused, with the answer the handler gives', () => {
+    const src = sources();
+    expect(listRefusal(src)).toEqual({
+      members: ['revocations', 'entryCount', 'crlNumber', 'thisUpdate', 'nextUpdate'],
+      reason: 'NOT_A_CREDENTIAL',
+    });
+    const section = sectionOf(read(PAGE), '#### POST /api/v1/credentials/verify') ?? '';
+    expect(listRefusalDisagreements(src, section)).toEqual([]);
+    // None of the five is a member the check reads the value of.
+    expect(namedMembers(section).filter((member) => listRefusal(src).members.includes(member))).toEqual([]);
+  });
+
+  it('lists what a call writes to the database: the audit log entry, and the writes of the handlers ahead of the route', () => {
+    const src = sources();
+    expect(chain(src.main)).toEqual([
+      'middleware.RecoveryMiddleware',
+      'trace.Middleware',
+      'middleware.HTTPServerSpans',
+      'middleware.SecurityHeadersMiddleware',
+      'middleware.LoggerMiddleware',
+      'metrics.PrometheusMiddleware',
+      'middleware.AnalyticsTracking',
+      'middleware.CORSMiddleware',
+      'middleware.NewSDKTokenTrackingMiddleware',
+    ]);
+    const { writes, faults } = callWrites(src);
+    expect(faults).toEqual([]);
+    expect(writes.map((write) => [write.table, write.columns, write.header])).toEqual([
+      ['audit_logs', undefined, undefined],
+      [
+        'api_calls',
+        [
+          'organization_id', 'agent_id', 'user_id', 'method', 'endpoint', 'status_code', 'duration_ms', 'request_size_bytes',
+          'response_size_bytes', 'user_agent', 'ip_address', 'error_message', 'auth_method', 'agent_path_route',
+          'agent_path_outcome', 'called_at',
+        ],
+        undefined,
+      ],
+      ['sdk_tokens', ['last_used_at', 'last_ip_address', 'usage_count'], 'X-SDK-Token'],
+      ['api_keys', ['last_used_at'], undefined],
+    ]);
+    const section = sectionOf(read(PAGE), '#### POST /api/v1/credentials/verify') ?? '';
+    expect(writeRows(section)?.map((row) => row.table)).toEqual(['audit_logs', 'api_calls', 'api_keys', 'sdk_tokens']);
+    expect(writeDisagreements(src, section)).toEqual([]);
+  });
+
+  it('does not say that a call does nothing more than the check, or that the check reads no other member', () => {
+    const paragraphs = withoutFences(sectionOf(read(PAGE), '#### POST /api/v1/credentials/verify') ?? '')
+      .split(/\n\s*\n/)
+      .map((p) => p.replace(/\s+/g, ' ').trim());
+    const meaning = paragraphs.filter((p) => p.startsWith('Verify-only means'));
+    const request = paragraphs.filter((p) => p.startsWith('The route has no field of its own in the request'));
+    expect([meaning.length, request.length]).toEqual([1, 1]);
+    expect(meaning[0]).not.toMatch(/\bnothing (more|else)\b/);
+    expect(request[0]).not.toMatch(/\b(and|or) no other\b/);
   });
 
   it('writes each name of OTHER_NAMES, and none is a field', () => {
@@ -856,6 +1226,95 @@ describe('a planted difference', () => {
     expect(disagreements(unused, page)).toEqual([
       'says "A call made with an API key also sets the time that key was last used", and the middleware before the handler has no "UPDATE api_keys SET last_used_at"',
     ]);
+  });
+
+  it('is found when the section does not name a member of a revocation list as refused, or the verifier looks for another', () => {
+    expect(disagreements(src, plant(page, ' `crlNumber`,', ''))).toEqual([
+      'a member of a revocation list the verifier refuses and not named as refused: crlNumber',
+    ]);
+    const sixth = plant(src.credential, '"thisUpdate", "nextUpdate"}', '"thisUpdate", "nextUpdate", "issuerSerial"}');
+    expect(disagreements({ ...src, credential: sixth }, page)).toEqual([
+      'a member of a revocation list the verifier refuses and not named as refused: issuerSerial',
+      'says the verifier looks for five members of a revocation list, and it looks for 6',
+    ]);
+    const fewer = plant(src.credential, '"crlNumber", "thisUpdate", "nextUpdate"}', '"crlNumber", "thisUpdate"}');
+    expect(disagreements({ ...src, credential: fewer }, page)).toEqual([
+      'named as a member of a revocation list the verifier refuses and not one: nextUpdate',
+      'says the verifier looks for five members of a revocation list, and it looks for 4',
+      'named and not a field: nextUpdate',
+    ]);
+    const gone = plant(page, "members of a revocation list's body", "members of a list's body");
+    expect(disagreements(src, gone)).toEqual([
+      'the section says in 0 sentences, not one, which members of a revocation list the check refuses: revocations, entryCount, crlNumber, thisUpdate, nextUpdate',
+    ]);
+  });
+
+  it('is found when the section gives another answer for a member of a revocation list than the verifier and the handler give', () => {
+    const answer = 'and is answered `200` with `accepted` `false` and the `reason` `NOT_A_CREDENTIAL`.';
+    expect(disagreements(src, plant(page, answer, 'and is answered `200` with `accepted` `false` and the `reason` `MALFORMED`.'))).toEqual([
+      'does not say a text that carries a member of a revocation list is answered 200 with accepted false and the reason NOT_A_CREDENTIAL',
+    ]);
+    const verifier = plant(src.verifier, 'return refuse(ReasonNotCredential, nil', 'return refuse(ReasonMalformed, nil');
+    expect(disagreements({ ...src, verifier }, page)).toEqual([
+      'does not say a text that carries a member of a revocation list is answered 200 with accepted false and the reason MALFORMED',
+    ]);
+    const passed = plant(src.credential, 'if _, listed := obj[name]; listed {', 'if _, listed := obj[name]; listed && strict {');
+    expect(() => disagreements({ ...src, credential: passed }, page)).toThrow('readCredential does not refuse each member of revocationListMembers with one error');
+  });
+
+  const TRACKING = '\tapp.Use(middleware.AnalyticsTracking(db)) // Real-time API call tracking\n';
+
+  it('is found when the list of what a call writes does not name api_calls while main.go registers AnalyticsTracking', () => {
+    expect(src.main).toContain(TRACKING);
+    expect(disagreements(src, withoutRow(page, '| `api_calls` |'))).toEqual([
+      "a call writes to api_calls (analytics_tracking.go: AnalyticsTracking), and the section's list of what a call writes names it in 0 rows, not one",
+    ]);
+    const noList = plant(page, '| Table | What is written | When |', '| Place | What is written | When |');
+    expect(disagreements(src, noList)).toEqual(['the section has no list of what a call writes: a table whose first column is "Table"']);
+    // Without the registration the row is a fault, and so are the two columns that have the form of a field.
+    expect(disagreements({ ...src, main: plant(src.main, TRACKING, '') }, page)).toEqual([
+      "the section's list of what a call writes names api_calls, and this test reads no write to it from the source",
+      'named and not a field: method',
+      'named and not a field: endpoint',
+    ]);
+  });
+
+  it('is found when the row of api_calls names other columns than the insert writes', () => {
+    const more = withMiddleware(ANALYTICS, '\t\t\tcalled_at\n', '\t\t\tcalled_at,\n\t\t\trequest_body\n');
+    expect(disagreements(more, page)).toEqual(['written to api_calls and not named in its row: request_body']);
+    const named = plant(page, '`agent_path_outcome` and `called_at`', '`agent_path_outcome`, `called_at` and `request_body`');
+    expect(disagreements(src, named)).toEqual(['named in the row of api_calls and not written to it: request_body']);
+    const unread = withMiddleware(ANALYTICS, 'var recordAPICall = logAPICall', 'var recordAPICall = queueAPICall');
+    expect(() => disagreements(unread, page)).toThrow('cannot read how AnalyticsTracking records a call');
+  });
+
+  it('is found when a handler ahead of the route writes something the list does not name', () => {
+    expect(disagreements(src, withoutRow(page, '| `sdk_tokens` |'))).toEqual([
+      "a call writes to sdk_tokens (sdk_token_tracking.go: Handler), and the section's list of what a call writes names it in 0 rows, not one",
+    ]);
+    expect(disagreements(src, plant(page, 'the header `X-SDK-Token`', 'the header `X-AIM-Token`'))).toEqual([
+      'the row of sdk_tokens does not name the header X-SDK-Token',
+    ]);
+    expect(disagreements(src, withoutRow(page, '| `audit_logs` |'))).toEqual([
+      "a call writes to audit_logs (apps/backend/internal/interfaces/http/handlers/credential_verify_handler.go: Verify), and the section's list of what a call writes names it in 0 rows, not one",
+    ]);
+    expect(disagreements(src, withoutRow(page, '| `api_keys` |'))).toEqual([
+      "a call writes to api_keys (the middleware before the handler), and the section's list of what a call writes names it in 0 rows, not one",
+    ]);
+    const row = '| `sdk_tokens` |';
+    expect(disagreements(src, plant(page, row, `| \`credential_checks\` | One row. | Every request. |\n${row}`))).toEqual([
+      "the section's list of what a call writes names credential_checks, and this test reads no write to it from the source",
+    ]);
+    const another = plant(src.main, TRACKING, `\tapp.Use(middleware.RequestLoggerMiddleware())\n${TRACKING}`);
+    expect(disagreements({ ...src, main: another }, page)).toEqual([
+      'apps/backend/cmd/server/main.go registers middleware.RequestLoggerMiddleware ahead of the route, and this test does not know what it writes',
+    ]);
+    const quiet = withMiddleware('cors.go', 'func CORSMiddleware(allowedOrigins []string) fiber.Handler {\n', 'func CORSMiddleware(allowedOrigins []string) fiber.Handler {\n\tconst seen = `INSERT INTO cors_requests (origin) VALUES ($1)`\n');
+    expect(disagreements(quiet, page)).toEqual([
+      'middleware.CORSMiddleware writes "INSERT INTO cors_requests", and this test lists it as writing nothing to the database',
+    ]);
+    const ofV1 = plant(src.main, '\tv1.Use(sdkTokenTrackingMiddleware.Handler())', '\tv1.Use(trackSDKTokens(sdkTokenRepo))');
+    expect(() => disagreements({ ...src, main: ofV1 }, page)).toThrow('cannot read the handler of this line of setupRoutes: v1.Use(trackSDKTokens(sdkTokenRepo))');
   });
 
   it('is not passed over when an answer of the middleware cannot be read', () => {

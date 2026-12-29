@@ -832,12 +832,33 @@ Check one credential another party issued, such as one the Registry signed. The 
 is accepted and, if not, why. It registers no agent, issues no key and signs nobody in: a credential the route accepts
 is still not a credential for any other route of this server.
 
-Verify-only means that a call does that and nothing more. It creates no agent, user, key, token or session. It does
+Verify-only means that a call checks and does not issue. It creates no agent, user, key, token or session. It does
 not store the credential. It stores the verdict in one place, the audit log entry described below, whose metadata is
 the answer's four members (`accepted`, `reason`, `issuerDid`, `agentId`); that entry is the one thing the handler
 writes. A call made with an API key also sets the time that key was last used, as on every route that takes an API
 key. And the call grants nothing, to the caller or to the agent the credential names: no capability, no trust score
 and no change of an agent's status.
+
+What a call writes to the database:
+
+| Table | What is written | When |
+|-------|-----------------|------|
+| `audit_logs` | The audit log entry described below, written by the handler before the answer is sent. | A check that was made. |
+| `api_calls` | One row for the request: `organization_id`, `agent_id`, `user_id`, `method`, `endpoint`, `status_code`, `duration_ms`, `request_size_bytes`, `response_size_bytes`, `user_agent`, `ip_address`, `error_message`, `auth_method`, `agent_path_route`, `agent_path_outcome` and `called_at`. | Every request, one answered `401`, `403`, `429`, `500` or `503` among them. |
+| `api_keys` | `last_used_at` of the key. | A request made with an API key the server accepts. |
+| `sdk_tokens` | `last_used_at`, `last_ip_address` and `usage_count` of the SDK token whose id the header gives, when there is one. | A request that carries the header `X-SDK-Token`, whether or not it is then admitted. |
+
+The row in `api_calls` is written by the server's request tracking, not by the handler. It holds the caller's
+organization and user once the request is authenticated, the agent of an API key, the address and user agent of the
+request, the path, the status code, how long the answer took and the sizes of the request and of the answer in bytes:
+the size of the credential, not the credential. Its `error_message` is the body of an answer of status `400` or above
+when that body is shorter than 1000 bytes, and is not set for a verdict. The row is written in the background, and one
+that cannot be written does not change the answer.
+
+Outside the database, the server's log gets a line for the request (time, status code, latency, method and path), and
+a line of its own when the answer is `500` or `503`; the request is counted in the server's Prometheus metrics by
+method, route and status code, and by the rate limiter; and where tracing is configured the request is an
+OpenTelemetry span.
 
 The caller is a member, manager or administrator of an organization (JWT), or an API key. A viewer is answered `403`.
 The route is rate limited by address, 100 requests a minute.
@@ -848,8 +869,13 @@ signature of an agent is not read, and an agent's service token is answered `401
 **Request Body:** the credential itself, as the JSON text its issuer signed. The bytes are checked as they arrive.
 
 The route has no field of its own in the request: the credential is not wrapped in another object, and no query
-parameter is read. The check reads the members of the credential listed below and no other. They are the members the
-issuer's signatures cover, and `signatures`. A credential of version 1.0 is read for the members marked 1.0 alone.
+parameter is read. The table lists the members of the credential whose values the check reads: the members the signed
+bytes cover, which are the bytes the issuer's signatures are verified over, and `signatures`. A credential of version
+1.0 is read for the members marked 1.0 alone.
+
+The check also looks for the five members of a revocation list's body, `revocations`, `entryCount`, `crlNumber`,
+`thisUpdate` and `nextUpdate`: a text that carries one of them is not read as a credential, whatever else it carries,
+and is answered `200` with `accepted` `false` and the `reason` `NOT_A_CREDENTIAL`.
 
 | Member | Version | What the check reads |
 |--------|---------|----------------------|
@@ -902,7 +928,8 @@ member of a credential of version 1.0 that holds the character `|`.
 - `reason` is one of `PARSE_ERROR`, `NOT_A_CREDENTIAL`, `UNSUPPORTED_VERSION`, `MALFORMED`, `EXPIRED`, `NOT_YET_VALID`,
   `LIFETIME_TOO_LONG`, `REVOKED`, `REVOCATION_UNKNOWN`, `UNTRUSTED_ISSUER`, `SIGNATURE_INVALID` and
   `SECOND_SIGNATURE_MISSING`. The credential is read first, then its life is checked, then revocation, then the
-  issuer, then the signatures; the first check that fails gives the reason.
+  issuer, then the signatures; the first check that fails gives the reason. `NOT_A_CREDENTIAL` is the reason of a
+  JSON text that is not an object, of one without `atcVersion`, and of one that carries a member of a revocation list.
 - `issuerDid` and `agentId` are the credential's own members. For a refused credential no signature vouches for them.
   Each is `""` when the reason is `PARSE_ERROR` or `NOT_A_CREDENTIAL`, when the member is not a string, and when a
   refused credential's member is longer than 256 bytes or holds a NUL character.
