@@ -8,7 +8,7 @@
 
 ## The problem
 
-An organisation runs agents of several kinds. An agent that handles claims should work under other limits than an agent that answers questions about opening hours. Today an administrator can write a policy for every agent, for one agent by its id, or for one type of agent. Nothing says "an agent of this kind works under this set of policies", and nothing puts a new agent under such a set when it registers.
+An organisation runs agents of several kinds. An agent that handles claims should work under other limits than an agent that answers questions about opening hours. Today an administrator can write a policy for every agent, for one agent by its id, or for one type of agent (T6 in section 1). Nothing says "an agent of this kind works under this set of policies" (T6), and a registration puts a new agent under no such set (T25).
 
 This note proposes that. An administrator makes a group with a set of preset policies. A rule places each new agent in one group by what the agent is: its organisation, its repository or workload label, or the role its developer states. An agent that no rule matches is placed in a named default group.
 
@@ -34,7 +34,7 @@ In this repository, at commit `31f245451bc177f78aba46f63eb53e0891b6f66f`:
 
 The words policy group were searched for, in any spelling, in the tracked files of that commit. The search found no line outside this page.
 
-Nothing was run for this note. Each statement below has a number. Sections 2 to 7 speak of today's code only by these numbers. Section 8 lists every statement again with its file and line.
+Nothing was run for this note. Each statement below has a number. The rest of the page speaks of today's code only by these numbers. Section 8 lists every statement again with its file and line.
 
 ### 1.2 How a policy is stored and how it reaches an agent
 
@@ -144,7 +144,7 @@ The list is closed. A field that is not on it is refused when the rule is writte
 | field | where it comes from | stated or proven | what a placement keeps of it |
 | --- | --- | --- | --- |
 | The organisation | The caller's sign-in (T20, T21), or the enrolment rule (T31). | Proven. | Nothing new. A rule and the agents it reads are always of one organisation, so a rule with no further field is the default group of section 3.1. |
-| The type of the agent | The request (T19, T22, T27). | Stated by the registering side. | The type, as the agent holds it today. |
+| The type of the agent | The request (T19, T22, T27). | Stated by the registering side. | The type the request states (T19). |
 | The stated role | A new optional member of the registration request and of the enrolment request: one short name of lower-case letters, digits and hyphens, at most 64 characters, such as claims. | Stated by the registering developer. | The role, kept on the agent and marked as stated. |
 | The repository, as stated | The repository address of the request (T19, T21), compared as a host and a path. | Stated. | The host and the path that matched. |
 | A workload label | One string claim of the verified platform token (T29), named in the rule by the administrator from a list the server holds of claims about a workload: a repository, an environment, a namespace. | Proven by the platform's signature. | The claim's name and the matched value, held to 255 bytes as T32 holds a token's text. The token is not kept. |
@@ -229,7 +229,7 @@ A placement names:
 It is written in three places, in one transaction:
 
 1. The placement itself, one row for each agent, replaced by a move.
-2. The registration's recorded change (T25). The agent's state in that record gains its group, so the agent's history says from its first line where it was placed and why. A move is a recorded change with a trigger of its own. The set of triggers is closed (T25), so row 5 adds one.
+2. The registration's recorded change (T25). The agent's state in that record gains its group, so the agent's history says from its first line where it was placed and why. A move is a recorded change with a trigger of its own. The set of triggers is closed (T25), so row 8 adds one.
 3. One audit entry of the organisation, in the form of T38: the user, the agent, the action, and the fields above as its metadata.
 
 Creating a policy writes no audit entry today (T10). The entries for groups and rules are new.
@@ -257,11 +257,11 @@ The test of rule 2 is a property over every pair of answers: the result with a g
 | An agent is left with no group. | The placement is written with the agent, and the registration fails as a whole without it. The default group cannot be deleted. | 2 |
 | A preset reaches an agent outside its group. | Presets are kept apart from the organisation's policies. | 1, 3 |
 | A false statement by the registering side gets an agent out from under the limits meant for it, unseen. | Every placement says whether its field was stated or proven, and names the registering user. A group never raises what an agent may do, so the most a false statement reaches is the organisation's own answer. A rule on a proven field can stand first. | 5, 9, 12 |
-| A member moves an agent by changing a tag or its metadata. | A rule reads neither, and is read once, when the agent is made. | 1, 8 |
+| A member moves an agent by changing a tag or its metadata. | A rule reads neither, and is read once, when the agent is made. | 8 |
 | One change loosens many agents with no record. | Each change to a group is one audit entry with what was there before and after and the number of agents in the group. | 6 |
 | A person's groups are kept or shown beyond need. | Section 2.5: off unless turned on, only the names a rule names, at most 30 days, in no audit entry. | 15 |
 | A rule or a group of one organisation reads or places an agent of another. | Every row carries its organisation, and every read names it. | 6, 7 |
-| A token or a key is kept by a placement. | A placement holds a claim's name and one matched value, never the token. | 12 |
+| A token or a key is kept by a placement. | A placement holds a claim's name and one matched value, never the token. | 5, 12 |
 
 ## 5. What the interface must be able to show and do
 
@@ -290,7 +290,7 @@ A developer must be able to see the group of their own agent and its cause, in t
 | 3 | The stricter of two answers, for a capability violation. A preset with the action allow is refused. | apps/backend/internal/application/policy_group_evaluation.go (NEW), apps/backend/internal/application/policy_group_evaluation_test.go (NEW), apps/backend/internal/application/security_policy_service.go | TestGroupNeverWidens. For every pair of an organisation's answer and a group's answer the result is at least as strict as the organisation's. A preset of block and alert blocks where the organisation's policy alerts only. With a group that has no preset the answer is the one before. | 1 | |
 | 4 | One order. The first enabled rule that holds places the agent. | apps/backend/internal/application/policy_group_placement.go, apps/backend/internal/application/policy_group_order_test.go (NEW) | Two rules hold for one agent. The agent is in the group of the lower position. With the positions exchanged it is in the other. Two rules with one position are refused. A disabled rule places nobody. | 1 | |
 | 5 | The record. A placement is part of the registration's recorded change and writes one audit entry with its cause. | apps/backend/internal/record/transition/transition.go, apps/backend/internal/application/agent_service.go, apps/backend/internal/application/policy_group_placement.go, apps/backend/internal/application/policy_group_record_test.go (NEW) | The entry names the agent, the group, the rule, the field, stated or proven, and the registering user. A placement by default names no rule. No entry holds a token or a key. | 1, 2 | |
-| 6 | An administrator makes, changes, enables and disables a group and its presets, by routes in the admin group. Each change is one audit entry and raises the revision. Every role reads. | apps/backend/internal/application/policy_group_service.go (NEW), apps/backend/internal/interfaces/http/handlers/policy_group_handler.go (NEW), apps/backend/internal/interfaces/http/handlers/policy_group_handler_test.go (NEW), apps/backend/cmd/server/main.go | A manager, a member and a viewer are refused a change and can read. A group of another organisation answers as not found. A changed preset is one audit entry with what was there before and after, and the next evaluation of an agent in the group uses it. The default group is not deleted or disabled. | 3, 5 | |
+| 6 | An administrator makes, changes, enables and disables a group and its presets, by routes in the admin group. Each change is one audit entry and raises the revision. Every role reads. | apps/backend/internal/application/policy_group_service.go (NEW), apps/backend/internal/interfaces/http/handlers/policy_group_handler.go (NEW), apps/backend/internal/interfaces/http/handlers/policy_group_handler_test.go (NEW), apps/backend/cmd/server/main.go | A manager, a member and a viewer are refused a change and can read. A group of another organisation answers as not found. A changed preset is one audit entry with what was there before and after and the number of agents in the group, and the next evaluation of an agent in the group uses it. The default group is not deleted or disabled. | 3, 5 | |
 | 7 | An administrator writes, orders, enables and disables rules, and tries a rule against a sample registration. | apps/backend/internal/interfaces/http/handlers/policy_group_rule_handler.go (NEW), apps/backend/internal/interfaces/http/handlers/policy_group_rule_handler_test.go (NEW), apps/backend/internal/application/policy_group_service.go, apps/backend/cmd/server/main.go | A field outside the list of section 2.3 is refused by its name. A rule that names a group of another organisation is refused. A new rule takes the last position. The trial writes no row. | 4, 6 | |
 | 8 | An administrator moves one agent, or every agent of a group, with a reason. A group that an agent or a rule names is not deleted. | apps/backend/internal/application/policy_group_move.go (NEW), apps/backend/internal/application/policy_group_move_test.go (NEW), apps/backend/internal/interfaces/http/handlers/policy_group_handler.go, apps/backend/internal/record/transition/transition.go | A move with no reason is refused. Each moved agent has one record that names the administrator and the group before. A changed rule, a changed tag and changed metadata move no agent. | 5, 6 | Who may move an agent to a group with fewer presets? (question 8) |
 | 9 | The stated role: an optional member of the registration request and of the enrolment request, kept on the agent as stated, and a field of a rule. | apps/backend/migrations/NNN_agent_stated_role.sql (NEW), apps/backend/internal/application/agent_service.go, apps/backend/internal/application/workload_enrollment_service.go, apps/backend/internal/application/policy_group_placement.go, apps/backend/internal/application/policy_group_role_test.go (NEW) | A role with a character outside the form is refused by name. A registration with no role is accepted as before. A rule on the role claims places an agent whose stated role is claims. The placement marks the field as stated. | 4 | Is the set of roles closed? (question 7) |
@@ -316,7 +316,7 @@ Each has who can answer it, and a recommendation.
 2. **May a rule read a person's groups at all, and is 30 days the right time?** Who: the project lead decides whether the server can do it. In each organisation that runs the server, whoever answers there for the protection of personal data decides whether it is turned on. Recommended: build it last, off by default, as section 2.5 says.
 3. **One group for an agent, or several?** Who: the maintainers. Recommended: one. With several, an agent's answer needs an order among groups as well as among rules.
 4. **Should a group also hold a ceiling of capabilities,** so that a capability outside it is dropped at registration as an enrolment rule drops one today (T30)? Who: the maintainers. Recommended: not in these rows. It narrows, so it fits the model, and it can be added as a row of its own.
-5. **Which kinds of policy may a preset be?** The six types for agents are in rows 3 and 14. The four types for tool servers (T4), the policies for one agent and one capability (T11) and the policies for calls between agents (T12) each have an evaluator of their own. Who: the maintainers who own each evaluator. Recommended: the six types for agents first.
+5. **Which kinds of policy may a preset be?** The six types for agents are in rows 3 and 14. The four types for tool servers (T4), the policies for one agent and one capability (T11) and the policies for calls between agents (T12) are other kinds, and no evaluator of theirs was read for this note. Who: the maintainers who own those kinds. Recommended: the six types for agents first.
 6. **What should a scope text that the function does not know mean?** Today it means every agent (T6), and one command writes such a text (T18). Who: the maintainers, as a security decision. This design does not wait on it, because presets are kept apart.
 7. **Is the set of stated roles closed?** Who: the project lead. Recommended: no list of roles. The values are the ones the administrator's rules name. A role no rule names is kept as stated and places nobody.
 8. **Who may move an agent to a group with fewer presets?** Who: the project lead. Recommended: one administrator, with a reason, as section 3.4 says. A second administrator's consent can be added later for organisations that ask for it.
@@ -325,7 +325,7 @@ Each has who can answer it, and a recommendation.
 
 ## 8. Where each statement was read
 
-Every statement of this page about what the code does today is one of T1 to T38. Each was read at commit `31f245451bc177f78aba46f63eb53e0891b6f66f`, at the file and the lines below. Sections 2 to 7 speak of today's code by these numbers and add no statement of their own. One sentence of section 1.1 reports a search that found no line, so it has none here.
+Every statement of this page about what the code does today is one of T1 to T38. Each was read at commit `31f245451bc177f78aba46f63eb53e0891b6f66f`, at the file and the lines below. The problem, section 1.6 and sections 2 to 7 speak of today's code by these numbers and add no statement of their own. One sentence of section 1.1 reports a search that found no line, so it has none here.
 
 | no. | the statement, in short | file | lines |
 | --- | --- | --- | --- |
