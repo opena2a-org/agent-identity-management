@@ -246,3 +246,19 @@ func TestMovingFrom100StatesTheDashboardWithOrBeforeTheAPIStep(t *testing.T) {
 		},
 		[]string{apiSessionReader, dashboardGate})
 }
+
+// The answer of GET /api/v1/status has no oauth member in features, whatever
+// GOOGLE_CLIENT_ID holds, and the part lists the member as removed.
+func TestMovingFrom100ListsTheRemovedOAuthFeatureMember(t *testing.T) {
+	const source = "apps/backend/cmd/server/status_route.go"
+	t.Setenv("GOOGLE_CLIENT_ID", "a-client-id-made-for-this-test")
+	features, ok := reportedVersionGet(t, reportedVersionApp(), "/api/v1/status")["features"].(map[string]any)
+	require.True(t, ok, "GET /api/v1/status answers no features object")
+	require.NotEmpty(t, features)
+	require.NotContains(t, features, "oauth")
+	require.NotContains(t, aim03ReadRepoFile(t, source), `"oauth"`)
+
+	requireMovingFrom100States(t,
+		[]string{"`features`", "`GET /api/v1/status`", "no longer has an `oauth` member"},
+		[]string{source})
+}

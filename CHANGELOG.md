@@ -90,6 +90,8 @@ Removed or renamed:
   marks, once, the active admins of the `admin.opena2a.org` organization whose address is on the list at that start,
   and logs the count. It marks no listed admin of another organization and no address listed later
   (`markListedSeedOrganizationAdmins` in `apps/backend/cmd/server/auto_init.go`).
+- The `features` object in the answer of `GET /api/v1/status` no longer has an `oauth` member. The other members are
+  unchanged (`apps/backend/cmd/server/status_route.go`).
 - The dashboard's `/dashboard/admin/compliance` redirects to `/dashboard/compliance` (`apps/web/lib/redirects.ts`).
 - The image tag `edge` is no longer written. This release writes `2.0.0`, `2.0`, `2` and `latest`; `1.0.0`, `1.0`
   and `1` stay on 1.0.0 (`.github/workflows/docker-publish.yml`). Both compose files at the root name the images by
