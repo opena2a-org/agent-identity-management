@@ -32,7 +32,7 @@ import java.util.Map;
  * <dependency>
  *     <groupId>org.opena2a</groupId>
  *     <artifactId>aim-sdk</artifactId>
- *     <version>1.0.0</version>
+ *     <version>2.0.0</version>
  * </dependency>
  * <dependency>
  *     <groupId>org.springframework.boot</groupId>

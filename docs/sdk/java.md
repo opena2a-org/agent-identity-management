@@ -18,20 +18,20 @@ The AIM SDK comes with your embedded credentials - zero configuration required.
 
 ### Build the SDK and add the dependency
 
-The SDK is not on Maven Central. Build it with Maven, in the extracted SDK directory or in `sdk/java` of a clone of the repository:
-
-```bash
-mvn install
-```
-
-`mvn install` compiles the SDK, runs its tests and places `org.opena2a:aim-sdk:1.0.0` in your local Maven repository. Then add the dependency to your `pom.xml`:
+Add the dependency to your `pom.xml`. 2.0.0 is the first version published to Maven Central, by the `sdk-java-v2.0.0` tag of the repository:
 
 ```xml
 <dependency>
     <groupId>org.opena2a</groupId>
     <artifactId>aim-sdk</artifactId>
-    <version>1.0.0</version>
+    <version>2.0.0</version>
 </dependency>
+```
+
+To build it from source instead, or while that tag is not yet published, run Maven in the extracted SDK directory or in `sdk/java` of a clone of the repository. `mvn install` compiles the SDK, runs its tests and places `org.opena2a:aim-sdk:2.0.0` in your local Maven repository:
+
+```bash
+mvn install
 ```
 
 ### Requirements

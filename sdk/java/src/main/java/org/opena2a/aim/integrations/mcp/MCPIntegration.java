@@ -331,13 +331,14 @@ public class MCPIntegration {
      * Verify an MCP action before execution.
      *
      * <p>Posts the tool name as the {@code capability} of
-     * {@code POST /api/v1/mcp-servers/{id}/verify-capability}.</p>
+     * {@code POST /api/v1/mcp-servers/{id}/verify-capability}. The server of platform 2.0.0
+     * admits to that route a signed-in user with the member role or higher.</p>
      *
      * @param client   AIMClient instance for authentication
      * @param serverId UUID of the MCP server
      * @param toolName Name of the tool being used
      * @return true only when the server answers {@code "allowed": true}; false when it
-     *         refuses the action or the request fails
+     *         refuses the action, refuses the token (a role below member) or the request fails
      * @throws IllegalArgumentException if {@code serverId} is not a UUID or {@code toolName}
      *         is empty, before any request is sent
      */

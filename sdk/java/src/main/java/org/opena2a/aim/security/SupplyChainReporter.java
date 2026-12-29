@@ -316,7 +316,7 @@ public class SupplyChainReporter {
         SBOM sbom = new SBOM();
         sbom.agentName = agentName;
         sbom.generatedAt = Instant.now().toString();
-        sbom.sdkVersion = "aim-sdk-java@1.0.0";
+        sbom.sdkVersion = "aim-sdk-java@2.0.0";
         sbom.format = "CycloneDX-lite";
         sbom.components = new ArrayList<>();
 
@@ -324,8 +324,8 @@ public class SupplyChainReporter {
         SBOMComponent sdkComponent = new SBOMComponent();
         sdkComponent.type = "library";
         sdkComponent.name = "aim-sdk-java";
-        sdkComponent.version = "1.0.0";
-        sdkComponent.purl = "pkg:maven/org.opena2a/aim-sdk@1.0.0";
+        sdkComponent.version = "2.0.0";
+        sdkComponent.purl = "pkg:maven/org.opena2a/aim-sdk@2.0.0";
         sbom.components.add(sdkComponent);
 
         // Add all MCP servers as components

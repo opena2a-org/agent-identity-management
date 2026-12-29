@@ -25,7 +25,7 @@ public class SecurityEvent {
 
     private static final ObjectMapper MAPPER = SdkObjectMappers.create()
             .disable(SerializationFeature.INDENT_OUTPUT);
-    private static final String SDK_VERSION = "aim-sdk-java@1.0.0";
+    private static final String SDK_VERSION = "aim-sdk-java@2.0.0";
     private static String HOSTNAME;
 
     static {

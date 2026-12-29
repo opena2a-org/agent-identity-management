@@ -157,7 +157,7 @@ public class MCPClient implements AutoCloseable {
 
         ObjectNode clientInfo = objectMapper.createObjectNode();
         clientInfo.put("name", "aim-java-sdk");
-        clientInfo.put("version", "1.0.0");
+        clientInfo.put("version", "2.0.0");
         params.set("clientInfo", clientInfo);
 
         ObjectNode capabilities = objectMapper.createObjectNode();

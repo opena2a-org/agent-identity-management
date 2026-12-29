@@ -176,7 +176,7 @@ public class A2ATrustScore {
     }
 
     /**
-     * Check if this agent has low trust (score < 0.3).
+     * Check if this agent has low trust ({@code score < 0.3}).
      */
     public boolean isLowTrust() {
         return score < 0.3;
