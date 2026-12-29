@@ -30,7 +30,9 @@
 #   6. Login as admin, create an agent, POST /authorize, assert the body
 #      shape (outcome present, not "ERROR").
 #   7. Verify the trace lands in Tempo with span name fga.authorize plus at
-#      least one fga.* child.
+#      least one fga.* child (7), that the parent span holds the earlier
+#      agent.* / fga.* names and the gen_ai.agent.* names (7b), and that the
+#      dashboard's agent panel query finds it by either form of the id (7c).
 #   8. Tear down: kill backend, remove the throwaway Postgres, take down
 #      this run's compose project with its volumes.
 #
@@ -49,7 +51,10 @@
 #   3 = a service failed health check
 #   4 = login / agent-create / authorize HTTP step failed
 #   5 = trace did not land in Tempo or did not contain expected spans
-#   6 = trace landed but is missing one or more of the 9 Slide 14 SemConv attrs
+#   6 = trace landed but the fga.authorize span is missing a required attribute
+#       (9 earlier agent.* / fga.* names, 9 gen_ai.agent.* names), holds a
+#       gen_ai.agent.id that is not this agent's AIP identifier, or is not
+#       found by the dashboard's agent panel query
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -328,7 +333,9 @@ echo "    agent created id=${AGENT_ID}"
 # Migration 148 creates the table and nothing the server ships writes a row,
 # so the smoke test writes one for its agent. The fga_engine reads it via
 # fetchASCRiskSummary; with no row the parent span carries no
-# agent.scan_verdict, and the attribute check below fails.
+# agent.scan_verdict, agent.drift_score or agent.active_alerts, and none of
+# gen_ai.agent.scan.* / gen_ai.agent.drift.*, and the attribute check below
+# fails.
 PGPASSWORD="$SMOKE_PG_PASSWORD" psql -h 127.0.0.1 -p "$SMOKE_POSTGRES_PORT" -U postgres -d "$SMOKE_PG_DB" -v ON_ERROR_STOP=1 -c \
     "INSERT INTO agent_security_contexts (agent_id, overall_risk, drift_score, active_alerts, atc_trust_level, scan_verdict, source)
      VALUES ('${AGENT_ID}', 'LOW', 0.05, 0, 3, 'CLEAN', 'otel-demo-smoke')
@@ -357,7 +364,9 @@ echo "    /authorize outcome=${OUTCOME}"
 # Filter by this run's agent.id so we never grab a stale trace from a
 # previous smoke run (Tempo returns matching traces newest-first, but a
 # tight retry loop can still hit a still-flushing slot before the new
-# span lands; pinning to agent.id removes that race entirely).
+# span lands; pinning to agent.id removes that race entirely). The pin is the
+# earlier key on purpose: a span that lacks a gen_ai.agent.* name is then
+# still found, and step 7b names what it lacks.
 echo
 echo "==> [7/8] Verify fga.authorize trace landed in Tempo"
 sleep 5  # batch span processor flush window
@@ -390,13 +399,24 @@ if [ "${CHILD_COUNT:-0}" -lt 1 ]; then
 fi
 echo "    trace has ${CHILD_COUNT} fga.* child span(s)"
 
-# 7b. SemConv attribute coverage on the fga.authorize parent.
-# The May 22 Slide 14 proposal locks 9 attribute names. fga_decision is a
-# DENY here, so fga.denied_by must be present. fga.step lives on the per-step
-# child spans (capability_check, attribute_check, ...), not on the parent.
-# The remaining 8 must be on the parent.
+# 7b. Attribute coverage on the fga.authorize parent.
+# The backend sets two sets of names on this span, and both are required.
+#
+# The earlier set (fga_engine.go, Authorize): the May 22 Slide 14 proposal
+# locks 9 attribute names. One of them, fga.step, lives on the per-step child
+# spans (capability_check, attribute_check, ...), not on the parent; the other
+# 8 are required here. The decision is a DENY, so fga.denied_by is among them.
+# agent.active_alerts is not a Slide 14 name; the backend sets it from the
+# seeded agent_security_contexts row, and it is required too. That makes 9.
+#
+# The gen_ai.agent.* set (internal/telemetry/genai_attrs.go,
+# SetGenAIAgentAttributes): a name is set only when its signal is present.
+# This run has every signal, so all 9 are required: the agent row the backend
+# resolved gives gen_ai.agent.id, the key algorithm and the trust score (with
+# its method), the request gives the capability, and the seeded row gives the
+# drift score and the scan verdict (each with its method).
 echo
-echo "==> [7b/8] Verify Slide 14 SemConv attrs on fga.authorize parent"
+echo "==> [7b/8] Verify agent.* / fga.* and gen_ai.agent.* attrs on fga.authorize parent"
 PARENT_ATTRS=$(echo "$TRACE" | jq -c '
     [.batches[].scopeSpans[].spans[]
         | select(.name == "fga.authorize")
@@ -412,6 +432,15 @@ REQUIRED_SPAN_ATTRS=(
     "agent.active_alerts"
     "fga.outcome"
     "fga.denied_by"
+    "gen_ai.agent.id"
+    "gen_ai.agent.capability"
+    "gen_ai.agent.public_key.algorithm"
+    "gen_ai.agent.trust.score"
+    "gen_ai.agent.trust.method"
+    "gen_ai.agent.drift.score"
+    "gen_ai.agent.drift.method"
+    "gen_ai.agent.scan.verdict"
+    "gen_ai.agent.scan.method"
 )
 MISSING=()
 for attr in "${REQUIRED_SPAN_ATTRS[@]}"; do
@@ -420,12 +449,52 @@ for attr in "${REQUIRED_SPAN_ATTRS[@]}"; do
     fi
 done
 if [ ${#MISSING[@]} -gt 0 ]; then
-    echo "FAIL: fga.authorize span is missing required SemConv attrs:"
+    echo "FAIL: fga.authorize span is missing ${#MISSING[@]} of ${#REQUIRED_SPAN_ATTRS[@]} required attrs:"
     for m in "${MISSING[@]}"; do echo "    - $m"; done
     echo "    present: $PARENT_ATTRS"
     exit 6
 fi
-echo "    all 9 required span attrs present on fga.authorize"
+echo "    all ${#REQUIRED_SPAN_ATTRS[@]} required span attrs present on fga.authorize"
+
+# The two id keys hold different forms of the same agent: agent.id the bare
+# UUID, gen_ai.agent.id the AIP identifier (domain.BuildAgentDID).
+AGENT_DID="did:aip:aim_${AGENT_ID}"
+GENAI_AGENT_ID=$(echo "$TRACE" | jq -r '
+    [.batches[].scopeSpans[].spans[]
+        | select(.name == "fga.authorize")
+        | .attributes[]
+        | select(.key == "gen_ai.agent.id")
+        | .value.stringValue][0] // empty' 2>/dev/null || true)
+if [ "$GENAI_AGENT_ID" != "$AGENT_DID" ]; then
+    echo "FAIL: gen_ai.agent.id is '${GENAI_AGENT_ID}', want '${AGENT_DID}'"
+    exit 6
+fi
+echo "    gen_ai.agent.id=${GENAI_AGENT_ID}"
+
+# 7c. The dashboard's agent panel finds this trace by either form of the id.
+# The query is read from the provisioned dashboard, so this holds the panel
+# itself: the value typed in its Agent ID box is matched against both keys.
+echo
+echo "==> [7c/8] Verify the dashboard's agent panel query finds the trace"
+PANEL_QUERY=$(jq -r '
+    [.panels[] | select(.title | contains("gen_ai.agent.id")) | .targets[0].query][0] // empty' \
+    grafana/dashboards/fga-traces.json)
+case "$PANEL_QUERY" in
+    *'$agent_id'*) ;;
+    *) echo "FAIL: no panel of grafana/dashboards/fga-traces.json filters gen_ai.agent.id by \$agent_id"; exit 6 ;;
+esac
+for typed in "$AGENT_ID" "$AGENT_DID"; do
+    resp=$(curl -sfG "http://localhost:${TEMPO_HTTP_PORT}/api/search" \
+        --data-urlencode "q=${PANEL_QUERY//\$agent_id/$typed}" \
+        --data-urlencode "limit=50" 2>/dev/null || true)
+    if ! echo "$resp" | jq -e --arg t "$TRACE_ID" '[.traces[].traceID] | index($t)' >/dev/null 2>&1; then
+        echo "FAIL: the panel query with Agent ID '${typed}' does not find trace ${TRACE_ID}"
+        echo "    query: ${PANEL_QUERY//\$agent_id/$typed}"
+        echo "    last search response: $resp"
+        exit 6
+    fi
+    echo "    found by Agent ID ${typed}"
+done
 
 # 8. Done.
 echo

@@ -61,6 +61,56 @@ identifier of the agent resource, assigned by its provider.
 - The value changes form when AIM adopts the AIP 1.1 `did:web` agent form. The
   `did:aip:aim_<uuid>` form stays resolvable as an alias.
 
+## Who emits what
+
+The `fga.authorize` span has two sets of names for the same signals. This is the
+one place on this page that says who sets which.
+
+| Signal | Earlier name | `gen_ai.agent.*` name |
+|---|---|---|
+| agent | `agent.id`: the bare UUID of the agent the request names | `gen_ai.agent.id`: `did:aip:aim_` followed by the UUID of the agent AIM resolved |
+| capability | `agent.capability` | `gen_ai.agent.capability` |
+| key algorithm | `agent.public_key.algorithm` | `gen_ai.agent.public_key.algorithm` |
+| trust score | `agent.trust_score` | `gen_ai.agent.trust.score`, `gen_ai.agent.trust.method` |
+| drift score | `agent.drift_score` | `gen_ai.agent.drift.score`, `gen_ai.agent.drift.method` |
+| scan verdict | `agent.scan_verdict` | `gen_ai.agent.scan.verdict`, `gen_ai.agent.scan.method` |
+| open alerts | `agent.active_alerts` | none |
+
+- **The AIM backend sets both sets, since platform 2.0.0.** It does so on the
+  authorization path and on the SDK verification path
+  (`SetGenAIAgentAttributes` in
+  [`genai_attrs.go`](../../internal/telemetry/genai_attrs.go), called from
+  [`fga_engine.go`](../../internal/application/fga_engine.go)). A name is set
+  only when its signal is present: with no agent resolved there is no
+  `gen_ai.agent.id` (and, on the authorization path, no key algorithm or trust
+  score), and an agent with no row in `agent_security_contexts` gives no drift
+  score, scan verdict or alert count.
+  The backend emits the earlier `agent.*` names in parallel during an internal
+  dashboard-migration window, so a dashboard built on them keeps working.
+- **This example sets the `gen_ai.agent.*` set only.** `gen-signal.sh` sets the
+  eight authorization attributes and `gen_ai.agent.id`, and none of the earlier
+  signal names (`agent.capability`, `agent.public_key.algorithm`,
+  `agent.trust_score`, `agent.drift_score`, `agent.scan_verdict`,
+  `agent.active_alerts`); that parallel set is deliberately omitted here. It
+  does set `agent.id`, the bare UUID, as the agent's identity beside
+  `gen_ai.agent.id`.
+
+Two things in this directory read both sets:
+
+- The **AIM FGA Traces** dashboard
+  ([`fga-traces.json`](grafana/dashboards/fga-traces.json)) has a panel that
+  finds an agent's traces. The value typed in its **Agent ID** box is matched
+  as written against `gen_ai.agent.id` and against `agent.id`, so either form
+  works: the AIP identifier `did:aip:aim_<uuid>` or the bare UUID.
+- `./smoke-backend.sh` builds and runs a real backend against this stack, calls
+  `POST /api/v1/agents/<id>/authorize` once, and requires on the
+  `fga.authorize` span the nine earlier names the backend sets for that request
+  (the seven `agent.*` names above, `fga.outcome` and `fga.denied_by`) and all
+  nine `gen_ai.agent.*` names. It writes the agent's `agent_security_contexts`
+  row itself, so every signal is present. It then runs the dashboard panel's
+  query with each form of the agent's identifier. It needs Docker, `psql` and
+  `pg_isready`.
+
 ## Run it
 
 ```bash
@@ -113,9 +163,7 @@ The events have `service.name` `aim-tool-call-decision-demo`; the collector's
 
 ## Notes
 
-- This example emits **only** the `gen_ai.agent.*` namespace for the eight
-  authorization attributes. The production backend additionally emits the legacy
-  `agent.*` keys in parallel during an internal dashboard-migration window; that
-  parallel set is deliberately omitted here.
+- Which names the backend sets and which this example sets is said once, in
+  [Who emits what](#who-emits-what).
 - `agent.drift_score` is also emitted as a Prometheus **gauge** (separate from the
   span attribute) for alerting. The metric name is intentionally unchanged.

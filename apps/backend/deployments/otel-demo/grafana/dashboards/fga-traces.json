@@ -53,13 +53,14 @@
     {
       "id": 2,
       "type": "traces",
-      "title": "Traces by agent.id (filter via $agent_id)",
+      "title": "Traces by gen_ai.agent.id or agent.id (filter via $agent_id)",
+      "description": "Type one value in the Agent ID box; it is matched as written against both keys. gen_ai.agent.id holds the AIP identifier, did:aip:aim_ followed by the agent's UUID. agent.id holds the bare UUID. Either form finds the agent's traces from the AIM backend and from gen-signal.sh, which set both keys.",
       "datasource": {"type": "tempo", "uid": "tempo"},
       "gridPos": {"h": 12, "w": 24, "x": 0, "y": 12},
       "targets": [
         {
           "queryType": "traceql",
-          "query": "{name=\"fga.authorize\" && .agent.id=\"$agent_id\"}",
+          "query": "{name=\"fga.authorize\" && (.gen_ai.agent.id=\"$agent_id\" || .agent.id=\"$agent_id\")}",
           "filters": [],
           "limit": 50,
           "refId": "A"

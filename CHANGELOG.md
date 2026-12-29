@@ -11,6 +11,22 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Changed: the OTel demo's dashboard and backend smoke script read the `gen_ai.agent.*` names beside the earlier ones
+
+- The backend emits nothing new and removes nothing: since 2.0.0 the `fga.authorize` span carries the
+  `gen_ai.agent.*` names (`apps/backend/internal/telemetry/genai_attrs.go`) beside the earlier `agent.*` names.
+- `apps/backend/deployments/otel-demo/grafana/dashboards/fga-traces.json`: the agent panel matches the value typed in
+  the Agent ID box against `gen_ai.agent.id` (the AIP identifier, `did:aip:aim_<uuid>`) and against `agent.id` (the
+  bare UUID). It matched `agent.id` only.
+- `apps/backend/deployments/otel-demo/smoke-backend.sh`: step 7b requires 18 names on the span of the real backend,
+  the 9 earlier ones and the 9 `gen_ai.agent.*` ones, and that `gen_ai.agent.id` is the agent's AIP identifier. A new
+  step 7c runs the dashboard panel's query with each form of the identifier. The script's messages give the counts
+  from its list.
+- `apps/backend/deployments/otel-demo/README.md`, "Who emits what", says which names the backend sets and which the
+  demo generator sets. `genai_names_test.go` in that directory holds the script's list to the constants of
+  `genai_attrs.go`, and the panel and the README to both keys.
+- Not run for this change: `smoke-backend.sh` itself, which needs Docker.
+
 ## [2.0.0] - 2026-12-29
 
 ### Moving from 1.0.0
