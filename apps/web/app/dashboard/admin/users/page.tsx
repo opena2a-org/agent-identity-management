@@ -238,18 +238,20 @@ export default function UsersPage() {
   const totalPages = Math.max(1, Math.ceil(filteredUsers.length / pageSize));
   const pageData = filteredUsers.slice((page - 1) * pageSize, page * pageSize);
 
-  // Memoize organizations for performance
+  // Each organization once, by its id, in the order the users first name it.
+  // A name comes from the first user that carries one.
   const organizations = useMemo(() => {
-    return Array.from(
-      new Set(
-        users
-          ?.filter((u) => u.organizationId)
-          .map((u) => ({
-            id: u.organizationId!,
-            name: u.organizationName || "Unknown",
-          })) || []
-      )
-    );
+    const namesById = new Map<string, string | undefined>();
+    for (const u of users || []) {
+      if (!u.organizationId) continue;
+      if (!namesById.get(u.organizationId)) {
+        namesById.set(u.organizationId, u.organizationName);
+      }
+    }
+    return Array.from(namesById, ([id, name]) => ({
+      id,
+      name: name || "Unknown",
+    }));
   }, [users]);
 
   // Memoize stats for performance
