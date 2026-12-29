@@ -832,10 +832,59 @@ Check one credential another party issued, such as one the Registry signed. The 
 is accepted and, if not, why. It registers no agent, issues no key and signs nobody in: a credential the route accepts
 is still not a credential for any other route of this server.
 
+Verify-only means that a call does that and nothing more. It creates no agent, user, key, token or session; it stores
+neither the credential nor the verdict, and the one thing it writes is the audit log entry described below; and it
+grants nothing, to the caller or to the agent the credential names: no capability, no trust score and no change of an
+agent's status.
+
 The caller is a member, manager or administrator of an organization (JWT), or an API key. A viewer is answered `403`.
 The route is rate limited by address, 100 requests a minute.
 
+A JWT is sent as `Authorization: Bearer <token>`, and an API key the same way or in the `X-API-Key` header. The
+signature of an agent is not read, and an agent's service token is answered `401`.
+
 **Request Body:** the credential itself, as the JSON text its issuer signed. The bytes are checked as they arrive.
+
+The route has no field of its own in the request: the credential is not wrapped in another object, and no query
+parameter is read. The check reads the members of the credential listed below and no other. They are the members the
+issuer's signatures cover, and `signatures`. A credential of version 1.0 is read for the members marked 1.0 alone.
+
+| Member | Version | What the check reads |
+|--------|---------|----------------------|
+| `atcVersion` | 1.0, 1.1 | A string, `1.0` or `1.1`. Without the member the answer is `NOT_A_CREDENTIAL`, and with another version `UNSUPPORTED_VERSION`. |
+| `agentId` | 1.0, 1.1 | A string that is not empty. |
+| `agentDid` | 1.0, 1.1 | A string that is not empty. The revocation list is asked about this name. |
+| `issuerDid` | 1.0, 1.1 | A string that is not empty: the issuer, which must be one the server trusts. |
+| `issuedAt` | 1.0, 1.1 | An RFC 3339 time. |
+| `expiresAt` | 1.0, 1.1 | An RFC 3339 time after `issuedAt`. |
+| `trustScore` | 1.0, 1.1 | A number. |
+| `trustLevel` | 1.0, 1.1 | A whole number of at most 32 bits. |
+| `version` | 1.0, 1.1 | A string. |
+| `contentHash` | 1.0, 1.1 | A string. |
+| `buildAttestation` | 1.0, 1.1 | Optional. A string. |
+| `publisher` | 1.1 | Optional. A string. |
+| `publisherDid` | 1.1 | Optional. A string. |
+| `capabilities` | 1.1 | Optional. An array of strings. |
+| `declaredPurpose` | 1.1 | Optional. Any JSON value; an empty object counts as absent. |
+| `behavioralProfile` | 1.1 | Optional. An object. |
+| `behavioralProfile.checksum` | 1.1 | Optional. A string. |
+| `behavioralProfile.generatedAt` | 1.1 | Optional. An RFC 3339 time, or the empty string. |
+| `behavioralProfile.observationDays` | 1.1 | Optional. A whole number. |
+| `scanSummary` | 1.1 | Optional. An object. |
+| `scanSummary.hma` | 1.1 | Optional. A string. |
+| `scanSummary.criticalFindings` | 1.1 | Optional. A whole number. |
+| `scanSummary.highFindings` | 1.1 | Optional. A whole number. |
+| `scanSummary.secretless` | 1.1 | Optional. A string. |
+| `scanSummary.cryptoServe` | 1.1 | Optional. A string. |
+| `scanSummary.oasbLevel` | 1.1 | Optional. A string. |
+| `issuerChain` | 1.1 | Optional. An array of strings. |
+| `signatures` | 1.0, 1.1 | An array of one to 16 signatures. Without the member, or with an empty array, the answer is `SIGNATURE_INVALID`. |
+| `signatures[].algorithm` | 1.0, 1.1 | A string: `Ed25519` or `ML-DSA-65`. Another algorithm is answered `SIGNATURE_INVALID`. |
+| `signatures[].value` | 1.0, 1.1 | A string: the signature in base64. One that is not base64 is answered `SIGNATURE_INVALID`. |
+| `signatures[].keyId` | 1.0, 1.1 | Optional. A string. |
+
+A member that is not what the table says is answered `MALFORMED`, but for the answers the table names. So is a
+member of a credential of version 1.0 that holds the character `|`.
 
 **Response:** `200` for an accepted and for a refused credential.
 ```json
@@ -855,6 +904,18 @@ The route is rate limited by address, 100 requests a minute.
 - `issuerDid` and `agentId` are the credential's own members. For a refused credential no signature vouches for them.
   Each is `""` when the reason is `PARSE_ERROR` or `NOT_A_CREDENTIAL`, when the member is not a string, and when a
   refused credential's member is longer than 256 bytes or holds a NUL character.
+
+The answer to a pass is `200` with `accepted` `true`, and the answer to a credential the check refuses is `200` too,
+with `accepted` `false` and the `reason`: the status code does not tell the two apart. Both carry the header
+`Cache-Control: no-store`. A request the route itself refuses carries no verdict. Its body is one field, `error`, a
+sentence for a person:
+
+| Status | When |
+|--------|------|
+| `401` | The request carries no JWT and no API key, or one the server does not accept, an agent's service token among them. |
+| `403` | The caller is a viewer. |
+| `429` | The address is over the rate limit. |
+| `500` | The audit log entry could not be written. The `error` is `The check could not be recorded`. |
 
 What the route checks:
 
