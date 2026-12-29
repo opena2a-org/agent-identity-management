@@ -278,7 +278,8 @@ def test_sign_out_and_delete_leave_nothing_in_the_key_store(isolated_home, monke
 
 # Every call in the package, outside keystore.py, that can create or change a
 # file or a key store entry, with what it writes. None writes an agent key, the
-# SDK token or a refresh token. A call that is not listed here fails the walk:
+# SDK token or a refresh token to a file; run_command.py writes an agent key to
+# a pipe, which is memory. A call that is not listed here fails the walk:
 # a new secret is stored through the key store, and a new writer of something
 # else is added to this list with what it writes.
 _OTHER_WRITERS = {
@@ -286,6 +287,8 @@ _OTHER_WRITERS = {
         "the cache of attestations the server issued for MCP servers",
     "capability_detection.py:save_capabilities_config":
         "the list of capabilities an agent declares, at a path the caller names",
+    "run_command.py:_run_child":
+        "the agent's key, to the pipe from os.pipe() the started program inherits; no file is opened",
     "secure_storage.py:SecureCredentialStorage._get_cipher":
         "the key of the encrypted copy earlier releases wrote, in the system keyring",
     "security_logging.py:SecurityLogger.configure":

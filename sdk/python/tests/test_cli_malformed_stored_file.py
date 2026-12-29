@@ -64,6 +64,7 @@ ARGUMENTS = {
     "init": [["--url", SERVER]],
     "status": [[], ["--json"]],
     "demo": [[], ["--cleanup"]],
+    "run": [["--", sys.executable, "-c", "pass"]],
 }
 
 # Held by test_command_does_not_read_the_file.
@@ -157,8 +158,8 @@ def _commands():
 
 
 def _runs(command):
-    """{label: argv} for a command; the label leaves out the server address."""
-    return {" ".join([command, *(a for a in arguments if a not in ("--url", SERVER))]): [command, *arguments]
+    """{label: argv} for a command; the label leaves out the server address and the interpreter."""
+    return {" ".join([command, *(a for a in arguments if a not in ("--url", SERVER, sys.executable))]): [command, *arguments]
             for arguments in ARGUMENTS.get(command, [[]])}
 
 

@@ -7,6 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added: `aim-sdk run -- <program>` runs an agent program under the SDK with no code change
+
+- The command registers the agent as `secure()` does, with the stored sign-in or by the platform's token when
+  `AIM_ENROLL_URL` is set, and starts the program as a child with the hooks `secure()` installs loaded into it. Before,
+  a program had to be edited to call the SDK before AIM saw it.
+- The agent's name is `--name`, or the program's file name without `.py`. One line on standard error gives the name and
+  the address of the agent's record before the program starts; `--quiet` leaves it out. The program's output is passed
+  through and its exit code is the command's.
+- With no sign-in and no enrolment address the command says in one sentence what to run first, starts nothing and
+  exits 1.
+- The hooks are loaded by a `sitecustomize.py` in the package, on the `PYTHONPATH` of the started process only, and each
+  is installed when the program imports its library. The agent's key reaches that process through a pipe and is in no
+  file, environment variable or argument.
+- A program that did not load the hooks (not Python, an environment without this SDK, `python -E`, `-I` or `-S`) still
+  runs, and a line on standard error says at its end that nothing was reported. The command does not run on Windows.
+- A start script that puts its Python in the background and ends first: that Python loads the hooks and reports, and
+  nothing is added to its output. The command reads nothing of what it handed over while a process of the program
+  still holds it, and leaves out the line about nothing reported while one is still running.
+- The program's output is the same bytes with and without the command, whatever logging or warnings the program sets
+  up. In the started process the SDK's loggers (`aim.security`, `aim_sdk`) pass nothing on to the root logger and write
+  to no stream of the program: the security log goes to its file only, without its copy of errors on standard error and
+  without the copy `AIM_SECURITY_LOG_STDOUT` asks for. A record the HTTP library logs while the SDK sends a report is
+  dropped in the thread that reports; the program's own lines on the same loggers are kept. The program's root logger,
+  handlers, levels and warning filters are not touched.
+- A program that shows warnings no longer gets a `DeprecationWarning` line for each report, and in one that turns
+  warnings into errors the report is sent: the request's timestamp is made without `datetime.utcnow()`, with the same
+  text. This holds for `secure()` in code too.
+- A Python process in which the hooks fail to load after it has read what was handed over runs the program with nothing
+  written to its output, and the command says at the end that nothing was reported. Before, Python wrote "Error in
+  sitecustomize" to the program's standard error.
+- With no `AIM_SECURITY_LOG_FILE` set the security log is written nowhere in the started process, and the OpenAI and
+  Anthropic calls, which the hooks record in that log only, are recorded nowhere. The line that names the agent then
+  ends with `; OpenAI and Anthropic calls are recorded nowhere: the security log has no file (AIM_SECURITY_LOG_FILE)`.
+  LangChain tool runs and CrewAI task completions are sent to AIM either way. The README's list for the command says
+  where each kind of report goes, and which lines of the SDK are written nowhere under it.
+- No line of the SDK's console is written into the started program's output: not while the hooks load and the client
+  they report with is made, not in a method a hook calls on that client, and not while a hook is installed when the
+  program imports its library. Before, an `AIM_ENFORCEMENT_TIMEOUT_MS` the SDK cannot read (`5s`, `2.5`, `0`) put the
+  SDK's warning before the program's first line. A program that calls the SDK itself gets the SDK's lines for its own
+  calls as before. For `secure()` in code too: a warning the SDK gives once for a value of that variable or of
+  `AIM_STRICT_MODE` is not counted as given while `set_quiet()` keeps it from being shown.
+- 3.0.0 does not have the command and answers `aim-sdk run` with `invalid choice: 'run'`. The README says that `run`
+  is in no release yet, and quotes that answer.
+- Tests: `tests/test_run_command.py`.
+
 ## [3.0.0] - 2026-12-28
 
 ### Changed: the two changes 2.0.0 announced for 3.0.0 are announced for 4.0.0, and 3.0.0 has neither

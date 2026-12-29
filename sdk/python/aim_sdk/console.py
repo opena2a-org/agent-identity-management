@@ -5,8 +5,11 @@ This module provides clean, professional console output for the AIM SDK.
 Uses Rich library when available, falls back to simple formatting otherwise.
 """
 
+import builtins
+import contextlib
 import sys
 import textwrap
+import threading
 from typing import Optional, Dict, Any, List
 
 from ._dashboard import JIT_APPROVALS_PAGE
@@ -97,12 +100,53 @@ BRAND_RED = "#EF4444"
 BRAND_GRAY = "#6B7280"
 
 
+_this_thread = threading.local()
+
+
+def _silent() -> bool:
+    """Whether this thread is inside silent_in_this_thread()."""
+    return getattr(_this_thread, "silent", False)
+
+
+def print(*args: Any, **kwargs: Any) -> None:
+    """Every plain line of this module is written here, and none in a silent thread."""
+    if not _silent():
+        builtins.print(*args, **kwargs)
+
+
+class _WritesNothing:
+    """What a silent thread gets for the Rich console."""
+
+    def print(self, *args: Any, **kwargs: Any) -> None:
+        pass
+
+
+_WRITES_NOTHING = _WritesNothing()
+
+
 class AIMConsole:
     """Beautiful console output for AIM SDK operations."""
 
     def __init__(self, quiet: bool = False):
         self.quiet = quiet
         self.console = Console() if RICH_AVAILABLE else None
+
+    @property
+    def quiet(self) -> bool:
+        return self._quiet or _silent()
+
+    @quiet.setter
+    def quiet(self, quiet: bool) -> None:
+        self._quiet = quiet
+
+    @property
+    def console(self) -> Any:
+        """The Rich console every formatted line is written to, and none in a silent thread."""
+        return _WRITES_NOTHING if _silent() and self._console is not None else self._console
+
+    @console.setter
+    def console(self, console: Any) -> None:
+        self._console = console
 
     def _simple_print(self, message: str):
         """Fallback print when Rich is not available."""
@@ -591,3 +635,21 @@ def set_quiet(quiet: bool = True):
     """
     global console
     console.quiet = quiet
+
+
+@contextlib.contextmanager
+def silent_in_this_thread():
+    """
+    No line of this console is written by the calls of one block in one thread.
+
+    It is quiet as set_quiet() makes it, and an error line is left out as well:
+    quiet keeps those, for a caller that reads the SDK's lines. This is for the
+    SDK at work inside a program whose output is not the SDK's to write to, the
+    one `aim-sdk run` starts. Every other thread writes as before.
+    """
+    before = _silent()
+    _this_thread.silent = True
+    try:
+        yield
+    finally:
+        _this_thread.silent = before

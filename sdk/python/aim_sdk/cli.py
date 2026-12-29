@@ -6,6 +6,8 @@ Provides commands for authenticating and managing the SDK:
 - init: Register a first agent with a bootstrap token from POST /api/v1/onboarding/bootstrap-tokens
 - logout: Revoke credentials and clear local storage
 - status: Check the SDK sign-in and list the agents saved on this machine
+- demo: Register a demo agent and run its actions
+- run: Run an agent program under the SDK with no code change
 - version: Show SDK version
 - help: Show the command list
 
@@ -17,6 +19,7 @@ Usage:
     aim-sdk logout                   # Clear credentials
     aim-sdk status                   # Check authentication status
     aim-sdk status --json            # ... as one JSON object, for scripts
+    aim-sdk run -- python agent.py   # Register agent.py's agent, run it and report what it does
     aim-sdk version --json           # {"version": "..."}
     aim-sdk help                     # Same as `aim-sdk` with no arguments
 
@@ -1691,6 +1694,13 @@ def demo(args):
     )
 
 
+def run(args):
+    """Run an agent program under the SDK (see aim_sdk.run_command)."""
+    from .run_command import run as run_program
+
+    return run_program(args.program, name=args.name, quiet=args.quiet)
+
+
 def main():
     """Main CLI entry point."""
     parser = argparse.ArgumentParser(
@@ -1813,7 +1823,39 @@ def main():
     )
     demo_parser.set_defaults(func=demo)
 
-    args = parser.parse_args()
+    # Run command
+    run_parser = subparsers.add_parser(
+        'run',
+        usage='aim-sdk run [-h] [--name NAME] [--quiet] -- program [argument ...]',
+        help='Run an agent program under the SDK with no code change: register it and report what it does',
+        epilog="The exit code is the program's own.",
+    )
+    run_parser.add_argument(
+        '--name',
+        default=None,
+        help="Agent name, without \"/\" or \"\\\" (default: the program's file name, without .py)",
+    )
+    run_parser.add_argument(
+        '--quiet',
+        action='store_true',
+        help="Leave out the line that says the agent's name and where its record is",
+    )
+    run_parser.add_argument(
+        'program',
+        nargs=argparse.REMAINDER,
+        help='The program to run and its arguments, after --',
+    )
+    run_parser.set_defaults(func=run)
+
+    # What follows the first `--` of `aim-sdk run` is the program's and is kept
+    # from argparse, whose treatment of `--` differs between Python versions.
+    argv, program = sys.argv[1:], None
+    if argv[:1] == ['run'] and '--' in argv:
+        at = argv.index('--')
+        argv, program = argv[:at], argv[at + 1:]
+    args = parser.parse_args(argv)
+    if program is not None:
+        args.program = args.program + ['--'] + program if args.program else program
 
     # Asking for help, by either spelling, is a successful invocation. Exiting
     # 1 after printing the help made `aim-sdk` fail every CI step that ran it

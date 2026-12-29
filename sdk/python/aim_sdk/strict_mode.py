@@ -38,13 +38,15 @@ _warned_lock = threading.Lock()
 
 
 def _warn_once(value: str, message: str) -> None:
+    # Imported lazily: aim_sdk.console pulls in formatting machinery that the
+    # parser itself does not need, and this module is imported at decoration time.
+    from aim_sdk.console import console
+    if console.quiet:
+        return  # Not shown, so not counted as shown: the first call where the console writes still warns.
     with _warned_lock:
         if value in _warned_values:
             return
         _warned_values.add(value)
-    # Imported lazily: aim_sdk.console pulls in formatting machinery that the
-    # parser itself does not need, and this module is imported at decoration time.
-    from aim_sdk.console import console
     console.warning(message)
 
 

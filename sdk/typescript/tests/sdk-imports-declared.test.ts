@@ -53,6 +53,8 @@ interface Gap {
 }
 
 const KNOWN_GAPS: readonly Gap[] = [
+  // Not a package to declare: the module of this name Python itself imports at start, if the environment has one.
+  { file: 'sdk/python/aim_sdk/_child_start/sitecustomize.py', imported: 'sitecustomize', rule: 'py-undeclared' },
   { file: 'sdk/python/aim_sdk/auto_hooks.py', imported: 'anthropic', rule: 'py-undeclared' },
   { file: 'sdk/python/aim_sdk/auto_hooks.py', imported: 'openai', rule: 'py-undeclared' },
   { file: 'sdk/python/aim_sdk/cli.py', imported: 'urllib3', rule: 'py-undeclared' },

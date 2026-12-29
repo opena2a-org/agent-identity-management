@@ -146,6 +146,11 @@ _enforcement_env_warned_lock = threading.Lock()
 
 
 def _warn_enforcement_env_once(value: str, message: str) -> None:
+    if console.quiet:
+        # Not shown, so not counted as shown: the first client made where the
+        # console writes still warns. Under `aim-sdk run` the SDK makes a
+        # client in the program before the program can make one of its own.
+        return
     with _enforcement_env_warned_lock:
         if value in _enforcement_env_warned:
             return
@@ -1248,7 +1253,10 @@ class AIMClient:
             return _deadline - time.monotonic()
 
         # Create verification request payload
-        timestamp = datetime.utcnow().isoformat() + 'Z'  # Match backend expected format
+        # The same text datetime.utcnow() gave, which warns from Python 3.12 on:
+        # in a program that shows warnings the line was written to its standard
+        # error, and in one that turns them into errors nothing was sent.
+        timestamp = datetime.now(timezone.utc).replace(tzinfo=None).isoformat() + 'Z'  # Match backend expected format
 
         # Build base request payload
         request_payload = {

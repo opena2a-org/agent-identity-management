@@ -11,12 +11,14 @@ framework's calls proceed unchanged.
 
 import functools
 import gc
+import importlib.abc
 import logging
 import sys
 import time
 import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple, TYPE_CHECKING
 
+from .console import silent_in_this_thread
 from .exceptions import VerificationUnavailableError
 
 if TYPE_CHECKING:
@@ -438,18 +440,82 @@ def activate_hooks(client: 'AIMClient', auto_hooks: bool = True) -> List[str]:
         return []
 
     detected = _detect_frameworks()
-    hooked: List[str] = []
+    return [framework for framework, is_present in detected.items()
+            if is_present and _install_hook(framework, client)]
 
-    for framework, is_present in detected.items():
-        if is_present:
-            hook_fn = _HOOK_MAP.get(framework)
-            if hook_fn and hook_fn(client):
-                hooked.append(framework)
-            else:
-                logger.warning(
-                    "AIM auto-instrumentation: the %s hook could not be installed; "
-                    "its calls proceed uninstrumented.",
-                    framework,
-                )
 
-    return hooked
+def _install_hook(framework: str, client: 'AIMClient') -> bool:
+    """Install one framework's hook; a failure is logged as a warning."""
+    hook_fn = _HOOK_MAP.get(framework)
+    if hook_fn and hook_fn(client):
+        return True
+    logger.warning(
+        "AIM auto-instrumentation: the %s hook could not be installed; "
+        "its calls proceed uninstrumented.",
+        framework,
+    )
+    return False
+
+
+# The package whose import makes a framework's hook installable.
+_HOOKED_PACKAGES = {
+    "langchain_core": "langchain",
+    "crewai": "crewai",
+    "openai": "openai",
+    "anthropic": "anthropic",
+}
+
+
+class _HookOnImport(importlib.abc.MetaPathFinder):
+    """
+    Installs a framework's hook at the end of the framework's import.
+
+    It finds a package the way the other finders of ``sys.meta_path`` do, and
+    has the loader they give install the hook after it has run the package.
+    """
+
+    def __init__(self, client: 'AIMClient', packages: Dict[str, str]):
+        self._client = client
+        self._packages = packages
+
+    def find_spec(self, fullname: str, path: Any = None, target: Any = None) -> Any:
+        if fullname not in self._packages:
+            return None
+        for finder in sys.meta_path:
+            find = getattr(finder, "find_spec", None)
+            spec = find(fullname, path, target) if find and finder is not self else None
+            if spec is not None:
+                self._hook_after(fullname, spec.loader)
+                return spec
+        return None
+
+    def _hook_after(self, fullname: str, loader: Any) -> None:
+        exec_module = getattr(loader, "exec_module", None)
+
+        def exec_then_hook(module: Any) -> None:
+            exec_module(module)
+            framework = self._packages.pop(fullname, None)
+            if framework:
+                # In the program's own thread, at its import of the framework.
+                with silent_in_this_thread():
+                    _install_hook(framework, self._client)
+
+        try:
+            if exec_module:
+                loader.exec_module = exec_then_hook
+        except AttributeError:
+            pass  # A loader that takes no attribute: the framework runs without the hook.
+
+
+def activate_hooks_on_import(client: 'AIMClient') -> None:
+    """
+    Install the hook of each framework already imported, and of each other one
+    when the program imports it. For `aim-sdk run`, which loads the hooks before
+    the program's first line; secure() hooks what is imported when it is called.
+    No line of the SDK's console is written while a hook is installed: the
+    output is the program's.
+    """
+    with silent_in_this_thread():
+        activate_hooks(client)
+    packages = {package: framework for package, framework in _HOOKED_PACKAGES.items() if package not in sys.modules}
+    sys.meta_path.insert(0, _HookOnImport(client, packages))
