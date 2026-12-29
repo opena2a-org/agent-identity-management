@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'fs';
+import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 
 /**
@@ -21,6 +21,11 @@ import { join } from 'path';
  *   - apps/backend/internal/infrastructure/atx/signed_bytes.go and verify.go:
  *     the members of a credential the verifier reads, which are the fields of
  *     the request;
+ *   - apps/backend/internal/interfaces/http/middleware (its files that are not
+ *     tests): the handlers mountCredentialVerifyRoute puts before the route's
+ *     handler, and each function of the package they reach. Each answer they
+ *     set, `c.Status(fiber.StatusX).JSON(fiber.Map{...})`, is a refusal of
+ *     the route: its status code and the members of its body;
  *   - docs/API.md: the section under the heading "#### METHOD PATH" of the
  *     route.
  *
@@ -35,6 +40,15 @@ import { join } from 'path';
  * in the form of a field is a field of one of those types, or is listed in
  * OTHER_NAMES. A line of Go the reader does not understand fails the test
  * instead of being passed over.
+ *
+ * Judged of the refusals: the table whose first column is "Status" has a row
+ * for each status code the route refuses with and no other; for a status code
+ * outside ONE_ROW it has one row for each `error` the source answers with,
+ * and the row states that `error` and each other member of the body with its
+ * value; the section names each member of a refusal's body; it does not say
+ * the body is one field while a refusal holds more; and the sentence on the
+ * requests refused before the check lists the status codes the middleware
+ * sets.
  */
 
 const REPO_ROOT = join(__dirname, '..', '..', '..');
@@ -42,6 +56,7 @@ const MAIN = 'apps/backend/cmd/server/main.go';
 const HANDLER = 'apps/backend/internal/interfaces/http/handlers/credential_verify_handler.go';
 const CREDENTIAL = 'apps/backend/internal/infrastructure/atx/signed_bytes.go';
 const VERIFIER = 'apps/backend/internal/infrastructure/atx/verify.go';
+const MIDDLEWARE = 'apps/backend/internal/interfaces/http/middleware';
 const PAGE = 'docs/API.md';
 const MOUNT = 'mountCredentialVerifyRoute';
 
@@ -68,20 +83,38 @@ const STATUS_CODES: Readonly<Record<string, string>> = {
   StatusServiceUnavailable: '503',
 };
 
+/**
+ * The status codes the table gives in one row, without the `error` of each
+ * answer, and why. For any other status code the table has a row for each
+ * `error` the source answers with.
+ */
+const ONE_ROW: Readonly<Record<string, string>> = {
+  '401': 'each is a request without credentials the server accepts, and the caller does the same about each: signs in',
+  '429': 'the limiter has one answer',
+};
+
 interface Sources {
   main: string;
   handler: string;
   credential: string;
   verifier: string;
+  /** The files of the middleware package that are not tests, by name. */
+  middleware: Readonly<Record<string, string>>;
 }
 
 const read = (file: string) => readFileSync(join(REPO_ROOT, file), 'utf8');
+
+function middlewareSources(): Record<string, string> {
+  const files = readdirSync(join(REPO_ROOT, MIDDLEWARE)).filter((f) => f.endsWith('.go') && !f.endsWith('_test.go')).sort();
+  return Object.fromEntries(files.map((f) => [f, read(`${MIDDLEWARE}/${f}`)]));
+}
 
 const sources = (): Sources => ({
   main: read(MAIN),
   handler: read(HANDLER),
   credential: read(CREDENTIAL),
   verifier: read(VERIFIER),
+  middleware: middlewareSources(),
 });
 
 const withoutComments = (go: string) => go.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
@@ -208,6 +241,96 @@ function refusal(src: Sources): { fields: string[]; statuses: string[] } {
   return { fields, statuses };
 }
 
+/** One answer the route gives in place of a verdict: its status code, the members of its body, and the function that sets it. */
+interface Refusal {
+  status: string;
+  body: Readonly<Record<string, string>>;
+  where: string;
+}
+
+/**
+ * The answers a function body sets, each `c.Status(fiber.StatusX).JSON(fiber.Map{...})`
+ * whose members are string literals or constants of `constants`. A status code
+ * the body names in another form fails the reading.
+ */
+function answersOf(body: string, where: string, constants: ReadonlyMap<string, string>): Refusal[] {
+  const found = [...body.matchAll(/\bc\.Status\(fiber\.(Status\w+)\)\.JSON\(fiber\.Map\{([\s\S]*?)\}\)/g)];
+  const named = body.match(/\bfiber\.Status\w+\b/g) ?? [];
+  if (named.length !== found.length) {
+    throw new Error(`${where} names ${named.length} status codes, and ${found.length} of them in an answer this test reads`);
+  }
+  return found.map(([, name, map]) => {
+    if (!(name in STATUS_CODES)) throw new Error(`this test does not know the status code of fiber.${name}`);
+    const refusalBody: Record<string, string> = {};
+    const member = /\s*"(\w+)":\s*("(?:[^"\\]|\\.)*"|[A-Za-z_]\w*)\s*(?:,|$)/y;
+    let at = 0;
+    for (let m = member.exec(map); m; m = member.exec(map)) {
+      at = member.lastIndex;
+      const value = m[2].startsWith('"') ? (JSON.parse(m[2]) as string) : constants.get(m[2]);
+      if (value === undefined) throw new Error(`${where}: ${m[2]} is not a string constant of the package`);
+      refusalBody[m[1]] = value;
+    }
+    if (map.slice(at).trim() !== '' || !('error' in refusalBody)) {
+      throw new Error(`cannot read the body of this answer of ${where}: ${map.trim()}`);
+    }
+    return { status: STATUS_CODES[name], body: refusalBody, where };
+  });
+}
+
+/** The handlers of the middleware package that mountCredentialVerifyRoute puts before the route's handler, in order. */
+function gates(main: string): string[] {
+  const names: string[] = [];
+  for (const line of funcBody(main, MOUNT, MAIN).split('\n').map((l) => l.trim()).filter(Boolean)) {
+    if (/^\w+ := v1\.Group\("[^"]*"\)$/.test(line)) continue;
+    const used = /^\w+\.Use\(middleware\.(\w+)\(\w*\)\)$/.exec(line);
+    const routed = /^\w+\.\w+\("[^"]*", ((?:middleware\.\w+\(\w*\), )*)verify\)$/.exec(line);
+    if (used) names.push(used[1]);
+    else if (routed) names.push(...[...routed[1].matchAll(/middleware\.(\w+)\(/g)].map((m) => m[1]));
+    else throw new Error(`cannot read this line of ${MOUNT}: ${line}`);
+  }
+  return names;
+}
+
+/**
+ * The answers of the middleware before the handler: those of each handler of
+ * gates, and of each function of the middleware package one of them names,
+ * and so on. A function is followed whether the route's requests reach it or
+ * not, so the list can hold an answer the route never gives, and never lacks
+ * one it does.
+ */
+function gateRefusals(src: Sources): Refusal[] {
+  const funcs = new Map<string, { file: string; body: string }>();
+  const constants = new Map<string, string>();
+  for (const [file, go] of Object.entries(src.middleware)) {
+    const code = withoutComments(go);
+    const read = [...code.matchAll(/^func ([A-Za-z_]\w*)\(.*\{\n([\s\S]*?)^\}/gm)];
+    const declared = code.match(/^func [A-Za-z_]/gm) ?? [];
+    if (read.length !== declared.length) throw new Error(`${MIDDLEWARE}/${file} has ${declared.length} functions, and this test reads ${read.length}`);
+    for (const [, name, body] of read) {
+      if (funcs.has(name)) throw new Error(`${MIDDLEWARE} has two functions ${name}`);
+      funcs.set(name, { file, body });
+    }
+    for (const [, name, value] of code.matchAll(/^const (\w+) = ("(?:[^"\\]|\\.)*")$/gm)) constants.set(name, JSON.parse(value) as string);
+  }
+  const reached = new Set<string>();
+  const queue = gates(src.main);
+  for (let name = queue.shift(); name !== undefined; name = queue.shift()) {
+    if (reached.has(name)) continue;
+    const func = funcs.get(name);
+    if (!func) throw new Error(`no function ${name} in ${MIDDLEWARE}`);
+    reached.add(name);
+    for (const [, other] of func.body.matchAll(/(?<![.\w])([A-Za-z_]\w*)\b/g)) {
+      if (funcs.has(other) && !reached.has(other)) queue.push(other);
+    }
+  }
+  return [...reached].flatMap((name) => answersOf(funcs.get(name)!.body, `${funcs.get(name)!.file}: ${name}`, constants));
+}
+
+/** Every answer the route gives in place of a verdict: the middleware's, then the handler's own. */
+function routeRefusals(src: Sources): Refusal[] {
+  return [...gateRefusals(src), ...answersOf(funcBody(src.handler, 'Verify', HANDLER), `${HANDLER}: Verify`, new Map())];
+}
+
 /** The fields of the variable that names the trusted issuers: every `json` name of credentialTrustAnchor. */
 function anchorFields(src: Sources): string[] {
   const names = [...structBody(src.handler, 'credentialTrustAnchor', HANDLER).matchAll(/`json:"(\w+)"`/g)].map((m) => m[1]);
@@ -239,6 +362,66 @@ function namedMembers(section: string): string[] {
   });
 }
 
+/** The rows of the section's "Status" table: the status code of the first cell, and the second cell. */
+function statusRows(section: string): { status: string; when: string }[] {
+  const lines = section.split('\n');
+  const header = lines.findIndex((line) => /^\| Status \|/.test(line));
+  if (header === -1) throw new Error('the section has no table with a "Status" column');
+  const rows = lines.slice(header + 2);
+  const end = rows.findIndex((line) => !line.startsWith('|'));
+  return rows.slice(0, end === -1 ? undefined : end).map((row) => {
+    const cells = /^\| `(\d{3})` \| (.*) \|$/.exec(row);
+    if (!cells) throw new Error(`this row is not a status code and when it is answered: ${row}`);
+    return { status: cells[1], when: cells[2] };
+  });
+}
+
+/** What the section's "Status" table and prose and the refusals of the source disagree on, one line each. */
+function refusalDisagreements(src: Sources, section: string): string[] {
+  const refusals = routeRefusals(src);
+  const rows = statusRows(section);
+  const answered = unique(refusals.map((r) => r.status));
+  const found: string[] = [
+    ...answered.filter((s) => !rows.some((row) => row.status === s)).map((s) => `a status code the route refuses with and without a row: ${s}`),
+    ...unique(rows.map((row) => row.status)).filter((s) => !answered.includes(s)).map((s) => `a row and not a status code the route refuses with: ${s}`),
+  ];
+  for (const status of answered) {
+    const rowsOf = rows.filter((row) => row.status === status);
+    if (rowsOf.length === 0) continue;
+    const errors = unique(refusals.filter((r) => r.status === status).map((r) => r.body.error));
+    const causes = status in ONE_ROW ? 1 : errors.length;
+    if (rowsOf.length !== causes) found.push(`the table has ${rowsOf.length} rows for ${status}, and the route answers it for ${causes} causes`);
+    if (status in ONE_ROW) continue;
+    for (const error of errors) {
+      const stating = rowsOf.filter((row) => codeSpans(row.when).includes(error));
+      if (stating.length !== 1) {
+        found.push(`the ${status} "${error}" is stated by ${stating.length} rows of the table, not one`);
+        continue;
+      }
+      const stated = codeSpans(stating[0].when);
+      for (const refusal of refusals.filter((r) => r.status === status && r.body.error === error)) {
+        for (const [name, value] of Object.entries(refusal.body)) {
+          if (name !== 'error' && !(stated.includes(name) && stated.includes(value))) {
+            found.push(`the row of the ${status} "${error}" does not state ${name}: ${value}`);
+          }
+        }
+      }
+    }
+  }
+  const prose = section.replace(/\s+/g, ' ');
+  const larger = refusals.find((r) => Object.keys(r.body).length > 1);
+  if (larger && /\bbody is one field\b/.test(prose)) {
+    found.push(`says the body of a refusal is one field, and the ${larger.status} "${larger.body.error}" holds ${Object.keys(larger.body).join(', ')}`);
+  }
+  const before = /A request refused before the check \(([^)]*)\) writes no entry/.exec(prose);
+  const gateStatuses = unique(gateRefusals(src).map((r) => r.status)).sort();
+  const listed = before ? [...before[1].matchAll(/`(\d{3})`/g)].map((m) => m[1]).sort() : [];
+  if (listed.join(' ') !== gateStatuses.join(' ')) {
+    found.push(`the requests refused before the check are listed as ${listed.join(', ')}, and the middleware answers ${gateStatuses.join(', ')}`);
+  }
+  return found;
+}
+
 /** The keys of the JSON object in the fenced block that follows "**Response:**". */
 function exampleFields(section: string): string[] {
   const block = /^\*\*Response:\*\*[^\n]*\n```json\n([\s\S]*?)\n```$/m.exec(section)?.[1];
@@ -265,11 +448,14 @@ function disagreements(src: Sources, page: string): string[] {
 
   const request = requestFields(src);
   const response = responseFields(src);
-  const { fields: errorFields, statuses } = refusal(src);
+  const { fields: ownErrorFields, statuses } = refusal(src);
+  const bodies = routeRefusals(src).map((r) => r.body);
+  const errorFields = unique([...ownErrorFields, ...bodies.flatMap((body) => Object.keys(body))]);
+  const errorValues = bodies.flatMap((body) => Object.entries(body).filter(([name]) => name !== 'error').map(([, value]) => value));
   const members = namedMembers(section);
   const example = exampleFields(section);
   const spans = codeSpans(section);
-  const known = new Set([...request, ...response, ...errorFields, ...anchorFields(src), ...Object.keys(OTHER_NAMES)]);
+  const known = new Set([...request, ...response, ...errorFields, ...errorValues, ...anchorFields(src), ...Object.keys(OTHER_NAMES)]);
   return [
     ...request.filter((f) => !members.includes(f)).map((f) => `in the request and not named: ${f}`),
     ...members.filter((f) => !request.includes(f)).map((f) => `named and not in the request: ${f}`),
@@ -278,6 +464,7 @@ function disagreements(src: Sources, page: string): string[] {
     ...example.filter((f) => !response.includes(f)).map((f) => `named and not in the response: ${f}`),
     ...errorFields.filter((f) => !spans.includes(f)).map((f) => `in the answer without a verdict and not named: ${f}`),
     ...['200', ...statuses].filter((s) => !spans.includes(s)).map((s) => `a status code of the handler and not named: ${s}`),
+    ...refusalDisagreements(src, section),
     ...unique(spans.filter((s) => fieldLike(s) && !known.has(s) && !members.includes(s))).map((s) => `named and not a field: ${s}`),
   ];
 }
@@ -305,6 +492,35 @@ describe('the section of docs/API.md on the route that checks a credential anoth
     const request = requestFields(src);
     expect(request).toHaveLength(31);
     expect(request).toEqual(expect.arrayContaining(['atcVersion', 'agentDid', 'scanSummary.oasbLevel', 'signatures[].value']));
+  });
+
+  it('is compared with the refusals the route\'s middleware and handler set', () => {
+    const src = sources();
+    expect(gates(src.main)).toEqual(['RateLimitMiddleware', 'OptionalAPIKeyMiddleware', 'AuthMiddleware', 'MemberOrAPIKeyMiddleware']);
+    const refusals = routeRefusals(src);
+    expect(unique(refusals.map((r) => r.status)).sort()).toEqual(['401', '403', '429', '500', '503']);
+    expect(refusals.filter((r) => r.status === '403').map((r) => [r.where, r.body])).toEqual([
+      ['admin.go: MemberOrAPIKeyMiddleware', { error: 'Member access required (viewers cannot perform this action)' }],
+      ['sdk_token_routes.go: refuseSDKToken', { error: 'This route does not accept an access token from an SDK credential; sign in to use it' }],
+      [
+        'password_change.go: PasswordChangeRequired',
+        { error: "The account's password must be changed first: POST /api/v1/auth/change-password", code: 'passwordChangeRequired' },
+      ],
+    ]);
+    expect(refusals.filter((r) => r.status === '503').map((r) => [r.where, r.body])).toEqual([
+      ['password_change.go: sessionStateRefusal', { error: 'The account could not be read; try again' }],
+    ]);
+    expect(refusals.filter((r) => r.status === '500').map((r) => r.body)).toEqual([{ error: 'The check could not be recorded' }]);
+    // The route is outside the two tables that would turn the 403 of an SDK credential's token into another answer.
+    for (const file of ['sdk_token_routes.go', 'credential_route_refusal.go']) {
+      expect(withoutComments(src.middleware[file])).not.toContain('"/api/v1/credentials/verify"');
+    }
+  });
+
+  it('gives each cause of a 403 a row, and the 503 one', () => {
+    const rows = statusRows(sectionOf(read(PAGE), '#### POST /api/v1/credentials/verify') ?? '');
+    expect(rows.map((row) => row.status)).toEqual(['401', '403', '403', '403', '429', '500', '503']);
+    expect(refusalDisagreements(sources(), sectionOf(read(PAGE), '#### POST /api/v1/credentials/verify') ?? '')).toEqual([]);
   });
 
   it('writes the variable of the trusted issuers with the fields the server reads', () => {
@@ -392,8 +608,94 @@ describe('a planted difference', () => {
   });
 
   it('is found when the handler sets a status code the section does not name', () => {
-    const handler = plant(src.handler, 'c.Status(fiber.StatusInternalServerError)', 'c.Status(fiber.StatusServiceUnavailable)');
-    expect(disagreements({ ...src, handler }, page)).toEqual(['a status code of the handler and not named: 503']);
+    const handler = plant(src.handler, 'c.Status(fiber.StatusInternalServerError)', 'c.Status(fiber.StatusConflict)');
+    expect(disagreements({ ...src, handler }, page)).toEqual([
+      'a status code of the handler and not named: 409',
+      'a status code the route refuses with and without a row: 409',
+      'a row and not a status code the route refuses with: 500',
+    ]);
+  });
+
+  const SDK_403 = 'This route does not accept an access token from an SDK credential; sign in to use it';
+  const PASSWORD_403 = "The account's password must be changed first: POST /api/v1/auth/change-password";
+  const withoutRow = (text: string, has: string) => {
+    const lines = text.split('\n');
+    expect(lines.filter((line) => line.startsWith('|') && line.includes(has)), has).toHaveLength(1);
+    return lines.filter((line) => !(line.startsWith('|') && line.includes(has))).join('\n');
+  };
+  const withMiddleware = (file: string, from: string, to: string): Sources => ({
+    ...src,
+    middleware: { ...src.middleware, [file]: plant(src.middleware[file], from, to) },
+  });
+
+  it('is found when the table lacks a cause of the 403', () => {
+    expect(disagreements(src, withoutRow(page, SDK_403))).toEqual([
+      'the table has 2 rows for 403, and the route answers it for 3 causes',
+      `the 403 "${SDK_403}" is stated by 0 rows of the table, not one`,
+    ]);
+    expect(disagreements(src, withoutRow(page, PASSWORD_403))).toEqual([
+      'the table has 2 rows for 403, and the route answers it for 3 causes',
+      `the 403 "${PASSWORD_403}" is stated by 0 rows of the table, not one`,
+    ]);
+    const another = withMiddleware(
+      'admin.go',
+      '// MemberOrAgentMiddleware admits',
+      'func alsoRefused(c fiber.Ctx) error {\n\treturn c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "Not on this plan"})\n}\n\n// MemberOrAgentMiddleware admits',
+    );
+    expect(disagreements(another, page)).toEqual([]);
+    const reached = {
+      ...another,
+      middleware: {
+        ...another.middleware,
+        'password_change.go': plant(another.middleware['password_change.go'], '\tif state.Deactivated {\n', '\tif state.Suspended {\n\t\treturn nil, true, alsoRefused(c)\n\t}\n\tif state.Deactivated {\n'),
+      },
+    };
+    expect(disagreements(reached, page)).toEqual([
+      'the table has 3 rows for 403, and the route answers it for 4 causes',
+      'the 403 "Not on this plan" is stated by 0 rows of the table, not one',
+    ]);
+  });
+
+  it('is found when the table lacks the 503, or the middleware sets a status code the table does not have', () => {
+    expect(disagreements(src, withoutRow(page, 'The account could not be read; try again'))).toEqual([
+      'a status code the route refuses with and without a row: 503',
+    ]);
+    const before = plant(page, '(`401`, `403`, `429`, `503`) writes no entry', '(`401`, `403`, `429`) writes no entry');
+    expect(disagreements(src, before)).toEqual([
+      'the requests refused before the check are listed as 401, 403, 429, and the middleware answers 401, 403, 429, 503',
+    ]);
+    const conflict = withMiddleware('password_change.go', 'c.Status(fiber.StatusServiceUnavailable)', 'c.Status(fiber.StatusConflict)');
+    expect(disagreements(conflict, page)).toEqual([
+      'a status code the route refuses with and without a row: 409',
+      'a row and not a status code the route refuses with: 503',
+      'the requests refused before the check are listed as 401, 403, 429, 503, and the middleware answers 401, 403, 409, 429',
+    ]);
+  });
+
+  it('is found when a refusal holds a member the section does not name, or the section says its body is one field', () => {
+    const unnamed = page.split('`code`').join('code');
+    expect(disagreements(src, unnamed)).toEqual([
+      'in the answer without a verdict and not named: code',
+      `the row of the 403 "${PASSWORD_403}" does not state code: passwordChangeRequired`,
+    ]);
+    const oneField = plant(page, 'Its body holds `error`, a sentence', 'Its body is one field, `error`, a sentence');
+    expect(disagreements(src, oneField)).toEqual([
+      `says the body of a refusal is one field, and the 403 "${PASSWORD_403}" holds error, code`,
+    ]);
+    const more = withMiddleware('password_change.go', '\t\t"code":  PasswordChangeRequiredCode,\n', '\t\t"code":  PasswordChangeRequiredCode,\n\t\t"route": "changePassword",\n');
+    expect(disagreements(more, page)).toEqual([
+      'in the answer without a verdict and not named: route',
+      `the row of the 403 "${PASSWORD_403}" does not state route: changePassword`,
+    ]);
+  });
+
+  it('is not passed over when an answer of the middleware cannot be read', () => {
+    const sent = withMiddleware('password_change.go', 'c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{', 'c.Status(fiber.StatusServiceUnavailable).JSON(map[string]string{');
+    expect(() => disagreements(sent, page)).toThrow('password_change.go: sessionStateRefusal names 4 status codes, and 3 of them in an answer this test reads');
+    const computed = withMiddleware('sdk_token_routes.go', 'fiber.Map{"error": SDKTokenRefusalMessage}', 'fiber.Map{"error": refusalMessage(c)}');
+    expect(() => disagreements(computed, page)).toThrow('cannot read the body of this answer of sdk_token_routes.go: refuseSDKToken');
+    const mounted = plant(src.main, '\tcredentials.Use(middleware.AuthMiddleware(jwtService))\n', '\tcredentials.Use(sessionOf(jwtService))\n');
+    expect(() => disagreements({ ...src, main: mounted }, page)).toThrow('cannot read this line of mountCredentialVerifyRoute: credentials.Use(sessionOf(jwtService))');
   });
 
   it('is not passed over when the Go source cannot be read', () => {

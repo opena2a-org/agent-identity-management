@@ -907,15 +907,18 @@ member of a credential of version 1.0 that holds the character `|`.
 
 The answer to a pass is `200` with `accepted` `true`, and the answer to a credential the check refuses is `200` too,
 with `accepted` `false` and the `reason`: the status code does not tell the two apart. Both carry the header
-`Cache-Control: no-store`. A request the route itself refuses carries no verdict. Its body is one field, `error`, a
-sentence for a person:
+`Cache-Control: no-store`. A request the route itself refuses carries no verdict. Its body holds `error`, a sentence
+for a person, and the `403` of an account that must change its password holds `code` as well:
 
 | Status | When |
 |--------|------|
 | `401` | The request carries no JWT and no API key, or one the server does not accept, an agent's service token among them. |
-| `403` | The caller is a viewer. |
+| `403` | The caller is a viewer. The `error` is `Member access required (viewers cannot perform this action)`. |
+| `403` | The JWT is an access token minted from an SDK credential, which does not reach this route whatever the user's role. The `error` is `This route does not accept an access token from an SDK credential; sign in to use it`. |
+| `403` | The JWT is of an account that must change its password. The `error` is `The account's password must be changed first: POST /api/v1/auth/change-password`, and the body also holds `code`, which is `passwordChangeRequired`. |
 | `429` | The address is over the rate limit. |
 | `500` | The audit log entry could not be written. The `error` is `The check could not be recorded`. |
+| `503` | The user record behind the JWT could not be read, so the server cannot tell whether the session still stands. The `error` is `The account could not be read; try again`. |
 
 What the route checks:
 
@@ -942,7 +945,7 @@ Each check writes one audit log entry in the caller's organization under the cal
 sent: `credential_accepted` or `credential_refused`, with resource type `credential`. Its metadata is the answer's
 four members (`accepted`, `reason`, `issuerDid`, `agentId`) and nothing else; the credential and its signatures are
 not in the entry. When the entry cannot be written the route answers `500` with no verdict. A request refused before
-the check (`401`, `403`, `429`) writes no entry. Where the operator has configured SIEM forwarding, the entry is
+the check (`401`, `403`, `429`, `503`) writes no entry. Where the operator has configured SIEM forwarding, the entry is
 forwarded as every audit log entry is (`aim.audit.credential_accepted`, `aim.audit.credential_refused`, severity
 `info`).
 
