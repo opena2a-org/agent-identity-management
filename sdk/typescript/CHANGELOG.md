@@ -7,6 +7,8 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-29
+
 ### Changed: `api.aim.opena2a.org` is the one API host with a hosted dashboard address built in
 
 - `npx @opena2a/aim-sdk init` no longer maps the `api.community` host of `opena2a.org` to a dashboard address of its

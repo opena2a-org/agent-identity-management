@@ -49,7 +49,7 @@ console.log(`Trust score: ${result.trustScore}`);
 
 `init` is in 1.4.0 and later. 1.3.1 and earlier answer `init` with `Unknown command: init`.
 
-`init` needs an AIM server that has onboarding tokens, which are in builds of this repository's main branch from 2026-10-08 on and in no release yet. A released server answers the token exchange with HTTP 404, which `aim-arp init` reports as `has no onboarding endpoint (HTTP 404)` and the Python SDK's `aim-sdk init` as `HTTP 404 from <url>/api/v1/onboarding/bootstrap-tokens/exchange`.
+`init` needs an AIM server that has onboarding tokens, which are in the AIM platform 2.0.0 and later. A 1.0.0 server answers the token exchange with HTTP 404, which `aim-arp init` reports as `has no onboarding endpoint (HTTP 404)` and the Python SDK's `aim-sdk init` as `HTTP 404 from <url>/api/v1/onboarding/bootstrap-tokens/exchange`.
 
 The dashboard has no screen that mints a bootstrap token yet: a signed-in member, manager or admin mints one with `POST /api/v1/onboarding/bootstrap-tokens` ([API reference](https://github.com/opena2a-org/agent-identity-management/blob/main/docs/API.md#post-apiv1onboardingbootstrap-tokens)). The token lasts 15 minutes and registers one agent. `init` exchanges it for an agent and saves the agent's credentials:
 
@@ -71,7 +71,7 @@ The private key was generated on this machine and has not been sent anywhere.
 
 The Ed25519 key pair is generated locally and only the public key is sent. The credentials file uses the layout the Python SDK reads, so either SDK can load the agent. `--name <name>` names the agent (default `my-first-agent`); `--url` defaults to `AIM_URL`, then `https://aim.opena2a.org`. The token is read from `AIM_BOOTSTRAP_TOKEN` only; a flag that carries it is refused, because a flag value is visible in the process list and shell history. A name that holds `/` or `\`, or is `.` or `..`, is refused before the token is sent. Run `npx @opena2a/aim-sdk init --help` for every option.
 
-To run `init` from a source build of this repository instead, which reports its version as `1.4.0+source`:
+To run `init` from a source build of this repository instead, which reports its version as `1.5.0+source`:
 
 ```bash
 git clone https://github.com/opena2a-org/agent-identity-management.git
@@ -385,8 +385,8 @@ opt-ins:
    `sensorToken`, a stable per-device pseudonym (`sha256(host+user+local salt)`)
    that lets the Registry de-duplicate without identifying you.
 
-   Added after 1.4.0, so in a source build of this repository and not in the
-   published 1.4.0: `client.attachRuntime`, `arp.scanPromptSource` and the
+   Added in 1.5.0, so not in 1.4.0 and earlier:
+   `client.attachRuntime`, `arp.scanPromptSource` and the
    `telemetry.correlationId` option of `verifyAction`, and with them the event
    this paragraph describes.
    With both switches on and a runtime module attached to the client
