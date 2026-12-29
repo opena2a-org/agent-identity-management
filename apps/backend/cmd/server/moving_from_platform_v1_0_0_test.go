@@ -219,3 +219,30 @@ func TestMovingFrom100ListsTheRemovedMetricFamilies(t *testing.T) {
 		},
 		[]string{registry})
 }
+
+// The API reads no cookie and the dashboard's gate opens a page from the
+// sign-in it stores, so an earlier dashboard, which opens pages only with the
+// access_token cookie, sends every visitor to sign-in against this API. The
+// part states the order: the dashboard with or before the API.
+func TestMovingFrom100StatesTheDashboardWithOrBeforeTheAPIStep(t *testing.T) {
+	const (
+		apiSessionReader = "apps/backend/internal/interfaces/http/middleware/auth.go"
+		dashboardGate    = "apps/web/components/route-gate.tsx"
+	)
+	require.NotContains(t, aim03ReadRepoFile(t, apiSessionReader), "Cookie")
+	gate := aim03ReadRepoFile(t, dashboardGate)
+	require.Contains(t, gate, "export function gateVerdict(pathname: string, token: string | null | undefined)")
+	require.Contains(t, gate, "api.getToken()")
+	for _, cookieRead := range []string{"document.cookie", "cookies()", "cookies.get("} {
+		require.NotContains(t, gate, cookieRead)
+	}
+
+	requireMovingFrom100States(t,
+		[]string{
+			"upgrade the dashboard with or before the API",
+			"every earlier dashboard opens pages only when the `access_token` cookie is present",
+			"sends visitors back to sign-in without it",
+			"`gateVerdict`",
+		},
+		[]string{apiSessionReader, dashboardGate})
+}

@@ -120,6 +120,10 @@ By hand, and when:
 7. After the move, point Prometheus at the new listener and use the new gauge name. Take `aim_trust_score` and
    `aim_mcp_attestations_total` out of queries, alerts and dashboards. Every dashboard user signs in again, and each
    SDK install that holds credentials issued by 1.0.0 gets new ones.
+8. At the move, upgrade the dashboard with or before the API: every earlier dashboard opens pages only when the
+   `access_token` cookie is present and sends visitors back to sign-in without it. The dashboard of this release
+   opens pages from the sign-in it stores and from no cookie (`gateVerdict` in
+   `apps/web/components/route-gate.tsx`).
 
 ### Added: a test holds the move from 1.0.0, and the release notes are for 2.0.0
 
