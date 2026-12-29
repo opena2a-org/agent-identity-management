@@ -85,7 +85,7 @@ const result = await client.verifyAction({
     docsLabel: "Java SDK reference",
     // AIMClient.secure() throws "No SDK credentials found" without one of these, and a clone carries neither.
     note:
-      "The Java SDK is not published to Maven Central. The commands above build it from source and install org.opena2a:aim-sdk:2.0.0 in your local Maven repository, where your pom.xml can depend on it. AIMClient.secure() reads its credentials from the AIM_REFRESH_TOKEN environment variable or ~/.aim/sdk_credentials.json, and a clone of the repository carries neither. Download an SDK archive from Developers, then SDK & docs (/dashboard/sdk): the archive includes .aim/sdk_credentials.json, and the SDK copies it to ~/.aim/ the first time it runs from the unzipped folder.",
+      "The commands above build the Java SDK from source and install org.opena2a:aim-sdk:2.0.0 in your local Maven repository, where your pom.xml can depend on it. The sdk-java-v2.0.0 release tag publishes that version to Maven Central; from then on a pom.xml can name it without this build. AIMClient.secure() reads its credentials from the AIM_REFRESH_TOKEN environment variable or ~/.aim/sdk_credentials.json, and a clone of the repository carries neither. Download an SDK archive from Developers, then SDK & docs (/dashboard/sdk): the archive includes .aim/sdk_credentials.json, and the SDK copies it to ~/.aim/ the first time it runs from the unzipped folder.",
     code: () => `import org.opena2a.aim.client.AIMClient;
 
 AIMClient agent = AIMClient.secure("my-first-agent");

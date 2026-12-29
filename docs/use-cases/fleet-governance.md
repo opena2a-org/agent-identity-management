@@ -323,7 +323,7 @@ Code Reviewer: aim_2d8f5a3c
 
 ### Java
 
-Add this dependency. 2.0.0 is the first version published to Maven Central, by the `sdk-java-v2.0.0` tag; while that tag is not yet published, build from source (`cd sdk/java && mvn install`), which places it in your local Maven repository:
+Add this dependency. The `sdk-java-v2.0.0` release tag publishes 2.0.0 to Maven Central; when Maven does not find it, that tag is not published yet, and a build from source (`cd sdk/java && mvn install`) places it in your local Maven repository:
 
 ```xml
 <dependency>

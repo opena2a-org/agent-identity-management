@@ -43,7 +43,7 @@ public class UserService {
 
 ### Maven
 
-Add the dependency to your `pom.xml`. 2.0.0 is the first version published to Maven Central, by the `sdk-java-v2.0.0` tag of this repository:
+Add the dependency to your `pom.xml`:
 
 ```xml
 <dependency>
@@ -53,7 +53,7 @@ Add the dependency to your `pom.xml`. 2.0.0 is the first version published to Ma
 </dependency>
 ```
 
-To build it from source instead, or while that tag is not yet published, run `mvn install` from the repository root. It compiles the SDK, runs its tests and places `org.opena2a:aim-sdk:2.0.0` in your local Maven repository:
+The `sdk-java-v2.0.0` release tag of this repository publishes 2.0.0 to Maven Central, and no earlier version is there. When Maven does not find 2.0.0, that tag is not published yet: build the SDK from source instead. From the repository root, `mvn install` compiles the SDK, runs its tests and places `org.opena2a:aim-sdk:2.0.0` in your local Maven repository:
 
 ```bash
 cd sdk/java
@@ -241,7 +241,7 @@ AIMClient agent = new AIMClient.Builder()
 import org.opena2a.aim.exceptions.*;
 
 try {
-    agent.performAction("db:delete", "users", () -> deleteAllUsers());
+    int deleted = agent.performAction("db:delete", "users", () -> deleteAllUsers());
 } catch (ActionDeniedException e) {
     // Capability denied — capability + resource available via getters
 } catch (VerificationException e) {
@@ -294,7 +294,7 @@ The version of each library is pinned in [`pom.xml`](pom.xml).
 
 ## Versioning
 
-[Semantic Versioning 2.0.0](https://semver.org/). Current: 2.0.0. It is tested against the server source of platform 2.0.0: this repository's tests hold the routes it requests, the JSON members it sends and reads and the headers it sends to that source. No test runs it against a platform 1.x server.
+[Semantic Versioning 2.0.0](https://semver.org/). Current: 2.0.0. Every server route this SDK requests is one the server of platform 2.0.0 registers: two tests of this repository read each request path in the SDK's source and the server's route table, and neither lists an exception for Java. No test runs this SDK against a platform 1.x server.
 
 ## Related
 

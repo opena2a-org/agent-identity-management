@@ -77,10 +77,27 @@ describe("SDK_TABS cite the names in each SDK's manifest", () => {
       expect(existsSync(path.join(SDK_ROOT, "java", "pom.xml"))).toBe(true);
     });
 
-    it("says the artifact is built from source and names the coordinates pom.xml installs", () => {
+    it("says the artifact is built from source, names the coordinates pom.xml installs and the tag that publishes them", () => {
       const note = tab("java").note ?? "";
-      expect(note).toContain("not published to Maven Central");
-      expect(note).toContain(`${groupId}:${artifactId}:${version}`);
+      const coordinates = `${groupId}:${artifactId}:${version}`;
+      expect(note).toContain(coordinates);
+      expect(note).toContain(
+        `The commands above build the Java SDK from source and install ${coordinates} in your local Maven repository`,
+      );
+      // The release workflow publishes on the tag sdk-java-v<the version of pom.xml>.
+      expect(note).toContain(`The sdk-java-v${version} release tag publishes that version to Maven Central; from then on`);
+    });
+
+    it("says nothing about Maven Central that the tag's publication makes false, and nothing that is false before it", () => {
+      const note = tab("java").note ?? "";
+      // False once the version is on the index.
+      expect(note).not.toMatch(/\bnot\b[^.]*\b(published|Maven Central)/i);
+      // False until it is.
+      expect(note).not.toMatch(/\b(is|are|was|were|has been|have been)\s+(now\s+|already\s+)?(published|available|on Maven Central)\b/i);
+      // Each sentence that names the index is the one about the tag.
+      const naming = note.split(/(?<=\.)\s+/).filter((sentence) => /Maven Central/.test(sentence));
+      expect(naming).toHaveLength(1);
+      expect(naming[0]).toMatch(/^The sdk-java-v\S+ release tag publishes that version to Maven Central; from then on /);
     });
 
     it("imports a class the SDK defines, with the secure() factory the example calls", () => {

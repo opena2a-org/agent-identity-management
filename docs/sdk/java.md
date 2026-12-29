@@ -18,7 +18,7 @@ The AIM SDK comes with your embedded credentials - zero configuration required.
 
 ### Build the SDK and add the dependency
 
-Add the dependency to your `pom.xml`. 2.0.0 is the first version published to Maven Central, by the `sdk-java-v2.0.0` tag of the repository:
+Add the dependency to your `pom.xml`:
 
 ```xml
 <dependency>
@@ -28,7 +28,7 @@ Add the dependency to your `pom.xml`. 2.0.0 is the first version published to Ma
 </dependency>
 ```
 
-To build it from source instead, or while that tag is not yet published, run Maven in the extracted SDK directory or in `sdk/java` of a clone of the repository. `mvn install` compiles the SDK, runs its tests and places `org.opena2a:aim-sdk:2.0.0` in your local Maven repository:
+The `sdk-java-v2.0.0` release tag of the repository publishes 2.0.0 to Maven Central, and no earlier version is there. When Maven does not find 2.0.0, that tag is not published yet: build the SDK from source instead, in the extracted SDK directory or in `sdk/java` of a clone of the repository. `mvn install` compiles the SDK, runs its tests and places `org.opena2a:aim-sdk:2.0.0` in your local Maven repository:
 
 ```bash
 mvn install
@@ -473,7 +473,7 @@ ConfigurationException    // Configuration issues
 
 ```java
 try {
-    agent.performAction("db:delete", "users", () -> deleteAllUsers());
+    int deleted = agent.performAction("db:delete", "users", () -> deleteAllUsers());
 } catch (ActionDeniedException e) {
     System.err.println("Action denied: " + e.getCapability() + " on " + e.getResource());
 } catch (VerificationException e) {
