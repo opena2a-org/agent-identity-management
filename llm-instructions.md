@@ -65,7 +65,7 @@ Tell the developer about these instead of working around them silently.
 - **The default mode does not block.** In monitoring mode an ungranted capability runs; the refusal needs strict mode (above).
 - **The policy name in a denial varies.** On a stack started from the quickstart defaults, the reason names the built-in `default_policy` instead of 'Capability Violation Detection'.
 - **The self-hosted quickstart is not pinned.** `scripts/quickstart.sh` runs from `main` and starts the `aim-server` and `aim-dashboard` images at their `latest` tags; nothing on that path is pinned or verified, so read the script and the compose file first ([README](README.md#install-aim-self-hosted)).
-- **TypeScript has no `secure()` call.** Local mode (no server) is in the TypeScript package `@opena2a/aim-core` only. In `@opena2a/aim-sdk` 1.3.1, the published server client, `verifyAction` does not complete against a self-hosted server ([sdk/typescript/README.md](sdk/typescript/README.md#local-mode-with-opena2aaim-core)).
+- **TypeScript has no `secure()` call.** Local mode (no server) is in the TypeScript package `@opena2a/aim-core` only. In `@opena2a/aim-sdk` 1.3.1 and earlier, the server client, `verifyAction` does not complete against a self-hosted server; from 1.4.0 it does ([sdk/typescript/README.md](sdk/typescript/README.md#local-mode-with-opena2aaim-core)).
 - **Java installs from source:** `cd sdk/java && mvn install` ([README](README.md#sdks)).
 
 ## Self-hosted AIM
