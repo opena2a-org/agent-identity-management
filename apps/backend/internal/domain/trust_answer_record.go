@@ -74,10 +74,31 @@ type TrustAnswerRecordSubject struct {
 // TrustAnswerRecordPart is one part of an answer: a subject, its standing as
 // text, and the evidence that standing rests on, each piece by its
 // identifier.
+//
+// Section 5.23: a figure is the number of ruling 8, or any value of a
+// standing. So a part whose standing is a value holds a figure, and that
+// figure does not travel alone either: the part has with it the part that
+// bounded the value, what was not checked and the version of the rule that
+// made it, held to the same rules as the three beside a
+// TrustAnswerRecordFigure. A part whose standing is unknown or revoked holds
+// no figure, and needs none of the three.
+//
+// The page does not say which part bounds the value of a standing that no
+// other part lowered. The check asks that a part is named, and does not ask
+// which.
 type TrustAnswerRecordPart struct {
 	Subject  TrustAnswerRecordSubject  `json:"subject"`
 	Standing TrustAnswerRecordStanding `json:"standing"`
 	Evidence []string                  `json:"evidence"`
+	// BoundedBy is the part that bounded the value of the standing.
+	BoundedBy TrustAnswerRecordSubject `json:"boundedBy,omitzero"`
+	// NotChecked lists what was not checked, as beside a figure: every part
+	// of the record that is unknown has an entry in it. A valued standing
+	// with no list at all (nil) lacks it.
+	NotChecked []TrustAnswerRecordNotChecked `json:"notChecked,omitzero"`
+	// RuleVersion is the version of the rule that made the value of the
+	// standing.
+	RuleVersion string `json:"ruleVersion,omitempty"`
 }
 
 // TrustAnswerRecordNotChecked is one entry of what was not checked beside a
@@ -101,6 +122,10 @@ type TrustAnswerRecordNotChecked struct {
 // TrustAnswerRecordFigure is a figure as the record keeps it. Section 5.23: a
 // figure never travels alone. Beside it the record holds the part that
 // bounded it, what was not checked and the version of the rule that made it.
+//
+// This type holds the number of ruling 8. The other figure of section 5.23,
+// a value of a standing, sits in its TrustAnswerRecordPart with the same
+// three beside it.
 //
 // The record does not name a party that vouches for the figure. The page puts
 // that party in a credential (row 50), not here: an answer record is signed
@@ -166,6 +191,9 @@ const (
 	// TrustAnswerRecordRuleStandingText: a standing is written as text of one
 	// fixed form, and so is a figure (section 5.24).
 	TrustAnswerRecordRuleStandingText TrustAnswerRecordRule = "standing-is-text-of-the-fixed-form"
+	// The four rules that follow hold every figure of the record: each
+	// TrustAnswerRecordFigure, and each part whose standing is a value.
+
 	// TrustAnswerRecordRuleFigureBoundingPart: a figure has with it the part
 	// that bounded it (section 5.23, row 12).
 	TrustAnswerRecordRuleFigureBoundingPart TrustAnswerRecordRule = "figure-has-the-part-that-bounded-it"
@@ -197,9 +225,12 @@ func (e *TrustAnswerRecordRefusal) Error() string {
 // for it and returns nil for a record the page allows. A record the page does
 // not allow is refused with a *TrustAnswerRecordRefusal that names the rule,
 // and the first rule that fails is the one named: the decision, then each
-// part in order, then each figure in order. Within a figure the order is its
-// value, the part that bounded it, its list of what was not checked, the
-// unknown parts that list must name, and the version of its rule.
+// part in order, then each figure in order. Within a part the order is the
+// text of its standing and then, when the standing is a value, what travels
+// beside it. Within a figure the order is its value and then what travels
+// beside it. What travels beside a value is checked in this order: the part
+// that bounded it, its list of what was not checked, the unknown parts that
+// list must name, and the version of its rule.
 //
 // The check is pure. It reads the record and changes nothing in it, and the
 // same record always gets the same result.
@@ -217,22 +248,29 @@ func CheckTrustAnswerRecord(r TrustAnswerRecord) error {
 		}
 	}
 
-	for i, part := range r.Parts {
-		s := part.Standing
-		if s != TrustAnswerRecordStandingUnknown && s != TrustAnswerRecordStandingRevoked && !isTrustAnswerRecordValue(string(s)) {
-			return &TrustAnswerRecordRefusal{
-				Rule:   TrustAnswerRecordRuleStandingText,
-				Detail: fmt.Sprintf("part %d has the standing %q, which is not unknown, revoked or a value from 0 to 1 in the fixed form", i, string(s)),
-			}
-		}
-	}
-
 	// The parts whose standing is unknown, in the order of the record. What
 	// was not checked beside a figure names each of them.
 	var unknown []TrustAnswerRecordSubject
 	for _, part := range r.Parts {
 		if part.Standing == TrustAnswerRecordStandingUnknown {
 			unknown = append(unknown, part.Subject)
+		}
+	}
+
+	for i, part := range r.Parts {
+		s := part.Standing
+		if s == TrustAnswerRecordStandingUnknown || s == TrustAnswerRecordStandingRevoked {
+			continue
+		}
+		if !isTrustAnswerRecordValue(string(s)) {
+			return &TrustAnswerRecordRefusal{
+				Rule:   TrustAnswerRecordRuleStandingText,
+				Detail: fmt.Sprintf("part %d has the standing %q, which is not unknown, revoked or a value from 0 to 1 in the fixed form", i, string(s)),
+			}
+		}
+		// A value of a standing is a figure (section 5.23).
+		if refusal := checkTrustAnswerRecordBeside(fmt.Sprintf("the valued standing of part %d", i), part.BoundedBy, part.NotChecked, part.RuleVersion, unknown); refusal != nil {
+			return refusal
 		}
 	}
 

@@ -3,6 +3,7 @@ package domain
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -23,11 +24,11 @@ func allowedTrustAnswerRecord() TrustAnswerRecord {
 		},
 		Decision: TrustAnswerRecordDecisionRefuse,
 		Parts: []TrustAnswerRecordPart{
-			{Subject: TrustAnswerRecordSubject{Kind: "agent", ID: "agent-a"}, Standing: "0.9", Evidence: []string{"e1", "e2"}},
-			{Subject: TrustAnswerRecordSubject{Kind: "agent configuration", ID: "sha256:c0"}, Standing: "0.9", Evidence: []string{"e3"}},
+			valued(TrustAnswerRecordSubject{Kind: "agent", ID: "agent-a"}, "0.9", "e1", "e2"),
+			valued(TrustAnswerRecordSubject{Kind: "agent configuration", ID: "sha256:c0"}, "0.9", "e3"),
 			{Subject: TrustAnswerRecordSubject{Kind: "skill", ID: "sha256:k0"}, Standing: TrustAnswerRecordStandingUnknown},
-			{Subject: TrustAnswerRecordSubject{Kind: "tool server", ID: "server-s"}, Standing: "0.2", Evidence: []string{"e7", "e9"}},
-			{Subject: TrustAnswerRecordSubject{Kind: "source: tool result", ID: "sha256:r0"}, Standing: "0.2", Evidence: []string{"e9"}},
+			valued(TrustAnswerRecordSubject{Kind: "tool server", ID: "server-s"}, "0.2", "e7", "e9"),
+			valued(TrustAnswerRecordSubject{Kind: "source: tool result", ID: "sha256:r0"}, "0.2", "e9"),
 		},
 		Figures: []TrustAnswerRecordFigure{
 			{
@@ -38,6 +39,21 @@ func allowedTrustAnswerRecord() TrustAnswerRecord {
 			},
 		},
 		Personal: &TrustAnswerRecordPersonal{Principal: "principal-u"},
+	}
+}
+
+// valued is a part of the allowed record whose standing is a value. A value
+// of a standing is a figure (section 5.23), so the part has the three with
+// it. The page does not say which part bounds a standing that no other part
+// lowered; this one names the part itself.
+func valued(subject TrustAnswerRecordSubject, standing TrustAnswerRecordStanding, evidence ...string) TrustAnswerRecordPart {
+	return TrustAnswerRecordPart{
+		Subject:     subject,
+		Standing:    standing,
+		Evidence:    evidence,
+		BoundedBy:   subject,
+		NotChecked:  notCheckedOfTheAllowedRecord(),
+		RuleVersion: "rule-1",
 	}
 }
 
@@ -52,11 +68,18 @@ func notCheckedOfTheAllowedRecord() []TrustAnswerRecordNotChecked {
 }
 
 // alsoNotChecked adds an unknown part to what was not checked beside every
-// figure of the record.
+// figure of the record: each of its figures and each of its valued standings.
 func alsoNotChecked(r *TrustAnswerRecord, subject TrustAnswerRecordSubject) {
 	for i := range r.Figures {
 		named := subject
 		r.Figures[i].NotChecked = append(r.Figures[i].NotChecked, TrustAnswerRecordNotChecked{Part: &named})
+	}
+	for i := range r.Parts {
+		if r.Parts[i].NotChecked == nil {
+			continue
+		}
+		named := subject
+		r.Parts[i].NotChecked = append(r.Parts[i].NotChecked, TrustAnswerRecordNotChecked{Part: &named})
 	}
 }
 
@@ -216,6 +239,9 @@ func TestTrustAnswerRecordRefusesALaterFigureThatLacksOneOfTheThree(t *testing.T
 func TestTrustAnswerRecordAcceptsAFigureWithNothingLeftUnchecked(t *testing.T) {
 	r := recordWithNoUnknownPart()
 	r.Figures[0].NotChecked = []TrustAnswerRecordNotChecked{}
+	for i := range r.Parts {
+		r.Parts[i].NotChecked = []TrustAnswerRecordNotChecked{}
+	}
 	if err := CheckTrustAnswerRecord(r); err != nil {
 		t.Fatalf("a figure whose list of what was not checked is empty, in a record with no unknown part, was refused: %v", err)
 	}
@@ -290,6 +316,12 @@ func TestTrustAnswerRecordRefusesAFigureThatNamesOneUnknownPartOfTwo(t *testing.
 	})
 	r.Parts[4].Standing = TrustAnswerRecordStandingUnknown
 	second := r.Parts[4].Subject
+	// The valued standings name it, so that the figures are what is tested.
+	for i := range r.Parts[:4] {
+		if r.Parts[i].NotChecked != nil {
+			r.Parts[i].NotChecked = append(r.Parts[i].NotChecked, TrustAnswerRecordNotChecked{Part: &second})
+		}
+	}
 
 	// Neither figure names the second unknown part.
 	err := CheckTrustAnswerRecord(r)
@@ -310,6 +342,168 @@ func TestTrustAnswerRecordRefusesAFigureThatNamesOneUnknownPartOfTwo(t *testing.
 	r.Figures[1].NotChecked = append(r.Figures[1].NotChecked, TrustAnswerRecordNotChecked{Part: &second})
 	if err := CheckTrustAnswerRecord(r); err != nil {
 		t.Fatalf("a record whose figures name every unknown part was refused: %v", err)
+	}
+}
+
+// Section 5.23: a figure is the number of ruling 8, or any value of a
+// standing. So a part whose standing is a value is held to the rule of row 12
+// as a figure is: it is refused when it lacks one of the three.
+func TestTrustAnswerRecordRefusesAValuedStandingThatLacksOneOfTheThree(t *testing.T) {
+	cases := []struct {
+		name string
+		lack func(p *TrustAnswerRecordPart)
+		rule TrustAnswerRecordRule
+	}{
+		{"no bounding part", func(p *TrustAnswerRecordPart) { p.BoundedBy = TrustAnswerRecordSubject{} }, TrustAnswerRecordRuleFigureBoundingPart},
+		{"bounding part with no kind", func(p *TrustAnswerRecordPart) { p.BoundedBy.Kind = "" }, TrustAnswerRecordRuleFigureBoundingPart},
+		{"bounding part with no identifier", func(p *TrustAnswerRecordPart) { p.BoundedBy.ID = " " }, TrustAnswerRecordRuleFigureBoundingPart},
+		{"no list of what was not checked", func(p *TrustAnswerRecordPart) { p.NotChecked = nil }, TrustAnswerRecordRuleFigureNotChecked},
+		{"an entry of what was not checked that names nothing", func(p *TrustAnswerRecordPart) {
+			p.NotChecked = append(p.NotChecked, TrustAnswerRecordNotChecked{What: " "})
+		}, TrustAnswerRecordRuleFigureNotChecked},
+		{"a list of what was not checked with no entry, in a record with an unknown part", func(p *TrustAnswerRecordPart) {
+			p.NotChecked = []TrustAnswerRecordNotChecked{}
+		}, TrustAnswerRecordRuleNotCheckedUnknownParts},
+		{"a list of what was not checked that leaves out the unknown part", func(p *TrustAnswerRecordPart) {
+			p.NotChecked = []TrustAnswerRecordNotChecked{{What: "the process facet of place-p is not proven"}}
+		}, TrustAnswerRecordRuleNotCheckedUnknownParts},
+		{"no version of the rule", func(p *TrustAnswerRecordPart) { p.RuleVersion = "" }, TrustAnswerRecordRuleFigureRuleVersion},
+		{"a blank version of the rule", func(p *TrustAnswerRecordPart) { p.RuleVersion = "\t" }, TrustAnswerRecordRuleFigureRuleVersion},
+	}
+	// Part 0 is the first valued part of the allowed record and part 4 the
+	// last: every valued standing is held to the rule, not the first alone.
+	for _, at := range []int{0, 4} {
+		for _, c := range cases {
+			t.Run(fmt.Sprintf("part %d: %s", at, c.name), func(t *testing.T) {
+				r := allowedTrustAnswerRecord()
+				if !isTrustAnswerRecordValue(string(r.Parts[at].Standing)) {
+					t.Fatalf("part %d of the allowed record no longer has a value: %q", at, r.Parts[at].Standing)
+				}
+				c.lack(&r.Parts[at])
+				err := CheckTrustAnswerRecord(r)
+				refusedBy(t, err, c.rule)
+				if want := fmt.Sprintf("part %d", at); !strings.Contains(err.Error(), want) {
+					t.Fatalf("the error %q does not say that it is %s that lacks it", err.Error(), want)
+				}
+			})
+		}
+	}
+}
+
+// A valued standing with nothing beside it at all, as a part was written
+// before the three were asked of it, is refused.
+func TestTrustAnswerRecordRefusesAValuedStandingThatTravelsAlone(t *testing.T) {
+	for _, standing := range []TrustAnswerRecordStanding{"0", "0.2", "0.9", "1"} {
+		t.Run(string(standing), func(t *testing.T) {
+			r := allowedTrustAnswerRecord()
+			r.Parts[1] = TrustAnswerRecordPart{Subject: r.Parts[1].Subject, Standing: standing, Evidence: []string{"e3"}}
+			refusedBy(t, CheckTrustAnswerRecord(r), TrustAnswerRecordRuleFigureBoundingPart)
+		})
+	}
+}
+
+// A standing that is unknown or revoked is no value, so it is no figure and
+// needs none of the three. It is still not written with them when the record
+// is written, and the record read back is allowed.
+func TestTrustAnswerRecordAcceptsAnUnknownOrRevokedStandingWithNothingBesideIt(t *testing.T) {
+	for _, standing := range []TrustAnswerRecordStanding{TrustAnswerRecordStandingUnknown, TrustAnswerRecordStandingRevoked} {
+		t.Run(string(standing), func(t *testing.T) {
+			r := allowedTrustAnswerRecord()
+			r.Parts[2] = TrustAnswerRecordPart{Subject: r.Parts[2].Subject, Standing: standing}
+			if err := CheckTrustAnswerRecord(r); err != nil {
+				t.Fatalf("a part with the standing %q and nothing beside it was refused: %v", standing, err)
+			}
+
+			written, err := json.Marshal(r)
+			if err != nil {
+				t.Fatalf("writing the record: %v", err)
+			}
+			var loose struct {
+				Parts []map[string]json.RawMessage `json:"parts"`
+			}
+			if err := json.Unmarshal(written, &loose); err != nil {
+				t.Fatalf("reading the record loosely: %v", err)
+			}
+			for _, member := range []string{"boundedBy", "notChecked", "ruleVersion"} {
+				if raw, ok := loose.Parts[2][member]; ok {
+					t.Errorf("the part with the standing %q is written with the member %q: %s", standing, member, raw)
+				}
+			}
+			var back TrustAnswerRecord
+			if err := json.Unmarshal(written, &back); err != nil {
+				t.Fatalf("reading the record back: %v", err)
+			}
+			if err := CheckTrustAnswerRecord(back); err != nil {
+				t.Fatalf("the record read back was refused: %v", err)
+			}
+			if !reflect.DeepEqual(back, r) {
+				t.Fatalf("the record read back is not the record written:\n got %+v\nwant %+v", back, r)
+			}
+		})
+	}
+}
+
+// A valued standing written without one of the three is refused when it is
+// read back, as a figure is: a member that is absent is not made up.
+func TestTrustAnswerRecordValuedStandingReadBackWithoutOneOfTheThreeIsRefused(t *testing.T) {
+	cases := []struct {
+		member string
+		rule   TrustAnswerRecordRule
+	}{
+		{"boundedBy", TrustAnswerRecordRuleFigureBoundingPart},
+		{"notChecked", TrustAnswerRecordRuleFigureNotChecked},
+		{"ruleVersion", TrustAnswerRecordRuleFigureRuleVersion},
+	}
+	for _, c := range cases {
+		t.Run(c.member, func(t *testing.T) {
+			written, err := json.Marshal(allowedTrustAnswerRecord())
+			if err != nil {
+				t.Fatalf("writing the record: %v", err)
+			}
+			var loose map[string]any
+			if err := json.Unmarshal(written, &loose); err != nil {
+				t.Fatalf("reading the record loosely: %v", err)
+			}
+			part := loose["parts"].([]any)[3].(map[string]any)
+			if _, ok := part[c.member]; !ok {
+				t.Fatalf("the written part has no member %q: %s", c.member, written)
+			}
+			delete(part, c.member)
+			without, err := json.Marshal(loose)
+			if err != nil {
+				t.Fatalf("writing the record without %s: %v", c.member, err)
+			}
+			var back TrustAnswerRecord
+			if err := json.Unmarshal(without, &back); err != nil {
+				t.Fatalf("reading the record back: %v", err)
+			}
+			refusedBy(t, CheckTrustAnswerRecord(back), c.rule)
+		})
+	}
+}
+
+// An empty list of what was not checked beside a valued standing is still a
+// list after the record was written and read back.
+func TestTrustAnswerRecordValuedStandingKeepsAnEmptyNotCheckedListWhenReadBack(t *testing.T) {
+	r := recordWithNoUnknownPart()
+	for i := range r.Parts {
+		r.Parts[i].NotChecked = []TrustAnswerRecordNotChecked{}
+	}
+	written, err := json.Marshal(r)
+	if err != nil {
+		t.Fatalf("writing the record: %v", err)
+	}
+	var back TrustAnswerRecord
+	if err := json.Unmarshal(written, &back); err != nil {
+		t.Fatalf("reading the record back: %v", err)
+	}
+	for i, part := range back.Parts {
+		if part.NotChecked == nil {
+			t.Fatalf("part %d was read back with no list of what was not checked: %s", i, written)
+		}
+	}
+	if err := CheckTrustAnswerRecord(back); err != nil {
+		t.Fatalf("the record read back was refused: %v", err)
 	}
 }
 
@@ -388,6 +582,10 @@ func TestTrustAnswerRecordRefusalDoesNotRepeatThePrincipal(t *testing.T) {
 	breaks := []func(r *TrustAnswerRecord){
 		func(r *TrustAnswerRecord) { r.Decision = "permit" },
 		func(r *TrustAnswerRecord) { r.Parts[0].Standing = "0.90" },
+		func(r *TrustAnswerRecord) { r.Parts[0].BoundedBy = TrustAnswerRecordSubject{} },
+		func(r *TrustAnswerRecord) { r.Parts[0].NotChecked = nil },
+		func(r *TrustAnswerRecord) { r.Parts[0].NotChecked = []TrustAnswerRecordNotChecked{} },
+		func(r *TrustAnswerRecord) { r.Parts[0].RuleVersion = "" },
 		func(r *TrustAnswerRecord) { r.Figures[0].Value = "0.20" },
 		func(r *TrustAnswerRecord) { r.Figures[0].BoundedBy = TrustAnswerRecordSubject{} },
 		func(r *TrustAnswerRecord) { r.Figures[0].NotChecked = nil },
@@ -417,6 +615,11 @@ func TestTrustAnswerRecordCheckDoesNotChangeTheValueItIsGiven(t *testing.T) {
 		{"accepted", func(r *TrustAnswerRecord) {}},
 		{"refused for its decision", func(r *TrustAnswerRecord) { r.Decision = "permit" }},
 		{"refused for a standing", func(r *TrustAnswerRecord) { r.Parts[1].Standing = " 0.9 " }},
+		{"refused for a valued standing's bounding part", func(r *TrustAnswerRecord) { r.Parts[0].BoundedBy.ID = " " }},
+		{"refused for what was not checked beside a valued standing", func(r *TrustAnswerRecord) {
+			r.Parts[3].NotChecked = []TrustAnswerRecordNotChecked{}
+		}},
+		{"refused for a valued standing's rule version", func(r *TrustAnswerRecord) { r.Parts[4].RuleVersion = "" }},
 		{"refused for a figure's bounding part", func(r *TrustAnswerRecord) { r.Figures[0].BoundedBy.ID = " " }},
 		{"refused for what was not checked", func(r *TrustAnswerRecord) {
 			r.Figures[0].NotChecked = []TrustAnswerRecordNotChecked{{What: " "}}
