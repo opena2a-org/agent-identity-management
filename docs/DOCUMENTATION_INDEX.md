@@ -174,6 +174,11 @@ Following the **Atomic Habits Philosophy**: Make it Obvious. Make it Easy. Make 
    - Access control
    - Monitoring
 
+5. **[Verify an Exported Record Chain](./guides/verify-exported-chain.md)**
+   - Export an organization's audit record chain to a file
+   - Verify the file with no database
+   - What a pass proves and does not prove
+
 ---
 
 ## 📡 API Reference (60+ Endpoints)
