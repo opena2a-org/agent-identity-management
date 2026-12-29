@@ -56,7 +56,7 @@ pip install aim-sdk
 aim-sdk login
 ```
 
-The SDK saves its credentials to `~/.aim/`.
+The release on PyPI saves its credentials in files under `~/.aim/`. The SDK in this repository uses the system key store where it can ([where each keeps them](#notes-on-the-root-readmes-quick-start)).
 
 The SDK in this repository signs in with a code: `aim-sdk login --url http://localhost:8080` prints it, and you approve it on your dashboard's `/device` page. The release on PyPI, aim-sdk 2.0.3, has no device sign-in: with it, `aim-sdk login --url http://localhost:8080` prints `Opening browser for authentication...` and an `http://localhost:8080/auth/login?response_type=code&...` address, then waits, and the API at that address registers no `/auth/login` route. [#789](https://github.com/opena2a-org/agent-identity-management/issues/789) tracks publishing this repository's SDK to PyPI.
 
@@ -107,7 +107,7 @@ from aim_sdk import secure
 agent = secure("weather-agent", capabilities=["weather:read"])
 ```
 
-`secure()` signs in with the file you copied in Step 3, generates an Ed25519 keypair, registers the agent and stores credentials at `~/.aim/`.
+`secure()` signs in with the file you copied in Step 3, generates an Ed25519 keypair and registers the agent. It keeps the keypair and the sign-in in the system key store, or in files under `~/.aim/` where no key store can be used, and prints which in a line that starts `Key store:`. An SDK that prints no such line, such as the release on PyPI, keeps both in files under `~/.aim/`.
 
 ### 4.2 Verify the Agent
 
@@ -578,7 +578,9 @@ Want to see the same boundary stop a real attack? The [Demos](DOCUMENTATION_INDE
 
 The first request after sign-in presents the refresh token `aim-sdk login` saved. A server with Redis records it as revoked, answers with a new one, and the SDK prints a line: `Token rotated successfully. Old refresh token revoked (new id: 461d130d...)`. Without Redis the server logs `Token revocation disabled (no Redis configured)` at startup, and one whose Redis could not be reached logs `Token revocation disabled (Redis unavailable)`; in both cases the server answers with the token it was given and the SDK prints no such line.
 
-`aim-sdk login` uses the OAuth 2.0 device grant (RFC 8628): the CLI prints a code and you approve it on your dashboard's `/device` page. `secure()` generates an Ed25519 keypair, registers the agent with the AIM backend, and stores credentials at `~/.aim/`.
+`aim-sdk login` uses the OAuth 2.0 device grant (RFC 8628): the CLI prints a code and you approve it on your dashboard's `/device` page. `secure()` generates an Ed25519 keypair and registers the agent with the AIM backend.
+
+The SDK built from this repository keeps the sign-in and each agent's keypair in the operating system's key store (the Keychain on macOS, the Secret Service on Linux, the Credential Manager on Windows). `~/.aim/sdk_credentials.json` and `~/.aim/agents/<name>.json` then hold references and no token or key, and a sign-in or key an earlier run left in those files is moved when it is first read. Where no key store can be used, as in a container, or with `AIM_KEY_STORE=file`, those files hold the token and the key, readable by their owner only. The SDK prints which it uses in one line on stderr that starts `Key store:`, and `aim-sdk status` prints it too. The release on PyPI has no system key store and always uses the files. More: [Credential storage](../sdk/python/README.md#credential-storage).
 
 The SDK built from this repository printed `[OK]` above where the release on PyPI prints `✓`. Without the `rich` extra (`pip install aim-sdk`), the same fields print in a panel.
 
