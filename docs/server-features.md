@@ -97,6 +97,50 @@ curl -s http://localhost:8080/.well-known/atp
 curl -s http://localhost:8080/.well-known/atp/revocations
 ```
 
+## Registry bridge
+
+The Registry bridge is a job in the server that sends counts about MCP servers to the OpenA2A Registry. It sends for an organization only when both of these hold: the operator started the server with `REGISTRY_BRIDGE_ENABLED=true`, and an admin of that organization has said yes. Both are off by default, and neither sends anything alone.
+
+**How an organization says yes, and how it withdraws.** An admin of the organization calls `PUT /api/v1/admin/registry-contribution` with `{"enabled": true}` to say yes and with `{"enabled": false}` to withdraw. The route sets the organization in the caller's token and no other, and each call writes an audit log entry. The dashboard has no control for it. The server stores the time of the yes and clears it on a withdrawal. The bridge reads the setting each time it builds an organization's batch, so a withdrawal holds from the next batch on. The server has no call that takes back what it already sent. See [the route in the API reference](API.md#put-apiv1adminregistry-contribution).
+
+**Where it sends, and when.** Each batch is one `POST` to `/api/v1/contribute` at `REGISTRY_BRIDGE_URL` (default `https://api.oa2a.org`), with the header `User-Agent: aim-server/1.5.0`. The bridge runs every 6 hours, the first time 6 hours after the server starts. An admin of any organization on the server can also run it at once with `POST /api/v1/admin/registry-bridge/push`; that run too covers every organization that said yes and no other. A run needs `REGISTRY_BRIDGE_SECRET` and sends nothing without it. A batch that fails is logged and not sent again; the next run builds a new one from the counts of that time.
+
+**For whom nothing is sent.** No batch is built for an organization that has not said yes, that has withdrawn, or that is inactive. An organization that said yes gets no batch while it has no event to send. An event covers one agent and one MCP server that agent has attested, and only an MCP server registered with both a `packageEcosystem` and a `packageName` yields one.
+
+**What it sends.** The body of a batch is JSON with these fields and no others. `events[]` stands for each event of the batch.
+
+| Field | Meaning | Where the value comes from |
+|---|---|---|
+| `contributorToken` | Tells the registry that two batches come from the same organization, without naming it | The hex SHA-256 of the organization's id followed by `REGISTRY_BRIDGE_SECRET`; the same in every batch while the secret stays the same |
+| `submittedAt` | When the batch was made | The server's clock, UTC |
+| `events` | The events of the batch, one per agent and attested MCP server | Built from the organization's agents and their attestations; an event does not say which agent it is about |
+| `events[].type` | The kind of event | Always `"interaction"` |
+| `events[].tool` | The program that sent it | Always `"aim-server"` |
+| `events[].toolVersion` | The version the bridge states for that program | Always `"1.5.0"`, a fixed text and not the version of the running server |
+| `events[].timestamp` | When the organization's events were built | The server's clock, UTC |
+| `events[].package` | The package the MCP server is published as | The three fields below |
+| `events[].package.name` | The package's name | The MCP server's `packageName`, as the caller stated it when registering or editing the server; AIM does not look it up |
+| `events[].package.version` | The package's version | The version stored for the MCP server, as a caller stated it; left out when empty |
+| `events[].package.ecosystem` | Where the package is published | The MCP server's `packageEcosystem`, `"npm"` or `"pypi"` |
+| `events[].behaviorSummary` | Counts about the agent | The three fields below |
+| `events[].behaviorSummary.interactions` | How many audit log entries the server holds for the agent, of every kind; not a count of calls to this MCP server | Counted from the audit log, at most 1000; 0 when the audit log cannot be read |
+| `events[].behaviorSummary.successRate` | The share, from 0 to 1, of the agent's counted attestations of this MCP server that reported a working connection and a passed health check | Worked out from the attestations counted in `events[].scanSummary.passed`; left out when there is none |
+| `events[].behaviorSummary.anomalies` | How many capability violations are recorded for the agent, not only with this MCP server | The violation count on the agent's record |
+| `events[].scanSummary` | Counts about the agent's attestations of this MCP server | The nine fields below; left out when the agent has fewer than two attestations of it |
+| `events[].scanSummary.totalChecks` | How many attestations of this MCP server the agent has made | Counted from the stored attestations |
+| `events[].scanSummary.passed` | How many of them have a signature the server verified and were not revoked or invalidated; one past its expiry time still counts | Counted from the same attestations |
+| `events[].scanSummary.critical` | Nothing: the bridge counts no findings | Always 0 |
+| `events[].scanSummary.high` | Nothing, as above | Always 0 |
+| `events[].scanSummary.medium` | Nothing, as above | Always 0 |
+| `events[].scanSummary.low` | Nothing, as above | Always 0 |
+| `events[].scanSummary.score` | The percentage of the attestations that passed; not the agent's trust score | `passed` times 100 divided by `totalChecks`, rounded down |
+| `events[].scanSummary.verdict` | The score in a word | `"pass"` from 80, `"warn"` from 50 to 79, `"fail"` below 50 |
+| `events[].scanSummary.durationMs` | Nothing: the bridge measures no duration | Always 0 |
+
+**What it never sends.** The body has no field for the organization's name or id, an agent's name, id or trust score, a user, the name or URL an MCP server is registered under, the content of an audit log entry or an attestation, or a prompt. The package name and version are text a caller typed, and they are sent as typed.
+
+The setting covers the bridge only. A server with `REGISTRY_ATC_TOKEN` set also sends requests to issue and revoke Agent Trust Credentials to the same address. An issuance request names the agent and carries its trust score, and neither kind of request reads this setting.
+
 ## Web dashboard
 
 Available in Self-hosted and AIM Cloud modes.
