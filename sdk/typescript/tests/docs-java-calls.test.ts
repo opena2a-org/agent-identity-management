@@ -88,7 +88,7 @@ const KNOWN_JDK_SUPERTYPES: ReadonlyMap<string, readonly string[]> = new Map([
 ]);
 const NOT_A_TYPE = new Set(['return', 'new', 'throw', 'else', 'case', 'yield', 'assert', 'do', 'await', 'instanceof']);
 
-interface JavaBlock {
+export interface JavaBlock {
   file: string;
   /** The document line of the block's first line of code. */
   firstLine: number;
@@ -104,7 +104,7 @@ interface Call {
   verdict: Verdict;
 }
 
-type Verdict = 'declared' | 'missing' | 'unknown';
+export type Verdict = 'declared' | 'missing' | 'unknown';
 
 function trackedMarkdown(): string[] {
   return execFileSync('git', ['ls-files', '-z', '--cached', '--', '*.md'], {
@@ -124,7 +124,7 @@ function trackedMarkdown(): string[] {
  * Java text with comments and string, text-block and char literals replaced by
  * spaces; newlines are kept so offsets still map to the same lines.
  */
-function blank(src: string): string {
+export function blank(src: string): string {
   const out: string[] = [];
   const keep = (c: string) => (c === '\n' ? '\n' : ' ');
   let i = 0;
@@ -156,7 +156,7 @@ function blank(src: string): string {
 }
 
 /** The java-tagged fenced blocks of a document. */
-function javaBlocks(file: string, markdown: string): JavaBlock[] {
+export function javaBlocks(file: string, markdown: string): JavaBlock[] {
   const out: JavaBlock[] = [];
   const lines = markdown.split(/\r?\n/);
   let open: { char: string; length: number; java: boolean; start: number; body: string[] } | null = null;
@@ -279,7 +279,7 @@ function resolveType(fromFile: string, src: string, name: string, root: string):
 }
 
 /** Whether the class in `file`, or an SDK supertype, declares the method. */
-function methodVerdict(file: string, className: string, method: string, root: string = JAVA_SRC, seen = new Set<string>()): Verdict {
+export function methodVerdict(file: string, className: string, method: string, root: string = JAVA_SRC, seen = new Set<string>()): Verdict {
   const src = source(file);
   if (src === null || seen.has(file)) return 'unknown';
   seen.add(file);
@@ -306,7 +306,7 @@ function methodVerdict(file: string, className: string, method: string, root: st
 }
 
 /** Whether code outside the SDK can write `new ClassName(...)`. */
-function constructorVerdict(file: string, className: string): Verdict {
+export function constructorVerdict(file: string, className: string): Verdict {
   const src = source(file);
   if (src === null) return 'unknown';
   const header = typeHeader(src, className);
