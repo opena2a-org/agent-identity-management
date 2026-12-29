@@ -262,3 +262,22 @@ func TestMovingFrom100ListsTheRemovedOAuthFeatureMember(t *testing.T) {
 		[]string{"`features`", "`GET /api/v1/status`", "no longer has an `oauth` member"},
 		[]string{source})
 }
+
+// An entry of GET /api/v1/revocations carries agentId and reason and neither
+// name nor revokedAt, and the part lists both fields as removed.
+func TestMovingFrom100ListsTheFieldsRemovedFromTheRevocationList(t *testing.T) {
+	const source = "apps/backend/internal/interfaces/http/handlers/lifecycle_handler.go"
+	_, handler, found := strings.Cut(aim03ReadRepoFile(t, source), "func (h *LifecycleHandler) GetRevocationList(")
+	require.True(t, found, "%s has no GetRevocationList", source)
+	handler, _, _ = strings.Cut(handler, "\nfunc ")
+	fields := regexp.MustCompile("json:\"([^\",]+)").FindAllStringSubmatch(handler, -1)
+	var names []string
+	for _, field := range fields {
+		names = append(names, field[1])
+	}
+	require.Equal(t, []string{"agentId", "reason"}, names, "the fields of a revocation list entry")
+
+	requireMovingFrom100States(t,
+		[]string{"`GET /api/v1/revocations`", "no longer carry `name` or `revokedAt`", "`GetRevocationList`"},
+		[]string{source})
+}

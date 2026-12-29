@@ -92,6 +92,8 @@ Removed or renamed:
   (`markListedSeedOrganizationAdmins` in `apps/backend/cmd/server/auto_init.go`).
 - The `features` object in the answer of `GET /api/v1/status` no longer has an `oauth` member. The other members are
   unchanged (`apps/backend/cmd/server/status_route.go`).
+- The entries of the revocation list, `GET /api/v1/revocations`, no longer carry `name` or `revokedAt`
+  (`GetRevocationList` in `apps/backend/internal/interfaces/http/handlers/lifecycle_handler.go`).
 - The dashboard's `/dashboard/admin/compliance` redirects to `/dashboard/compliance` (`apps/web/lib/redirects.ts`).
 - The image tag `edge` is no longer written. This release writes `2.0.0`, `2.0`, `2` and `latest`; `1.0.0`, `1.0`
   and `1` stay on 1.0.0 (`.github/workflows/docker-publish.yml`). Both compose files at the root name the images by
