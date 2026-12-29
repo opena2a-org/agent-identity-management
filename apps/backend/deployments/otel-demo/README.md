@@ -81,9 +81,10 @@ one place on this page that says who sets which.
   (`SetGenAIAgentAttributes` in
   [`genai_attrs.go`](../../internal/telemetry/genai_attrs.go), called from
   [`fga_engine.go`](../../internal/application/fga_engine.go)). A name is set
-  only when its signal is present: an agent AIM did not resolve gives no
-  `gen_ai.agent.id`, key algorithm or trust score, and an agent with no row in
-  `agent_security_contexts` gives no drift score, scan verdict or alert count.
+  only when its signal is present: with no agent resolved there is no
+  `gen_ai.agent.id` (and, on the authorization path, no key algorithm or trust
+  score), and an agent with no row in `agent_security_contexts` gives no drift
+  score, scan verdict or alert count.
   The backend emits the earlier `agent.*` names in parallel during an internal
   dashboard-migration window, so a dashboard built on them keeps working.
 - **This example sets the `gen_ai.agent.*` set only.** `gen-signal.sh` sets the
