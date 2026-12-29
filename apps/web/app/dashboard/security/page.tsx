@@ -207,7 +207,7 @@ function BlockedActionCard({ action }: { action: any }) {
               )}
             </div>
             <Link
-              href={`/dashboard/agents?id=${action.agentId}`}
+              href={`/dashboard/agents/${encodeURIComponent(action.agentId)}`}
               className="text-xs text-brand-text hover:underline flex min-h-6 items-center gap-1"
             >
               Review agent <ChevronRight className="h-3 w-3" />
@@ -674,7 +674,7 @@ export default function SecurityPage() {
                       </p>
                       <div className="flex gap-2 mt-2">
                         <Link
-                          href={`/dashboard/admin/capability-requests?id=${req.id}`}
+                          href={`/dashboard/admin/capability-requests?id=${encodeURIComponent(req.id)}`}
                           className="px-2 py-1 text-xs font-medium rounded bg-glass-inset-gray text-ink-body hover:bg-track transition-colors"
                         >
                           Review

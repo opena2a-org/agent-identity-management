@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState, useMemo, type MouseEvent } from "react";
+import { Suspense, useEffect, useState, useMemo, type MouseEvent } from "react";
 import { decodeJwtPayload } from "@/lib/jwt-payload";
 import { useDebounce } from "@/hooks/use-debounce";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Card,
   CardContent,
@@ -81,7 +81,19 @@ const statusIcons = {
 };
 
 export default function CapabilityRequestsPage() {
+  return (
+    <Suspense fallback={null}>
+      <CapabilityRequests />
+    </Suspense>
+  );
+}
+
+function CapabilityRequests() {
   const router = useRouter();
+  // /dashboard/admin/capability-requests?id=<request id> (the security page's Review link)
+  // names one request: it is listed first and marked. The value is only ever compared with
+  // the ids the server returned, so an id no request has changes nothing.
+  const linkedId = useSearchParams().get("id");
   const [authChecked, setAuthChecked] = useState(false);
   const [role, setRole] = useState<"admin" | "manager" | "member" | "viewer">(
     "viewer"
@@ -217,7 +229,7 @@ export default function CapabilityRequestsPage() {
   // Memoized filtered requests for better performance
   const filteredRequests = useMemo(() => {
     const query = debouncedSearchQuery.toLowerCase();
-    return requests.filter((request) => {
+    const matching = requests.filter((request) => {
       const matchesSearch =
         (request.agentName || "").toLowerCase().includes(query) ||
         (request.agentDisplayName || "").toLowerCase().includes(query) ||
@@ -229,7 +241,12 @@ export default function CapabilityRequestsPage() {
 
       return matchesSearch && matchesStatus;
     });
-  }, [requests, debouncedSearchQuery, filterStatus]);
+    // The request the address names goes first; the rest keep the server's order.
+    return [
+      ...matching.filter((request) => request.id === linkedId),
+      ...matching.filter((request) => request.id !== linkedId),
+    ];
+  }, [requests, debouncedSearchQuery, filterStatus, linkedId]);
 
   // Memoized counts for better performance
   const { pendingCount, approvedCount, rejectedCount } = useMemo(() => ({
@@ -432,11 +449,13 @@ export default function CapabilityRequestsPage() {
               {filteredRequests.map((request) => {
                 const StatusIcon = statusIcons[request.status] || Clock;
                 const isPending = request.status === "pending";
+                const isLinked = request.id === linkedId;
 
                 return (
                   <div
                     key={request.id}
-                    className="flex items-center justify-between p-4 border rounded-lg hover:bg-accent/50 transition-colors"
+                    aria-current={isLinked ? "true" : undefined}
+                    className={`flex items-center justify-between p-4 border rounded-lg hover:bg-accent/50 transition-colors${isLinked ? " ring-2 ring-brand" : ""}`}
                   >
                     <div className="flex items-center gap-4 flex-1">
                       <div className="h-10 w-10 rounded-full bg-gradient-to-br from-purple-500 to-pink-600 flex items-center justify-center text-white">

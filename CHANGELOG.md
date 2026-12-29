@@ -11,6 +11,13 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Fixed: three dashboard links open the thing they name
+
+- On the security page, "Review agent" on a denied action opens that agent's own page, `/dashboard/agents/<id>`. Before, it opened the agents list.
+- On the security page, "Review" on a capability request opens the capability requests page with that request listed first and marked. Before, the page did not read the request the link named. With no request named, the page is as it was.
+- On the MCP discovery page, "Register" on a discovered server opens the MCP servers list with the register dialog open and the server's name in the name field, for a member, a manager or an admin. Before, the list opened with no dialog. A viewer sees the list with no dialog.
+- A value in the address is used as text only: the request id is compared with the ids the server returned, and the server name is the text of the name field.
+
 ### Added: the intent check's answer is kept in the database beside the decision it was made for
 
 - Each Step 5 intent check that reaches the daemon call, on a HIGH or MEDIUM risk request of `POST /api/v1/agents/:id/authorize` or `POST /api/v1/sdk-api/verifications`, now writes one row to the new table `intent_check_results` (migration 153): the id of the decision's `access_attestations` row, the agent, the agent's organization, the risk tier, the mode, the status (`classified`, `abstain` or `fail_open`), the intent class, the confidence, the agreement with the allow of steps 1 to 4 (`agree`, `disagree` or `none`), the latency and the time. `model_version` stays empty, since the daemon's answer names no model version. The row holds no request body, no resource path and nothing that was sent to the daemon. The check still blocks nothing, and the row is written by the detached worker, so the decision takes no longer. A failed write is logged and changes nothing else; when the decision row itself could not be written, the answer is kept with no attestation id. No route, job or export reads the table, and no `access_attestations` row is changed. Nothing in the backend deletes `access_attestations` rows, so no retention is added for the new rows: a row goes when its decision row or its organization is deleted. See `apps/backend/docs/OBSERVABILITY.md`.
