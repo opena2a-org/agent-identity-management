@@ -65,21 +65,13 @@ type sdkUnregisteredPath struct {
 // sdkPathsUnregistered is the measured list of client paths the server does
 // not register. It may only shrink.
 var sdkPathsUnregistered = []sdkUnregisteredPath{
-	{"POST", "/api/v1/a2a/attestations/:param/revoke",
-		"the Python and Java A2A clients' revokeAttestation reaches a registered route or is deprecated, as the TypeScript client's is; the server registers no route that revokes a skill attestation"},
-	{"GET", "/api/v1/a2a/skills",
-		"the Java A2A client's listSkills reads GET /api/v1/a2a/agents/:id/skills, the route the Python and TypeScript clients read"},
-	{"GET", "/api/v1/a2a/consent",
-		"the Java A2A client's listUserConsents reads GET /api/v1/a2a/consent/user/:userId, the route the Python and TypeScript clients read"},
-	{"GET", "/api/v1/agents/:param/.well-known/agent.json",
-		"the Java A2A client's getPublicAgentCard reads a route the server registers; the server serves no agent card under /api/v1/agents"},
 	{"GET", "/api/v1/agents/:param/policies",
 		"PolicyCache stops fetching a per-agent policy route no server registers (it fails closed today), or the server gains that route"},
 }
 
 // sdkPathsUnregisteredCeiling is the length sdkPathsUnregistered had when this
 // guard was written. Lower it as entries go; never raise it.
-const sdkPathsUnregisteredCeiling = 5
+const sdkPathsUnregisteredCeiling = 1
 
 // sdkRegistryPaths are paths the clients send to the OpenA2A Registry, a
 // different server: the client joins them to the Registry URL, never to the

@@ -91,26 +91,6 @@ const KNOWN_GAPS: readonly Gap[] = [
     route: 'ANY /api/v1/telemetry/runtime',
     reason: "a route of the public registry's telemetry service (api.oa2a.org), which this backend does not serve",
   },
-  {
-    file: 'sdk/java/src/main/java/org/opena2a/aim/a2a/A2AClient.java',
-    route: 'POST /api/v1/a2a/attestations/:p/revoke',
-    reason: 'the backend registers POST /api/v1/a2a/attestations and GET /api/v1/a2a/attestations/:agentId/:skillId, no revoke',
-  },
-  {
-    file: 'sdk/java/src/main/java/org/opena2a/aim/a2a/A2AClient.java',
-    route: 'GET /api/v1/a2a/consent',
-    reason: 'the backend registers GET /api/v1/a2a/consents, /consent/check and /consent/user/:userId, not GET /consent',
-  },
-  {
-    file: 'sdk/java/src/main/java/org/opena2a/aim/a2a/A2AClient.java',
-    route: 'GET /api/v1/a2a/skills',
-    reason: 'the backend registers POST /api/v1/a2a/skills only; skills are listed per agent',
-  },
-  {
-    file: 'sdk/java/src/main/java/org/opena2a/aim/a2a/A2AClient.java',
-    route: 'ANY /api/v1/agents/:p/.well-known/agent.json',
-    reason: 'the backend serves the agent card at /.well-known/agent.json and /api/v1/a2a/agents/:id/card, not under /api/v1/agents',
-  },
 ];
 
 const SDK_ROOT = join(__dirname, '..');

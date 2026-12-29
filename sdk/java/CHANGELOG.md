@@ -148,6 +148,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and nothing after the action runs, where it posted a result after the action returned and after it threw (#716).
 - `AIMClient.Builder.clientId` and `clientSecret`. See the client ID and secret entry under Fixed (#716).
 
+### Removed
+
+- `A2AClient.revokeAttestation(attestationId, reason)` is removed. It posted to
+  `/api/v1/a2a/attestations/{id}/revoke`, a path the server does not register, so every call failed. The server has
+  no route that revokes an attestation of an A2A skill: `POST /api/v1/attestations/{attestation_id}/revoke` revokes
+  an agent's attestation of an MCP server, for a signed-in user with the manager role or higher, and does not read
+  skill attestations. No call of this SDK revokes a skill attestation, so there is none to call instead;
+  `getSkillAttestations(agentId, skillId)` lists the attestations of a skill and
+  `getConsensusStatus(agentId, skillId)` says whether the skill is verified. No release of this SDK carried the
+  method. Test: `A2AClientServerContractTest` fails when the server registers such a route or the client offers
+  the method.
+
 ### Fixed
 
 - **Breaking change for code that calls `A2AClient.verifyRequest`.** `POST /api/v1/a2a/verify` reads `agentId`,
@@ -296,3 +308,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   skill given as a string as a `Skill` with that ID (`new Skill(String id)`). The request is pinned in
   `sdk/typescript/tests/fixtures/sdk_requests/a2a_update_agent_card.json`, which the backend's handler test PUTs to
   the route and the TypeScript SDK's tests hold its client to. Test: `A2AAgentCardUpdateWireTest` (#652).
+- `A2AClient.listUserConsents`, `listSkills` and `getPublicAgentCard` request routes the server registers. Each
+  requested a path the server does not register, so every call failed. `listUserConsents(userId)` sends
+  `GET /api/v1/a2a/consent/user/{userId}` with `includeRevoked=false` and reads the `consents` member of the
+  answer; it requested `/api/v1/a2a/consent?userId=...`. `listUserConsents(userId, includeRevoked)` is new and
+  lists the revoked consents too. The user ID goes into the path as one percent-encoded segment, and a null or empty one
+  throws `A2AException` before any request is sent. The server's consent record carries `revoked` and
+  `revokedReason` and no `status`: a listed consent's `getStatus()` is `REVOKED` or `GRANTED` as `revoked` says,
+  and its `getRevocationReason()` is the `revokedReason`. `listSkills()` sends `GET /api/v1/a2a/agents/{id}/skills`
+  for the current agent, as `getSkills(agentId)` does; it requested `/api/v1/a2a/skills`.
+  `getPublicAgentCard(aimBaseUrl, agentId)` sends `GET /.well-known/agent.json` with the `agentId` query parameter
+  and no credentials; it requested `/api/v1/agents/{id}/.well-known/agent.json`. It reads the card's `aim` member
+  into `getAgentId()`, `getPublicKey()` and, for a card that carries an attestation, `getAimAttestation()` (the
+  attestation's signature) and `getAimAttestationExpiresAt()`. Test: `A2AClientServerContractTest` reads the three
+  routes, the query parameters their handlers read and the members they answer with from the backend source.

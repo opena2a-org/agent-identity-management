@@ -314,27 +314,6 @@ public class A2AClient {
     }
 
     /**
-     * Revoke a previously made attestation.
-     *
-     * @param attestationId ID of the attestation to revoke
-     * @param reason Reason for revocation
-     * @return The revoked attestation record
-     * @throws A2AException if revocation fails
-     */
-    public Map<String, Object> revokeAttestation(String attestationId, String reason) throws A2AException {
-        try {
-            ObjectNode body = objectMapper.createObjectNode();
-            body.put("reason", reason);
-
-            String response = post(A2A_BASE_PATH + "/attestations/" + attestationId + "/revoke",
-                                   objectMapper.writeValueAsString(body));
-            return objectMapper.readValue(response, new TypeReference<Map<String, Object>>() {});
-        } catch (Exception e) {
-            throw new A2AException("Failed to revoke attestation: " + e.getMessage(), e);
-        }
-    }
-
-    /**
      * List all agent cards.
      *
      * @return List of agent cards
@@ -746,18 +725,39 @@ public class A2AClient {
     }
 
     /**
-     * List all consents for a user.
+     * List the consents of a user that are not revoked.
      *
      * @param userId The user ID
-     * @return List of consents
+     * @return The user's consents that are not revoked, newest first
      * @throws A2AException if listing fails
      */
     public List<A2AConsent> listUserConsents(String userId) throws A2AException {
+        return listUserConsents(userId, false);
+    }
+
+    /**
+     * List the consents recorded for a user in the caller's organization.
+     *
+     * <p>{@code GET /api/v1/a2a/consent/user/:userId} answers {@code userId}, {@code consents} and
+     * {@code count}: the consents that are not revoked, and the revoked ones too when
+     * {@code includeRevoked} is true. A consent past its {@code expiresAt} is listed either way,
+     * and a user with no consent in the caller's organization gives an empty list.</p>
+     *
+     * <p>The server's record carries no status: its {@code revoked} is read as the status
+     * {@code REVOKED} or {@code GRANTED}, and its {@code revokedReason} as the revocation reason.</p>
+     *
+     * @param userId The user ID; it goes into the request path
+     * @param includeRevoked Whether revoked consents are listed too
+     * @return The user's consents, newest first
+     * @throws A2AException if the user ID is null or empty, or if listing fails
+     */
+    public List<A2AConsent> listUserConsents(String userId, boolean includeRevoked) throws A2AException {
+        if (userId == null || userId.isEmpty()) {
+            throw new A2AException("Failed to list user consents: userId is required");
+        }
         try {
-            String response = get(A2A_BASE_PATH + "/consent?userId=" + userId);
-            JsonNode root = objectMapper.readTree(response);
-            JsonNode consentsNode = root.has("consents") ? root.get("consents") : root;
-            return objectMapper.convertValue(consentsNode, new TypeReference<List<A2AConsent>>() {});
+            String response = get(A2A_BASE_PATH + "/consent/user/" + pathSegment(userId) + "?includeRevoked=" + includeRevoked);
+            return consentsOf(objectMapper.readTree(response).get("consents"));
         } catch (Exception e) {
             throw new A2AException("Failed to list user consents: " + e.getMessage(), e);
         }
@@ -925,18 +925,18 @@ public class A2AClient {
     /**
      * List all skills for the current agent.
      *
-     * @return List of skills
+     * <p>The server lists skills per agent, at {@code GET /api/v1/a2a/agents/:id/skills}, and
+     * has no route that lists skills without naming an agent: this calls
+     * {@link #getSkills(String)} with the current agent's ID. Each skill's {@code id} is the
+     * stored skill's UUID, the one {@link #deleteSkill(String)} takes.</p>
+     *
+     * @return The current agent's skills
      * @throws A2AException if listing fails
+     * @see #getSkills(String)
      */
     public List<A2AAgentCard.Skill> listSkills() throws A2AException {
-        try {
-            String response = get(A2A_BASE_PATH + "/skills");
-            JsonNode root = objectMapper.readTree(response);
-            JsonNode skillsNode = root.has("skills") ? root.get("skills") : root;
-            return objectMapper.convertValue(skillsNode, new TypeReference<List<A2AAgentCard.Skill>>() {});
-        } catch (Exception e) {
-            throw new A2AException("Failed to list skills: " + e.getMessage(), e);
-        }
+        String agentId = aimClient.getAgentId();
+        return getSkills(agentId);
     }
 
     /**
@@ -1213,6 +1213,11 @@ public class A2AClient {
     /**
      * Get the public agent card (unauthenticated discovery endpoint).
      *
+     * <p>{@code GET /.well-known/agent.json?agentId=...} on the AIM server answers the agent's
+     * card with no credentials sent. The card's {@code aim} member is read into the card's
+     * {@code agentId}, {@code publicKey}, and, when the card carries an attestation,
+     * {@code aimAttestation} (the attestation's signature) and {@code aimAttestationExpiresAt}.</p>
+     *
      * @param aimBaseUrl AIM server base URL
      * @param agentId Agent ID to discover
      * @return The public agent card
@@ -1220,8 +1225,18 @@ public class A2AClient {
      */
     public A2AAgentCard getPublicAgentCard(String aimBaseUrl, String agentId) throws A2AException {
         try {
+            HttpUrl base = aimBaseUrl == null ? null : HttpUrl.parse(aimBaseUrl);
+            if (base == null) {
+                throw new A2AException("Failed to get public agent card: aimBaseUrl is not an http or https URL");
+            }
+            if (agentId == null || agentId.isEmpty()) {
+                throw new A2AException("Failed to get public agent card: agentId is required");
+            }
             Request request = new Request.Builder()
-                    .url(aimBaseUrl + "/api/v1/agents/" + agentId + "/.well-known/agent.json")
+                    .url(base.newBuilder()
+                            .addPathSegments(".well-known/agent.json")
+                            .addQueryParameter("agentId", agentId)
+                            .build())
                     .get()
                     .build();
 
@@ -1230,7 +1245,26 @@ public class A2AClient {
                     throw new A2AException("Failed to get public agent card: HTTP " + response.code());
                 }
                 String body = response.body() != null ? response.body().string() : "";
-                return objectMapper.readValue(body, A2AAgentCard.class);
+                JsonNode root = objectMapper.readTree(body);
+                if (!root.isObject()) {
+                    throw new A2AException("Failed to get public agent card: the answer is not a JSON object");
+                }
+                A2AAgentCard card = objectMapper.treeToValue(root, A2AAgentCard.class);
+                JsonNode aim = root.path("aim");
+                if (aim.hasNonNull("agentId")) {
+                    card.setAgentId(aim.get("agentId").asText());
+                }
+                if (aim.hasNonNull("publicKey")) {
+                    card.setPublicKey(aim.get("publicKey").asText());
+                }
+                JsonNode attestation = aim.path("attestation");
+                if (attestation.hasNonNull("signature")) {
+                    card.setAimAttestation(attestation.get("signature").asText());
+                }
+                if (attestation.hasNonNull("expiresAt")) {
+                    card.setAimAttestationExpiresAt(Instant.parse(attestation.get("expiresAt").asText()));
+                }
+                return card;
             }
         } catch (A2AException e) {
             throw e;
@@ -1245,6 +1279,35 @@ public class A2AClient {
         byte[] nonceBytes = new byte[16];
         new SecureRandom().nextBytes(nonceBytes);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(nonceBytes);
+    }
+
+    /**
+     * The consent records of a list answer. Each record's {@code revoked} gives the status and
+     * its {@code revokedReason} the revocation reason; the record carries neither under the
+     * names {@link A2AConsent} reads.
+     */
+    private List<A2AConsent> consentsOf(JsonNode records) throws IOException {
+        if (records == null) {
+            throw new IOException("the answer carries no consents member");
+        }
+        List<A2AConsent> consents = new ArrayList<>();
+        // A list with no record is answered as null.
+        for (JsonNode entry : records) {
+            A2AConsent consent = objectMapper.treeToValue(entry, A2AConsent.class);
+            boolean revoked = entry.path("revoked").asBoolean(false);
+            consent.setStatus(revoked ? A2AConsent.ConsentStatus.REVOKED : A2AConsent.ConsentStatus.GRANTED);
+            if (entry.hasNonNull("revokedReason")) {
+                consent.setRevocationReason(entry.get("revokedReason").asText());
+            }
+            consents.add(consent);
+        }
+        return consents;
+    }
+
+    /** One path segment, percent-encoded so that it stays one segment of the request path. */
+    private static String pathSegment(String value) {
+        return new HttpUrl.Builder().scheme("http").host("localhost").addPathSegment(value).build()
+                .encodedPathSegments().get(0);
     }
 
     private String get(String path) throws IOException {
