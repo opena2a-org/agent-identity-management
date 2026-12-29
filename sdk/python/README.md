@@ -74,6 +74,20 @@ delete_customer(42)
 
 AIM refuses it before the function body runs, and the `ActionDeniedError` it raises says why. Measured with aim-sdk 2.0.3 against a self-hosted stack on 2026-09-22 (server commit ce68f10), with the organization in strict mode: the decorator files a capability request for `db:write`, the server refuses the call, and the audit log for the agent records the denial with the same reason. An `ActionDeniedError` is a `PermissionError`, so an existing `except PermissionError` handler catches it.
 
+An agent program you already have needs no edit. After `aim-sdk login`, put `aim-sdk run --` in front of the command that starts it:
+
+```bash
+aim-sdk run -- python agent.py
+```
+
+It registers the agent as `secure()` does, writes one line to standard error, and starts the program with the hooks of [Auto-instrumentation](#auto-instrumentation) loaded:
+
+```text
+aim-sdk run: agent 'agent', record at https://aim.example.com/dashboard/agents/550e8400-e29b-41d4-a716-446655440000
+```
+
+The line is from a run against a stand-in server with made-up values (`tests/test_run_command.py`); yours names your dashboard and your agent. The program's output is passed through and its exit code is the command's. `run` is in 3.0.0 and later, and not in 2.0.3. More under [CLI commands](#cli-commands).
+
 To register a first agent without a browser round trip, use `aim-sdk init`. `init` is in 3.0.0 and later. It is not in 2.0.3: 2.0.3 answers `aim-sdk init` with `aim-sdk: error: argument command: invalid choice: 'init' (choose from login, logout, status, version)`. A source build of this repository has it too, and reports its version as `3.0.0+source`: from the root of a clone, `pip install "./sdk/python[rich]"`.
 
 `init` needs an AIM server that has onboarding tokens, which are in builds of this repository's main branch from 2026-10-08 on and in no release yet. A released server answers the token exchange with HTTP 404, which `aim-sdk init` reports as `HTTP 404 from <url>/api/v1/onboarding/bootstrap-tokens/exchange` and the TypeScript SDK's `aim-arp init` as `has no onboarding endpoint (HTTP 404)`.
@@ -116,6 +130,8 @@ After `secure()` registers the agent, the SDK installs no-op-on-failure hooks fo
 - Anthropic
 
 What the hooks record: with OpenAI, `chat.completions.create` calls, and with Anthropic, `messages.create` calls, each as one local security log event on the `aim.security` logger. That logger writes where `AIM_SECURITY_LOG_FILE` or `AIM_SECURITY_LOG_STDOUT` points it. `AIM_SECURITY_LOG_STDOUT` accepts `true`, `1`, `yes`, or `on` to enable the stdout handler and `false`, `0`, `no`, or `off` (or unset) to leave it off, case-insensitively with surrounding whitespace stripped, the same spellings as `AIM_STRICT_MODE`. The logger propagates to your root logger, so any handler attached there receives the event whatever level that logger is set to. Under the SDK's own defaults (no logging environment variable set, no handler of your own attached), ERROR-severity security records (for example a failed agent registration) are written to stderr as JSON; WARNING-severity records and below are not written anywhere. With LangChain, a callback handler sends each tool run to AIM's verification route; with CrewAI, a task callback sends each task completion to it. Other client methods, including embeddings, are not recorded. The hooks never raise. A detected library whose hook cannot be installed is logged as a warning and left untouched; a recording failure inside an installed hook is swallowed and the wrapped call proceeds.
+
+`aim-sdk run` loads the same hooks into a program that does not call `secure()`; see [CLI commands](#cli-commands).
 
 Disable: `secure("my-agent", auto_hooks=False)`. The parameter is keyword-only and defaults to `True`; before 2.0.2 it did not exist and this call raised `TypeError`.
 
@@ -286,16 +302,40 @@ aim-sdk init --url <URL> --name <name>  # ... on a self-hosted instance, with an
 aim-sdk demo                     # Register a demo agent, watch your dashboard come alive
 aim-sdk demo --interactive       # Full menu: security demos, JIT approval, MCP
 aim-sdk demo --cleanup           # Delete the demo agent again
+aim-sdk run -- <program>         # Register an agent program that does not call the SDK, run it, report what it does
+aim-sdk run --name <name> --quiet -- <program>  # ... under another name, without the line that names the agent
 aim-sdk logout                   # Revoke the session on the server, clear ~/.aim/sdk_credentials.json
 aim-sdk status                   # Show the SDK sign-in and the agents saved on this machine
 aim-sdk --version                # Show SDK version
 ```
 
-2.0.3 has `login` with `--url` and `--force`, `logout`, `status`, `version` and `--version`; it does not have `init`, `demo`, `help`, `status --json`, `version --json`, `login --no-browser` or `login --allow-http`, which are in 3.0.0 and later.
+2.0.3 has `login` with `--url` and `--force`, `logout`, `status`, `version` and `--version`; it does not have `init`, `demo`, `run`, `help`, `status --json`, `version --json`, `login --no-browser` or `login --allow-http`, which are in 3.0.0 and later.
 
 The demo agent registers in your own organization under agent type `demo`:
 visibly a demo in every list, excluded from adoption and trust analytics,
 and re-runs reconnect to the same agent instead of creating new ones.
+
+`aim-sdk run -- <program> [argument ...]` runs a Python agent program that has no line about AIM:
+
+- **Name.** `--name <name>`, else the program's file name without `.py`: `agent` for `python agent.py`, and the module
+  for `python -m <module>`. Two programs with the same file name are the same agent, so give one of them a `--name`.
+  No other argument of the program is read.
+- **Registration.** As `secure("<name>")` registers: with the stored sign-in, or by the platform's token when
+  `AIM_ENROLL_URL` is set. With neither, the command says to run `aim-sdk login`, starts nothing and exits 1. It never
+  starts a sign-in itself.
+- **What is reported.** What the hooks report after `secure()`, no more: see [Auto-instrumentation](#auto-instrumentation).
+  A hook is installed when the program imports the library. With LangChain and CrewAI that includes tool input and output.
+- **Output.** One line on standard error before the program starts, which `--quiet` leaves out. The exit code is the
+  program's, 128 plus the signal's number when a signal ended it, or 127 when the program is not found.
+- **How it is loaded.** For the one process it starts, the command puts a folder of this package with a
+  `sitecustomize.py` first on `PYTHONPATH`; the program and the programs it starts see `PYTHONPATH` as you set it. No
+  file outside the package is written, and the agent's key goes to the program's process through a pipe.
+- **Limits.** The program's Python environment must have this SDK, and `python -E`, `-I` and `-S` turn the loading off;
+  the program then runs, and a line on standard error says at its end that nothing was reported. Of a program that
+  starts others, the first Python process is the one that reports. That holds for a start script that puts its Python
+  in the background and ends first: the command ends with the script, and the Python left running reports. While a
+  process of the program is still running at that point, the line about nothing reported is left out, since it can
+  still start the Python that loads. The command does not run on Windows.
 
 The two paragraphs below describe `aim-sdk login` from 3.0.0. In 2.0.3,
 `login` takes `--url` and `--force` (`-f`) only, always tries to open a browser, and answers

@@ -5,8 +5,10 @@ This module provides clean, professional console output for the AIM SDK.
 Uses Rich library when available, falls back to simple formatting otherwise.
 """
 
+import contextlib
 import sys
 import textwrap
+import threading
 from typing import Optional, Dict, Any, List
 
 from ._dashboard import JIT_APPROVALS_PAGE
@@ -97,12 +99,23 @@ BRAND_RED = "#EF4444"
 BRAND_GRAY = "#6B7280"
 
 
+_this_thread = threading.local()
+
+
 class AIMConsole:
     """Beautiful console output for AIM SDK operations."""
 
     def __init__(self, quiet: bool = False):
         self.quiet = quiet
         self.console = Console() if RICH_AVAILABLE else None
+
+    @property
+    def quiet(self) -> bool:
+        return self._quiet or getattr(_this_thread, "quiet", False)
+
+    @quiet.setter
+    def quiet(self, quiet: bool) -> None:
+        self._quiet = quiet
 
     def _simple_print(self, message: str):
         """Fallback print when Rich is not available."""
@@ -591,3 +604,14 @@ def set_quiet(quiet: bool = True):
     """
     global console
     console.quiet = quiet
+
+
+@contextlib.contextmanager
+def quiet_in_this_thread():
+    """Quiet as set_quiet() makes it, for the calls of one block in one thread."""
+    before = getattr(_this_thread, "quiet", False)
+    _this_thread.quiet = True
+    try:
+        yield
+    finally:
+        _this_thread.quiet = before

@@ -1248,7 +1248,10 @@ class AIMClient:
             return _deadline - time.monotonic()
 
         # Create verification request payload
-        timestamp = datetime.utcnow().isoformat() + 'Z'  # Match backend expected format
+        # The same text datetime.utcnow() gave, which warns from Python 3.12 on:
+        # in a program that shows warnings the line was written to its standard
+        # error, and in one that turns them into errors nothing was sent.
+        timestamp = datetime.now(timezone.utc).replace(tzinfo=None).isoformat() + 'Z'  # Match backend expected format
 
         # Build base request payload
         request_payload = {

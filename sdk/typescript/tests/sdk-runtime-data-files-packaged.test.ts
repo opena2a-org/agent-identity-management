@@ -117,6 +117,18 @@ const NOT_RESOLVED: { sdk: Sdk; file: string; contains: string; reason: string }
     contains: 'caller_module.__file__',
     reason: 'the calling module\'s file, not a file of this package',
   },
+  {
+    sdk: 'python',
+    file: 'sdk/python/aim_sdk/_child_start/sitecustomize.py',
+    contains: 'here = os.path.dirname(__file__)',
+    reason: 'the module\'s own folder, compared with the entries of sys.path and PYTHONPATH to take it out; opens no file',
+  },
+  {
+    sdk: 'python',
+    file: 'sdk/python/aim_sdk/run_command.py',
+    contains: '"_child_start")',
+    reason: 'the folder of the subpackage aim_sdk._child_start, whose modules are packaged as every module is; not a data file',
+  },
 ];
 
 /** Resolved names that are not files of the package and must not be packaged. */

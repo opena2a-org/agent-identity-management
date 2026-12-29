@@ -173,6 +173,7 @@ const exactly = (count: number) => ({ min: count, max: count });
 function fromNargs(nargs: string | undefined): Takes {
   if (nargs === undefined || nargs === 'None') return exactly(1);
   if (/^\d+$/.test(nargs)) return exactly(Number(nargs));
+  if (nargs === 'argparse.REMAINDER') return { min: 0, max: Infinity };
   const named: Record<string, Takes> = { '?': { min: 0, max: 1 }, '*': { min: 0, max: Infinity }, '+': { min: 1, max: Infinity } };
   return named[literal(nargs) ?? ''] ?? null;
 }

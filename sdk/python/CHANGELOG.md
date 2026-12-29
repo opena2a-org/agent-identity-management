@@ -24,6 +24,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   store.
 - Tests: `tests/test_announced_changes_name_a_later_version.py`, `tests/test_cited_commands.py`.
 
+### Added: `aim-sdk run -- <program>` runs an agent program under the SDK with no code change
+
+- The command registers the agent as `secure()` does, with the stored sign-in or by the platform's token when
+  `AIM_ENROLL_URL` is set, and starts the program as a child with the hooks `secure()` installs loaded into it. Before,
+  a program had to be edited to call the SDK before AIM saw it.
+- The agent's name is `--name`, or the program's file name without `.py`. One line on standard error gives the name and
+  the address of the agent's record before the program starts; `--quiet` leaves it out. The program's output is passed
+  through and its exit code is the command's.
+- With no sign-in and no enrolment address the command says in one sentence what to run first, starts nothing and
+  exits 1.
+- The hooks are loaded by a `sitecustomize.py` in the package, on the `PYTHONPATH` of the started process only, and each
+  is installed when the program imports its library. The agent's key reaches that process through a pipe and is in no
+  file, environment variable or argument.
+- A program that did not load the hooks (not Python, an environment without this SDK, `python -E`, `-I` or `-S`) still
+  runs, and a line on standard error says at its end that nothing was reported. The command does not run on Windows.
+- A start script that puts its Python in the background and ends first: that Python loads the hooks and reports, and
+  nothing is added to its output. The command reads nothing of what it handed over while a process of the program
+  still holds it, and leaves out the line about nothing reported while one is still running.
+- The program's output is the same bytes with and without the command, whatever logging or warnings the program sets
+  up. In the started process the SDK's loggers (`aim.security`, `aim_sdk`) pass nothing on to the root logger and write
+  to no stream of the program: the security log goes to its file only, without its copy of errors on standard error and
+  without the copy `AIM_SECURITY_LOG_STDOUT` asks for. A record the HTTP library logs while the SDK sends a report is
+  dropped in the thread that reports; the program's own lines on the same loggers are kept. The program's root logger,
+  handlers, levels and warning filters are not touched.
+- A program that shows warnings no longer gets a `DeprecationWarning` line for each report, and in one that turns
+  warnings into errors the report is sent: the request's timestamp is made without `datetime.utcnow()`, with the same
+  text. This holds for `secure()` in code too.
+- A Python process in which the hooks fail to load after it has read what was handed over runs the program with nothing
+  written to its output, and the command says at the end that nothing was reported. Before, Python wrote "Error in
+  sitecustomize" to the program's standard error.
+- Tests: `tests/test_run_command.py`.
+
 ### Added: the registration output says why an agent is pending
 
 - `secure()` and `register_agent()` print the reason the server gives for leaving a new agent pending. The answer of
