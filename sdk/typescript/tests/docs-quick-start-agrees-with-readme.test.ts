@@ -26,12 +26,15 @@ import { join } from 'path';
  * the page that is wrong goes in README_IS_WRONG, with file, line and reason.
  * A difference listed there that the pages no longer have fails the test, so
  * the list can only shrink.
+ *
+ * tests/docs-python-readme-quick-start.test.ts holds the Python SDK's README to
+ * the same section and reads both pages through the exports of this file.
  */
 
 const REPO_ROOT = join(__dirname, '..', '..', '..');
-const README = 'README.md';
+export const README = 'README.md';
 const GUIDE = 'docs/quick-start.md';
-const HEADING = 'Quick start';
+export const HEADING = 'Quick start';
 
 /** How a row of STATED is judged. */
 type Rule =
@@ -127,28 +130,30 @@ interface Listed {
 /** Differences left on the pages because the code shows the README is the page that is wrong. */
 const README_IS_WRONG: readonly Listed[] = [];
 
-const read = (file: string) => readFileSync(join(REPO_ROOT, file), 'utf8');
+export const read = (file: string) => readFileSync(join(REPO_ROOT, file), 'utf8');
 
 // --- reading a page ----------------------------------------------------------
 
 const FENCE = /^\s*```\s*([\w+-]*)\s*$/;
 const HEADING_LINE = /^(#{1,6})\s+(.*\S)\s*$/;
-const SHELL = new Set(['bash', 'sh', 'shell', 'zsh', 'console']);
-const PYTHON = new Set(['python', 'py', 'python3']);
+export const SHELL = new Set(['bash', 'sh', 'shell', 'zsh', 'console']);
+export const PYTHON = new Set(['python', 'py', 'python3']);
 
-interface Fence {
+export interface Fence {
   lang: string;
   lines: string[];
+  /** Where the first of its lines stands in the text, counted from 0. */
+  first: number;
 }
 
 /** The fenced blocks of a page, in its order. */
-function fences(text: string): Fence[] {
+export function fences(text: string): Fence[] {
   const found: Fence[] = [];
   let open: Fence | undefined;
-  for (const line of text.split('\n')) {
+  for (const [number, line] of text.split('\n').entries()) {
     const mark = FENCE.exec(line);
     if (mark && open === undefined) {
-      open = { lang: mark[1].toLowerCase(), lines: [] };
+      open = { lang: mark[1].toLowerCase(), lines: [], first: number + 1 };
     } else if (mark && open !== undefined) {
       found.push(open);
       open = undefined;
@@ -161,7 +166,7 @@ function fences(text: string): Fence[] {
 }
 
 /** The text under a heading, up to the next heading of its level or above; a line of a fenced block is never a heading. */
-function sectionUnder(page: string, heading: string, name: string): string {
+export function sectionUnder(page: string, heading: string, name: string): string {
   const lines = page.split('\n');
   let inFence = false;
   let start = -1;
@@ -188,7 +193,7 @@ function sectionUnder(page: string, heading: string, name: string): string {
 }
 
 /** A line of a fenced block as a command: no trailing comment, no prompt, no surrounding whitespace. */
-const asCommand = (line: string) => line.replace(/(^|\s)#.*$/, '').replace(/^\s*\$\s+/, '').trim();
+export const asCommand = (line: string) => line.replace(/(^|\s)#.*$/, '').replace(/^\s*\$\s+/, '').trim();
 
 /** The command lines of a page's fenced blocks: of its shell blocks, or of every block. */
 function commandLines(text: string, everyFence: boolean): string[] {
@@ -199,7 +204,7 @@ function commandLines(text: string, everyFence: boolean): string[] {
 }
 
 /** Python source with each string emptied and each comment removed, so that only code is read. */
-function codeOnly(python: string): string {
+export function codeOnly(python: string): string {
   let out = '';
   let at = 0;
   while (at < python.length) {
@@ -357,10 +362,10 @@ function judged(found: readonly string[], listed: readonly Listed[]): { open: st
 
 // --- two small pages ----------------------------------------------------------
 
-const page = (...lines: string[]) => lines.join('\n');
-const FENCE_MARK = '```';
+export const page = (...lines: string[]) => lines.join('\n');
+export const FENCE_MARK = '```';
 
-const SMALL_README = page(
+export const SMALL_README = page(
   '# Tool',
   '',
   '## Quick start',
@@ -428,7 +433,7 @@ const SMALL_GUIDE = page(
   'The README makes two calls, one allowed `db:read` and one refused `db:write`.',
 );
 
-const changed = (text: string, from: string, to: string) => {
+export const changed = (text: string, from: string, to: string) => {
   if (!text.includes(from)) throw new Error(`the small page has no "${from}"`);
   return text.replace(from, to);
 };
