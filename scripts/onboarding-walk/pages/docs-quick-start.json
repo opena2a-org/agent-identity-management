@@ -75,12 +75,16 @@
       }
     },
     {
-      "text": "pip install aim-sdk",
+      "text": "pip install \"aim-sdk[rich]\"",
       "skip": "for the hosted service, as the page says"
     },
     {
       "text": "aim-sdk login",
       "skip": "for the hosted service, as the page says"
+    },
+    {
+      "text": "aim-sdk login --url http://localhost:8080",
+      "skip": "for later sign-ins, as the page says"
     },
     {
       "text": "**Sign in** to the dashboard (`http://localhost:3000` on a quickstart stack)",

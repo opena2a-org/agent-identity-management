@@ -52,11 +52,11 @@ Self-hosted, such as the AIM you started in Step 1: install the SDK download in 
 On AIM Cloud, install the SDK from PyPI, where it is published as `aim-sdk`, and sign in:
 
 ```bash
-pip install aim-sdk
+pip install "aim-sdk[rich]"
 aim-sdk login
 ```
 
-The release on PyPI saves its credentials in files under `~/.aim/`. The SDK in this repository uses the system key store where it can ([where each keeps them](#notes-on-the-root-readmes-quick-start)).
+The `[rich]` extra is optional and formats what the SDK prints; plain `pip install aim-sdk` works. The release on PyPI saves its credentials in files under `~/.aim/`. The SDK in this repository uses the system key store where it can ([where each keeps them](#notes-on-the-root-readmes-quick-start)).
 
 The SDK in this repository signs in with a code: `aim-sdk login --url http://localhost:8080` prints it, and you approve it on your dashboard's `/device` page. The release on PyPI, aim-sdk 2.0.3, has no device sign-in: with it, `aim-sdk login --url http://localhost:8080` prints `Opening browser for authentication...` and an `http://localhost:8080/auth/login?response_type=code&...` address, then waits, and the API at that address registers no `/auth/login` route. [#789](https://github.com/opena2a-org/agent-identity-management/issues/789) tracks publishing this repository's SDK to PyPI.
 
@@ -90,6 +90,12 @@ pip install -e ".[rich]"
 **Verify Installation**:
 ```bash
 python -c "from aim_sdk import secure; print('✅ AIM SDK installed!')"
+```
+
+Later sign-ins, with the SDK from that folder:
+
+```bash
+aim-sdk login --url http://localhost:8080
 ```
 
 ---
@@ -252,9 +258,10 @@ of an agent that is not verified, and does not verify an agent when it registers
 
 - 🛡️ **Verifies** the action BEFORE it executes, and in strict mode refuses one the agent was not granted
 - 📝 **Logs** to the audit trail (who, what, when, why)
-- 📊 **Updates** real-time trust score (9-factor algorithm)
 - 🚨 **Monitors** for anomalies (unusual patterns trigger alerts)
 - 🔐 **Signs** the verification request with the agent's Ed25519 key
+
+The 9-factor trust score is calculated at registration and recalculated when a manager verifies, suspends or reactivates the agent, grants or revokes a capability, or calls `POST /api/v1/agents/:id/trust-score/recalculate`, and every hour by default by the trust re-evaluation job (`TRUST_REEVALUATION_INTERVAL`). What a verification request does to it: [Trust-gated capabilities](./server-features.md#trust-gated-capabilities).
 
 **Without `@agent.perform_action`?** Your agent can do ANYTHING without oversight. ❌
 **With `@agent.perform_action`?** Every action verified, logged, monitored. ✅
