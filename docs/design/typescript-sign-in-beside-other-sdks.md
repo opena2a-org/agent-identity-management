@@ -24,7 +24,7 @@ Sections 2 to 4 hold the decision and its rule. Sections 1 and 8 are the evidenc
 
 ## 1. The facts that decide
 
-Each statement about today's code has a number, F1 to F38. Section 8 lists each with its file and lines. Nothing but one check of the Node standard library was run for this note (F34).
+Each statement about today's code has a number, F1 to F41. Section 8 lists each with its file and lines. Nothing but one check of the Node standard library was run for this note (F34).
 
 ### 1.1 How each language reads, refreshes and stores the sign-in today
 
@@ -49,6 +49,7 @@ The server already has everything a sign-in of its own needs.
 - It has a device sign-in: one route gives a code, one route is polled for the pair, and a signed-in user approves the code in the browser (F7). The client id of the request is optional (F8), so the routes do not ask which SDK calls them.
 - One approval mints one pair (F9), and that pair starts a new token family (F10). So a second sign-in on the same machine is a second family, and a reuse ends the family it happened in (F3).
 - Logout with a refresh token ends the family of that token (F11). So signing out of one family leaves the other signed in.
+- The sign-in this gives does not last. Its pair is a login pair, which records the time of the sign-in (F40). A sign-in ends when `JWT_SESSION_MAX_AGE` has passed since that time, 8 hours by default, however often it is refreshed, and from then on the server refuses its refresh token and its access tokens (F39). The refresh route refuses with status 401, before it mints or retires anything (F41). The sign-in of `aim-sdk login` ends in this way today, and a sign-in of the TypeScript SDK would.
 - The refresh route and the logout route are the ones the Python SDK calls today (F12, F15, F21). A TypeScript client calls the same two.
 - The server's other sign-ins do not fit a program at a terminal: a local login with an email address and a password, and a sign-in through an organisation's identity provider, which comes back to the dashboard (F38). The token of an SDK download is a third kind, which the server rotates on every refresh (F2).
 - The refresh route answers a pair with the field `rotated`, which says whether the presented token was retired (F4). Of the three outcomes of a retirement, only one is a refusal, and it is the reuse of F1 (F3). After the retirement of a sign-in's token the route has no refusal left (F4).
@@ -57,9 +58,11 @@ The TypeScript SDK has none of the client side. Its only token request is the on
 
 ### 1.3 What the user does once under each option
 
-- **(c)** Signs in once with the TypeScript SDK, by approving a code in the browser. A user of the Python or Java SDK has also run `aim-sdk login` once. Each is signed out separately.
-- **(b)** Signs in once with `aim-sdk login`, and sets the Python SDK to the file store (F18). After that a Python or Java process must refresh at least once in each life of an access token, 2 hours by default (F6), for as long as a TypeScript program runs.
-- **(a)** Signs in once with `aim-sdk login`, after every SDK on the machine has been replaced by a version that knows the new rule.
+No option has a sign-in that is made once. Every sign-in by a code ends 8 hours after it was made by default, however often it is refreshed (F39, F40), and is then made again. So each option has a part that is done once and a part that comes again.
+
+- **(c)** Once: nothing. Each time: signs in with the TypeScript SDK, by approving a code in the browser, and a user of the Python or Java SDK also runs `aim-sdk login`. That is two approvals where one SDK needs one. Each is signed out separately.
+- **(b)** Once: sets the Python SDK to the file store (F18). Each time: signs in with `aim-sdk login`. In between, a Python or Java process must refresh at least once in each life of an access token, 2 hours by default (F6), for as long as a TypeScript program runs.
+- **(a)** Once: replaces every SDK on the machine by a version that knows the new rule. Each time: signs in with `aim-sdk login`.
 
 ## 2. The three options against the needs
 
@@ -69,7 +72,7 @@ The TypeScript SDK has none of the client side. Its only token request is the on
 | No cross-language rule that an installed SDK version does not know | Yes. There is no cross-language rule. | Yes. | No. Every installed Python and Java version refreshes by today's rule (F15, F25) until it is replaced. |
 | A crashed holder does not block others for long | Yes. A waiter gives up after 20 seconds, once, and sends nothing. The sign-in is then made again; no holder is ever passed over. | Nothing is held. | Only with a rule that judges a holder dead. That judgement is where the earlier draft's holes began. |
 | Linux, macOS and Windows with the standard library alone | Yes: make a folder, rename a file, rename a folder, read, write, list, delete (F34). | Yes. | Yes, but only with a lock made by creating something, which the system does not let go when its holder dies (F34). |
-| What the user must do | One more sign-in, and one more sign-out. | Keep a Python or Java process refreshing, with the file store. | Replace every SDK on the machine first. |
+| What the user must do | One more sign-in each time a sign-in ends, after 8 hours by default (F39), and one more sign-out. | One sign-in each time, with `aim-sdk login`. Keep a Python or Java process refreshing, with the file store. | One sign-in each time, with `aim-sdk login`. Replace every SDK on the machine first. |
 | Build tasks | 7 (section 6), in one language and one server test. | 2: read the stored pair, and say what to do when there is none. | 18 in the earlier draft, across three languages. |
 
 Option (b) alone gives no sign-in that keeps working: on a machine that runs only TypeScript no process refreshes, and with the system key store there is nothing to read (F18, F28).
@@ -87,7 +90,7 @@ The reasons:
 
 What is given up:
 
-- The developer signs in a second time for TypeScript, and signs out a second time. The server then holds two token families for that developer and machine (F10).
+- The developer signs in for TypeScript as well, and signs out of it as well. This is not paid once: every sign-in ends 8 hours after it was made by default (F39), so a developer who uses the TypeScript SDK beside another approves two codes each time, where options (a) and (b) ask for one. That second approval is the lasting price of (c). It does not change the choice: a sign-in ends in the same way under all three options, option (b) still gives no sign-in where only TypeScript runs, and option (a) still shares one token among three runtimes. The server then holds two token families for that developer and machine (F10).
 - A refresh whose end is not known costs a new TypeScript sign-in: the holder died, lost its connection, or was answered with an error from the server's side, after its token was sent. The rule does not try to recover that sign-in, because recovering it is where a second presentation would come from.
 - The record is a file that only its owner can read. The TypeScript SDK does not use the system key store.
 - The gap between Python and Java on Linux (F17, F24) stays as it is. This note does not close it; open question 6 asks whether each of them should get a sign-in of its own in the same way.
@@ -161,6 +164,7 @@ A stricter rule, the same token never twice whatever the answer, cannot hold on 
 
 In plain words:
 
+- Every sign-in ends. It lasts 8 hours by default, however often it is refreshed, and the time is the server's setting (F39). The rule does not count it. It learns the end from the server: the refresh is refused with status 401 (F41), and step 6b names the sign-in command. The server also refuses an access token of that sign-in (F39), which step 2 can still take for fresh until that token's own end; open question 10 asks what `secure()` says then. A TypeScript program that runs longer than a sign-in lasts needs a person to approve a code again. None of the three options changes this.
 - A refresh whose end is not known ends the TypeScript sign-in on that machine: it was cut off after the token was sent, or it was answered with an error from the server's side. The developer signs in again. This is the price of never presenting such a token again and of never passing over a holder.
 - A refused token stays in the record, and each process presents it once more at most (step 6b). No SDK can tell a lasting refusal from one that passes (F5). After a lasting one, each of those presentations is refused again.
 - A slow holder looks like a dead one to a waiter. A waiter can report an error although the holder stores a moment later. The next call works.
@@ -172,7 +176,7 @@ In plain words:
 
 The sentence for the READMEs:
 
-> The TypeScript SDK keeps its own sign-in on this machine. Sign in once with the TypeScript SDK even when `aim-sdk login` was already run for the Python or Java SDK, and sign out of each separately. When a refresh is cut off, the SDK asks you to sign in again; it does not present a refresh token again once the server may have replaced it.
+> The TypeScript SDK keeps its own sign-in on this machine. Sign in with the TypeScript SDK even when `aim-sdk login` was already run for the Python or Java SDK, and sign out of each separately. Like the sign-in of `aim-sdk login`, it ends 8 hours after it was made unless the server sets another time, however often it is refreshed, and the SDK then asks you to sign in again. It asks the same when a refresh is cut off; it does not present a refresh token again once the server may have replaced it.
 
 ## 6. Build order
 
@@ -186,7 +190,7 @@ One row is one pull request. A file marked NEW does not exist yet. Rows T1 and B
 | T4 | The sign-in by the device routes and the sign-out of step 8, as commands. | T1 | sdk/typescript/src/cli/sign-in.ts (NEW), `sdk/typescript/package.json` | The sign-in leaves one sign-in folder with one record. A sign-out while a refresh is held leaves no sign-in folder, and the refresh stores nothing. |
 | T5 | `secure()` in TypeScript takes its access token by steps 1 to 7. | T3, T4, and the task that gives the TypeScript SDK a `secure()` (F32) | named by that task | A program that calls it twice at once on a machine with one record makes one refresh request. |
 | B1 | A server test that holds the order the rule leans on (F3, F4): a token the route refused while its store did not answer (F5) is accepted when it is presented again. The server's code does not change. | | `apps/backend/internal/interfaces/http/handlers/auth_refresh_handler_test.go` | The test is new and passes on today's code. It is there to fail on a later change that retires a token and then refuses. |
-| D1 | The READMEs carry the sentence of section 5, and the reader of the shared file stays a reader. | T4 | `sdk/typescript/README.md`, `sdk/python/README.md`, README.md | A docs test fails while the TypeScript README lacks the sentence, and while a TypeScript source line presents the refresh token of the shared file. |
+| D1 | The READMEs carry the sentence of section 5, and the reader of the shared file stays a reader. | T4 | `sdk/typescript/README.md`, `sdk/python/README.md`, README.md | A docs test fails while the TypeScript README lacks the sentence, its words on the end of a sign-in among them, and while a TypeScript source line presents the refresh token of the shared file. |
 
 ## 7. Open questions
 
@@ -201,10 +205,11 @@ One row is one pull request. A file marked NEW does not exist yet. Rows T1 and B
 | 7 | Should the device sign-in of the TypeScript SDK send a client id of its own (F8)? | The maintainers of the server and of the TypeScript SDK. |
 | 8 | Are 5, 10 and 20 seconds the right limits for the first request, the answer and the wait? | The maintainers of the TypeScript SDK. |
 | 9 | Which of the requests the server answers today should step 5 ask first with, so that a good answer shows that the refresh route can be reached? `aim-sdk login` asks the server address itself (F37). | The maintainers of the server. |
+| 10 | After the end of a sign-in the server refuses an access token that step 2 still takes for fresh (F39). What does `secure()` say when a request is refused in that way, and for which requests does a running program need the sign-in at all once its agent is registered? | The maintainers of the TypeScript SDK, with whoever builds its `secure()`. |
 
 ## 8. Where each statement was read
 
-Every statement of this page about what the code does today is one of F1 to F38. Each was read at commit `9b3a64fbd16fc1647ff1fd1e0964a325612f79ff`, at the file and the lines below. F26, F31 and F32 rest on searches, and F34 on one command that was run; they are described under the table.
+Every statement of this page about what the code does today is one of F1 to F41. Each was read at commit `9b3a64fbd16fc1647ff1fd1e0964a325612f79ff`, at the file and the lines below. F26, F31 and F32 rest on searches, and F34 on one command that was run; they are described under the table.
 
 | no. | the statement, in short | file | lines |
 | --- | --- | --- | --- |
@@ -246,6 +251,9 @@ Every statement of this page about what the code does today is one of F1 to F38.
 | F36 | The text at the head of one source file of the TypeScript SDK says that its code writes a file of mode 0600 under the folder `.aim` of the home folder, and makes that folder with mode 0700. | `sdk/typescript/src/cli/init.ts` | 16-19 |
 | F37 | Before it starts a sign-in, `aim-sdk login` sends the server address one request with a limit of 5 seconds, and starts no sign-in when no answer comes. | `sdk/python/aim_sdk/cli.py` | 158, 408-421, 830-840 |
 | F38 | The server's other sign-in routes are a local login with an email address and a password, and a sign-in through an organisation's identity provider, whose callback takes what the provider sent the dashboard back with. | `apps/backend/cmd/server/main.go` | 2075, 2078-2084 |
+| F39 | A sign-in from `aim-sdk login` lasts until `JWT_SESSION_MAX_AGE` after the sign-in, 8 hours by default, however often it is refreshed. From then on its refresh token is refused, and so are its access tokens. The server counts this age for every refresh token of a login pair. | `docs/security/token-rotation.md` and `apps/backend/internal/infrastructure/auth/jwt.go` | 47-49 and 105-106, 184-198 |
+| F40 | The device sign-in mints its pair as a login pair, whose refresh token records the time of the sign-in and whose access token carries the same time. | `apps/backend/internal/application/device_auth_service.go` and `apps/backend/internal/infrastructure/auth/jwt.go` | 204-210 and 505-509 |
+| F41 | The refresh route answers a token whose sign-in is past the maximum age with status 401, as it answers an expired token. It does so before it mints a pair, and so before the retirement of F3. | `apps/backend/internal/interfaces/http/handlers/auth_refresh_handler.go` | 421-432, 465-466 |
 
 The searches were made in the tracked files of that commit.
 
