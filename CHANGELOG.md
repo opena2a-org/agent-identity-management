@@ -58,6 +58,10 @@ Removed or renamed:
   (`apps/backend/cmd/server/metrics_wiring.go`).
 - The gauge `aim_mcp_servers_total` is named `aim_mcp_servers`
   (`apps/backend/internal/infrastructure/metrics/prometheus.go`).
+- The metric families `aim_trust_score` (labels `agent_id`, `agent_name`) and `aim_mcp_attestations_total` (labels
+  `agent_id`, `mcp_id`, `status`) are removed, and nothing replaces them: no metric carries the identifier of an
+  agent, an MCP server, an organization or a user. `aim_trust_score_distribution` stays. A query, alert or dashboard
+  on either removed name matches nothing (`apps/backend/internal/infrastructure/metrics/prometheus.go`).
 - Sign-in sets no `access_token` or `refresh_token` cookie, and the API reads a session only from the
   `Authorization` header (`apps/backend/internal/interfaces/http/middleware/auth.go`).
 - A token with no `typ` claim is refused, and 1.0.0 issued none with it. Every session and every SDK credential
@@ -113,8 +117,9 @@ By hand, and when:
    address as it is stored and its organization's domain. The run sets the account's password to the one given, and
    the account changes it at the next sign-in. Until the run the account is not a platform admin (`docs/DEPLOYMENT.md`,
    "Docker", gives the command).
-7. After the move, point Prometheus at the new listener and use the new gauge name. Every dashboard user signs in
-   again, and each SDK install that holds credentials issued by 1.0.0 gets new ones.
+7. After the move, point Prometheus at the new listener and use the new gauge name. Take `aim_trust_score` and
+   `aim_mcp_attestations_total` out of queries, alerts and dashboards. Every dashboard user signs in again, and each
+   SDK install that holds credentials issued by 1.0.0 gets new ones.
 
 ### Added: a test holds the move from 1.0.0, and the release notes are for 2.0.0
 

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -190,4 +191,29 @@ func TestMovingFrom100ListsTheRemovedCommunityIntelligenceRoutes(t *testing.T) {
 			"`POST /api/v1/admin/community-intelligence/push`",
 		},
 		[]string{"apps/backend/cmd/server/main.go"})
+}
+
+// 1.0.0 served the families aim_trust_score and aim_mcp_attestations_total,
+// and the gauge aim_mcp_servers_total. This release registers none of the
+// three, and the part names each one.
+func TestMovingFrom100ListsTheRemovedMetricFamilies(t *testing.T) {
+	const registry = "apps/backend/internal/infrastructure/metrics/prometheus.go"
+	registered := map[string]bool{}
+	for _, m := range regexp.MustCompile(`Name:\s+"([a-z_]+)"`).FindAllStringSubmatch(aim03ReadRepoFile(t, registry), -1) {
+		registered[m[1]] = true
+	}
+	require.True(t, registered["aim_trust_score_distribution"], "positive control: %s registers no aim_trust_score_distribution", registry)
+	require.True(t, registered["aim_mcp_servers"], "positive control: %s registers no aim_mcp_servers", registry)
+	for _, removed := range []string{"aim_trust_score", "aim_mcp_attestations_total", "aim_mcp_servers_total"} {
+		require.False(t, registered[removed], "%s registers %s, which the part says is removed", registry, removed)
+	}
+
+	requireMovingFrom100States(t,
+		[]string{
+			"`aim_trust_score`",
+			"`aim_mcp_attestations_total`",
+			"`aim_mcp_servers_total`",
+			"`aim_trust_score_distribution`",
+		},
+		[]string{registry})
 }
