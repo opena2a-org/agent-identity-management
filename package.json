@@ -1,6 +1,6 @@
 {
   "name": "agent-identity-management",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "description": "production-ready identity verification and security platform for AI agents and MCP servers",
   "workspaces": [

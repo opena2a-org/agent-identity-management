@@ -848,7 +848,7 @@ What this changes for an operator:
 - Rows that an earlier delete already removed are not brought back, and a backup taken before a delete still holds the rows as they were.
 - At start the server writes `record_path_start state=chained genesis=none cascading_foreign_keys=none`, and no longer `missing_migration=cascading_foreign_key_replacement`. No signed record chain is started by this change, and no record is signed.
 
-The migration rewrites and deletes no existing row. It reads `audit_logs` and `verification_events` once each, while they are locked, to check the new foreign keys and the new check and to build one index; `docs/releases/platform-v1.1.0.md` gives the measured time.
+The migration rewrites and deletes no existing row. It reads `audit_logs` and `verification_events` once each, while they are locked, to check the new foreign keys and the new check and to build one index; `docs/releases/platform-v2.0.0.md` gives the measured time.
 
 To put the cascades back, apply `apps/backend/migrations/down/154_audit_rows_stay_when_a_user_or_organization_is_deleted.sql` by hand, as its first lines describe. Neither `aim-server migrate` nor the server's start reads that folder. It deletes and rewrites no row either: rows that lost a reference stay as they are, and the cleared text is not brought back. It removes the migration's row from `schema_migrations`, so a server that applies migrations at start applies migration 154 again unless it runs a build without it.
 

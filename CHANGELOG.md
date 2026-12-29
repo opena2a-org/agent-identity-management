@@ -11,6 +11,96 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-29
+
+### Moving from 1.0.0
+
+This is a major version: an operator of 1.0.0 must change settings and scrape jobs, and a caller loses things 1.0.0
+gave it. Each statement names the file it was read from. `docs/releases/platform-v2.0.0.md` gives the longer list,
+with the entry behind each item.
+
+Migrations:
+
+- They run by themselves. The server applies every pending migration at start, before it listens, and stops when one
+  fails (`runMigrations` in `apps/backend/cmd/server/main.go`). `aim-server migrate` applies them without starting
+  the server (`apps/backend/cmd/server/migrate_command.go`); a 1.0.0 image has no `migrate` command.
+- A 1.0.0 database holds the 97 files up to `097_backfill_a2a_consent_organization_id.sql`. The move applies the 56
+  files from `098_mcp_manifest_baselines.sql` to `154_audit_rows_stay_when_a_user_or_organization_is_deleted.sql`,
+  in the order of their file names, each in a transaction of its own (`apps/backend/migrations/`, and
+  `getMigrationFiles` in `apps/backend/cmd/server/main.go`).
+- No migration needs a step by hand. `apps/backend/cmd/server/upgrade_from_platform_v1_0_0_integration_test.go`
+  shows it: a database built from the migration files of the `platform-v1.0.0` tag takes all 56 with no error. It
+  was run on PostgreSQL 18.7, as a superuser and as an ordinary role that owns its database.
+- Migration 154 reads `audit_logs` and `verification_events` once each while they are locked, so the first start
+  takes longer on large tables (`docs/DEPLOYMENT.md`, "Audit Rows When a User, an Organization, an Agent or an MCP
+  Server Is Deleted").
+- After the migrations, the first start converts each stored agent private key to a new format, once
+  (`apps/backend/internal/application/agent_private_key_migration.go`). 1.0.0 cannot read the new format.
+
+Settings that are new and required:
+
+- `KEYVAULT_MASTER_KEY` is required unless `ENVIRONMENT` is exactly `development` or `test`. 1.0.0 required it only
+  when `ENVIRONMENT` was `production`. Without it the server stops at start with `SECURITY ERROR:
+  KEYVAULT_MASTER_KEY is required when ENVIRONMENT=...` (`apps/backend/internal/crypto/keyvault.go`). Set the value
+  1.0.0 ran with: the stored agent private keys are encrypted under it.
+- `METRICS_AUTH_TOKEN`, of 32 characters or more, is required when `METRICS_LISTEN_ADDR` is not a loopback address.
+  Without it the server stops at start and says that the address is not a loopback address and the token is not set
+  (`apps/backend/cmd/server/metrics_wiring.go`). The root `docker-compose.yml` sets `METRICS_LISTEN_ADDR=0.0.0.0:9464`
+  and refuses to start the backend without `METRICS_AUTH_TOKEN` in `.env`.
+- `JWT_SECRET` was required by 1.0.0 too. The placeholder of `.env.example` is now refused at start, as a known
+  development value, and so is a `KEYVAULT_MASTER_KEY` of 32 zero bytes (`Validate` in
+  `apps/backend/internal/config/config.go`). `Validate` requires no other setting.
+
+Removed or renamed:
+
+- `GET /metrics` leaves the API port for a listener of its own at `METRICS_LISTEN_ADDR`, `127.0.0.1:9464` by default.
+  The API port serves it only with `METRICS_AUTH_TOKEN` as a bearer token
+  (`apps/backend/cmd/server/metrics_wiring.go`).
+- The gauge `aim_mcp_servers_total` is named `aim_mcp_servers`
+  (`apps/backend/internal/infrastructure/metrics/prometheus.go`).
+- Sign-in sets no `access_token` or `refresh_token` cookie, and the API reads a session only from the
+  `Authorization` header (`apps/backend/internal/interfaces/http/middleware/auth.go`).
+- A token with no `typ` claim is refused, and 1.0.0 issued none with it. Every session and every SDK credential
+  issued by 1.0.0 ends at the move (`apps/backend/internal/infrastructure/auth/jwt.go`).
+- `POST /api/v1/verification-events` answers 403 with the code `verificationEventWriteNotAccepted`
+  (`mountVerificationEventRoutes` in `apps/backend/cmd/server/main.go`).
+- A JWT is not accepted as an agent's ATC. The server accepts the CBOR ATC only
+  (`apps/backend/internal/infrastructure/atc/atc_verifier.go`).
+- The column `users.password_reset_expires`, which no code read, is dropped
+  (`apps/backend/migrations/125_drop_unread_password_reset_expires.sql`).
+- Outside a container the API listens on `127.0.0.1` unless `HOST` is set; 1.0.0 listened on every address. The
+  `aim-server` image sets `HOST=0.0.0.0` (`ListenHost` in `apps/backend/internal/config/config.go`,
+  `infrastructure/docker/Dockerfile.backend`).
+- The dashboard's `/dashboard/admin/compliance` redirects to `/dashboard/compliance` (`apps/web/lib/redirects.ts`).
+- The image tag `edge` is no longer written. This release writes `2.0.0`, `2.0`, `2` and `latest`; `1.0.0`, `1.0`
+  and `1` stay on 1.0.0 (`.github/workflows/docker-publish.yml`). Both compose files at the root name the images by
+  `latest`.
+
+By hand, and when:
+
+1. Before the move, back up the database. To go back, restore that backup and run the 1.0.0 images.
+2. Before the move, set `KEYVAULT_MASTER_KEY` to the value 1.0.0 ran with, replace a placeholder `JWT_SECRET`, set
+   `METRICS_AUTH_TOKEN` when Prometheus scrapes from another host or the root `docker-compose.yml` is used, and set
+   `HOST` when the server runs outside a container and other hosts reach it.
+3. Stop every 1.0.0 instance before the first 2.0.0 instance starts. A 1.0.0 instance that still runs writes agent
+   private keys in the old format, and they are not converted
+   (`apps/backend/internal/application/agent_private_key_migration.go`).
+4. Start 2.0.0. The log line that begins `Agent private key migration to v2` reads `failures=0` and `recorded=true`
+   when every key converted.
+5. After the move, point Prometheus at the new listener and use the new gauge name. Every dashboard user signs in
+   again, and each SDK install that holds credentials issued by 1.0.0 gets new ones.
+
+### Added: a test holds the move from 1.0.0, and the release notes are for 2.0.0
+
+- `apps/backend/cmd/server/upgrade_from_platform_v1_0_0_integration_test.go` builds a database from the migration
+  files of the `platform-v1.0.0` tag, read from the tag by git, and runs the server's start-up migration step over
+  the migration files of the tree. It fails when a later migration does not apply, when `schema_migrations` does not
+  record each file once, or when a second start changes it. It runs with the integration tests, needs
+  `TEST_DATABASE_URL`, and is skipped in a checkout that does not hold the tag.
+- The draft release notes are `docs/releases/platform-v2.0.0.md`. Entries below that name
+  `docs/releases/platform-v1.1.0.md` mean that file. The notes say that a pull of `latest` moves to 2.0.0 and that
+  `1` stays on 1.0.0.
+
 ### Fixed: three dashboard links open the thing they name
 
 - On the security page, "Review agent" on a denied action opens that agent's own page, `/dashboard/agents/<id>`. Before, it opened the agents list.

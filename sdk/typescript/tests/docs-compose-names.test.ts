@@ -66,7 +66,7 @@ const PORT_EXCEPTIONS: readonly PortException[] = [
   { page: 'docs/DEPLOYMENT.md', port: 9464, servedBy: 'the backend metrics listener (METRICS_LISTEN_ADDR), inside the backend container' },
   { page: 'docs/DEPLOYMENT.md', port: 4317, servedBy: 'an OpenTelemetry collector, the default OTLP/gRPC endpoint of the backend' },
   { page: 'docs/guides/INSTALLATION.md', port: 9464, servedBy: 'the backend metrics listener (METRICS_LISTEN_ADDR) of a backend run on the host' },
-  { page: 'docs/releases/platform-v1.1.0.md', port: 9464, servedBy: 'the backend metrics listener (METRICS_LISTEN_ADDR)' },
+  { page: 'docs/releases/platform-v2.0.0.md', port: 9464, servedBy: 'the backend metrics listener (METRICS_LISTEN_ADDR)' },
   { page: 'docs/server-features.md', port: 47200, servedBy: 'the NanoMind daemon (FGA_DAEMON_URL default)' },
   { page: 'docs/testing/release-smoke.md', port: 3737, servedBy: 'the standalone dashboard build the smoke script starts with PORT=3737' },
   { page: 'docs/integrations/mcp.md', port: 3001, servedBy: 'an example MCP server the reader runs' },

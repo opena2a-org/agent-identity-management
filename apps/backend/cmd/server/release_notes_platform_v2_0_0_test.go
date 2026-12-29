@@ -14,13 +14,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The platform 1.1.0 release notes cite each security fix by its CHANGELOG.md
+// The platform 2.0.0 release notes cite each security fix by its CHANGELOG.md
 // heading and name the migrations an upgrade from 1.0.0 applies. The tests in
 // this file hold both to the tree, so a Security entry or a migration that
 // lands before the tag is a finding here instead of a gap in the notes.
 
 const (
-	platform110ReleaseNotes = "docs/releases/platform-v1.1.0.md"
+	platform200ReleaseNotes = "docs/releases/platform-v2.0.0.md"
 
 	// platform100LastMigration is the last of the migration files the
 	// platform-v1.0.0 tag carries, and platform100Migrations how many it
@@ -68,11 +68,11 @@ func changelogReleaseSection(changelog, release string) (string, bool) {
 	return strings.Join(section, "\n"), found
 }
 
-// platform110ChangelogSection returns the CHANGELOG.md section platform 1.1.0
-// is written from: `[1.1.0]` once the changelog has it, `[Unreleased]` until
+// platform200ChangelogSection returns the CHANGELOG.md section platform 2.0.0
+// is written from: `[2.0.0]` once the changelog has it, `[Unreleased]` until
 // then. released reports which.
-func platform110ChangelogSection(changelog string) (section string, released bool) {
-	if section, ok := changelogReleaseSection(changelog, "1.1.0"); ok {
+func platform200ChangelogSection(changelog string) (section string, released bool) {
+	if section, ok := changelogReleaseSection(changelog, "2.0.0"); ok {
 		return section, true
 	}
 	section, _ = changelogReleaseSection(changelog, "Unreleased")
@@ -110,7 +110,7 @@ func releaseNotesSecurityRowFindings(section, notes string) []string {
 		cited[m[1]] = true
 		if !headings[m[1]] {
 			findings = append(findings, fmt.Sprintf("%s:%d: the row cites `Security: %s`, which is not a Security heading of the release in CHANGELOG.md",
-				platform110ReleaseNotes, i+1, m[1]))
+				platform200ReleaseNotes, i+1, m[1]))
 		}
 	}
 	for _, h := range changelogSecurityHeadings(section) {
@@ -154,7 +154,7 @@ func releaseNotesMigrationRangeFindings(notes string, applied []string) []string
 	if strings.Contains(strings.Join(strings.Fields(notes), " "), want) {
 		return nil
 	}
-	return []string{fmt.Sprintf("%s does not say: %s", platform110ReleaseNotes, want)}
+	return []string{fmt.Sprintf("%s does not say: %s", platform200ReleaseNotes, want)}
 }
 
 // releaseNotesTimedRunFindings returns a finding unless the notes quote the
@@ -166,13 +166,13 @@ func releaseNotesTimedRunFindings(notes string, applied []string) []string {
 	matches := releaseNotesTimedRunLog.FindAllStringSubmatch(strings.Join(strings.Fields(notes), " "), -1)
 	if len(matches) == 0 {
 		return []string{fmt.Sprintf("%s quotes no line the timed runs logged: Successfully applied %d pending migration(s)",
-			platform110ReleaseNotes, len(applied))}
+			platform200ReleaseNotes, len(applied))}
 	}
 	var findings []string
 	for _, m := range matches {
 		if n, err := strconv.Atoi(m[1]); err != nil || n != len(applied) {
 			findings = append(findings, fmt.Sprintf("%s says the timed runs logged `%s`; the upgrade applies %d migrations: time it again",
-				platform110ReleaseNotes, m[0], len(applied)))
+				platform200ReleaseNotes, m[0], len(applied)))
 		}
 	}
 	return findings
@@ -201,30 +201,30 @@ func TestReleaseNotesSecurityRowFindings(t *testing.T) {
 	notes := strings.Join([]string{
 		"| `CHANGELOG.md` heading | Fixed in |",
 		"|------------------------|----------|",
-		"| Security: the token endpoint refuses a revoked agent | 1.1.0 |",
-		"| Security: a fix that shipped in 1.0.0 | 1.1.0 |",
-		"| Fixed: the guide names the route | 1.1.0 |",
+		"| Security: the token endpoint refuses a revoked agent | 2.0.0 |",
+		"| Security: a fix that shipped in 1.0.0 | 2.0.0 |",
+		"| Fixed: the guide names the route | 2.0.0 |",
 	}, "\n")
 
-	section, released := platform110ChangelogSection(changelog)
+	section, released := platform200ChangelogSection(changelog)
 	assert.False(t, released)
 	assert.Equal(t, []string{
 		"the token endpoint refuses a revoked agent",
 		"the dashboard sends a Content-Security-Policy",
 	}, changelogSecurityHeadings(section))
 	assert.Equal(t, []string{
-		"docs/releases/platform-v1.1.0.md:4: the row cites `Security: a fix that shipped in 1.0.0`, which is not a Security heading of the release in CHANGELOG.md",
+		"docs/releases/platform-v2.0.0.md:4: the row cites `Security: a fix that shipped in 1.0.0`, which is not a Security heading of the release in CHANGELOG.md",
 		"CHANGELOG.md: no row cites `Security: the dashboard sends a Content-Security-Policy`; add `| Security: the dashboard sends a Content-Security-Policy | <fixed in> |`",
 	}, releaseNotesSecurityRowFindings(section, notes))
 }
 
-func TestPlatform110ChangelogSectionIsTheReleasedOneOnceItExists(t *testing.T) {
+func TestPlatform200ChangelogSectionIsTheReleasedOneOnceItExists(t *testing.T) {
 	changelog := strings.Join([]string{
 		"## [Unreleased]",
 		"",
 		"### Security — a fix that landed after the tag",
 		"",
-		"## [1.1.0] - 2026-10-21",
+		"## [2.0.0] - 2026-10-21",
 		"",
 		"### Security — a fix in the tag",
 		"",
@@ -233,7 +233,7 @@ func TestPlatform110ChangelogSectionIsTheReleasedOneOnceItExists(t *testing.T) {
 		"### Security — a fix in 1.0.0",
 	}, "\n")
 
-	section, released := platform110ChangelogSection(changelog)
+	section, released := platform200ChangelogSection(changelog)
 	assert.True(t, released)
 	assert.Equal(t, []string{"a fix in the tag"}, changelogSecurityHeadings(section))
 }
@@ -248,7 +248,7 @@ func TestReleaseNotesMigrationRangeFindings(t *testing.T) {
 	assert.Empty(t, releaseNotesMigrationRangeFindings(
 		"Upgrading from 1.0.0 applies 2 migrations, `098_b.up.sql` to\n`101_d.sql`. Measured on a laptop.", applied))
 	assert.Equal(t, []string{
-		"docs/releases/platform-v1.1.0.md does not say: applies 2 migrations, `098_b.up.sql` to `101_d.sql`",
+		"docs/releases/platform-v2.0.0.md does not say: applies 2 migrations, `098_b.up.sql` to `101_d.sql`",
 	}, releaseNotesMigrationRangeFindings(
 		"Upgrading from 1.0.0 applies 3 migrations, `098_b.up.sql` to `102_e.sql`.", applied))
 	assert.Equal(t, []string{"no migration file sorts after " + platform100LastMigration},
@@ -261,40 +261,40 @@ func TestReleaseNotesTimedRunFindings(t *testing.T) {
 	assert.Empty(t, releaseNotesTimedRunFindings(
 		"Each run logged `Successfully applied 2 pending\nmigration(s)`:", applied))
 	assert.Equal(t, []string{
-		"docs/releases/platform-v1.1.0.md says the timed runs logged `Successfully applied 1 pending migration(s)`; the upgrade applies 2 migrations: time it again",
+		"docs/releases/platform-v2.0.0.md says the timed runs logged `Successfully applied 1 pending migration(s)`; the upgrade applies 2 migrations: time it again",
 	}, releaseNotesTimedRunFindings(
 		"Upgrading from 1.0.0 applies 2 migrations. The times below are of the first, measured before `101_d.sql` existed."+
 			" Each run logged `Successfully applied 1 pending migration(s)`:", applied))
 	assert.Equal(t, []string{
-		"docs/releases/platform-v1.1.0.md quotes no line the timed runs logged: Successfully applied 2 pending migration(s)",
+		"docs/releases/platform-v2.0.0.md quotes no line the timed runs logged: Successfully applied 2 pending migration(s)",
 	}, releaseNotesTimedRunFindings("Upgrading from 1.0.0 applies 2 migrations, timed on a laptop.", applied))
 }
 
-// TestPlatform110ReleaseNotesCiteEachSecurityHeading holds the security table
-// of the platform 1.1.0 release notes to CHANGELOG.md: one row for each typed
+// TestPlatform200ReleaseNotesCiteEachSecurityHeading holds the security table
+// of the platform 2.0.0 release notes to CHANGELOG.md: one row for each typed
 // Security heading of the release, and no row for a heading it does not carry.
-func TestPlatform110ReleaseNotesCiteEachSecurityHeading(t *testing.T) {
+func TestPlatform200ReleaseNotesCiteEachSecurityHeading(t *testing.T) {
 	requirePublicRepositoryFiles(t)
 
-	section, _ := platform110ChangelogSection(aim03ReadRepoFile(t, "CHANGELOG.md"))
+	section, _ := platform200ChangelogSection(aim03ReadRepoFile(t, "CHANGELOG.md"))
 	require.NotEmpty(t, changelogSecurityHeadings(section),
-		"CHANGELOG.md has no Security heading for platform 1.1.0; the section scan is broken, not the notes")
+		"CHANGELOG.md has no Security heading for platform 2.0.0; the section scan is broken, not the notes")
 
-	findings := releaseNotesSecurityRowFindings(section, aim03ReadRepoFile(t, platform110ReleaseNotes))
+	findings := releaseNotesSecurityRowFindings(section, aim03ReadRepoFile(t, platform200ReleaseNotes))
 	assert.Empty(t, findings, "give each Security heading of the release one row in the notes' security table:\n%s",
 		strings.Join(findings, "\n"))
 }
 
-// TestPlatform110ReleaseNotesNameTheMigrationsTheUpgradeApplies holds the
+// TestPlatform200ReleaseNotesNameTheMigrationsTheUpgradeApplies holds the
 // migration count and range the notes give for the upgrade from 1.0.0, and the
 // count the timed runs of that upgrade logged, to the migration files on the
-// tree, until CHANGELOG.md has a [1.1.0] section; a migration added after that
+// tree, until CHANGELOG.md has a [2.0.0] section; a migration added after that
 // belongs to the next release.
-func TestPlatform110ReleaseNotesNameTheMigrationsTheUpgradeApplies(t *testing.T) {
+func TestPlatform200ReleaseNotesNameTheMigrationsTheUpgradeApplies(t *testing.T) {
 	requirePublicRepositoryFiles(t)
 
-	if _, released := platform110ChangelogSection(aim03ReadRepoFile(t, "CHANGELOG.md")); released {
-		t.Skip("CHANGELOG.md has a [1.1.0] section; the notes describe that release")
+	if _, released := platform200ChangelogSection(aim03ReadRepoFile(t, "CHANGELOG.md")); released {
+		t.Skip("CHANGELOG.md has a [2.0.0] section; the notes describe that release")
 	}
 
 	entries, err := os.ReadDir(filepath.Join(aim03RepoRoot(t), "apps", "backend", "migrations"))
@@ -310,7 +310,7 @@ func TestPlatform110ReleaseNotesNameTheMigrationsTheUpgradeApplies(t *testing.T)
 		"the migration files up to %s are not the %d the 1.0.0 tag carries; a file numbered among them is applied by the upgrade too",
 		platform100LastMigration, platform100Migrations)
 
-	notes := aim03ReadRepoFile(t, platform110ReleaseNotes)
+	notes := aim03ReadRepoFile(t, platform200ReleaseNotes)
 	findings := append(releaseNotesMigrationRangeFindings(notes, applied), releaseNotesTimedRunFindings(notes, applied)...)
 	assert.Empty(t, findings, "name the migrations the upgrade applies, and time it again as the notes' Measured migration time section describes:\n%s",
 		strings.Join(findings, "\n"))
