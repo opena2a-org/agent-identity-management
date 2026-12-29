@@ -8,6 +8,8 @@ Part of [Agent Identity Management (AIM)](../../README.md). Managed hosting at [
 
 ## Quick start
 
+Add [`org.opena2a:aim-sdk`](#maven) to your build, then register an agent and protect a call:
+
 ```java
 import org.opena2a.aim.client.AIMClient;
 
