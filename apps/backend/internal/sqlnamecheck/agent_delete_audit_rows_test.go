@@ -2,9 +2,15 @@ package sqlnamecheck
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -46,10 +52,15 @@ import (
 //   - agentDeleteKnownGaps: the records of that list that do not survive the
 //     delete with the agent's id. It can only shrink.
 //   - agentDeleteStatementFiles: where the code deletes an agent.
+//   - agentEventWrites: where the code gives a verification event its agent
+//     and its initiator, each with what the event says of the agent afterwards.
 //
 // What it finds today: an audit row written about an agent stays and gives
 // the agent's id in resource_id. An audit row of an act the agent made itself
-// stays and loses the id in agent_id. Verification events, A2A security
+// stays and loses the id in agent_id. A verification event stays and loses
+// the id in agent_id too; an event the agent started still gives the id in
+// initiator_id, which no foreign key stands on, and an event written with no
+// initiator id keeps no id of the agent (agentEventWrites). A2A security
 // violations, the A2A call chain and API calls stay without the id.
 // Capability violations, the tool call history, the trust score history,
 // detections and the other tables marked as going are deleted with the agent.
@@ -664,6 +675,18 @@ type agentRecord struct {
 // AuditService.LogAgentAction for an act the agent made itself; it has ON
 // DELETE SET NULL, so that row stays too and no longer says which agent acted
 // (the first of agentDeleteKnownGaps).
+//
+// The verification events. verification_events names an agent in two columns
+// as well. agent_id is the agent the event is about, with ON DELETE SET NULL
+// since migration 154. initiator_id is who started the event, with
+// initiator_type saying what kind; no foreign key stands on it, so it stays as
+// written. It is the agent's id in the events an agent started that
+// agentEventWrites marks so, and those events still give the agent's id after
+// the delete. An event written with no initiator id loses the id with agent_id.
+// Migration 154's trigger trg_verification_event_clears_text_with_organization
+// sets initiator_id to NULL in an event that loses its organization: it fires
+// on an update of organization_id, which the delete of an agent alone does not
+// make and the delete of the agent's organization does.
 var agentRecordTables = []agentRecord{
 	// Stay as they are: no foreign key stands on the column.
 	{"audit_logs", "resource_id", fateKept},
@@ -674,8 +697,9 @@ var agentRecordTables = []agentRecord{
 	{"record_debts", "subject_agent_id", fateKept},
 	{"registry_atc_revocations", "agent_id", fateKept},
 	{"deleted_agent_revocations", "agent_id", fateKept}, // written by the delete itself
+	{"verification_events", "initiator_id", fateKept},   // the agent's id in an event the agent started
 
-	// Stay, and no longer say which agent.
+	// Stay, and this column no longer says which agent.
 	{"audit_logs", "agent_id", fateCleared},
 	{"verification_events", "agent_id", fateCleared},
 	{"a2a_security_violations", "requesting_agent_id", fateCleared},
@@ -728,8 +752,10 @@ var agentDeleteKnownGaps = []agentDeleteGap{
 	// agent's id. A row whose resource is the agent still gives it in
 	// resource_id; a row about another resource names the agent nowhere.
 	{"audit_logs", "agent_id", "audit_logs_agent_id_fkey", fateCleared},
-	// Migration 154 moved this key from CASCADE to SET NULL: the event stays,
-	// with agent_name as text and no id.
+	// Migration 154 moved this key from CASCADE to SET NULL: the event stays
+	// with agent_name as text and agent_id NULL. An event the agent started
+	// still gives the agent's id in initiator_id, listed in agentRecordTables
+	// as kept; an event agentEventWrites marks eventLosesID keeps no id.
 	{"verification_events", "agent_id", "verification_events_agent_id_fkey", fateCleared},
 	{"a2a_security_violations", "requesting_agent_id", "a2a_security_violations_requesting_agent_id_fkey", fateCleared},
 	{"a2a_security_violations", "target_agent_id", "a2a_security_violations_target_agent_id_fkey", fateCleared},
@@ -764,6 +790,47 @@ var agentDeleteKnownGaps = []agentDeleteGap{
 // deleteAgentListedQuery, which every delete that names an agent runs.
 var agentDeleteStatementFiles = []string{
 	"internal/infrastructure/repository/agent_transition_statements.go",
+}
+
+// What a verification event says of its agent once the agent is deleted and
+// agent_id is NULL, by what the place that wrote it gave as the initiator.
+const (
+	eventKeepsID  = "initiator_id is the agent's id, and stays"
+	eventLosesID  = "no initiator id is written: the event keeps no id of the agent"
+	eventPassesOn = "writes the agent and the initiator its caller gave"
+	eventNoAgent  = "is about an MCP server and names no agent"
+)
+
+// agentEventWrite is one place the code gives a verification event its agent
+// and its initiator, as agentIDWrites reads it from the code, with what the
+// event says of the agent after the agent's delete.
+type agentEventWrite struct {
+	write string
+	after string
+}
+
+// agentEventWrites lists every such place. All of them reach the one INSERT
+// into verification_events, in
+// internal/infrastructure/repository/verification_event_repository.go, which
+// writes initiator_id. A place added or changed fails the test until this list
+// says what its events keep.
+var agentEventWrites = []agentEventWrite{
+	// An agent's request to verify an action (VerificationHandler).
+	{"internal/interfaces/http/handlers/verification_handler.go: application.CreateVerificationEventRequest, agent agentID, initiator domain.InitiatorTypeAgent &agentID", eventKeepsID},
+	// An agent's report of an action's result (AgentService).
+	{"internal/application/agent_service.go: LogVerificationEvent, agent agentID, initiator domain.InitiatorTypeAgent &agentID", eventKeepsID},
+
+	// The server's capability check of an agent's action (AgentHandler).
+	{"internal/interfaces/http/handlers/agent_handler.go: LogVerificationEvent, agent agentID, initiator domain.InitiatorTypeAgent nil", eventLosesID},
+	// The automatic verification at an agent's registration.
+	{"internal/application/agent_service.go: CreateVerificationEventRequest, agent agent.ID, initiator domain.InitiatorTypeSystem none", eventLosesID},
+
+	// LogVerificationEvent and CreateVerificationEvent themselves.
+	{"internal/application/verification_event_service.go: domain.VerificationEvent, agent agentIDPtr, initiator initiatorType initiatorID", eventPassesOn},
+	{"internal/application/verification_event_service.go: domain.VerificationEvent, agent agentIDPtr, initiator req.InitiatorType req.InitiatorID", eventPassesOn},
+
+	{"internal/application/mcp_service.go: domain.VerificationEvent, agent none, initiator domain.InitiatorTypeSystem none", eventNoAgent},
+	{"internal/application/mcp_service.go: domain.VerificationEvent, agent none, initiator domain.InitiatorTypeUser &userID", eventNoAgent},
 }
 
 // ---------------------------------------------------------------------------
@@ -817,6 +884,16 @@ func namesTable(toks []tok, table string, words ...string) bool {
 	return false
 }
 
+// namesWord reports whether the statement has the word.
+func namesWord(toks []tok, word string) bool {
+	for _, tk := range toks {
+		if tk.is(word) {
+			return true
+		}
+	}
+	return false
+}
+
 // agentDeleteFate works out what a delete of an agent does to one column that
 // names the agent, and the constraint that does it.
 func agentDeleteFate(f foreignKeys, d deletion, table, column string) (fate, constraint string) {
@@ -836,6 +913,180 @@ func agentDeleteFate(f foreignKeys, d deletion, table, column string) (fate, con
 		}
 	}
 	return fateKept, ""
+}
+
+// ---------------------------------------------------------------------------
+// Where the code writes an agent's id into a column no foreign key stands on
+// ---------------------------------------------------------------------------
+
+// metadataAgentKeys reads the metadata argument of a call inside fn and
+// returns the keys whose name holds "agent", each with the expression written
+// under it, as agentId=agentID. The argument is a map written in the call, or a
+// variable of fn that is given a map and, further on, single keys.
+func metadataAgentKeys(fn *ast.FuncDecl, arg ast.Expr) string {
+	var keys []string
+	read := false
+	add := func(key, value ast.Expr) {
+		lit, ok := key.(*ast.BasicLit)
+		if !ok || lit.Kind != token.STRING {
+			return
+		}
+		name, err := strconv.Unquote(lit.Value)
+		if err != nil || !strings.Contains(strings.ToLower(name), "agent") {
+			return
+		}
+		keys = append(keys, name+"="+types.ExprString(value))
+	}
+	literal := func(e ast.Expr) {
+		lit, ok := e.(*ast.CompositeLit)
+		if !ok {
+			return
+		}
+		read = true
+		for _, el := range lit.Elts {
+			if kv, ok := el.(*ast.KeyValueExpr); ok {
+				add(kv.Key, kv.Value)
+			}
+		}
+	}
+	switch a := arg.(type) {
+	case *ast.CompositeLit:
+		literal(a)
+	case *ast.Ident:
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			as, ok := n.(*ast.AssignStmt)
+			if !ok {
+				return true
+			}
+			for i, lhs := range as.Lhs {
+				if i >= len(as.Rhs) {
+					break
+				}
+				switch l := lhs.(type) {
+				case *ast.Ident:
+					if l.Name == a.Name {
+						literal(as.Rhs[i])
+					}
+				case *ast.IndexExpr:
+					if x, ok := l.X.(*ast.Ident); ok && x.Name == a.Name {
+						add(l.Index, as.Rhs[i])
+					}
+				}
+			}
+			return true
+		})
+	}
+	switch {
+	case !read:
+		return "metadata not read (" + types.ExprString(arg) + ")"
+	case len(keys) == 0:
+		return "no metadata key of an agent"
+	}
+	return "metadata " + strings.Join(keys, ", ")
+}
+
+// agentIDWrites reads the non-test Go files under apps/backend/internal and
+// returns, each as one line of text that starts with its file:
+//
+//   - auditCalls: every call of LogAgentAction, with the expression given as
+//     the acting agent, the resource type and id, and the metadata keys of an
+//     agent;
+//   - eventWrites: every place a verification event is given its agent and its
+//     initiator: a call of LogVerificationEvent, and a VerificationEvent or a
+//     CreateVerificationEventRequest written out with one of those fields.
+func agentIDWrites(t *testing.T) (auditCalls, eventWrites []string) {
+	t.Helper()
+	root, err := filepath.Abs(backendDir)
+	if err != nil {
+		t.Fatalf("reading the code: %v", err)
+	}
+	eventTypes := map[string]bool{
+		"domain.VerificationEvent": true, "VerificationEvent": true,
+		"application.CreateVerificationEventRequest": true, "CreateVerificationEventRequest": true,
+	}
+	err = filepath.WalkDir(internalDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name := d.Name()
+		if d.IsDir() {
+			if path != internalDir && (name == "testdata" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			return nil
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return fmt.Errorf("parsing %s: %w", path, err)
+		}
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, abs)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				switch x := n.(type) {
+				case *ast.CallExpr:
+					sel, ok := x.Fun.(*ast.SelectorExpr)
+					if !ok {
+						return true
+					}
+					switch {
+					case sel.Sel.Name == "LogAgentAction" && len(x.Args) == 9:
+						auditCalls = append(auditCalls, fmt.Sprintf("%s: agent %s, resource %s %s, %s", rel,
+							types.ExprString(x.Args[2]), types.ExprString(x.Args[4]), types.ExprString(x.Args[5]), metadataAgentKeys(fn, x.Args[8])))
+					case sel.Sel.Name == "LogAgentAction":
+						auditCalls = append(auditCalls, fmt.Sprintf("%s: a call of LogAgentAction with %d arguments, not read", rel, len(x.Args)))
+					case sel.Sel.Name == "LogVerificationEvent" && len(x.Args) == 11:
+						eventWrites = append(eventWrites, fmt.Sprintf("%s: LogVerificationEvent, agent %s, initiator %s %s", rel,
+							types.ExprString(x.Args[3]), types.ExprString(x.Args[8]), types.ExprString(x.Args[9])))
+					case sel.Sel.Name == "LogVerificationEvent":
+						eventWrites = append(eventWrites, fmt.Sprintf("%s: a call of LogVerificationEvent with %d arguments, not read", rel, len(x.Args)))
+					}
+				case *ast.CompositeLit:
+					if x.Type == nil || !eventTypes[types.ExprString(x.Type)] {
+						return true
+					}
+					fields := map[string]string{"AgentID": "none", "InitiatorType": "none", "InitiatorID": "none"}
+					named := false
+					for _, el := range x.Elts {
+						kv, ok := el.(*ast.KeyValueExpr)
+						if !ok {
+							continue
+						}
+						if key, ok := kv.Key.(*ast.Ident); ok && fields[key.Name] != "" {
+							fields[key.Name] = types.ExprString(kv.Value)
+							named = true
+						}
+					}
+					if named {
+						eventWrites = append(eventWrites, fmt.Sprintf("%s: %s, agent %s, initiator %s %s", rel,
+							types.ExprString(x.Type), fields["AgentID"], fields["InitiatorType"], fields["InitiatorID"]))
+					}
+				}
+				return true
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("reading the code: %v", err)
+	}
+	sort.Strings(auditCalls)
+	sort.Strings(eventWrites)
+	return auditCalls, eventWrites
 }
 
 // agentDeleteSample is a small schema written the ways the migrations write
@@ -1015,13 +1266,31 @@ func TestAgentDeleteKeepsAuditRows(t *testing.T) {
 			t.Errorf("the trigger %s fires when an agent is deleted, on the agent's row or on its audit rows: what it does to the audit rows is not read here, so this test can no longer say they are kept", name)
 		}
 	}
+	// Nor a verification event: the update that sets agent_id to NULL fires
+	// no trigger, so initiator_id is left as it was written.
+	for _, name := range fires {
+		if strings.HasPrefix(name, "verification_events.") {
+			t.Errorf("the trigger %s fires when an agent is deleted, on the agent's verification events: what it does to initiator_id is not read here, so this test can no longer say an event the agent started still gives the agent's id", name)
+		}
+	}
 
 	// The code. One statement deletes an agent, and no statement of the
 	// backend deletes or changes an audit row; every statement that writes one
 	// writes resource_id.
 	var deleting []string
-	inserts := 0
+	inserts, eventInserts := 0, 0
 	for _, s := range codeStatements(t) {
+		// A verification event is written with initiator_id, and no statement
+		// of the backend rewrites that column.
+		if namesTable(s.toks, "verification_events", "insert", "into") {
+			eventInserts++
+			if !namesWord(s.toks, "initiator_id") {
+				t.Errorf("%s:%d: a statement writes a verification event without initiator_id, the column that gives the agent's id after the agent is deleted", s.file, s.line)
+			}
+		}
+		if namesTable(s.toks, "verification_events", "update") && namesWord(s.toks, "initiator_id") {
+			t.Errorf("%s:%d: a statement that changes rows of verification_events names initiator_id: this test holds that the code leaves the column as it was written", s.file, s.line)
+		}
 		if namesTable(s.toks, "agents", "delete", "from") {
 			deleting = append(deleting, s.file)
 		}
@@ -1042,8 +1311,40 @@ func TestAgentDeleteKeepsAuditRows(t *testing.T) {
 	if inserts == 0 {
 		t.Errorf("no statement under apps/backend/internal writes a row of audit_logs: the audit rows this test is about are not written as it reads them")
 	}
+	if eventInserts == 0 {
+		t.Errorf("no statement under apps/backend/internal writes a row of verification_events: the events this test is about are not written as it reads them")
+	}
 	sort.Strings(deleting)
 	holdList(t, "agentDeleteStatementFiles", "a statement deletes rows of agents", agentDeleteStatementFiles, deleting)
+
+	// The verification events an agent started give the agent's id in
+	// initiator_id: every place that gives an event its agent and its
+	// initiator is listed with what it writes, and one at least writes the
+	// agent's id.
+	_, eventWrites := agentIDWrites(t)
+	var listedEvents []string
+	keeping := 0
+	for _, w := range agentEventWrites {
+		listedEvents = append(listedEvents, w.write)
+		switch w.after {
+		case eventKeepsID:
+			keeping++
+			if !strings.HasSuffix(w.write, " &agentID") || !strings.Contains(w.write, ", agent agentID, ") {
+				t.Errorf("agentEventWrites says of %q that its initiator_id is the agent's id, and it does not give the event's own agent as the initiator", w.write)
+			}
+		case eventLosesID:
+			if !strings.HasSuffix(w.write, " nil") && !strings.HasSuffix(w.write, " none") {
+				t.Errorf("agentEventWrites says of %q that it writes no initiator id, and it gives one", w.write)
+			}
+		case eventPassesOn, eventNoAgent:
+		default:
+			t.Errorf("agentEventWrites gives %q for %q, which is none of the four things an event can say of its agent", w.after, w.write)
+		}
+	}
+	holdList(t, "agentEventWrites", "the code gives a verification event its agent and its initiator", listedEvents, eventWrites)
+	if keeping == 0 {
+		t.Errorf("agentRecordTables lists verification_events.initiator_id as giving the agent's id, and agentEventWrites has no place that writes the agent's id there")
+	}
 
 	// Every foreign key to agents, with its rule.
 	var listedKeys, foundKeys []string
@@ -1106,6 +1407,6 @@ func TestAgentDeleteKeepsAuditRows(t *testing.T) {
 			gone++
 		}
 	}
-	t.Logf("after an agent's delete: audit rows stay and give the agent's id in resource_id; of %d record columns in %d migrations, %d stay with the id, %d stay without it, %d go with the agent",
+	t.Logf("after an agent's delete: audit rows stay and give the agent's id in resource_id; of %d record columns in %d migrations, %d stay with the id, %d stay with the column NULL, %d go with the agent",
 		len(agentRecordTables), files, kept, cleared, gone)
 }
