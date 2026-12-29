@@ -1,0 +1,382 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://opena2a.org/contracts/sweep.schema.json",
+  "title": "A sweep of one machine for unregistered agents and tool servers",
+  "description": "The one form of what may leave a machine in a sweep, field by field as section 5.1 of docs/design/unregistered-agents.md gives it. The same form as the types in apps/backend/internal/domain/sweep.go; a test there holds the two together. The check in that file also holds what this schema does not say: a payload is at most 65536 bytes; no text holds a path under a home folder; no field is given twice; skipped.entryName equals the number of tool servers that carry no entry name, and reads as 0 when it is absent; partial is true when skipped.timeLimit or skipped.overCount is above 0; a folderDigest is sent only when scope is start-folder.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "sweepId",
+    "machineId",
+    "machineLabel",
+    "systemFamily",
+    "toolVersion",
+    "listVersion",
+    "startedAt",
+    "tookMs",
+    "scope",
+    "partial",
+    "skipped",
+    "found"
+  ],
+  "properties": {
+    "schema": {
+      "description": "The version of this form.",
+      "const": 1
+    },
+    "sweepId": {
+      "description": "A random id made for this run.",
+      "type": "string",
+      "minLength": 36,
+      "maxLength": 36,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "machineId": {
+      "description": "A random id the tool made at its first sweep. Made from nothing of the machine.",
+      "type": "string",
+      "minLength": 36,
+      "maxLength": 36,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "machineLabel": {
+      "description": "A label the developer typed. Empty by default, never filled from the host name.",
+      "type": "string",
+      "maxLength": 64
+    },
+    "systemFamily": {
+      "description": "The kind of operating system. No version, no build.",
+      "enum": [
+        "linux",
+        "macos",
+        "windows"
+      ]
+    },
+    "toolVersion": {
+      "description": "The tool's version.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9._+-]+$"
+    },
+    "listVersion": {
+      "description": "The version of the tool's fixed lists.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "startedAt": {
+      "description": "When the sweep began. One time for each sweep, none for each program.",
+      "type": "string",
+      "format": "date-time",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "tookMs": {
+      "description": "How long the sweep took, in milliseconds. A sweep ends at 5 seconds.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 5000
+    },
+    "scope": {
+      "description": "Whether a start folder was read.",
+      "enum": [
+        "home",
+        "start-folder"
+      ]
+    },
+    "partial": {
+      "description": "Whether a bound stopped the sweep.",
+      "type": "boolean"
+    },
+    "skipped": {
+      "description": "Counts of what was not sent, by reason. entryName counts the tool servers whose entry name was left out because it did not hold the form of an entry name.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tooLarge",
+        "unreadable",
+        "timeLimit",
+        "overCount"
+      ],
+      "properties": {
+        "tooLarge": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unreadable": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timeLimit": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "overCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "entryName": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "found": {
+      "description": "The found things. Each holds the fields of its kind and no other.",
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "place"
+            ],
+            "properties": {
+              "kind": {
+                "const": "agent-program"
+              },
+              "knownName": {
+                "$ref": "#/$defs/knownName"
+              },
+              "place": {
+                "$ref": "#/$defs/place"
+              },
+              "processCount": {
+                "$ref": "#/$defs/processCount"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "place"
+            ],
+            "properties": {
+              "kind": {
+                "const": "agent-identity"
+              },
+              "place": {
+                "$ref": "#/$defs/place"
+              },
+              "folderDigest": {
+                "$ref": "#/$defs/folderDigest"
+              },
+              "agentId": {
+                "$ref": "#/$defs/agentId"
+              },
+              "publicKeyDigest": {
+                "$ref": "#/$defs/publicKeyDigest"
+              },
+              "serverHost": {
+                "$ref": "#/$defs/serverHost"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "place"
+            ],
+            "properties": {
+              "kind": {
+                "const": "tool-server"
+              },
+              "entryName": {
+                "$ref": "#/$defs/entryName"
+              },
+              "place": {
+                "$ref": "#/$defs/place"
+              },
+              "folderDigest": {
+                "$ref": "#/$defs/folderDigest"
+              },
+              "package": {
+                "$ref": "#/$defs/package"
+              },
+              "remoteHostDigest": {
+                "$ref": "#/$defs/remoteHostDigest"
+              },
+              "transport": {
+                "$ref": "#/$defs/transport"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "place"
+            ],
+            "properties": {
+              "kind": {
+                "const": "local-model"
+              },
+              "knownName": {
+                "$ref": "#/$defs/knownName"
+              },
+              "place": {
+                "$ref": "#/$defs/place"
+              },
+              "processCount": {
+                "$ref": "#/$defs/processCount"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "place"
+            ],
+            "properties": {
+              "kind": {
+                "const": "ai-configuration-file"
+              },
+              "knownName": {
+                "$ref": "#/$defs/knownName"
+              },
+              "place": {
+                "$ref": "#/$defs/place"
+              },
+              "folderDigest": {
+                "$ref": "#/$defs/folderDigest"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "place"
+            ],
+            "properties": {
+              "kind": {
+                "const": "framework-package"
+              },
+              "knownName": {
+                "$ref": "#/$defs/knownName"
+              },
+              "place": {
+                "$ref": "#/$defs/place"
+              },
+              "package": {
+                "$ref": "#/$defs/package"
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "knownName": {
+      "description": "The name from the tool's fixed list. Never text taken from the machine.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9._-]+$"
+    },
+    "entryName": {
+      "description": "For a tool server, the name of its configuration entry. Left out and counted in skipped.entryName when it does not hold this form.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9._@/-]+$"
+    },
+    "place": {
+      "description": "The id of the fixed place it was found at. An id from the list, never a path.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9._-]+$"
+    },
+    "folderDigest": {
+      "description": "For a thing found in a start folder, a keyed digest of the folder's path.",
+      "type": "string",
+      "minLength": 71,
+      "maxLength": 71,
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "package": {
+      "description": "Ecosystem, name and version of the package a tool server runs, or of a framework package. Nothing of the arguments beside it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ecosystem",
+        "name"
+      ],
+      "properties": {
+        "ecosystem": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9._-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 214,
+          "pattern": "^[A-Za-z0-9._@/-]+$"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9._+-]+$"
+        }
+      }
+    },
+    "remoteHostDigest": {
+      "description": "For a remote tool server, a digest of the host and port of its address.",
+      "type": "string",
+      "minLength": 71,
+      "maxLength": 71,
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "transport": {
+      "description": "How a tool server is reached.",
+      "enum": [
+        "stdio",
+        "sse",
+        "http"
+      ]
+    },
+    "agentId": {
+      "description": "The agent id an identity file names.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9._-]+$"
+    },
+    "publicKeyDigest": {
+      "description": "A digest of the public key an identity file holds.",
+      "type": "string",
+      "minLength": 71,
+      "maxLength": 71,
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "serverHost": {
+      "description": "The host of the server address an identity file names, with its port or without. The path is dropped.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 259,
+      "pattern": "^[A-Za-z0-9.-]+(:[0-9]{1,5})?$"
+    },
+    "processCount": {
+      "description": "How many processes matched. No process id.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9
+    }
+  }
+}
