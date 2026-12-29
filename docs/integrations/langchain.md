@@ -33,7 +33,7 @@ pip install keyring PyNaCl requests cryptography PyJWT langchain langchain-opena
 
 ### Step 2: Save Your API Key
 
-There is no agent to register in the dashboard: `secure()` registers the agent the first time your script runs, with the credentials in the SDK you downloaded. It generates the agent's Ed25519 keypair locally and saves it to `~/.aim/agents/<name>.json`; later runs load that file. An agent of the same name registered in the dashboard first would make that registration fail, because AIM keeps agent names unique within an organization.
+There is no agent to register in the dashboard: `secure()` registers the agent the first time your script runs, with the credentials in the SDK you downloaded. It generates the agent's Ed25519 keypair locally and saves it to `~/.aim/agents/<name>.json`, or with aim-sdk 3.0.0 and later to the system key store where one works, leaving a reference in that file; later runs load that file. An agent of the same name registered in the dashboard first would make that registration fail, because AIM keeps agent names unique within an organization.
 
 ```bash
 export OPENAI_API_KEY="your-openai-key"

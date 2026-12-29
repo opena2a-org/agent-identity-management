@@ -1,14 +1,17 @@
 """
 The root README's Quick start and docs/quick-start.md install the SDK from PyPI
-for AIM Cloud. The release on PyPI, aim-sdk 2.0.3, has no device sign-in: its
+for AIM Cloud. aim-sdk 2.0.3 and earlier has no device sign-in: its
 `aim-sdk login --url http://localhost:8080` prints an
 `http://localhost:8080/auth/login?response_type=code&...` address and waits,
 and the API registers no `/auth/login` route. So both pages send a self-hosted
 user to the SDK download in the dashboard as the install, and neither puts the
 release on PyPI in one fence with the self-hosted sign-in. The README sentence
 that says `aim-sdk login` prints a code you approve on the dashboard's
-`/device` page says the PyPI release does not yet, and links the issue that
-records the publish and the self-hosted sign-in in docs/quick-start.md: the
+`/device` page says that releases before this sign-in do not, and links the notes
+in docs/quick-start.md that name the versions, 3.0.0 that does and 2.0.3 that does
+not. It names no version itself, and never "the PyPI release", which is 2.0.3 one
+day and 3.0.0 the next. It links the
+issue that records the publish and the self-hosted sign-in in docs/quick-start.md: the
 archive the dashboard's SDK & docs page downloads, its sign-in copied to the
 first file the SDK reads one from, and its SDK installed from the unzipped folder.
 
@@ -102,11 +105,33 @@ def sprintf_format(source, variable):
     return m.group(1)
 
 
-def test_the_device_sign_in_sentence_says_the_pypi_release_does_not_yet_and_links_the_install():
+VERSIONS_HEADING = "Notes on the root README's Quick start"
+
+
+def test_the_device_sign_in_sentence_says_releases_before_it_do_not_and_links_their_versions_and_the_install():
     sentence = device_sentence()
-    assert re.search(r"\bPyPI\b.*\bnot yet\b", sentence), (
-        f"the sentence that says `aim-sdk login` prints a code must say the PyPI release does not yet: {sentence!r}"
+    versions = f"](docs/quick-start.md#{github_anchor(VERSIONS_HEADING)})"
+    assert re.search(r"\[releases before this sign-in\]\(docs/quick-start\.md#[\w-]+\) do not\b", sentence), (
+        "the sentence that says `aim-sdk login` prints a code must say that releases before this "
+        f"sign-in do not: {sentence!r}"
     )
+    assert f"[releases before this sign-in{versions}" in sentence, (
+        f"the sentence must link the notes that name those releases' versions, {versions!r}: {sentence!r}"
+    )
+    assert not re.search(r"\bPyPI\b|\bnot yet\b|\d+\.\d+\.\d+", sentence), (
+        "the sentence must tell the releases apart by the sign-in, with no version number; what PyPI "
+        f"serves changes the day 3.0.0 is published: {sentence!r}"
+    )
+    notes = "\n".join(doc_section(QUICK_START_DOC, VERSIONS_HEADING))
+    assert re.search(
+        r"device sign-in[^\n]*aim-sdk 3\.0\.0 is the first release with it, and aim-sdk 2\.0\.3 is the last release before it\.",
+        notes,
+    ), "the notes the sentence links must name the first release with the device sign-in and the last before it"
+    assert "With 2.0.3, `aim-sdk login` prints no code" in notes
+    version = tuple(int(part) for part in (SDK_DIR / "VERSION").read_text(encoding="utf-8").strip().split("."))
+    assert version >= (3, 0, 0), "the sentence gives the device sign-in to 3.0.0; this tree builds an earlier version"
+    from aim_sdk import cli as cli_module
+    assert callable(cli_module.request_device_code) and callable(cli_module.poll_device_token)
     link = f"](docs/quick-start.md#{github_anchor(SELF_HOSTED_HEADING)})"
     assert link in sentence, f"the sentence must link the self-hosted sign-in, {link!r}: {sentence!r}"
     assert f"]({TRACKING_ISSUE})" in sentence, f"the sentence must link {TRACKING_ISSUE}: {sentence!r}"

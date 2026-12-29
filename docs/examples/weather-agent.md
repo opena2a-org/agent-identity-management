@@ -29,7 +29,7 @@ A simple AI agent that:
 
 ## Step 1: Save Your API Key (30 seconds)
 
-There is no agent to register in the dashboard: `secure()` registers `weather-agent` the first time the script runs, with the credentials in the SDK you downloaded. It generates the agent's Ed25519 keypair locally and saves it to `~/.aim/agents/weather-agent.json`; later runs load that file. An agent of the same name registered in the dashboard first would make that registration fail, because AIM keeps agent names unique within an organization.
+There is no agent to register in the dashboard: `secure()` registers `weather-agent` the first time the script runs, with the credentials in the SDK you downloaded. It generates the agent's Ed25519 keypair locally and saves it to `~/.aim/agents/weather-agent.json`, or with aim-sdk 3.0.0 and later to the system key store where one works, leaving a reference in that file; later runs load that file. An agent of the same name registered in the dashboard first would make that registration fail, because AIM keeps agent names unique within an organization.
 
 ```bash
 # Save to environment variable

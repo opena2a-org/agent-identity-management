@@ -331,7 +331,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 1. **Pin SDK versions** in your code:
    ```python
    # requirements.txt
-   aim-sdk==1.1.0  # Exact version pinning
+   aim-sdk==3.0.0  # Exact version pinning
    ```
 
 2. **Test before upgrading** major versions

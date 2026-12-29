@@ -12,6 +12,12 @@
         "builtFrom": "this repository",
         "differsFromRelease": "prints [OK] where the aim-sdk 2.0.3 release on PyPI prints ✓, and a full stop and a capital O in `Token rotated successfully. Old refresh token revoked` where the release prints an em dash and a lowercase o"
       },
+      "checkedAgain": {
+        "on": "2026-12-29",
+        "sdkVersion": "3.0.0",
+        "how": "no new capture and no server run: the console of aim-sdk 3.0.0, built from this repository, printed the capture's lines again from the capture's own values and they were compared line for line, and the token-rotation line was held to the format the 3.0.0 sign-in code prints; the values a server returns (the ID, the type, the version, the trust score and the token id) are those of 2026-10-16",
+        "test": "sdk/python/tests/test_readme_quick_start_runs_as_written.py::test_the_whole_register_capture_is_line_for_line_what_this_sdk_prints"
+      },
       "server": "self-hosted AIM built from this repository, with Redis, right after aim-sdk login",
       "trimmedInReadme": "the line `Token rotated successfully. Old refresh token revoked (new id: 69d423bb...)`, which prints only when the server rotates the refresh token, and the line `  ID: dbb0c4b4...a56a  Type: ai_agent  Version: 1.0.0`, elided in place as `  ...` because the README names no version",
       "outputs": {

@@ -70,8 +70,8 @@ this table a monitoring org had nothing to suppress. The bounded 429 retry in
 limiter must not sit in front of an authorization decision, and this table
 promotes that from hygiene to live exposure.
 
-**A TRANSPORT failure under an unknown mode runs in 2.0.0, and blocks in
-3.0.0.** Read the qualifier carefully: this warning window applies ONLY to the
+**A TRANSPORT failure under an unknown mode runs in 2.0.0 and in 3.0.0, and
+blocks in 4.0.0.** Read the qualifier carefully: this warning window applies ONLY to the
 transport row. A server answer under an unknown mode blocks TODAY, in 2.0.0 --
 see the truth table, where those are two different rows. Conflating them would
 ship the 429 bypass under the banner of having fixed it.
@@ -105,7 +105,7 @@ from aim_sdk.decision import (
 
 # Named so a caller can suppress exactly this one without suppressing the rest.
 class PendingEnforcementChange(FutureWarning):
-    """The unknown/unknown cell runs today and will block in 3.0.0."""
+    """The unknown/unknown cell runs today and will block in 4.0.0."""
 
 
 @dataclass(frozen=True)
@@ -283,7 +283,7 @@ def evaluate(
             f"AIM could not be reached to verify {what} "
             f"({decision.reason or 'no detail available'}), and this process has "
             f"no cached enforcement mode for this agent, so the action was "
-            f"executed unverified. Starting in aim-sdk 3.0.0 this case will block "
+            f"executed unverified. Starting in aim-sdk 4.0.0 this case will block "
             f"instead. To get the blocking behaviour now, set AIM_STRICT_MODE=true."
         ),
         reportable=decision.verification_id is not None,

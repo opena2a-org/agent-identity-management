@@ -359,6 +359,133 @@ ID_LINE = re.compile(r"  ID: (?P<id>\S+)  Type: (?P<type>\S+)  Version: (?P<vers
 ELIDED = "  ..."
 
 
+CHANGELOG = SDK_DIR / "CHANGELOG.md"
+RELEASE_HEADING = re.compile(r"^## \[(\d+\.\d+\.\d+)\] - (\d{4}-\d\d-\d\d)\s*$", re.MULTILINE)
+
+
+def releases_by(day, changelog=None):
+    """The releases the changelog dates on or before `day`, oldest first."""
+    text = CHANGELOG.read_text(encoding="utf-8") if changelog is None else changelog
+    dated = sorted(
+        (date, tuple(int(part) for part in version.split(".")), version)
+        for version, date in RELEASE_HEADING.findall(text) if date <= day
+    )
+    return [version for _, _, version in dated]
+
+
+def misdated_records(captures, changelog=None):
+    """Each dated record in the sidecar that names a version the SDK did not have that
+    day. sdk/python/VERSION holds the newest release the changelog dates, so an SDK built
+    from this repository on a day is that day's newest release, and a release fetched
+    from PyPI on a day is one dated on or before it."""
+    wrong = []
+    for capture in captures:
+        records = [("capturedAt", capture["capturedAt"], capture["sdk"]["version"], capture["sdk"]["builtFrom"])]
+        checked = capture.get("checkedAgain")
+        if checked:
+            records.append(("checkedAgain", checked["on"], checked["sdkVersion"], "this repository"))
+            if checked["on"] < capture["capturedAt"]:
+                wrong.append(f"{capture['command']}: checked again on {checked['on']}, before its capture")
+        for field, day, version, built_from in records:
+            released = releases_by(day, changelog)
+            allowed = released[-1:] if built_from == "this repository" else released
+            if not re.fullmatch(r"20\d\d-\d\d-\d\d", day) or version not in allowed:
+                wrong.append(
+                    f"{capture['command']}: {field} {day} names aim-sdk {version}; "
+                    f"on that day the SDK from {built_from} was {' or '.join(allowed) or 'not released'}"
+                )
+    return wrong
+
+
+def test_each_dated_record_of_a_capture_names_the_version_the_sdk_had_that_day():
+    """A capture is a record of one day. Its version is the one that printed it, so a
+    later release does not change it: the register output captured on 2026-10-16 came
+    from 2.0.3, and says so after 3.0.0."""
+    captures = json.loads(SIDECAR.read_text(encoding="utf-8"))["captures"]
+    assert not misdated_records(captures), (
+        "docs/captures/quick-start.json dates a record to a day the SDK had another version; "
+        "keep the version a capture was taken with and record a later check under `checkedAgain`"
+    )
+
+
+def test_the_dated_record_guard_catches_a_capture_given_a_later_version():
+    """What the guard is for: the version of an old capture raised to a release cut
+    after it, an old check given a newer version, and a check dated before its capture."""
+    changelog = "## [Unreleased]\n\n## [3.0.0] - 2026-12-28\n\n## [2.0.3] - 2026-09-09\n\n## [2.0.2] - 2026-09-08\n"
+
+    def record(day, version, built_from="this repository", checked=None):
+        capture = {"command": "secure()", "capturedAt": day, "sdk": {"version": version, "builtFrom": built_from}}
+        return [dict(capture, checkedAgain=checked) if checked else capture]
+
+    assert not misdated_records(record("2026-10-16", "2.0.3"), changelog)
+    assert not misdated_records(record("2026-12-28", "3.0.0"), changelog)
+    assert not misdated_records(record("2026-09-22", "2.0.2", "the release on PyPI"), changelog)
+    assert not misdated_records(
+        record("2026-10-16", "2.0.3", checked={"on": "2026-12-29", "sdkVersion": "3.0.0"}), changelog
+    )
+    assert misdated_records(record("2026-10-16", "3.0.0"), changelog)
+    assert misdated_records(record("2026-10-16", "2.0.2"), changelog)
+    assert misdated_records(record("2026-09-08", "2.0.3", "the release on PyPI"), changelog)
+    assert misdated_records(
+        record("2026-10-16", "2.0.3", checked={"on": "2026-10-17", "sdkVersion": "3.0.0"}), changelog
+    )
+    assert misdated_records(
+        record("2026-12-28", "3.0.0", checked={"on": "2026-12-01", "sdkVersion": "2.0.3"}), changelog
+    )
+
+
+def test_the_whole_register_capture_is_line_for_line_what_this_sdk_prints(monkeypatch, capsys):
+    """The check the sidecar records under `checkedAgain`, made at every version: this
+    SDK's console prints the register capture again from the capture's own values, and
+    every line of the capture but one is what it prints. That one is the token-rotation
+    line, which the sign-in code prints with an id the server chose; it is held to the
+    format that code prints. No server runs, so the values a server returns (the ID, the
+    type, the version, the trust score, the token id) are read from the capture and are
+    not checked."""
+    from aim_sdk import console as console_module
+    from aim_sdk import oauth as oauth_module
+
+    capture = register_capture()
+    call = next(
+        node for node in ast.walk(ast.parse(capture["command"]))
+        if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "secure"
+    )
+    name = call.args[0].value
+    capabilities = next(ast.literal_eval(k.value) for k in call.keywords if k.arg == "capabilities")
+
+    lines = capture["outputs"]["capture"].split("\n")
+    rotation = printed_line_pattern(oauth_module, "Token rotated successfully")
+    rotated = [line for line in lines if re.fullmatch(rotation, line)]
+    assert len(rotated) == 1, "the capture must hold one token-rotation line in the format this SDK prints"
+    rest = [line for line in lines if line not in rotated]
+
+    detection = re.fullmatch(r"  ○ Agent Type: using default '(\w+)'", rest[0])
+    fields = next((m for m in map(ID_LINE.fullmatch, rest) if m), None)
+    status = next((m for m in (re.fullmatch(r"  Status: ○ (\S+)  Trust: (\d+)%", line) for line in rest) if m), None)
+    assert detection and fields and status, (
+        "the capture must hold the agent-type line, the ID line and the status line this SDK prints"
+    )
+
+    printer = console_module.AIMConsole()
+    printer.console = MarkupStrippingConsole()
+    monkeypatch.setattr(console_module, "RICH_AVAILABLE", True)
+    printer.detection_none("Agent Type", fallback=detection.group(1))
+    printer.agent_registered(
+        name=name,
+        agent_id=fields["id"].replace("...", "-00000000-"),  # shortened back to the captured ID
+        agent_type=fields["type"],
+        version=fields["version"],
+        trust_score=int(status.group(2)),
+        status=status.group(1),
+        capabilities=capabilities,
+    )
+    printed = capsys.readouterr().out
+    assert printed.rstrip("\n").split("\n") == "\n".join(rest).rstrip("\n").split("\n"), (
+        "the register capture in docs/captures/quick-start.json is no longer what this SDK prints; "
+        "capture the call again"
+    )
+
+
 # "commit <hash>" in any case, with or without a backtick before the hash, or a
 # bare full-length hash.
 NAMED_COMMIT = re.compile(r"\bcommit\s+`?[0-9a-f]{7,40}\b|\b[0-9a-f]{40}\b", re.IGNORECASE)
@@ -403,18 +530,50 @@ def test_root_readme_names_the_sdk_version_its_captured_output_came_from():
     differently from the SDK in this repository: the aim-sdk 2.0.3 release prints a check
     mark where this repository's SDK prints [OK], under the same version number. The
     sidecar names the version, so a reader can tell which SDK printed the lines in the
-    README, and a version bump fails here until the capture is checked again. The README
-    itself names no version: it says which SDK printed the output and how the release on
-    PyPI differs."""
+    README, and a version bump fails here until the capture is checked again. A capture
+    keeps the version it was taken with: a check made at a later version with no new
+    capture is written beside it, under `checkedAgain`, with its day, its version, how it
+    was made and the test that makes it. The README itself names no version: it says
+    which SDK printed the output, that the last release before the device sign-in prints
+    the check mark, and links the notes in docs/quick-start.md that name the versions,
+    2.0.3 with the check mark and 3.0.0 with [OK]. It does not say it of the release on
+    PyPI, which is 2.0.3 one day and 3.0.0 the next."""
     section = quick_start(ROOT_README)
     version = (SDK_DIR / "VERSION").read_text(encoding="utf-8").strip()
-    assert register_capture()["sdk"]["version"] == version, (
-        f"docs/captures/quick-start.json must name the SDK version the register output was "
-        f"captured with, {version} (sdk/python/VERSION)"
+    capture = register_capture()
+    checked = capture.get("checkedAgain")
+    last_checked_with = checked["sdkVersion"] if checked else capture["sdk"]["version"]
+    assert last_checked_with == version, (
+        f"docs/captures/quick-start.json last holds the register output to aim-sdk "
+        f"{last_checked_with}, and sdk/python/VERSION is {version}: capture the call again, or "
+        "check the capture against this version and record that under `checkedAgain`; do not "
+        "change the version the capture was taken with"
     )
-    assert "built from this repository" in section and "PyPI" in section, (
-        "the text around the captured output must say which SDK printed it and how the "
-        "release on PyPI differs"
+    if checked:
+        assert checked["how"].strip(), "a check with no new capture must say how it was made"
+        path, _, name = checked["test"].partition("::")
+        assert (REPO_ROOT / path).resolve() == Path(__file__).resolve() and callable(globals().get(name)), (
+            f"the check the sidecar records names a test this file does not hold: {checked['test']!r}"
+        )
+    assert "built from this repository" in section, "the text around the captured output must say which SDK printed it"
+    differs = [line for line in section.split("\n") if "`✓`" in line and "`[OK]`" in line]
+    said = (
+        "the SDK built from this repository prints, trimmed ([full output](docs/captures/quick-start.txt)); "
+        "[the last release before the device sign-in](docs/quick-start.md#notes-on-the-root-readmes-quick-start) "
+        "prints `✓` where it prints `[OK]`:"
+    )
+    assert len(differs) == 1 and differs[0].endswith(said), (
+        "the text before the captured output must say that the last release before the device sign-in "
+        f"prints the check mark where this repository's SDK prints [OK], and link the notes that name the versions: {differs}"
+    )
+    assert "PyPI" not in differs[0] and not re.search(r"\d+\.\d+\.\d+", differs[0]), (
+        "tell the releases apart by the device sign-in: no version number, and not the release on PyPI"
+    )
+    assert "as aim-sdk 3.0.0 does, where aim-sdk 2.0.3 prints `✓`" in quick_start_note("printed `[OK]` above"), (
+        "the notes the README links must name the version that prints each mark"
+    )
+    assert "aim-sdk 2.0.3 is the last release before it" in quick_start_note("is the first release with it"), (
+        "the notes the README links must name the last release before the device sign-in"
     )
 
 

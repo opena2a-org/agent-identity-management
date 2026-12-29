@@ -96,7 +96,7 @@ result = secured_crew.kickoff()
 
 ## Step 1: Save Your API Key (30 seconds)
 
-There is no crew to register in the dashboard: `secure()` registers `research-crew` the first time the script runs, with the credentials in the SDK you downloaded. It generates the crew's Ed25519 keypair locally and saves it to `~/.aim/agents/research-crew.json`; later runs load that file. An agent of the same name registered in the dashboard first would make that registration fail, because AIM keeps agent names unique within an organization.
+There is no crew to register in the dashboard: `secure()` registers `research-crew` the first time the script runs, with the credentials in the SDK you downloaded. It generates the crew's Ed25519 keypair locally and saves it to `~/.aim/agents/research-crew.json`, or with aim-sdk 3.0.0 and later to the system key store where one works, leaving a reference in that file; later runs load that file. An agent of the same name registered in the dashboard first would make that registration fail, because AIM keeps agent names unique within an organization.
 
 ```bash
 # Save to environment variable

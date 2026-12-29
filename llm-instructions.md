@@ -27,7 +27,7 @@ These are the README quick start's commands and calls ([README.md](README.md#qui
    agent = secure("my-first-agent", capabilities=["db:read"])
    ```
 
-   `secure()` generates an Ed25519 keypair, registers the agent with the AIM server, and stores credentials at `~/.aim/`.
+   `secure()` generates an Ed25519 keypair, registers the agent with the AIM server, and stores credentials at `~/.aim/`, or from aim-sdk 3.0.0 in the system key store where one works.
 
 3. Have an administrator verify the agent: in the dashboard, under Agents.
 
@@ -59,9 +59,9 @@ These are the README quick start's commands and calls ([README.md](README.md#qui
 
 Tell the developer about these instead of working around them silently.
 
-- **Sign-in differs between PyPI and this repository.** The SDK built from this repository signs in with a device code: `aim-sdk login` prints a code that the developer approves on the dashboard's `/device` page. The release on PyPI, aim-sdk 2.0.3, has no device sign-in: `aim-sdk login --url http://localhost:8080` prints `Opening browser for authentication...` and an `/auth/login?...` address, then waits, and the server registers no `/auth/login` route. On a self-hosted server, use [Sign in from your dashboard](docs/quick-start.md#sign-in-from-your-dashboard) (download the Python SDK under Developers, then SDK & docs, and copy its `.aim/sdk_credentials.json` to `~/.aim/`) until this repository's SDK is on PyPI ([#789](https://github.com/opena2a-org/agent-identity-management/issues/789)).
-- **Output differs.** The SDK built from this repository prints `[OK]` where the PyPI release prints `✓`.
-- **CLI commands differ.** The published 2.0.3 has `login` (with `--url` and `--force`), `logout`, `status`, `version` and `--version`. `init`, `demo`, `login --no-browser` and `login --allow-http` run only from a source build: from the root of a clone, `pip install "./sdk/python[rich]"` ([sdk/python/README.md](sdk/python/README.md#cli-commands)).
+- **Sign-in differs between aim-sdk 2.0.3 and 3.0.0.** aim-sdk 3.0.0 and later, like the SDK built from this repository, signs in with a device code: `aim-sdk login` prints a code that the developer approves on the dashboard's `/device` page. aim-sdk 2.0.3 and earlier has no device sign-in: `aim-sdk login --url http://localhost:8080` prints `Opening browser for authentication...` and an `/auth/login?...` address, then waits, and the server registers no `/auth/login` route. `aim-sdk --version` prints the installed version. On a self-hosted server, with a version before 3.0.0, use [Sign in from your dashboard](docs/quick-start.md#sign-in-from-your-dashboard) (download the Python SDK under Developers, then SDK & docs, and copy its `.aim/sdk_credentials.json` to `~/.aim/`); [#789](https://github.com/opena2a-org/agent-identity-management/issues/789) tracks publishing this repository's SDK to PyPI.
+- **Output differs.** aim-sdk 3.0.0, like the SDK built from this repository, prints `[OK]` where aim-sdk 2.0.3 prints `✓`.
+- **CLI commands differ.** aim-sdk 2.0.3 has `login` (with `--url` and `--force`), `logout`, `status`, `version` and `--version`. `init`, `demo`, `login --no-browser` and `login --allow-http` are in 3.0.0 and later, and in a source build: from the root of a clone, `pip install "./sdk/python[rich]"` ([sdk/python/README.md](sdk/python/README.md#cli-commands)).
 - **The default mode does not block.** In monitoring mode an ungranted capability runs; the refusal needs strict mode (above).
 - **The policy name in a denial varies.** On a stack started from the quickstart defaults, the reason names the built-in `default_policy` instead of 'Capability Violation Detection'.
 - **The self-hosted quickstart is not pinned.** `scripts/quickstart.sh` runs from `main` and starts the `aim-server` and `aim-dashboard` images at their `latest` tags; nothing on that path is pinned or verified, so read the script and the compose file first ([README](README.md#install-aim-self-hosted)).
@@ -89,7 +89,7 @@ It needs Docker running, `openssl` and `curl`, writes the compose file and a `.e
 | [sdk/python/](sdk/python/) | The Python SDK (`aim_sdk`, CLI `aim-sdk`); [its README](sdk/python/README.md) covers decorators, enforcement mode, CLI commands and manual mode. |
 | [sdk/java/](sdk/java/) | The Java SDK (`AIMClient.secure`, `@SecureAction`); see [its README](sdk/java/README.md). |
 | [sdk/typescript/](sdk/typescript/) | The TypeScript server client `@opena2a/aim-sdk`, and a pointer to local mode with `@opena2a/aim-core`; see [its README](sdk/typescript/README.md). |
-| [docs/quick-start.md](docs/quick-start.md) | The longer quick start: sign-in from the dashboard, the PyPI sign-in limit, what each decision looks like in the audit log. |
+| [docs/quick-start.md](docs/quick-start.md) | The longer quick start: sign-in from the dashboard, the sign-in limit of aim-sdk 2.0.3, what each decision looks like in the audit log. |
 | [docs/API.md](docs/API.md) | The REST API reference; [docs/api/direct-api-usage.md](docs/api/direct-api-usage.md) for calling it without an SDK. |
 | [docs/USE-CASES.md](docs/USE-CASES.md) | All the jobs AIM does, each linked to a page in [docs/use-cases/](docs/use-cases/) (register, audit, enforce capabilities, embed in an app, fleet governance). |
 | [docs/server-features.md](docs/server-features.md) | Server-side features: 5-step authorization, trust-gated capabilities, MCP attestation, privileged access, SIEM adapters, trust scoring. |

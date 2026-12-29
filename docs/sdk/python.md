@@ -11,7 +11,7 @@ pip install aim-sdk                        # or "aim-sdk[rich]" for compact cons
 aim-sdk login --url http://localhost:8080
 ```
 
-pip installs the SDK's dependencies with it (Python 3.8+). `aim-sdk login` prints a code; approve it on your dashboard's `/device` page. The SDK saves its credentials to `~/.aim/`.
+pip installs the SDK's dependencies with it (Python 3.8+). `aim-sdk login` prints a code; approve it on your dashboard's `/device` page. aim-sdk 2.0.3 and earlier saves its credentials to `~/.aim/`; aim-sdk 3.0.0 and later keeps them in the system key store where one works, with references in `~/.aim/`.
 
 ### Alternative: Download a Pre-Configured SDK
 
@@ -72,7 +72,7 @@ agent = secure(
 ```
 
 **That's it!** Your agent is now registered. The agent's Ed25519 keypair is
-generated locally and saved in `~/.aim/agents/<name>.json`; the next call to
+generated locally and saved in `~/.aim/agents/<name>.json` (with aim-sdk 3.0.0 and later, in the system key store where one works, with a reference in that file); the next call to
 `secure("my-agent")` loads it instead of registering again.
 
 ---
@@ -103,7 +103,7 @@ agent = secure(
 - **agent_type**: Type of agent (auto-detected if not specified). See [Supported Agent Types](#supported-agent-types)
 - **description**: Human-readable description
 
-`secure()` takes no private key. The first time it registers an agent, it generates the agent's Ed25519 keypair locally and saves it, with the agent ID, to `~/.aim/agents/<name>.json`; later calls with the same name load that file. To sign with a keypair you hold elsewhere, construct `AIMClient(agent_id=..., public_key=..., private_key=..., aim_url=...)` instead (see [Best Practices](#1-use-environment-variables)).
+`secure()` takes no private key. The first time it registers an agent, it generates the agent's Ed25519 keypair locally and saves it, with the agent ID, to `~/.aim/agents/<name>.json`, or with aim-sdk 3.0.0 and later to the system key store where one works, leaving a reference in that file; later calls with the same name load that file. To sign with a keypair you hold elsewhere, construct `AIMClient(agent_id=..., public_key=..., private_key=..., aim_url=...)` instead (see [Best Practices](#1-use-environment-variables)).
 
 **Returns**: `AIMClient` instance
 
@@ -574,7 +574,7 @@ The SDK has no configuration file. Pass settings to `secure()`, or construct an
 export AIM_ENFORCEMENT_TIMEOUT_MS="5000"
 
 # Agent ID and Ed25519 keypair, for code that passes them to AIMClient
-# (see Best Practices; the values are in ~/.aim/agents/<name>.json)
+# (see Best Practices; the values are in ~/.aim/agents/<name>.json when the SDK keeps keys in files)
 export AIM_AGENT_ID="your-agent-id"
 export AIM_PUBLIC_KEY="your-base64-public-key"
 export AIM_PRIVATE_KEY="your-base64-private-key"

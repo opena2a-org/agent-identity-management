@@ -93,7 +93,7 @@ def test_readme_is_under_the_word_budget():
 
 # Sentences the short form keeps, so a reader meets no state the README does not name:
 # what AIM does for a developer whose agent calls tools, what pending means, when an agent is verified at registration, the setting the refusal needs, where secure() writes, how the
-# release on PyPI prints the captures, what the self-hosted install needs and writes,
+# last release before the device sign-in prints the captures, what the self-hosted install needs and writes,
 # where its login comes from, that it is unpinned, which four channels of the SDKs post
 # to the OpenA2A Registry once turned on, which identifier each report carries, and
 # where the runtime module's model layer sends event content.
@@ -103,7 +103,7 @@ KEPT_SENTENCES = [
     "is verified at registration in monitoring mode",
     "needs strict mode",
     "stores credentials at `~/.aim/`",
-    "the release on PyPI prints",
+    "prints `✓` where it prints `[OK]`",
     "of generated secrets to `./aim`",
     "Login credentials print at the end of the run",
     "nothing on this path is pinned or verified",

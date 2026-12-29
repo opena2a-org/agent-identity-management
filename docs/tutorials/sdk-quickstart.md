@@ -42,7 +42,7 @@ pip install aim-sdk
 aim-sdk login --url http://localhost:8080
 ```
 
-`aim-sdk login` prints a code; approve it on your dashboard's `/device` page. The SDK saves its credentials to `~/.aim/`.
+`aim-sdk login` prints a code; approve it on your dashboard's `/device` page. aim-sdk 2.0.3 and earlier saves its credentials to `~/.aim/`; aim-sdk 3.0.0 and later keeps them in the system key store where one works, with references in `~/.aim/`.
 
 **Or download a pre-configured SDK.** The dashboard can also give you the SDK as a ZIP with your personal credentials embedded, so you skip `aim-sdk login`:
 

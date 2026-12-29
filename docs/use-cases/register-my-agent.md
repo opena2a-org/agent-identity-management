@@ -9,7 +9,7 @@ Your AI agent has no verifiable identity. Other systems cannot authenticate it, 
 
 ## Option A: Register from your application (SDK, recommended)
 
-If you are building an agent in Python, register it directly from your code. The SDK generates an Ed25519 keypair, registers the agent with the AIM backend, and writes credentials to `~/.aim/`, with no separate CLI step.
+If you are building an agent in Python, register it directly from your code. The SDK generates an Ed25519 keypair, registers the agent with the AIM backend, and writes credentials to `~/.aim/` (aim-sdk 3.0.0 and later: to the system key store where one works, with references in `~/.aim/`), with no separate CLI step.
 
 ```bash
 pip install aim-sdk

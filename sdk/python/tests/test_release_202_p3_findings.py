@@ -743,7 +743,12 @@ def test_changelog_carries_a_release_newer_than_2_0_2():
 
 
 def test_the_new_section_names_all_twelve_dispositions():
-    newest_section = re.sub(r"\s+", " ", CHANGELOG.split("## [", 2)[1])
+    # An empty ``[Unreleased]`` section sits above the newest release once a
+    # release is cut, so the section read is the newest RELEASE's own.
+    newest_release = next(
+        s for s in CHANGELOG.split("## [")[1:] if not s.startswith("Unreleased]")
+    )
+    newest_section = re.sub(r"\s+", " ", newest_release)
     for item in range(1, 13):
         assert re.search(rf"\(item {item}[,)]", newest_section), (
             f"the release section must name the disposition of item {item} "

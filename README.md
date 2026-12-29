@@ -20,7 +20,7 @@ Self-hosted: [install the SDK download in your dashboard](docs/quick-start.md#si
 ```bash
 aim-sdk login --url http://localhost:8080
 ```
-The `[rich]` extra is optional and formats the output below; plain `pip install aim-sdk` works and prints the same fields in a panel. Then register an agent, in a Python session, with the capability it holds. What the SDK built from this repository prints, trimmed ([full output](docs/captures/quick-start.txt)); the release on PyPI prints `✓` where it prints `[OK]`:
+The `[rich]` extra is optional and formats the output below; plain `pip install aim-sdk` works and prints the same fields in a panel. Then register an agent, in a Python session, with the capability it holds. What the SDK built from this repository prints, trimmed ([full output](docs/captures/quick-start.txt)); [the last release before the device sign-in](docs/quick-start.md#notes-on-the-root-readmes-quick-start) prints `✓` where it prints `[OK]`:
 
 ```python
 from aim_sdk import secure
@@ -35,7 +35,7 @@ agent = secure("my-first-agent", capabilities=["db:read"])
   Capabilities: db:read
 ```
 
-`aim-sdk login` prints a code you approve on your dashboard's `/device` page; the PyPI release does not yet ([self-hosted sign-in](docs/quick-start.md#sign-in-from-your-dashboard), [#789](https://github.com/opena2a-org/agent-identity-management/issues/789)). `secure()` generates an Ed25519 keypair and keeps it and your sign-in in the system key store, or in `~/.aim/` files where none works, and [prints which](sdk/python/README.md#credential-storage) in a `Key store:` line; the PyPI release always stores credentials at `~/.aim/`.
+`aim-sdk login` prints a code you approve on your dashboard's `/device` page; [releases before this sign-in](docs/quick-start.md#notes-on-the-root-readmes-quick-start) do not ([self-hosted sign-in](docs/quick-start.md#sign-in-from-your-dashboard), [#789](https://github.com/opena2a-org/agent-identity-management/issues/789)). `secure()` generates an Ed25519 keypair and keeps it and your sign-in in the system key store, or in `~/.aim/` files where none works, and [prints which](sdk/python/README.md#credential-storage) in a `Key store:` line; [such a release](docs/quick-start.md#notes-on-the-root-readmes-quick-start) always stores credentials at `~/.aim/`.
 
 The agent starts `pending` until an administrator verifies it under Agents in the dashboard, unless the server verified it at registration (next paragraph). On a new organization, which starts in monitoring mode, a pending agent's call runs and raises an `Unverified Agent Action (Monitoring Mode)` alert. On a strict-mode organization every call is refused with `Agent not verified - all actions denied` until then.
 
@@ -67,7 +67,7 @@ def delete_customer(customer_id):
 delete_customer(42)
 ```
 
-AIM refuses it before the function body runs. What the PyPI release printed, trimmed ([full output](docs/captures/quick-start.txt)):
+AIM refuses it before the function body runs. What [the last release before the device sign-in](docs/quick-start.md#notes-on-the-root-readmes-quick-start) printed, trimmed ([full output](docs/captures/quick-start.txt)):
 
 ```
 Capability 'db:write' pending admin approval (strict mode)

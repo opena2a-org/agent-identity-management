@@ -95,19 +95,19 @@ from its own clock.
 
 #### Option 1: Let `secure()` Generate Them
 
-`secure()` saves each agent's credentials, including its private key, in
+With aim-sdk 2.0.3 and earlier, and with 3.0.0 and later where no system key store works or `AIM_KEY_STORE=file` is set, `secure()` saves each agent's credentials, including its private key, in
 `~/.aim/agents/<name>.json`. The directory is created with mode `0700` and
 the file with mode `0600`, so other users on the machine cannot read them.
 The next `secure("my-agent")` loads the saved keys instead of registering
-again.
+again. Where a system key store works, aim-sdk 3.0.0 and later keeps the private key there, and the file holds a reference to it.
 
 The SDK's own credentials, which `secure()` registers the agent with, are in
 `~/.aim/sdk_credentials.json` after `aim-sdk login`. With the SDK downloaded
-from the dashboard, they are in `.aim/sdk_credentials.json` in the download.
+from the dashboard, they are in `.aim/sdk_credentials.json` in the download. Where a system key store works, aim-sdk 3.0.0 and later moves the token there when it first reads the file.
 
 #### Option 2: Use the Keypair `secure()` Saved
 
-`secure()` takes no private key. When it registers an agent, it saves the agent ID and keypair to `~/.aim/agents/<name>.json`. To sign with a keypair, pass it to `AIMClient` together with the agent ID and public key.
+`secure()` takes no private key. When it registers an agent, it saves the agent ID and keypair to `~/.aim/agents/<name>.json`, or with aim-sdk 3.0.0 and later the private key to the system key store where one works. To sign with a keypair, pass it to `AIMClient` together with the agent ID and public key.
 
 ```python
 from aim_sdk import AIMClient, load_agent_credentials

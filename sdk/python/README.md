@@ -16,6 +16,8 @@ Monitoring mode governs what happens when AIM cannot give an answer, not what ha
 
 Before upgrading a running agent, check whether anything it does is currently being denied and executing regardless (dashboard: Agents, and Settings → Security → Policies). Those calls will start raising. Full detail, including two smaller behaviour changes, is in the 2.0.0 entry of [CHANGELOG.md](https://github.com/opena2a-org/agent-identity-management/blob/main/sdk/python/CHANGELOG.md).
 
+Upgrading from 2.0.3 to 3.0.0, check four things. `from aim_sdk import PolicyCache` raises `ImportError`: import it from `aim_sdk.auto_hooks`. `report_capabilities()` raises `VerificationError` when AIM refuses or fails a registration, where it swallowed the failure, and in strict mode it counts a capability that waits for approval under `pending`, not `granted`. `aim_sdk.cli.print_banner` is removed. And where the operating system's key store can be used, the first command that reads a stored agent key or SDK token moves it from the file under `~/.aim` into that key store, where the Java and TypeScript SDKs do not read it; `AIM_KEY_STORE=file` keeps the files as they are (see Credential storage below). The 3.0.0 entry of the same CHANGELOG.md has every change.
+
 ## Quick start
 
 Install the SDK, with the optional `rich` extra for its compact console output (plain `pip install aim-sdk` also works), and authenticate:
@@ -26,9 +28,9 @@ aim-sdk login                              # OAuth to aim.opena2a.org
 aim-sdk login --url http://localhost:8080  # or to your self-hosted AIM
 ```
 
-From a source build of this repository, login uses the OAuth 2.0 device grant (RFC 8628): the CLI prints a code and you approve it on your dashboard's `/device` page. The published 2.0.3 has no device sign-in: its `login` opens a browser at an `<url>/auth/login?response_type=code&...` address, prints that address, and waits for the browser to be sent back to a port it opens on this machine. Credentials save to `~/.aim/sdk_credentials.json` (mode 0600).
+From 3.0.0, login uses the OAuth 2.0 device grant (RFC 8628): the CLI prints a code and you approve it on your dashboard's `/device` page. 2.0.3 has no device sign-in: its `login` opens a browser at an `<url>/auth/login?response_type=code&...` address, prints that address, and waits for the browser to be sent back to a port it opens on this machine. Credentials save to `~/.aim/sdk_credentials.json` (mode 0600), or from 3.0.0 to the system key store where one works ([Credential storage](#credential-storage)).
 
-In a source build, an http: address is accepted only on this machine; a self-hosted server on another host needs https (a TLS-terminating proxy, see the [deployment guide](https://github.com/opena2a-org/agent-identity-management/blob/main/docs/DEPLOYMENT.md)) or, on a trusted network, `--allow-http`, which sends the tokens unencrypted. The published 2.0.3 makes no such check and has no `--allow-http`: it answers `aim-sdk login --allow-http` with `aim-sdk: error: unrecognized arguments: --allow-http` and exits 2.
+From 3.0.0, an http: address is accepted only on this machine; a self-hosted server on another host needs https (a TLS-terminating proxy, see the [deployment guide](https://github.com/opena2a-org/agent-identity-management/blob/main/docs/DEPLOYMENT.md)) or, on a trusted network, `--allow-http`, which sends the tokens unencrypted. 2.0.3 makes no such check and has no `--allow-http`: it answers `aim-sdk login --allow-http` with `aim-sdk: error: unrecognized arguments: --allow-http` and exits 2.
 
 Then register an agent, in a Python session, with the capability it holds:
 
@@ -38,7 +40,7 @@ from aim_sdk import secure
 agent = secure("my-first-agent", capabilities=["db:read"])
 ```
 
-`secure()` generates an Ed25519 keypair, registers the agent with the AIM backend, and stores credentials at `~/.aim/`.
+`secure()` generates an Ed25519 keypair, registers the agent with the AIM backend, and stores credentials at `~/.aim/`, or from 3.0.0 in the system key store where one works ([Credential storage](#credential-storage)).
 
 The agent starts `pending` until an administrator verifies it under Agents in the dashboard, unless the server verified it at registration (next paragraph). On a new organization, which starts in monitoring mode (described below), a pending agent's call runs and AIM raises an `Unverified Agent Action (Monitoring Mode)` alert for it. On a strict-mode organization every call is refused with `Agent not verified - all actions denied` until the agent is verified. Verify the agent before its first call: on a strict-mode organization, calls refused while pending are recorded against the agent's trust score, and a denied call after that can suspend it (measured 2026-09-23; an agent verified first is not affected).
 
@@ -72,7 +74,7 @@ delete_customer(42)
 
 AIM refuses it before the function body runs, and the `ActionDeniedError` it raises says why. Measured with aim-sdk 2.0.3 against a self-hosted stack on 2026-09-22 (server commit ce68f10), with the organization in strict mode: the decorator files a capability request for `db:write`, the server refuses the call, and the audit log for the agent records the denial with the same reason. An `ActionDeniedError` is a `PermissionError`, so an existing `except PermissionError` handler catches it.
 
-To register a first agent without a browser round trip, use `aim-sdk init`. `init` is not in 2.0.3, the published version: 2.0.3 answers `aim-sdk init` with `aim-sdk: error: argument command: invalid choice: 'init' (choose from login, logout, status, version)`. While 2.0.3 is the published version, run `init` from a source build of this repository, which reports its version as `2.0.3+source`: from the root of a clone, `pip install "./sdk/python[rich]"`.
+To register a first agent without a browser round trip, use `aim-sdk init`. `init` is in 3.0.0 and later. It is not in 2.0.3: 2.0.3 answers `aim-sdk init` with `aim-sdk: error: argument command: invalid choice: 'init' (choose from login, logout, status, version)`. A source build of this repository has it too, and reports its version as `3.0.0+source`: from the root of a clone, `pip install "./sdk/python[rich]"`.
 
 `init` needs an AIM server that has onboarding tokens, which are in builds of this repository's main branch from 2026-10-08 on and in no release yet. A released server answers the token exchange with HTTP 404, which `aim-sdk init` reports as `HTTP 404 from <url>/api/v1/onboarding/bootstrap-tokens/exchange` and the TypeScript SDK's `aim-arp init` as `has no onboarding endpoint (HTTP 404)`.
 
@@ -83,7 +85,7 @@ AIM_BOOTSTRAP_TOKEN=aim_ob_... aim-sdk init                       # registers my
 AIM_BOOTSTRAP_TOKEN=aim_ob_... aim-sdk init --url http://localhost:8080 --name my-agent
 ```
 
-`init` generates the Ed25519 keypair locally and sends only the public key, saves the credentials to `~/.aim/agents/<name>.json` (mode 0600), and prints the agent's dashboard URL. `secure("<name>")` then uses that agent. The token is read from `AIM_BOOTSTRAP_TOKEN` only; a flag that carries it is refused, because a flag value is visible in the process list and shell history. A name that holds `/` or `\`, or is `.` or `..`, is refused before the token is sent.
+`init` generates the Ed25519 keypair locally and sends only the public key, saves the credentials to `~/.aim/agents/<name>.json` (mode 0600), or to the system key store where one works, and prints the agent's dashboard URL. `secure("<name>")` then uses that agent. The token is read from `AIM_BOOTSTRAP_TOKEN` only; a flag that carries it is refused, because a flag value is visible in the process list and shell history. A name that holds `/` or `\`, or is `.` or `..`, is refused before the token is sent.
 
 ## Framework auto-detection
 
@@ -171,7 +173,7 @@ Where the mode does apply is the third case: AIM answered with no decision, or c
 - **Monitoring** (default): an unanswered verification logs a warning and the function executes anyway. For dev and gradual rollout.
 - **Strict**: an unanswered verification blocks. For production and compliance.
 
-If the mode cannot be resolved either, a server that answered still blocks, while an unreachable AIM currently runs and warns. That last case becomes a block in 3.0.0.
+If the mode cannot be resolved either, a server that answered still blocks, while an unreachable AIM currently runs and warns. That last case becomes a block in 4.0.0; 2.0.0 announced it for 3.0.0, and 3.0.0 does not have it.
 
 `AIM_STRICT_MODE` is a **ratchet**: it can raise enforcement to strict but can never lower it. `AIM_STRICT_MODE=true|1|yes|on` forces strict mode locally, whatever the dashboard says; a false value is ignored with a warning. Use the dashboard to configure production, and the variable only to make a specific process stricter than its organization.
 
@@ -289,13 +291,13 @@ aim-sdk status                   # Show the SDK sign-in and the agents saved on 
 aim-sdk --version                # Show SDK version
 ```
 
-The published 2.0.3 has `login` with `--url` and `--force`, `logout`, `status`, `version` and `--version`; it does not have `init`, `demo`, `help`, `status --json`, `version --json`, `login --no-browser` or `login --allow-http`, which run from a source build of this repository, as the Quick start describes for `init`.
+2.0.3 has `login` with `--url` and `--force`, `logout`, `status`, `version` and `--version`; it does not have `init`, `demo`, `help`, `status --json`, `version --json`, `login --no-browser` or `login --allow-http`, which are in 3.0.0 and later.
 
 The demo agent registers in your own organization under agent type `demo`:
 visibly a demo in every list, excluded from adoption and trust analytics,
 and re-runs reconnect to the same agent instead of creating new ones.
 
-The two paragraphs below describe `aim-sdk login` in a source build of this repository. The published 2.0.3's
+The two paragraphs below describe `aim-sdk login` from 3.0.0. In 2.0.3,
 `login` takes `--url` and `--force` (`-f`) only, always tries to open a browser, and answers
 `aim-sdk login --no-browser` with `aim-sdk: error: unrecognized arguments: --no-browser` and exit code 2.
 
@@ -493,8 +495,8 @@ def get_customer(customer_id): ...
 ## Enrolment with no person present
 
 A program that starts with no person present (a job, a container, a service) gets its identity
-in one call from a token its platform signed. This is in a source build of this repository and
-not in 2.0.3, the published version. It needs a server that has the route
+in one call from a token its platform signed. This is in 3.0.0 and later, and
+not in 2.0.3. It needs a server that has the route
 `POST /api/v1/workload/enroll`, has `WORKLOAD_ENROLL_AUDIENCE` set, and stores a workload
 enrolment rule that accepts the platform's tokens; see the
 [route](https://github.com/opena2a-org/agent-identity-management/blob/main/docs/API.md#post-apiv1workloadenroll)

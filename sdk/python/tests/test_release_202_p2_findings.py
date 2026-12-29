@@ -543,8 +543,10 @@ def test_changelog_documents_the_batch_under_a_post_2_0_2_section():
         "adding the new section must not displace the 2.0.2 heading"
     )
 
+    # An empty ``[Unreleased]`` section sits above the newest release once a
+    # release is cut, so the section read is the newest RELEASE's own.
     sections = re.split(r"^## \[", text, flags=re.M)
-    newest_section = sections[1]
+    newest_section = next(s for s in sections[1:] if not s.startswith("Unreleased]"))
     for needle in (
         "login",            # item 1: bounded, fail-fast login
         "aim_url",          # items 2 and 3: the requirement, stated
