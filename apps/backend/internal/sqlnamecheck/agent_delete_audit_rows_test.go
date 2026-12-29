@@ -52,12 +52,16 @@ import (
 //   - agentDeleteKnownGaps: the records of that list that do not survive the
 //     delete with the agent's id. It can only shrink.
 //   - agentDeleteStatementFiles: where the code deletes an agent.
+//   - agentActionAuditRows: where the code writes an audit row of an act an
+//     agent made itself, each with where the row names an agent afterwards.
 //   - agentEventWrites: where the code gives a verification event its agent
 //     and its initiator, each with what the event says of the agent afterwards.
 //
 // What it finds today: an audit row written about an agent stays and gives
 // the agent's id in resource_id. An audit row of an act the agent made itself
-// stays and loses the id in agent_id. A verification event stays and loses
+// stays and loses the id in agent_id; its resource_id and its metadata stay as
+// written, and by them most of these rows still name the agent and one names
+// it nowhere (agentActionAuditRows). A verification event stays and loses
 // the id in agent_id too; an event the agent started still gives the id in
 // initiator_id, which no foreign key stands on, and an event written with no
 // initiator id keeps no id of the agent (agentEventWrites). A2A security
@@ -673,8 +677,18 @@ type agentRecord struct {
 // and the agent's id there. No foreign key stands on resource_id, so the row
 // and the id outlive the agent. agent_id is who acted, set only by
 // AuditService.LogAgentAction for an act the agent made itself; it has ON
-// DELETE SET NULL, so that row stays too and no longer says which agent acted
-// (the first of agentDeleteKnownGaps).
+// DELETE SET NULL, so that row stays too and agent_id no longer says which
+// agent acted (the first of agentDeleteKnownGaps). The rest of such a row is
+// left as written: resource_id, and metadata, where some callers write an
+// agent's id under a key. No foreign key stands on either, no trigger fires on
+// audit_logs when an agent is deleted, and no statement of the code changes an
+// audit row. agentActionAuditRows lists every place that writes such a row
+// with where it names an agent after the delete; the row of a refused workload
+// enrollment names it nowhere. Migration 154's trigger
+// trg_audit_log_clears_text_with_reference sets metadata to NULL in a row that
+// loses its user or its organization: it fires on an update of user_id or
+// organization_id, which the delete of an agent alone does not make and the
+// delete of the agent's organization does.
 //
 // The verification events. verification_events names an agent in two columns
 // as well. agent_id is the agent the event is about, with ON DELETE SET NULL
@@ -690,6 +704,7 @@ type agentRecord struct {
 var agentRecordTables = []agentRecord{
 	// Stay as they are: no foreign key stands on the column.
 	{"audit_logs", "resource_id", fateKept},
+	{"audit_logs", "metadata", fateKept}, // an agent's id under a key, in the rows agentActionAuditRows marks so
 	{"alerts", "resource_id", fateKept},
 	{"security_anomalies", "resource_id", fateKept},
 	{"access_attestations", "agent_id", fateKept},
@@ -749,8 +764,12 @@ type agentDeleteGap struct {
 var agentDeleteKnownGaps = []agentDeleteGap{
 	// The audit rows of an act the agent made itself (LogAgentAction: an MCP
 	// attestation, an A2A act, a workload enrollment) stay and lose the
-	// agent's id. A row whose resource is the agent still gives it in
-	// resource_id; a row about another resource names the agent nowhere.
+	// agent's id in agent_id. A row whose resource is the agent still gives it
+	// in resource_id. A row about another resource gives an agent's id only if
+	// its writer put one in metadata: the MCP attestation's row and the
+	// replaced A2A card's row do, under agentId, and the row of a refused
+	// workload enrollment does not and names the agent nowhere.
+	// agentActionAuditRows has each of them.
 	{"audit_logs", "agent_id", "audit_logs_agent_id_fkey", fateCleared},
 	// Migration 154 moved this key from CASCADE to SET NULL: the event stays
 	// with agent_name as text and agent_id NULL. An event the agent started
@@ -790,6 +809,54 @@ var agentDeleteKnownGaps = []agentDeleteGap{
 // deleteAgentListedQuery, which every delete that names an agent runs.
 var agentDeleteStatementFiles = []string{
 	"internal/infrastructure/repository/agent_transition_statements.go",
+}
+
+// Where an audit row of an act an agent made itself names an agent once the
+// agent is deleted and agent_id is NULL.
+const (
+	auditNamesInResource = "resource_id"
+	auditNamesInMetadata = "metadata"
+	auditNamesNowhere    = "nowhere"
+)
+
+// agentActionAuditRow is one call of AuditService.LogAgentAction, as
+// agentIDWrites reads it from the code: the expression given as the acting
+// agent, the resource type and id, and the metadata keys whose name holds
+// "agent" with what is written under each. where and what say where the row
+// it writes names an agent after the agent's delete.
+type agentActionAuditRow struct {
+	call  string
+	where string
+	what  string
+}
+
+// agentActionAuditRows lists every call of LogAgentAction. Each writes a row
+// of audit_logs with agent_id, which the delete of the agent sets to NULL; the
+// row's resource_id and metadata stay as the call wrote them. A call added or
+// changed fails the test until this list says what its row keeps.
+var agentActionAuditRows = []agentActionAuditRow{
+	// An enrolled workload: the resource is the agent.
+	{"internal/application/workload_enrollment_service.go: agent agent.ID, resource \"agent\" agent.ID, no metadata key of an agent",
+		auditNamesInResource, "resource_id is the acting agent's id"},
+	// A refused enrollment of a workload that was matched to an agent.
+	{"internal/application/workload_enrollment_service.go: agent record.agent.ID, resource resourceType resourceID, no metadata key of an agent",
+		auditNamesNowhere, "resource_id is the enrollment rule's id or the nil id, and the metadata holds the token's issuer and subject and no id of the agent"},
+	// A signature asked for by an agent, to sign as an agent.
+	{"internal/interfaces/http/handlers/a2a_handler.go: agent callerAgentID, resource \"a2a_request_signature\" agentID, metadata agentId=agentID, callerAgentId=callerAgentID",
+		auditNamesInMetadata, "metadata callerAgentId is the acting agent's id; resource_id and metadata agentId are the id of the agent to sign as"},
+	// An A2A card replaced by an agent.
+	{"internal/interfaces/http/handlers/a2a_handler.go: agent callerID, resource \"a2a_agent_card\" resp.CardID, metadata agentId=agentID",
+		auditNamesInMetadata, "metadata agentId is the id of the agent whose card was replaced; resource_id is the card's id"},
+	// An agent's read of its own audit log: the route binds the agent in the
+	// path to the caller (middleware.BindAgentID).
+	{"internal/interfaces/http/handlers/agent_security_endpoints.go: agent callerAgentID, resource \"agent_audit_logs\" agentID, metadata agentName=agent.Name",
+		auditNamesInResource, "resource_id is the acting agent's id, and metadata agentName its name"},
+	// An agent's attestation of an MCP server.
+	{"internal/interfaces/http/handlers/mcp_attestation_handler.go: agent agentID, resource \"mcp_server\" mcpServerID, metadata agentId=req.Attestation.AgentID",
+		auditNamesInMetadata, "metadata agentId is the agent id the attestation gave; resource_id is the MCP server's id"},
+	// An agent's isolation attestation of itself.
+	{"internal/interfaces/http/handlers/trust_score_handler.go: agent agentID, resource \"isolation_attestation\" agentID, metadata agentName=agent.Name",
+		auditNamesInResource, "resource_id is the acting agent's id, and metadata agentName its name"},
 }
 
 // What a verification event says of its agent once the agent is deleted and
@@ -1280,6 +1347,10 @@ func TestAgentDeleteKeepsAuditRows(t *testing.T) {
 	var deleting []string
 	inserts, eventInserts := 0, 0
 	for _, s := range codeStatements(t) {
+		// An audit row is written with its metadata.
+		if namesTable(s.toks, "audit_logs", "insert", "into") && !namesWord(s.toks, "metadata") {
+			t.Errorf("%s:%d: a statement writes an audit row without metadata, where the rows agentActionAuditRows marks so give an agent's id after the agent is deleted", s.file, s.line)
+		}
 		// A verification event is written with initiator_id, and no statement
 		// of the backend rewrites that column.
 		if namesTable(s.toks, "verification_events", "insert", "into") {
@@ -1321,7 +1392,34 @@ func TestAgentDeleteKeepsAuditRows(t *testing.T) {
 	// initiator_id: every place that gives an event its agent and its
 	// initiator is listed with what it writes, and one at least writes the
 	// agent's id.
-	_, eventWrites := agentIDWrites(t)
+	auditCalls, eventWrites := agentIDWrites(t)
+
+	// The audit rows of an act an agent made itself: every call that writes
+	// one is listed with where its row names an agent once agent_id is NULL.
+	var listedCalls []string
+	inMetadata := 0
+	for _, r := range agentActionAuditRows {
+		listedCalls = append(listedCalls, r.call)
+		keys := !strings.HasSuffix(r.call, ", no metadata key of an agent")
+		switch r.where {
+		case auditNamesInResource:
+		case auditNamesInMetadata:
+			inMetadata++
+			if !keys || !strings.Contains(r.call, "Id=") {
+				t.Errorf("agentActionAuditRows says the row of %q names an agent in its metadata, and the call writes no agent's id there", r.call)
+			}
+		case auditNamesNowhere:
+			if keys {
+				t.Errorf("agentActionAuditRows says the row of %q names an agent nowhere, and the call writes a metadata key of an agent", r.call)
+			}
+		default:
+			t.Errorf("agentActionAuditRows gives %q for %q, which is none of the three places a row can name an agent", r.where, r.call)
+		}
+	}
+	holdList(t, "agentActionAuditRows", "the code writes an audit row of an act an agent made itself", listedCalls, auditCalls)
+	if inMetadata == 0 {
+		t.Errorf("agentRecordTables lists audit_logs.metadata as giving an agent's id, and agentActionAuditRows has no call that writes one there")
+	}
 	var listedEvents []string
 	keeping := 0
 	for _, w := range agentEventWrites {
