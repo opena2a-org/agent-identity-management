@@ -138,6 +138,20 @@ A deployment that pulls the `latest` tag receives these changes with 2.0.0; see 
 - **Dashboard addresses.** Compliance is at `/dashboard/compliance`, and `/dashboard/admin/compliance` answers with a
   308 redirect to it. API keys and SDK tokens are listed at `/dashboard/credentials`. CHANGELOG: *Changed: the
   dashboard's Compliance and Credentials pages have new addresses*.
+- **Platform admins.** An admin whose address is on `AIM_PLATFORM_ADMINS` is a platform admin only when the start
+  seed (`ADMIN_EMAIL` and `ADMIN_PASSWORD`) or `aim-bootstrap` made the account. The first start marks, once, the
+  active admins of the `admin.opena2a.org` organization whose address is on the list at that start. A listed admin of
+  another organization, and an address listed later, is answered `403` by
+  `GET /api/v1/platform-admin/onboarding-metrics` until `aim-bootstrap` is run for it once. CHANGELOG: *Changed: no
+  approval creates an administrator, and a listed platform admin address gets its account only from the start seed or
+  `aim-bootstrap`*.
+- **Removed metric families.** `aim_trust_score` and `aim_mcp_attestations_total` are no longer served, and nothing
+  replaces them; `aim_trust_score_distribution` stays. A query, alert or dashboard on either name matches nothing.
+  CHANGELOG: *Changed, breaking: `/metrics` moves off the API port to its own listener, loopback by default*.
+- **Removed community-intelligence routes.** `POST /api/v1/community-intelligence/enable`,
+  `POST /api/v1/community-intelligence/disable`, `GET /api/v1/community-intelligence/status`,
+  `GET /api/v1/community-intelligence/benchmarks` and `POST /api/v1/admin/community-intelligence/push` are gone, with
+  the six-hourly push job. CHANGELOG: the `### Removed` list entry that begins "The community-intelligence push".
 
 ### Added for operators
 
