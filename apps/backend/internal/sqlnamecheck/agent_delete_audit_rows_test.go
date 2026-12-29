@@ -890,19 +890,21 @@ var agentActionAuditRows = []agentActionAuditRow{
 	{"internal/application/audit_service.go: domain.AuditLog, agent &agentID, resource resourceType resourceID, metadata not read (metadata)",
 		auditPassesOn, "writes the agent, the resource and the metadata its caller gave"},
 	// An agent's try at a capability it is not registered for
-	// (CapabilityService.VerifyCapability). The metadata is the caller's, with
-	// the capability, a severity and a description added.
+	// (CapabilityService.VerifyAction). The metadata is the caller's, with the
+	// capability, a severity and a description added.
 	{"internal/application/capability_service.go: domain.AuditLog, agent &agentID, resource \"agent\" agentID, metadata not read (metadataWithViolation)",
 		auditNamesInResource, "resource_id is the acting agent's id"},
 	// An agent's use of a capability marked as a honeytoken
-	// (fireHoneytokenAlert).
+	// (raiseHoneytokenAlert).
 	{"internal/application/honeytoken_alert.go: domain.AuditLog, agent &agent.ID, resource \"capability\" cap.ID, metadata agentName=agent.DisplayName",
 		auditNamesNowhere, "resource_id is the capability's id, and the metadata holds the capability's id and type, what was asked and the agent's name, and no id of the agent; the capability's row goes with the agent"},
 	// A verification request refused for the agent's status
 	// (VerificationHandler.statusRefusalAuditEntry).
 	{"internal/interfaces/http/handlers/verification_handler.go: domain.AuditLog, agent &agentID, resource \"agent_action\" agentID, metadata agentStatus=string(agent.Status)",
 		auditNamesInResource, "resource_id is the acting agent's id"},
-	// A verification request the handler decided.
+	// A verification request the handler decided
+	// (VerificationHandler.decideAndRecord). The request's own metadata is
+	// added to the row's afterwards, key by key.
 	{"internal/interfaces/http/handlers/verification_handler.go: domain.AuditLog, agent &agentID, resource \"agent_action\" agentID, no metadata key of an agent",
 		auditNamesInResource, "resource_id is the acting agent's id"},
 }
@@ -919,7 +921,7 @@ const auditLogAgentActionRow = "internal/application/audit_service.go: domain.Au
 // marked auditNamesNowhere whose file is not here, and for a file here with no
 // such row.
 var agentAuditRowsLosingID = []string{
-	"internal/application/honeytoken_alert.go",            // fireHoneytokenAlert: a triggered honeytoken capability
+	"internal/application/honeytoken_alert.go",            // raiseHoneytokenAlert: a triggered honeytoken capability
 	"internal/application/workload_enrollment_service.go", // a refused workload enrollment
 }
 
