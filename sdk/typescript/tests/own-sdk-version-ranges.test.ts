@@ -36,8 +36,15 @@ interface Gap {
   declared: string;
 }
 
-/** Gaps found when this test was added. */
-const KNOWN_GAPS: readonly Gap[] = [];
+/**
+ * Gaps found when this test was added: none. The two listed since are records of platform
+ * 2.0.0, which was released while the Java SDK's source stated 1.0.0. Each says what that
+ * release held, a record is not edited, and the listing holds each line to 1.0.0 as before.
+ */
+const KNOWN_GAPS: readonly Gap[] = [
+  { file: 'CHANGELOG.md', line: 1120, range: '1.0.0', declared: '2.0.0' },
+  { file: 'docs/releases/platform-v2.0.0.md', line: 702, range: '1.0.0', declared: '2.0.0' },
+];
 
 /** Ranges collected when this test was added. */
 const FLOOR = 13;

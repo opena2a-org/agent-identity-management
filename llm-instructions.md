@@ -66,7 +66,7 @@ Tell the developer about these instead of working around them silently.
 - **The policy name in a denial varies.** On a stack started from the quickstart defaults, the reason names the built-in `default_policy` instead of 'Capability Violation Detection'.
 - **The self-hosted quickstart is not pinned.** `scripts/quickstart.sh` runs from `main` and starts the `aim-server` and `aim-dashboard` images at their `latest` tags; nothing on that path is pinned or verified, so read the script and the compose file first ([README](README.md#install-aim-self-hosted)).
 - **TypeScript has no `secure()` call.** Local mode (no server) is in the TypeScript package `@opena2a/aim-core` only. In `@opena2a/aim-sdk` 1.3.1, the published server client, `verifyAction` does not complete against a self-hosted server ([sdk/typescript/README.md](sdk/typescript/README.md#local-mode-with-opena2aaim-core)).
-- **Java installs from source:** `cd sdk/java && mvn install` ([README](README.md#sdks)).
+- **Java installs from Maven Central or from source.** `org.opena2a:aim-sdk` 2.0.0 is the first version published to Maven Central, by the `sdk-java-v2.0.0` tag ([dependency lines](sdk/java/README.md#maven)). When Maven does not find it, that tag is not yet published: `cd sdk/java && mvn install` ([README](README.md#sdks)).
 
 ## Self-hosted AIM
 

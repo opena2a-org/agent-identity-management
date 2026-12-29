@@ -32,7 +32,7 @@ public class UserService {
         return userRepository.findById(id);
     }
 
-    @SecureAction(capability = "payment:process", riskLevel = RiskLevel.HIGH)
+    @SecureAction(capability = "payment:process", resource = "stripe", riskLevel = RiskLevel.HIGH)
     public PaymentResult processPayment(PaymentRequest request) {
         return paymentService.process(request);
     }
@@ -43,21 +43,21 @@ public class UserService {
 
 ### Maven
 
-The SDK is not on Maven Central. Build it from source, from the repository root:
-
-```bash
-cd sdk/java
-mvn install
-```
-
-`mvn install` compiles the SDK, runs its tests and places `org.opena2a:aim-sdk:1.0.0` in your local Maven repository. Then add the dependency to your `pom.xml`:
+Add the dependency to your `pom.xml`. 2.0.0 is the first version published to Maven Central, by the `sdk-java-v2.0.0` tag of this repository:
 
 ```xml
 <dependency>
     <groupId>org.opena2a</groupId>
     <artifactId>aim-sdk</artifactId>
-    <version>1.0.0</version>
+    <version>2.0.0</version>
 </dependency>
+```
+
+To build it from source instead, or while that tag is not yet published, run `mvn install` from the repository root. It compiles the SDK, runs its tests and places `org.opena2a:aim-sdk:2.0.0` in your local Maven repository:
+
+```bash
+cd sdk/java
+mvn install
 ```
 
 ### Configure credentials
@@ -294,7 +294,7 @@ The version of each library is pinned in [`pom.xml`](pom.xml).
 
 ## Versioning
 
-[Semantic Versioning 2.0.0](https://semver.org/). Current: 1.0.0. SDK 1.x.x is compatible with backend 1.x.x.
+[Semantic Versioning 2.0.0](https://semver.org/). Current: 2.0.0. It is tested against the server source of platform 2.0.0: this repository's tests hold the routes it requests, the JSON members it sends and reads and the headers it sends to that source. No test runs it against a platform 1.x server.
 
 ## Related
 

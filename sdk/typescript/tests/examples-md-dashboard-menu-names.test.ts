@@ -101,7 +101,7 @@ const KNOWN_GAPS: readonly Gap[] = [
   },
   {
     file: 'sdk/java/CHANGELOG.md',
-    line: 127,
+    line: 129,
     path: 'Developers → Credentials" for SDK tokens',
     name: 'Credentials" for SDK tokens',
     reason: 'a quoted "Developers, then Credentials" read past its closing quote; the names themselves are shown',

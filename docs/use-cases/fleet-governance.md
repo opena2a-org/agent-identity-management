@@ -323,13 +323,13 @@ Code Reviewer: aim_2d8f5a3c
 
 ### Java
 
-The Java SDK is built from source (`cd sdk/java && mvn install`), which places this dependency in your local Maven repository:
+Add this dependency. 2.0.0 is the first version published to Maven Central, by the `sdk-java-v2.0.0` tag; while that tag is not yet published, build from source (`cd sdk/java && mvn install`), which places it in your local Maven repository:
 
 ```xml
 <dependency>
     <groupId>org.opena2a</groupId>
     <artifactId>aim-sdk</artifactId>
-    <version>1.0.0</version>
+    <version>2.0.0</version>
 </dependency>
 ```
 

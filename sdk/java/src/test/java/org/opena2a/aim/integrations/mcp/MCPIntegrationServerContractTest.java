@@ -56,6 +56,7 @@ class MCPIntegrationServerContractTest {
     private static final String ATTESTATION_HANDLER =
             "apps/backend/internal/interfaces/http/handlers/mcp_attestation_handler.go";
     private static final String MCP_HANDLER = "apps/backend/internal/interfaces/http/handlers/mcp_handler.go";
+    private static final String ROLE_GATES = "apps/backend/internal/interfaces/http/middleware/admin.go";
 
     private static final String AGENT_ID = "550e8400-e29b-41d4-a716-446655440000";
     private static final String SERVER_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
@@ -78,7 +79,9 @@ class MCPIntegrationServerContractTest {
     private String listMember;
     private Set<String> serverMembers;
     private Set<String> verifyMembers;
+    private String memberGateRefusal;
     private volatile boolean actionAllowed = true;
+    private volatile boolean belowMemberRole;
     private volatile String listAnswer;
 
     @BeforeEach
@@ -92,7 +95,10 @@ class MCPIntegrationServerContractTest {
         connectionsPath = sdkBase + sdkRoute(sdkRoutes, routes, "Post", "RecordMCPConnection")
                 .replace(":id", AGENT_ID);
         listPath = sdkBase + sdkRoute(sdkRoutes, routes, "Get", "ListMCPServers").replace(":id", AGENT_ID);
-        verifyPath = bearerRoute(routes, "Post", "h.MCP.VerifyMCPCapability").replace(":id", SERVER_ID);
+        verifyPath = memberRoute(routes, "Post", "h.MCP.VerifyMCPCapability").replace(":id", SERVER_ID);
+        memberGateRefusal = single(Pattern.compile("return c\\.Status\\(fiber\\.StatusForbidden\\)\\.JSON\\(fiber\\.Map\\{"
+                + "\\s*\"error\":\\s*\"([^\"]+)\","), block(read(ROLE_GATES), "func MemberMiddleware() fiber.Handler {"),
+                "the refusal of MemberMiddleware in " + ROLE_GATES);
 
         String record = function(attestationHandler, "MCPAttestationHandler", "RecordMCPConnection");
         connectionFields = jsonFields(block(record, "type RecordConnectionRequest struct {"));
@@ -130,6 +136,9 @@ class MCPIntegrationServerContractTest {
                     return json(200, listAnswer);
                 }
                 if ("POST".equals(method) && verifyPath.equals(path)) {
+                    if (belowMemberRole) {
+                        return json(403, "{\"error\":\"" + memberGateRefusal + "\"}");
+                    }
                     return actionAllowed
                             ? json(200, "{\"allowed\":true,\"reason\":\"MCP server is verified and authorized\"}")
                             : json(403, "{\"allowed\":false,\"reason\":\"MCP server not verified\"}");
@@ -249,6 +258,15 @@ class MCPIntegrationServerContractTest {
         assertEquals(1, server.getRequestCount());
     }
 
+    @Test
+    @DisplayName("verifyAction returns false when the route's member role gate refuses the token")
+    void verifyAction_returnsFalseBelowTheMemberRole() {
+        belowMemberRole = true;
+
+        assertFalse(MCPIntegration.verifyAction(client(), SERVER_ID, "read_file"));
+        assertEquals(1, server.getRequestCount());
+    }
+
     @ParameterizedTest(name = "[{index}] serverId={0}")
     @NullSource
     @ValueSource(strings = {"", " ", "not-a-uuid", "../agents/" + AGENT_ID, SERVER_ID + "/../x",
@@ -350,12 +368,14 @@ class MCPIntegrationServerContractTest {
 
     /**
      * The full path of a route registered on a group that authenticates a
-     * bearer token, with no role gate between the group and the handler.
+     * bearer token, with the member role gate, and nothing else, between the
+     * group and the handler.
      */
-    private static String bearerRoute(String routes, String method, String handler) {
-        Matcher route = Pattern.compile("(\\w+)\\." + method + "\\(\"([^\"]+)\",\\s*" + Pattern.quote(handler) + "\\)")
-                .matcher(routes);
-        assertTrue(route.find(), ROUTES + " registers no " + method + " route for " + handler);
+    private static String memberRoute(String routes, String method, String handler) {
+        Matcher route = Pattern.compile("(\\w+)\\." + method + "\\(\"([^\"]+)\",\\s*middleware\\.MemberMiddleware\\(\\),\\s*"
+                + Pattern.quote(handler) + "\\)").matcher(routes);
+        assertTrue(route.find(), ROUTES + " registers no " + method + " route for " + handler
+                + " behind MemberMiddleware and nothing else");
         String group = route.group(1);
         String prefix = single(Pattern.compile(group + " := v1\\.Group\\(\"([^\"]+)\"\\)"), routes,
                 "the prefix of the " + group + " group");

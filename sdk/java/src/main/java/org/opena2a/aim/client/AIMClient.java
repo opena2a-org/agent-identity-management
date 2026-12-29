@@ -1306,7 +1306,7 @@ public class AIMClient implements AutoCloseable {
                     .url(url)
                     .post(body)
                     .header("Content-Type", "application/json")
-                    .header("User-Agent", "AIM-Java-SDK/1.0.0")
+                    .header("User-Agent", "AIM-Java-SDK/2.0.0")
                     .build();
 
             // Use authClient (no auth interceptor) for verification
@@ -1727,7 +1727,7 @@ public class AIMClient implements AutoCloseable {
             attestationData.put("healthCheckPassed", true);
             attestationData.put("mcpName", mcpName);
             attestationData.put("mcpUrl", mcpUrl);
-            attestationData.put("sdkVersion", "1.0.0");  // SDK version for attestation
+            attestationData.put("sdkVersion", "2.0.0");  // SDK version for attestation
             attestationData.put("timestamp", timestamp);
 
             // Step 3: Create canonical JSON matching backend format EXACTLY
@@ -2622,7 +2622,7 @@ public class AIMClient implements AutoCloseable {
      * Report SDK integration status to AIM dashboard.
      * Updates the Detection tab to show SDK is installed and integrated.
      *
-     * @param sdkVersion   SDK version string (e.g., "aim-sdk-java@1.0.0")
+     * @param sdkVersion   SDK version string (e.g., "aim-sdk-java@2.0.0")
      * @param platform     Platform/language (e.g., "java", "python", "go")
      * @param capabilities Optional list of SDK capabilities enabled
      * @return Map with success status and message
@@ -2634,7 +2634,7 @@ public class AIMClient implements AutoCloseable {
             detectionEvent.put("mcpServer", "aim-sdk-integration");
             detectionEvent.put("detectionMethod", "sdk_integration");
             detectionEvent.put("confidence", 100.0);
-            detectionEvent.put("sdkVersion", sdkVersion != null ? sdkVersion : "aim-sdk-java@1.0.0");
+            detectionEvent.put("sdkVersion", sdkVersion != null ? sdkVersion : "aim-sdk-java@2.0.0");
             detectionEvent.put("timestamp", Instant.now().toString());
 
             ObjectNode details = objectMapper.createObjectNode();
@@ -2685,7 +2685,7 @@ public class AIMClient implements AutoCloseable {
                     detection.put("timestamp", Instant.now().toString());
                 }
                 if (!detection.containsKey("sdkVersion")) {
-                    detection.put("sdkVersion", "aim-sdk-java@1.0.0");
+                    detection.put("sdkVersion", "aim-sdk-java@2.0.0");
                 }
             }
 
@@ -2706,7 +2706,7 @@ public class AIMClient implements AutoCloseable {
      * @return SDK version string
      */
     public static String getSdkVersion() {
-        return "aim-sdk-java@1.0.0";
+        return "aim-sdk-java@2.0.0";
     }
 
     /**
