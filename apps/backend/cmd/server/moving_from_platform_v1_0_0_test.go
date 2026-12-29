@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -385,4 +386,467 @@ func TestMovingFrom100HasALineForEachRemovalTheSectionNames(t *testing.T) {
 	assert.True(t, os.IsNotExist(err), "apps/backend/scripts/approval is back")
 	requireMovingFrom100States(t,
 		[]string{"The backend scripts that approved registrations and signed admin tokens outside the service are removed", "`apps/backend/scripts`"}, nil)
+}
+
+// One list holds the two pages that tell an operator of 1.0.0 what the move
+// needs: "Moving from 1.0.0" in CHANGELOG.md and, in the release notes,
+// "Changes that need action" with "Also removed, renamed or changed since
+// 1.0.0". Each item of either page carries a key of movingFrom100Keys, in the
+// same visible form on both pages. The tests below fail, naming the key, when
+// a key is on one page and not on the other, and fail, naming the line, when
+// an item carries no key: a new item gets a key in the list, and the key then
+// has to be on both pages.
+//
+// The limit of this check: an item that carries only the key of another item
+// passes. A new item needs a key of its own in the list.
+
+const (
+	releaseNotesNeedActionHeading  = "### Changes that need action"
+	releaseNotesAlsoChangedHeading = "### Also removed, renamed or changed since 1.0.0"
+	// movingFrom100MigrationsGroup opens the one list of the part that states
+	// how the migrations run. Its items are neither a step by hand nor a thing
+	// removed, renamed or newly required, so they need no key; a key the notes
+	// carry may still be found in them.
+	movingFrom100MigrationsGroup = "Migrations:"
+	// releaseNotesCitation opens the end of an item of the notes, which names
+	// the CHANGELOG.md heading behind it. A key is read before it, so a name
+	// that only the cited heading holds is not the item's key.
+	releaseNotesCitation = " CHANGELOG: "
+)
+
+// movingFrom100Keys is the list. A key is a setting, a route, a field, a code,
+// a metric or a file name in code marks, or a fixed phrase where the item has
+// no such name.
+var movingFrom100Keys = []string{
+	// Settings that are required, and what the start checks.
+	"`KEYVAULT_MASTER_KEY`",
+	"`METRICS_AUTH_TOKEN`",
+	"`JWT_SECRET`",
+	"`POSTGRES_PASSWORD`",
+	// Metrics and telemetry.
+	"`METRICS_LISTEN_ADDR`",
+	"`aim_mcp_servers_total`",
+	"`aim_trust_score`",
+	"`aim_mcp_attestations_total`",
+	"`aim_http_requests_total`",
+	"The dashboard no longer proxies `/metrics`",
+	"`OTEL_EXPORTER_OTLP_INSECURE=true`",
+	// Sign-in, sessions and credentials.
+	"`Authorization`",
+	"`typ`",
+	"`passwordChangeRequired`",
+	"`JWT_SESSION_MAX_AGE`",
+	"`SDK_TOKEN_FAMILY_MAX_AGE`",
+	"valid for 90 days instead of 365",
+	"reset link sent before the upgrade stops working",
+	"`ADMIN_PASSWORD`",
+	"`DEFAULT_ADMIN_PASSWORD`",
+	"`docker compose run --rm bootstrap`",
+	"`AIM_PLATFORM_ADMINS`",
+	"`aim-bootstrap`",
+	"The backend scripts that approved registrations and signed admin tokens",
+	"`POST /api/v1/admin/registration-requests/:id/approve`",
+	// Agents and their credentials.
+	"accepts the CBOR ATC only",
+	"`hybridSignatureRequired`",
+	"`POST /api/v1/agents/:id/hybrid-mode`",
+	"`agent_path_mismatch`",
+	"`agentStatusTransitionRefused`",
+	"`keyRotationGraceUntil`",
+	"`POST /api/v1/agents/:id/atc`",
+	"`atc-issuer`",
+	"`POST /api/v1/public/agents/register`",
+	"`GET /api/v1/agents/:id/credentials`",
+	"`GET /api/v1/agents/:id/activity`",
+	"`GET /api/v1/agents/:id/audit-logs`",
+	"`Agent private key migration to v2`",
+	"Stop every 1.0.0 instance before the first 2.0.0 instance starts",
+	"back up the database",
+	// Routes, fields and answers.
+	"`verificationEventWriteNotAccepted`",
+	"`/api/v1/community-intelligence/enable`",
+	"`/api/v1/community-intelligence/disable`",
+	"`/api/v1/community-intelligence/status`",
+	"`/api/v1/community-intelligence/benchmarks`",
+	"`/api/v1/admin/community-intelligence/push`",
+	"`oauth`",
+	"`revokedAt`",
+	"`PUT /api/v1/a2a/cards/:id`",
+	"`PUT /api/v1/a2a/trust/:id`",
+	"`\"score\": null`",
+	"`rules.minTrustScore`",
+	"`trust_score_low`",
+	"MCP servers registered before the upgrade get a calculated trust score",
+	"`aud`",
+	"`AIM_BASE_URL`",
+	"Service tokens carry their own issuer and no role",
+	"`/result`",
+	"`jit_access: true`",
+	"`GET /api/v1/detection/agents/:id/capabilities/latest`",
+	"`parentToken`",
+	"`providerDid`",
+	"`/.well-known/aip`",
+	"`POST /api/v1/oauth/device/code`",
+	"`offset`",
+	"`TRUSTED_PROXIES`",
+	"`ENVIRONMENT=development`",
+	"`contextRules.onUnavailable`",
+	"`ATC_CRL_ENDPOINT`",
+	"`REGISTRY_BRIDGE_ENABLED=true`",
+	"`PUT /api/v1/admin/registry-contribution`",
+	"`users.password_reset_expires`",
+	"`TIMESTAMPTZ`",
+	// Webhooks and outbound requests.
+	"`X-Webhook-Signature: v1=<hex>`",
+	"subscription to an unknown event or with an unknown field is refused",
+	"`POST /api/v1/webhooks/:id/rotate-secret`",
+	"requests follow no redirect",
+	// The dashboard, the images and the compose files.
+	"the dashboard with or before the API",
+	"`/dashboard/admin/compliance`",
+	"`/dashboard/api-keys`",
+	"`/dashboard/agents/:id/success`",
+	"`/_next/image`",
+	"`testMCPConnection`",
+	"`NEXT_PUBLIC_API_URL`",
+	"`FRONTEND_API_URL`",
+	"`-frontend`",
+	"`docker-compose.quickstart.yml`",
+	"`HOST`",
+	"`edge`",
+}
+
+// releaseItem is one list item of a page: the file and the line it begins at,
+// its text with each run of white space made one space, and whether it has to
+// carry a key.
+type releaseItem struct {
+	file     string
+	line     int
+	text     string
+	needsKey bool
+}
+
+var releaseItemStart = regexp.MustCompile(`^(- |\d+\. )`)
+
+// releaseItems returns the list items under the third-level headings named, in
+// the lines of a page from the line first to the line before end (1-based; end
+// 0 means the last line). An item is a line that begins "- " or a number and a
+// full stop, with the indented lines that follow it. cut, when not empty, ends
+// an item's text where it first appears. An item under a line that is exactly
+// keyless needs no key.
+func releaseItems(file, content string, first, end int, headings []string, cut, keyless string) []releaseItem {
+	var items []releaseItem
+	var current *releaseItem
+	in, needsKey := false, true
+	flush := func() {
+		if current == nil {
+			return
+		}
+		current.text = strings.Join(strings.Fields(current.text), " ")
+		if cut != "" {
+			current.text, _, _ = strings.Cut(current.text, cut)
+		}
+		items = append(items, *current)
+		current = nil
+	}
+	for i, line := range strings.Split(content, "\n") {
+		n := i + 1
+		if n < first || (end > 0 && n >= end) {
+			continue
+		}
+		line = strings.TrimRight(line, "\r")
+		switch {
+		case strings.HasPrefix(line, "#"):
+			flush()
+			in, needsKey = false, true
+			for _, heading := range headings {
+				in = in || strings.TrimSpace(line) == heading
+			}
+		case !in:
+		case releaseItemStart.MatchString(line):
+			flush()
+			current = &releaseItem{file: file, line: n, text: line, needsKey: needsKey}
+		case current != nil && (strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t")) && strings.TrimSpace(line) != "":
+			current.text += " " + line
+		default:
+			flush()
+			if strings.TrimSpace(line) != "" {
+				needsKey = strings.TrimSpace(line) != keyless
+			}
+		}
+	}
+	flush()
+	return items
+}
+
+// movingFrom100Items returns the items of the "Moving from 1.0.0" part of the
+// [2.0.0] section of a changelog, with their lines in the whole file.
+func movingFrom100Items(changelog string) []releaseItem {
+	first, end := 0, 0
+	for i, line := range strings.Split(changelog, "\n") {
+		m := changelogReleaseHeading.FindStringSubmatch(strings.TrimRight(line, "\r"))
+		switch {
+		case m == nil:
+		case m[1] == "2.0.0":
+			first = i + 1
+		case first > 0 && end == 0:
+			end = i + 1
+		}
+	}
+	if first == 0 {
+		return nil
+	}
+	return releaseItems("CHANGELOG.md", changelog, first, end, []string{movingFrom100Heading}, "", movingFrom100MigrationsGroup)
+}
+
+// releaseNotesMoveItems returns the items of the two parts of the release
+// notes that the list holds to "Moving from 1.0.0".
+func releaseNotesMoveItems(notes string) []releaseItem {
+	return releaseItems(platform200ReleaseNotes, notes, 0, 0,
+		[]string{releaseNotesNeedActionHeading, releaseNotesAlsoChangedHeading}, releaseNotesCitation, "")
+}
+
+// releaseItemLine returns the line of the first item that carries the key, and
+// 0 when none does.
+func releaseItemLine(items []releaseItem, key string) int {
+	for _, item := range items {
+		if strings.Contains(item.text, key) {
+			return item.line
+		}
+	}
+	return 0
+}
+
+// movingFrom100KeyFindings returns one line for each key that one page carries
+// and the other does not, each key no page carries, and each item that has to
+// carry a key and carries none of the list.
+func movingFrom100KeyFindings(moving, notes []releaseItem, keys []string) []string {
+	var findings []string
+	for _, key := range keys {
+		inMoving, inNotes := releaseItemLine(moving, key), releaseItemLine(notes, key)
+		switch {
+		case inMoving == 0 && inNotes == 0:
+			findings = append(findings, fmt.Sprintf("key %s: no item of either page carries it; take it out of movingFrom100Keys or write its item on both pages", key))
+		case inMoving == 0:
+			findings = append(findings, fmt.Sprintf("key %s: %s:%d carries it, and no item of \"Moving from 1.0.0\" in CHANGELOG.md does", key, platform200ReleaseNotes, inNotes))
+		case inNotes == 0:
+			findings = append(findings, fmt.Sprintf("key %s: CHANGELOG.md:%d carries it, and no item of %s under \"Changes that need action\" or \"Also removed, renamed or changed since 1.0.0\" does", key, inMoving, platform200ReleaseNotes))
+		}
+	}
+	for _, item := range append(append([]releaseItem{}, moving...), notes...) {
+		if !item.needsKey {
+			continue
+		}
+		carries := false
+		for _, key := range keys {
+			carries = carries || strings.Contains(item.text, key)
+		}
+		if !carries {
+			begins := item.text
+			if len(begins) > 80 {
+				begins = begins[:80]
+			}
+			findings = append(findings, fmt.Sprintf("%s:%d: the item that begins %q carries no key of movingFrom100Keys; give it a key, add the key to the list and write the item on the other page", item.file, item.line, begins))
+		}
+	}
+	return findings
+}
+
+func TestMovingFrom100KeyFindings(t *testing.T) {
+	changelog := strings.Join([]string{
+		"## [Unreleased]",
+		"",
+		"### Moving from 1.0.0",
+		"",
+		"- `NOT_OF_THIS_RELEASE` is under another release.",
+		"",
+		"## [2.0.0] - 2026-12-29",
+		"",
+		"### Moving from 1.0.0",
+		"",
+		"Migrations:",
+		"",
+		"- They run by themselves, and one makes a column `A_TYPE`.",
+		"",
+		"Removed or renamed:",
+		"",
+		"- `A_SETTING` is",
+		"  removed.",
+		"- A route answers 410.",
+		"",
+		"By hand, and when:",
+		"",
+		"1. Before the move, set `B_SETTING`.",
+		"",
+		"### Added: something else",
+		"",
+		"- `C_SETTING` is new.",
+		"",
+		"## [1.0.0] - 2026-06-01",
+	}, "\n")
+	notes := strings.Join([]string{
+		"### Changes that need action",
+		"",
+		"An opening line that is no item.",
+		"",
+		"- **A setting.** `A_SETTING` is removed. CHANGELOG: *Removed: `B_SETTING`*.",
+		"- **A step.** `D_SETTING` is to be set. CHANGELOG: *Added: a setting*.",
+		"",
+		"### Also removed, renamed or changed since 1.0.0",
+		"",
+		"- A column is of `A_TYPE`.",
+		"",
+		"### Added for operators",
+		"",
+		"- `B_SETTING` is named under a heading the list does not read.",
+	}, "\n")
+
+	moving := movingFrom100Items(changelog)
+	require.Len(t, moving, 4)
+	assert.Equal(t, releaseItem{file: "CHANGELOG.md", line: 13, text: "- They run by themselves, and one makes a column `A_TYPE`."}, moving[0],
+		"an item of the migrations list needs no key")
+	assert.Equal(t, releaseItem{file: "CHANGELOG.md", line: 17, text: "- `A_SETTING` is removed.", needsKey: true}, moving[1])
+	assert.Equal(t, 23, moving[3].line)
+
+	noteItems := releaseNotesMoveItems(notes)
+	require.Len(t, noteItems, 3)
+	assert.Equal(t, "- **A setting.** `A_SETTING` is removed.", noteItems[0].text, "the cited heading is not part of the item")
+
+	assert.Equal(t, []string{
+		"key `B_SETTING`: CHANGELOG.md:23 carries it, and no item of docs/releases/platform-v2.0.0.md under \"Changes that need action\" or \"Also removed, renamed or changed since 1.0.0\" does",
+		"key `D_SETTING`: docs/releases/platform-v2.0.0.md:6 carries it, and no item of \"Moving from 1.0.0\" in CHANGELOG.md does",
+		"key `E_SETTING`: no item of either page carries it; take it out of movingFrom100Keys or write its item on both pages",
+		"CHANGELOG.md:19: the item that begins \"- A route answers 410.\" carries no key of movingFrom100Keys; give it a key, add the key to the list and write the item on the other page",
+	}, movingFrom100KeyFindings(moving, noteItems, []string{"`A_SETTING`", "`A_TYPE`", "`B_SETTING`", "`D_SETTING`", "`E_SETTING`"}))
+}
+
+// TestMovingFrom100AndTheReleaseNotesCarryTheSameKeys holds the two pages of
+// the tree to the list, and logs the line of each key on each page.
+func TestMovingFrom100AndTheReleaseNotesCarryTheSameKeys(t *testing.T) {
+	moving := movingFrom100Items(aim03ReadRepoFile(t, "CHANGELOG.md"))
+	notes := releaseNotesMoveItems(aim03ReadRepoFile(t, platform200ReleaseNotes))
+	require.NotEmpty(t, moving, "CHANGELOG.md has no item under %q in its [2.0.0] section", movingFrom100Heading)
+	require.NotEmpty(t, notes, "%s has no item under its two headings", platform200ReleaseNotes)
+
+	findings := movingFrom100KeyFindings(moving, notes, movingFrom100Keys)
+	assert.Empty(t, findings, "the two pages do not carry the same keys:\n%s", strings.Join(findings, "\n"))
+	for _, key := range movingFrom100Keys {
+		t.Logf("| %s | %d | %d |", key, releaseItemLine(moving, key), releaseItemLine(notes, key))
+	}
+}
+
+// TestMovingFrom100KeysNameAnItemCutFromOnePage shows the list failing on the
+// pages of the tree: with the items on hybrid mode cut from a copy of "Moving
+// from 1.0.0", the findings name the two keys the release notes still carry,
+// and with the item cut from a copy of the release notes they name the same
+// two keys from the other side.
+func TestMovingFrom100KeysNameAnItemCutFromOnePage(t *testing.T) {
+	moving := movingFrom100Items(aim03ReadRepoFile(t, "CHANGELOG.md"))
+	notes := releaseNotesMoveItems(aim03ReadRepoFile(t, platform200ReleaseNotes))
+	without := func(items []releaseItem) []releaseItem {
+		var kept []releaseItem
+		for _, item := range items {
+			if !strings.Contains(item.text, "hybrid mode") {
+				kept = append(kept, item)
+			}
+		}
+		return kept
+	}
+	require.Less(t, len(without(moving)), len(moving), "no item of \"Moving from 1.0.0\" speaks of hybrid mode")
+	require.Less(t, len(without(notes)), len(notes), "no item of the release notes speaks of hybrid mode")
+
+	hybridKeys := []string{"`hybridSignatureRequired`", "`POST /api/v1/agents/:id/hybrid-mode`"}
+	cutFromMoving := movingFrom100KeyFindings(without(moving), notes, movingFrom100Keys)
+	cutFromNotes := movingFrom100KeyFindings(moving, without(notes), movingFrom100Keys)
+	require.Len(t, cutFromMoving, len(hybridKeys))
+	require.Len(t, cutFromNotes, len(hybridKeys))
+	for i, key := range hybridKeys {
+		assert.True(t, strings.HasPrefix(cutFromMoving[i], "key "+key+": "+platform200ReleaseNotes+":"), cutFromMoving[i])
+		assert.Contains(t, cutFromMoving[i], "no item of \"Moving from 1.0.0\" in CHANGELOG.md does")
+		assert.True(t, strings.HasPrefix(cutFromNotes[i], "key "+key+": CHANGELOG.md:"), cutFromNotes[i])
+	}
+}
+
+// Validate returns five errors and no sixth: three on JWT_SECRET, one on a
+// KEYVAULT_MASTER_KEY that is a known development value, and one on
+// POSTGRES_PASSWORD for a production server with a remote database host. The
+// part names each, so a check added to Validate is a finding here until the
+// part says it.
+func TestMovingFrom100NamesEachCheckValidateMakes(t *testing.T) {
+	const source = "apps/backend/internal/config/config.go"
+	_, validate, found := strings.Cut(aim03ReadRepoFile(t, source), "func (c *Config) Validate() error {")
+	require.True(t, found, "%s has no Validate", source)
+	validate, _, _ = strings.Cut(validate, "\n}\n")
+	var refusals []string
+	for _, m := range regexp.MustCompile(`return (?:fmt\.Errorf|insecureSecretError)\("([^"]+)"`).FindAllStringSubmatch(validate, -1) {
+		refusals = append(refusals, m[1])
+	}
+	require.Equal(t, []string{
+		"JWT_SECRET is required",
+		"JWT_SECRET must be at least 32 characters",
+		"JWT_SECRET",
+		"KEYVAULT_MASTER_KEY",
+		"POSTGRES_PASSWORD is weak or empty for a remote host; generate one with `openssl rand -base64 24`",
+	}, refusals, "the errors Validate returns")
+	require.Equal(t, strings.Count(validate, "return ")-1, len(refusals), "Validate has a return this test does not read")
+	require.Contains(t, validate, `c.Server.Environment == "production"`)
+	require.Contains(t, validate, `c.Database.Password == "postgres" || c.Database.Password == ""`)
+	require.Contains(t, validate, `!strings.Contains(c.Database.Host, "localhost") && !strings.Contains(c.Database.Host, "127.0.0.1")`)
+
+	requireMovingFrom100States(t,
+		[]string{
+			"`JWT_SECRET` was required by 1.0.0 too",
+			"a `KEYVAULT_MASTER_KEY` of 32 zero bytes",
+			"`Validate` also stops a server whose `JWT_SECRET` is shorter than 32 characters",
+			"When `ENVIRONMENT` is `production` it stops a server whose `POSTGRES_PASSWORD` is empty or `postgres` while `POSTGRES_HOST` holds neither `localhost` nor `127.0.0.1`",
+			"`POSTGRES_PASSWORD is weak or empty for a remote host`",
+		},
+		[]string{source})
+}
+
+// An agent in hybrid mode is refused when it signs with Ed25519 alone, and
+// the part says so with the code of the refusal, the routes and the step by
+// hand.
+func TestMovingFrom100StatesTheHybridModeRefusal(t *testing.T) {
+	const (
+		reason  = "apps/backend/internal/agentauth/agentauth.go"
+		both    = "apps/backend/internal/interfaces/http/middleware/pqc_agent_auth.go"
+		alone   = "apps/backend/internal/interfaces/http/middleware/ed25519_agent_auth.go"
+		routing = "apps/backend/cmd/server/main.go"
+	)
+	require.Contains(t, aim03ReadRepoFile(t, reason), `HybridRequiredReason = "hybridSignatureRequired"`)
+	require.Contains(t, aim03ReadRepoFile(t, both), "if agentauth.RequiresHybrid(verified) && !pqc.IsHybridAlgorithm(alg) {")
+	require.Contains(t, aim03ReadRepoFile(t, alone), "if agentauth.RequiresHybrid(verified) {")
+	require.Contains(t, aim03ReadRepoFile(t, routing), `agentsHeld.Post("/:id/hybrid-mode", middleware.MemberMiddleware(), h.Agent.SetHybridMode)`)
+
+	requireMovingFrom100States(t,
+		[]string{
+			"An agent whose hybrid mode is on is refused when it signs with Ed25519 alone; 1.0.0 admitted it",
+			"`Ed25519+ML-DSA-44`, `Ed25519+ML-DSA-65` or `Ed25519+ML-DSA-87`",
+			"`POST /api/v1/oauth/token`, `POST /api/v1/sdk-api/verifications`, `GET /api/v1/sdk-api/verifications/:id` and `POST /api/v1/a2a/verify`",
+			"a 401 with the `reasonCode` `hybridSignatureRequired`",
+			"turn its hybrid mode off with `POST /api/v1/agents/:id/hybrid-mode`",
+		},
+		[]string{reason, both, alone})
+}
+
+// A webhook's secret is returned when the webhook is made and when its secret
+// is rotated, and the step by hand says to rotate the secret of a webhook made
+// on 1.0.0 before its receiver checks signatures.
+func TestMovingFrom100StatesTheWebhookSecretRotationStep(t *testing.T) {
+	const handler = "apps/backend/internal/interfaces/http/handlers/webhook_handler.go"
+	require.Contains(t, aim03ReadRepoFile(t, "apps/backend/cmd/server/main.go"),
+		`webhooks.Post("/:id/rotate-secret", middleware.MemberMiddleware(), h.Webhook.RotateWebhookSecret)`)
+	source := aim03ReadRepoFile(t, handler)
+	require.Contains(t, source, "return c.JSON(WebhookSecretResponse{ID: webhookID, Secret: secret})")
+	require.Contains(t, source, "JSON(WebhookCreatedResponse{Webhook: webhook, Secret: webhook.Secret})")
+
+	requireMovingFrom100States(t,
+		[]string{
+			"`POST /api/v1/webhooks/:id/rotate-secret` stores a new one and returns it once",
+			"For a webhook made on 1.0.0, first rotate its secret with `POST /api/v1/webhooks/:id/rotate-secret` and give the receiver the `secret` of the answer",
+			"Then the webhook's receiver checks the `v1=` signature",
+			"`RotateWebhookSecret`",
+		},
+		[]string{handler})
 }

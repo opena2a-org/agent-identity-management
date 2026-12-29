@@ -42,6 +42,11 @@ see [For Java SDK users](#for-java-sdk-users).
 
 A deployment that pulls the `latest` tag receives these changes with 2.0.0; see [Pinned tags](#pinned-tags).
 
+Each item here and under [Also removed, renamed or changed since 1.0.0](#also-removed-renamed-or-changed-since-100)
+carries a key, a name in code marks or a fixed phrase, that the "Moving from 1.0.0" part of the CHANGELOG carries in
+the same form. `apps/backend/cmd/server/moving_from_platform_v1_0_0_test.go` lists the keys and fails, naming the
+key, when one page has an item the other lacks.
+
 - **Prometheus scrapes.** `/metrics` leaves the API port for its own listener at `METRICS_LISTEN_ADDR`, default
   `127.0.0.1:9464`. A scrape job that reads `/metrics` on port 8080, or through the dashboard without a token, stops
   receiving data. A listener on any address other than loopback requires `METRICS_AUTH_TOKEN`, and without it the
@@ -65,25 +70,31 @@ A deployment that pulls the `latest` tag receives these changes with 2.0.0; see 
   placeholder from `.env.example`. The refusal for a missing key names one remedy, the key and how to generate it.
   Agent private keys are encrypted under `KEYVAULT_MASTER_KEY`, so set the value 1.0.0 ran with. A 1.0.0 server that
   ran without the variable outside `production` generated a new key at every start, and agent keys stored under an
-  earlier generated key cannot be decrypted; rotating those agents' credentials replaces them. CHANGELOG: *Changed:
+  earlier generated key cannot be decrypted; rotating those agents' credentials replaces them. As 1.0.0 did, a
+  server whose `ENVIRONMENT` is `production` also refuses to start with a `POSTGRES_PASSWORD` that is empty or
+  `postgres` while `POSTGRES_HOST` holds neither `localhost` nor `127.0.0.1`; that check reads `POSTGRES_PASSWORD`
+  and no password from `PGPASSWORD` or a password file. CHANGELOG: *Changed:
   the API refuses to start without `KEYVAULT_MASTER_KEY` unless `ENVIRONMENT` is `development` or `test`*; *Security:
   the server refuses a `KEYVAULT_MASTER_KEY` of 32 zero bytes*; *Security: the server refuses to start with the
   `JWT_SECRET` placeholder from `.env.example`*; *Security: the startup refusal for a missing `KEYVAULT_MASTER_KEY`
   names only the key*.
-- **Rate limits in development.** The general and strict rate limits now apply when `ENVIRONMENT` is `development`.
+- **Rate limits in development.** The general and strict rate limits now apply when `ENVIRONMENT` is `development`:
+  `ENVIRONMENT=development` no longer loosens them.
   CHANGELOG: *Security: the rate limits no longer loosen when ENVIRONMENT is development*.
 - **Stored agent private keys.** At its first start, 2.0.0 re-encrypts each stored agent private key bound to its own
   agent row, under a data key of its own, and the request path refuses the earlier format. Stop every 1.0.0 instance
   before the first 2.0.0 instance starts. 1.0.0 cannot read the new format, so rolling back after that start leaves
-  server-generated agent keys unreadable until the agents' credentials are rotated; take a database backup first.
+  server-generated agent keys unreadable until the agents' credentials are rotated; back up the database first.
+  The server's log line that begins `Agent private key migration to v2` reads `failures=0` and `recorded=true` when
+  every key converted.
   CHANGELOG: *Security: a stored agent private key decrypts only in the agent row it was written for*; *Changed: each
   agent private key the server stores is encrypted under a data key of its own, which is stored encrypted under
   `KEYVAULT_MASTER_KEY`*, and
   [Database migrations and the application role](../DEPLOYMENT.md#database-migrations-and-the-application-role).
 - **Sessions and SDK credentials issued by 1.0.0.** 2.0.0 accepts only session and refresh tokens that carry a token
-  type, and 1.0.0 mints none. After the upgrade every dashboard user signs in again, and an SDK install that holds
-  credentials issued by 1.0.0 needs new ones. CHANGELOG: the `### Security` list entry that begins "Session tokens
-  carry a type".
+  type, the `typ` claim, and 1.0.0 mints none. After the upgrade every dashboard user signs in again, and an SDK
+  install that holds credentials issued by 1.0.0 needs new ones. CHANGELOG: the `### Security` list entry that begins
+  "Session tokens carry a type".
 - **Downloaded SDK credentials.** A downloaded SDK's credential ends `SDK_TOKEN_FAMILY_MAX_AGE` after its download,
   `8760h` (365 days) by default, however often it is refreshed. A refresh past that is answered 401, and the holder
   downloads a new SDK with a sign-in. `GET /api/v1/sdk/download`, `POST /api/v1/auth/sdk/recover`,
@@ -110,7 +121,9 @@ A deployment that pulls the `latest` tag receives these changes with 2.0.0; see 
   events, and the read routes and `DELETE` are unchanged. CHANGELOG: the `### Security` list entry that begins
   "`POST /api/v1/verification-events` accepted a verification outcome reported by the caller".
 - **Agent credentials.** A JWT is no longer accepted as an agent's ATC; the server accepts the CBOR ATC only. An agent
-  credential acts only on its own agent ID on the SDK-API, detection and A2A agent and card write routes. CHANGELOG:
+  credential acts only on its own agent ID on the SDK-API, detection and A2A agent and card write routes: when the
+  caller authenticates as an agent, a path ID other than its own is refused `403` with the `reasonCode`
+  `agent_path_mismatch`. CHANGELOG:
   *Removed: a JWT is no longer accepted as an agent's ATC*; *Security: an agent credential acts only on its own
   agent ID on the SDK-API, detection and A2A agent and card write routes*.
 - **Agents in hybrid mode.** `PQCAgentMiddleware` admits an agent whose hybrid mode is on only by a request signed
@@ -118,7 +131,9 @@ A deployment that pulls the `latest` tag receives these changes with 2.0.0; see 
   routes that verify an Ed25519 signature alone answer such an agent 401 with the `reasonCode`
   `hybridSignatureRequired`: the routes behind `Ed25519AgentMiddleware`, `POST /api/v1/oauth/token`,
   `POST /api/v1/sdk-api/verifications`, `GET /api/v1/sdk-api/verifications/:id` and `POST /api/v1/a2a/verify`.
-  Turning hybrid mode on takes the manager or admin role. CHANGELOG: *Security: `PQCAgentMiddleware` admits an agent
+  Until such an agent's client signs with both keys, turn its hybrid mode off with
+  `POST /api/v1/agents/:id/hybrid-mode` and a user's access token. Turning hybrid mode on takes the manager or admin
+  role. CHANGELOG: *Security: `PQCAgentMiddleware` admits an agent
   in hybrid mode only by a request signed with both Ed25519 and ML-DSA, and `Ed25519AgentMiddleware` refuses it*;
   *Security: the token endpoint and the SDK verification routes refuse an agent in hybrid mode that signs with
   Ed25519 alone (#740)*; *Security: `POST /api/v1/a2a/verify` reports a request from an agent in hybrid mode signed
@@ -176,17 +191,19 @@ named here with the entry behind it.
   credential reaches the routes the SDKs call and no administrator route*.
 - The trust score routes answer `"score": null` for an unscored agent. CHANGELOG: *Changed: an agent with no
   verification events is unscored on the trust score routes (AIP-SPEC §6.1, algorithm version 2)*.
-- The Registry bridge sends only for an organization whose administrator turned its setting on. CHANGELOG: *Changed:
+- The Registry bridge sends only for an organization whose administrator turned its setting on, with
+  `PUT /api/v1/admin/registry-contribution`; `REGISTRY_BRIDGE_ENABLED=true` alone sends nothing. CHANGELOG: *Changed:
   the Registry bridge sends only for an organization whose administrator turned its setting on, and sends a counted
   success rate and a typed package identity or leaves them out*.
 - `/.well-known/aip` names other `trustScore` and `audit` routes. CHANGELOG: *Fixed: `/.well-known/aip` names the
   trust score, audit log and verification routes the server serves*.
 - `limit` and `offset` are capped on four list routes. CHANGELOG: *Security: the agent alert, agent violation, admin
   alert and A2A violation routes cap limit and offset (#855)*.
-- The quick start publishes the API and the dashboard on `127.0.0.1`. CHANGELOG: *Changed: the quick-start publishes
-  the API and the dashboard on `127.0.0.1`, and the guide says `docker-compose.yml` publishes them on every interface
-  (#792)*.
-- The `path` label of the HTTP request metrics is the route's path. CHANGELOG: *Fixed: HTTP request metrics count a
+- The quick start, `docker-compose.quickstart.yml`, publishes the API and the dashboard on `127.0.0.1`. CHANGELOG:
+  *Changed: the quick-start publishes the API and the dashboard on `127.0.0.1`, and the guide says
+  `docker-compose.yml` publishes them on every interface (#792)*.
+- The `path` label of the HTTP request metrics, `aim_http_requests_total` and `aim_http_request_duration_seconds`, is
+  the route's path. CHANGELOG: *Fixed: HTTP request metrics count a
   request a route served under that route's path, so the values a caller puts in a path add no series*.
 - `ATC_CRL_ENDPOINT` has no default. CHANGELOG: *Added: with `REGISTRY_URL` set, the server reads the revocation list
   an authority's discovery document names, and `ATC_CRL_ENDPOINT` has no default*.
@@ -197,9 +214,9 @@ named here with the entry behind it.
   proxy*.
 - The dashboard reads `NEXT_PUBLIC_API_URL` from its environment. CHANGELOG: *Fixed: the dashboard reads
   `NEXT_PUBLIC_API_URL` from its environment when it renders a page, and the page's `connect-src` lists that API*.
-- The webhook signature is `v1=<hex>` over the timestamp and the body, and the bare-hex form is no longer sent.
-  CHANGELOG: *Security: a webhook signature covers the time the attempt was sent, so a receiver can refuse a replayed
-  delivery*.
+- The webhook signature is `X-Webhook-Signature: v1=<hex>` over the timestamp and the body, and the bare-hex form is
+  no longer sent. CHANGELOG: *Security: a webhook signature covers the time the attempt was sent, so a receiver can
+  refuse a replayed delivery*.
 - A webhook subscription to an unknown event or with an unknown field is refused. CHANGELOG: *Changed: a webhook's
   signing secret reaches its owner once, can be rotated, and a subscription to an unknown event or with an unknown
   field is refused*.
@@ -212,36 +229,41 @@ named here with the entry behind it.
   replaces the agent card document*.
 - A reverse proxy in front of a `-frontend` dashboard passes the public host name on in `Host`. CHANGELOG: *Security:
   every dashboard page is served with a Content-Security-Policy*.
-- Three fields leave the `agent` object of the suspend, reactivate and revoke responses, and a credential's
+- Three fields, `lastCapabilityCheckAt`, `lastHeartbeat` and `keyRotationGraceUntil`, leave the `agent` object of the
+  suspend, reactivate and revoke responses, and a credential's
   `capabilities` are the active grants. CHANGELOG: *Changed: an agent's trust credential carries its active capability
   grants, not the list reported at registration*.
-- A credential issuer has to sign with both suites and read the 0-100 scale. CHANGELOG: *Fixed: an issued trust
-  credential is returned only when it carries both signature suites and the values AIM asked for*.
+- A credential issuer behind `POST /api/v1/agents/:id/atc` has to sign with both suites and read the 0-100 scale.
+  CHANGELOG: *Fixed: an issued trust credential is returned only when it carries both signature suites and the values
+  AIM asked for*.
 - `ENVIRONMENT=development` no longer loosens the rate limits. CHANGELOG: *Security: the rate limits no longer loosen
   when ENVIRONMENT is development*.
 - The dashboard no longer proxies `/metrics`. CHANGELOG: *Changed: breaking: `/metrics` moves off the API port to its
   own listener, loopback by default*.
 - Webhook, MCP server and agent card requests follow no redirect. CHANGELOG: *Fixed: webhook, MCP server and agent
   card requests follow no redirect and connect only to the addresses registration admits*.
-- An agent's activity returns no network address, user agent or personal metadata to a non-admin. CHANGELOG: *Fixed:
+- An agent's activity, `GET /api/v1/agents/:id/activity`, returns no network address, user agent or personal metadata
+  to a non-admin. CHANGELOG: *Fixed:
   an agent's activity returns no network address, user agent or personal metadata to a non-admin*.
-- The per-agent and per-MCP-server audit logs do the same. CHANGELOG: *Fixed: the per-agent and per-MCP-server audit
+- The per-agent and per-MCP-server audit logs, `GET /api/v1/agents/:id/audit-logs` and
+  `GET /api/v1/mcp-servers/:id/audit-logs`, do the same. CHANGELOG: *Fixed: the per-agent and per-MCP-server audit
   logs return no network address, user agent or metadata to a non-admin*.
 - With `AIM_BASE_URL` set, an assertion has to sign `AIM_BASE_URL` as `aud`. CHANGELOG: *Fixed: the token endpoint
   accepts an assertion addressed to the server's address and port when `AIM_BASE_URL` is unset*.
 - `POST /api/v1/public/agents/register` answers 401 without a user access token. CHANGELOG: *Fixed:
   `POST /api/v1/public/agents/register` answers 401 without a user access token, and the API reference says it needs
   one*.
-- The backend scripts that approved registrations and signed admin tokens are removed. CHANGELOG: *Removed: backend
-  scripts that approved registrations and signed admin tokens outside the service*.
+- The backend scripts that approved registrations and signed admin tokens are removed. Approve a registration with
+  `POST /api/v1/admin/registration-requests/:id/approve`, and create the first admin with `aim-bootstrap`. CHANGELOG:
+  *Removed: backend scripts that approved registrations and signed admin tokens outside the service*.
 - A reset link sent before the upgrade stops working. CHANGELOG: *Fixed: password reset tokens are stored as a SHA-256
   digest*.
 - `docker-compose.yml` passes `DEFAULT_ADMIN_PASSWORD` only to `docker compose run --rm bootstrap`. CHANGELOG:
   *Changed: the developer compose stack passes `DEFAULT_ADMIN_PASSWORD` only to a one-shot bootstrap run*.
 - `/dashboard/api-keys` and `/dashboard/sdk-tokens` redirect to `/dashboard/credentials`. CHANGELOG: *Changed: the
   dashboard's Compliance and Credentials pages have new addresses*.
-- The old success URL of a newly registered agent redirects to the agent's page. CHANGELOG: *Changed: a newly
-  registered agent's page shows its first-run steps, and the old success URL redirects*.
+- The old success URL of a newly registered agent, `/dashboard/agents/:id/success`, redirects to the agent's page.
+  CHANGELOG: *Changed: a newly registered agent's page shows its first-run steps, and the old success URL redirects*.
 - Migration 114 puts `rules.minTrustScore` of the MCP policies on the 0 to 1 scale. CHANGELOG: *Fixed: MCP security
   policy rules mean what the admin page says*.
 - A lifecycle act the agent's status does not allow answers 409 `agentStatusTransitionRefused`. CHANGELOG: *Fixed: a
@@ -250,8 +272,8 @@ named here with the entry behind it.
   each server signing purpose has its own key, and the public keys are published*.
 - The SDK token list returns `parentToken` and `rotatedFrom`. CHANGELOG: *Changed: the SDK token list returns token
   metadata with camelCase keys*.
-- The device code poll interval is 10 seconds. CHANGELOG: *Fixed: a CLI login on a production stack is no longer
-  throttled while it waits for approval*.
+- The device code poll interval that `POST /api/v1/oauth/device/code` hands out is 10 seconds. CHANGELOG: *Fixed: a
+  CLI login on a production stack is no longer throttled while it waits for approval*.
 - `providerDid` in `/.well-known/aip` is `did:web:` and the host of `FRONTEND_URL`. CHANGELOG: *Changed:
   `/.well-known/aip` identifies the provider as `did:web:<provider-host>`*.
 - `ADMIN_PASSWORD` no longer resets a changed password. CHANGELOG: *Changed: `ADMIN_PASSWORD` seeds the first
@@ -270,8 +292,10 @@ named here with the entry behind it.
   unauthenticated writes.
 - `POST /api/v1/oauth/token` requires `aud` and `exp`. CHANGELOG: the `### Security` list entry that begins
   "`POST /api/v1/oauth/token` had no agent-status check".
-- Service tokens carry no role. CHANGELOG: the `### Security` list entry that begins "OAuth service tokens carried".
-- An agent's credentials and SDK download require a signed-in member. CHANGELOG: the `### Security` list entry on the
+- Service tokens carry their own issuer and no role. CHANGELOG: the `### Security` list entry that begins "OAuth
+  service tokens carried".
+- An agent's credentials and SDK download, `GET /api/v1/agents/:id/credentials` and `GET /api/v1/agents/:id/sdk`,
+  require a signed-in member. CHANGELOG: the `### Security` list entry on the
   two routes that return an agent's private key material.
 - The rate limiter reads the rightmost `X-Forwarded-For` hop that is not in `TRUSTED_PROXIES`. CHANGELOG: the
   `### Security` list entry that begins "The public `did:aip` resolver answers a pending".
@@ -279,6 +303,10 @@ named here with the entry behind it.
   that begins "The FGA context check no longer fails open".
 - Migration 106 makes every `TIMESTAMP` column `TIMESTAMPTZ`. CHANGELOG: the `### Fixed` list entry that begins
   "Timestamp columns no longer depend on the writer's time zone".
+- The column `users.password_reset_expires`, which no code read, is dropped by migration
+  `125_drop_unread_password_reset_expires.sql`. CHANGELOG: *Removed: the unread `users.password_reset_expires` column
+  and its index*.
+- The image tag `edge` is no longer written, and stays on the 2026-10-02 build; see [Pinned tags](#pinned-tags).
 
 ### Added for operators
 

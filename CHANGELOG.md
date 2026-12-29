@@ -17,7 +17,10 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 This is a major version: an operator of 1.0.0 must change settings and scrape jobs, and a caller loses things 1.0.0
 gave it. Each statement names the file it was read from. `docs/releases/platform-v2.0.0.md` gives the longer list,
-with the entry behind each item.
+with the entry behind each item. Each item below carries a key, a name in code marks or a fixed phrase, that the
+release notes carry in the same form under "Changes that need action" or "Also removed, renamed or changed since
+1.0.0". `apps/backend/cmd/server/moving_from_platform_v1_0_0_test.go` lists the keys and fails, naming the key, when
+one page has an item the other lacks.
 
 Migrations:
 
@@ -44,14 +47,21 @@ Settings that are new and required:
 - `KEYVAULT_MASTER_KEY` is required unless `ENVIRONMENT` is exactly `development` or `test`. 1.0.0 required it only
   when `ENVIRONMENT` was `production`. Without it the server stops at start with `SECURITY ERROR:
   KEYVAULT_MASTER_KEY is required when ENVIRONMENT=...` (`apps/backend/internal/crypto/keyvault.go`). Set the value
-  1.0.0 ran with: the stored agent private keys are encrypted under it.
+  1.0.0 ran with: the stored agent private keys are encrypted under it. A 1.0.0 server that ran without the
+  variable outside `production` made a new key at every start (`apps/backend/internal/crypto/keyvault.go` at the
+  `platform-v1.0.0` tag). Agent keys stored under such a key cannot be decrypted, and rotating those agents'
+  credentials replaces them.
 - `METRICS_AUTH_TOKEN`, of 32 characters or more, is required when `METRICS_LISTEN_ADDR` is not a loopback address.
   Without it the server stops at start and says that the address is not a loopback address and the token is not set
   (`apps/backend/cmd/server/metrics_wiring.go`). The root `docker-compose.yml` sets `METRICS_LISTEN_ADDR=0.0.0.0:9464`
   and refuses to start the backend without `METRICS_AUTH_TOKEN` in `.env`.
 - `JWT_SECRET` was required by 1.0.0 too. The placeholder of `.env.example` is now refused at start, as a known
   development value, and so is a `KEYVAULT_MASTER_KEY` of 32 zero bytes (`Validate` in
-  `apps/backend/internal/config/config.go`). `Validate` requires no other setting.
+  `apps/backend/internal/config/config.go`). `Validate` also stops a server whose `JWT_SECRET` is shorter than 32
+  characters. When `ENVIRONMENT` is `production` it stops a server whose `POSTGRES_PASSWORD` is empty or `postgres`
+  while `POSTGRES_HOST` holds neither `localhost` nor `127.0.0.1`, with `POSTGRES_PASSWORD is weak or empty for a
+  remote host`. 1.0.0 made these two checks too. The check reads the value of `POSTGRES_PASSWORD` and no password
+  from `PGPASSWORD` or a password file, so such a server sets `POSTGRES_PASSWORD`.
 
 Removed or renamed:
 
@@ -78,6 +88,24 @@ Removed or renamed:
   `community_intelligence_opt_in` at registration and does not send it (`sdk/python/aim_sdk/client.py`).
 - A JWT is not accepted as an agent's ATC. The server accepts the CBOR ATC only
   (`apps/backend/internal/infrastructure/atc/atc_verifier.go`).
+- An agent whose hybrid mode is on is refused when it signs with Ed25519 alone; 1.0.0 admitted it.
+  `PQCAgentMiddleware` refuses its request unless `X-Algorithm` is `Ed25519+ML-DSA-44`, `Ed25519+ML-DSA-65` or `Ed25519+ML-DSA-87`
+  (`apps/backend/internal/interfaces/http/middleware/pqc_agent_auth.go`). The routes that verify an Ed25519
+  signature alone refuse such an agent: the routes behind `Ed25519AgentMiddleware`
+  (`apps/backend/internal/interfaces/http/middleware/ed25519_agent_auth.go`), `POST /api/v1/oauth/token`,
+  `POST /api/v1/sdk-api/verifications`, `GET /api/v1/sdk-api/verifications/:id` and `POST /api/v1/a2a/verify`. Each
+  refusal is a 401 with the `reasonCode` `hybridSignatureRequired` (`apps/backend/internal/agentauth/agentauth.go`).
+  Turning hybrid mode on takes the manager or admin role.
+- An agent credential acts on its own agent ID. When the caller authenticates as an agent, a path ID other than its
+  own is refused `403` with the `reasonCode` `agent_path_mismatch` on the SDK-API, detection and A2A agent and card
+  write routes (`apps/backend/internal/interfaces/http/middleware/agent_path_binding.go`). Requests made with a user
+  token are unchanged.
+- A password change or reset ends every session signed in before it and every SDK-download token minted before it.
+  Their tokens are answered 401, and an SDK install whose user changes or resets the password needs a new download.
+  While an account must change its password, its session is admitted to `GET /api/v1/auth/me` and
+  `POST /api/v1/auth/change-password`. Every other route behind the auth middleware, and `POST /api/v1/auth/refresh`,
+  answers 403 with the code `passwordChangeRequired`
+  (`apps/backend/internal/interfaces/http/middleware/password_change.go`).
 - The column `users.password_reset_expires`, which no code read, is dropped
   (`apps/backend/migrations/125_drop_unread_password_reset_expires.sql`).
 - Outside a container the API listens on `127.0.0.1` unless `HOST` is set; 1.0.0 listened on every address. The
@@ -112,7 +140,10 @@ Removed or renamed:
   HMAC-SHA256 under the webhook's secret of `<timestamp>.<raw body>`. The bare-hex form, the HMAC of the body alone,
   is no longer sent, and no compatibility mode keeps it (`signDelivery` in
   `apps/backend/internal/application/webhook_service.go`). A subscription to an unknown event or with an unknown field
-  is refused (`apps/backend/internal/interfaces/http/handlers/webhook_handler.go`).
+  is refused (`apps/backend/internal/interfaces/http/handlers/webhook_handler.go`). The answer that creates a webhook
+  carries its signing `secret` once, and `POST /api/v1/webhooks/:id/rotate-secret` stores a new one and returns it
+  once (`RotateWebhookSecret` in `apps/backend/internal/interfaces/http/handlers/webhook_handler.go`). 1.0.0 kept the
+  secret out of its JSON answers (`apps/backend/internal/domain/webhook.go` at the `platform-v1.0.0` tag).
 - Webhook, MCP server and agent card requests follow no redirect, so an endpoint that redirects needs to be registered
   with its final URL (`apps/backend/internal/infrastructure/utils/egress_client.go`).
 - `PUT /api/v1/a2a/cards/:id` replaces the agent card document: it takes the registration body, `cardUrl` or
@@ -171,11 +202,13 @@ Removed or renamed:
   `apps/backend/internal/interfaces/http/handlers/pagination.go`).
 - The access token a downloaded SDK's refresh yields is answered `403` on every route the SDKs do not call, or `401`
   where the route hands out a credential. `POST /api/v1/agents` returns a default API key only to a live sign-in,
-  valid for 90 days instead of 365 (`docs/security/token-rotation.md` lists what is reached).
+  valid for 90 days instead of 365 (`CreateAgent` in
+  `apps/backend/internal/interfaces/http/handlers/agent_handler.go`; `docs/security/token-rotation.md` lists what is
+  reached).
 - A sign-in ends `JWT_SESSION_MAX_AGE` (8 hours by default) after it began, however often it is refreshed. A
   downloaded SDK's credential ends `SDK_TOKEN_FAMILY_MAX_AGE` (`8760h` by default) after its download, and the holder
   downloads a new SDK with a sign-in (`apps/backend/internal/infrastructure/auth/jwt.go`).
-- The rate limits no longer loosen when `ENVIRONMENT` is `development`; only `ENVIRONMENT=test` still raises both
+- `ENVIRONMENT=development` no longer loosens the rate limits; only `ENVIRONMENT=test` still raises both
   limits tenfold. The rate limiter's client address is the rightmost `X-Forwarded-For` hop that is not in
   `TRUSTED_PROXIES` (`apps/backend/internal/interfaces/http/middleware/rate_limit.go`).
 - The FGA context check follows `contextRules.onUnavailable` (`deny` or `allow`), and an absent key, an unknown value
@@ -237,11 +270,34 @@ By hand, and when:
 10. After the move, a deployment that pinned the previous shared signing key elsewhere must pin the `atc-issuer` key
     from `/.well-known/jwks.json` instead (`apps/backend/internal/crypto/signing_keys.go`). An admin who wants the
     Registry bridge to send for the organization turns the setting on with `PUT /api/v1/admin/registry-contribution`.
-    A webhook receiver checks the `v1=` signature. A user whose reset link was sent before the upgrade requests a new
+    For a webhook made on 1.0.0, first rotate its secret with `POST /api/v1/webhooks/:id/rotate-secret` and give the
+    receiver the `secret` of the answer: the API of 1.0.0 returned no webhook's secret. Then the webhook's receiver
+    checks the `v1=` signature. A user whose reset link was sent before the upgrade requests a new
     one, and a lost administrator password is recovered with the password-reset flow, not with `ADMIN_PASSWORD`. With
     the root `docker-compose.yml`, the default admin is made with `docker compose run --rm bootstrap`. Approve a
     registration with `POST /api/v1/admin/registration-requests/:id/approve`, and create the first admin with
     `aim-bootstrap`.
+11. Before the move or after it, for each agent whose hybrid mode is on and whose client signs with Ed25519 alone:
+    turn its hybrid mode off with `POST /api/v1/agents/:id/hybrid-mode` and a user's access token, or have the client
+    sign with both keys. Until one is done the agent is answered 401 `hybridSignatureRequired`.
+
+### Changed: one list of keys holds "Moving from 1.0.0" and the release notes together
+
+- `movingFrom100Keys` in `apps/backend/cmd/server/moving_from_platform_v1_0_0_test.go` lists a key for each item:
+  a setting, route, field, code or metric name in code marks, or a fixed phrase where the item has no name. The test
+  reads the items of "Moving from 1.0.0" under its three lists of settings, removals and steps by hand, and the items
+  of `docs/releases/platform-v2.0.0.md` under "Changes that need action" and "Also removed, renamed or changed since
+  1.0.0". It fails, naming the key, when a key is on one page and not on the other, and fails, naming the line, when
+  an item carries no key of the list.
+- The test found four items on one page alone, beside the three a reader had found. "Moving from 1.0.0" now says that
+  an agent in hybrid mode signing with Ed25519 alone is refused, that an agent credential acts on its own agent ID,
+  that a password change ends earlier sessions, and that a webhook made on 1.0.0 needs its secret rotated before its
+  receiver checks signatures. The release notes now list the dropped column `users.password_reset_expires` and the
+  image tag `edge`.
+- "Moving from 1.0.0" said `Validate` requires no other setting. It now names the two other checks `Validate` makes:
+  the length of `JWT_SECRET`, and `POSTGRES_PASSWORD` for a production server with a remote database host. A test
+  reads the errors `Validate` returns and fails when it returns one the part does not name.
+- The limit of the test: an item that carries only the key of another item passes.
 
 ### Added: a test holds the move from 1.0.0, and the release notes are for 2.0.0
 
