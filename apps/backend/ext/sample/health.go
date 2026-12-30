@@ -17,6 +17,8 @@ type Extension struct {
 	// agentsCreated counts the agent.created events heard, for the events
 	// point.
 	agentsCreated atomic.Int64
+	// ticks counts the ticks of the sample's job, for the jobs point.
+	ticks atomic.Int64
 	// batchSize is the batch size the configuration point loaded; zero
 	// before a load.
 	batchSize atomic.Int64

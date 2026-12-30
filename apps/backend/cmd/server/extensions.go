@@ -19,6 +19,7 @@ import (
 	"github.com/opena2a-org/agent-identity-management/apps/backend/ext/core"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/ext/events"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/ext/health"
+	"github.com/opena2a-org/agent-identity-management/apps/backend/ext/jobs"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/application"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/config"
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
@@ -547,4 +548,208 @@ func loadExtensionSections(list []extension) error {
 		}
 	}
 	return nil
+}
+
+// The jobs point, ext/jobs: a job of an extension runs every interval, on a
+// goroutine of its own, and ends when the server stops.
+
+// extensionJobMinInterval is the shortest interval a job may have. The
+// collector holds it; the runner takes any interval.
+const extensionJobMinInterval = time.Second
+
+// extensionJobStopTimeout bounds the wait of the stop for the ticks in hand.
+const extensionJobStopTimeout = 2 * time.Second
+
+// extensionJob is one job of an extension, as the runner runs it.
+type extensionJob struct {
+	extension string // the extension's name, for the log
+	name      string
+	interval  time.Duration
+	run       func(context.Context) error
+}
+
+// String names the job for the log: the extension, then the job.
+func (j extensionJob) String() string {
+	return fmt.Sprintf("extension %q: job %q", j.extension, j.name)
+}
+
+// extensionJobs returns the jobs of every extension of list that implements
+// jobs.Provider, in the list's order and each extension's own. It asks each
+// extension once and hands it the facade at its place in cores, the slice
+// extensionCores returns for the list. It refuses, naming the extension and
+// the job: an interval under extensionJobMinInterval, an empty name, a job
+// with no Run and a name the extension has given a job before. It refuses a
+// provider that has no facade at its place, naming the extension.
+func extensionJobs(list []extension, cores []core.Core) ([]extensionJob, error) {
+	var collected []extensionJob
+	for i, ext := range list {
+		provider, ok := ext.(jobs.Provider)
+		if !ok {
+			continue
+		}
+		if i >= len(cores) || cores[i] == nil {
+			return nil, fmt.Errorf("extension %q: jobs: there is no facade at its place in the list", ext.Name())
+		}
+		named := make(map[string]bool)
+		for _, job := range provider.Jobs(cores[i]) {
+			refuse := func(reason string) error {
+				return fmt.Errorf("extension %q: job %q: %s", ext.Name(), job.Name, reason)
+			}
+			switch {
+			case job.Name == "":
+				return nil, refuse("the name is empty")
+			case named[job.Name]:
+				return nil, refuse("the extension already has a job of this name")
+			case job.Run == nil:
+				return nil, refuse("the job has no Run")
+			case job.Interval < extensionJobMinInterval:
+				return nil, refuse(fmt.Sprintf("the interval %s is under %s", job.Interval, extensionJobMinInterval))
+			}
+			named[job.Name] = true
+			collected = append(collected, extensionJob{
+				extension: ext.Name(),
+				name:      job.Name,
+				interval:  job.Interval,
+				run:       job.Run,
+			})
+		}
+	}
+	return collected, nil
+}
+
+// jobRunner runs the jobs of the extensions: one goroutine for each job, and
+// no other. A job's goroutine is the only one that calls its tick, so no two
+// ticks of one job run at once.
+type jobRunner struct {
+	jobs []extensionJob
+	// ctx is the context every tick is handed. It ends when the runner is
+	// stopped.
+	ctx    context.Context
+	cancel context.CancelFunc
+	// done holds, at a job's place, a channel closed when the job's
+	// goroutine has ended.
+	done     []chan struct{}
+	stopOnce sync.Once
+}
+
+// startJobRunner starts one goroutine for each job of collected. It holds no
+// rule of the collector: it runs a job at any interval above zero.
+func startJobRunner(collected []extensionJob) *jobRunner {
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &jobRunner{
+		jobs:   collected,
+		ctx:    ctx,
+		cancel: cancel,
+		done:   make([]chan struct{}, len(collected)),
+	}
+	for i := range collected {
+		r.done[i] = make(chan struct{})
+		go r.run(collected[i], r.done[i])
+	}
+	return r
+}
+
+// run is the goroutine of one job. The first tick starts one interval after
+// the start. Each later tick starts one interval after the tick before
+// began, or when that tick returns where it outlasted the interval. It ends
+// when the runner is stopped, after the tick in hand.
+func (r *jobRunner) run(job extensionJob, done chan<- struct{}) {
+	defer close(done)
+	timer := time.NewTimer(job.interval)
+	defer timer.Stop()
+	for {
+		select {
+		case <-r.ctx.Done():
+			return
+		case <-timer.C:
+		}
+		// The stop may have come with the timer.
+		if r.ctx.Err() != nil {
+			return
+		}
+		began := time.Now()
+		r.tick(job)
+		timer.Reset(max(0, job.interval-time.Since(began)))
+	}
+}
+
+// tick runs one tick. Its error and its panic are logged with the
+// extension's name and the job's name, and reach nothing else. The error of
+// a tick the stop ended is not logged.
+func (r *jobRunner) tick(job extensionJob) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			log.Printf("Extension jobs: %s panicked: %v", job, recovered)
+		}
+	}()
+	if err := job.run(r.ctx); err != nil && r.ctx.Err() == nil {
+		log.Printf("Extension jobs: %s failed: %v", job, err)
+	}
+}
+
+// stop ends the context of the ticks and waits up to timeout, for all the
+// jobs together, until each goroutine has ended. It returns the jobs whose
+// goroutine had not ended in that time, which are the ones in a tick that
+// did not return; it may be called more than once.
+func (r *jobRunner) stop(timeout time.Duration) (running []extensionJob) {
+	r.stopOnce.Do(r.cancel)
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	expired := false
+	for i, done := range r.done {
+		if !expired {
+			select {
+			case <-done:
+				continue
+			case <-timer.C:
+				expired = true
+			}
+		}
+		select {
+		case <-done:
+		default:
+			running = append(running, r.jobs[i])
+		}
+	}
+	return running
+}
+
+// stopAndLog stops the runner within timeout and logs one line that names
+// the jobs still in a tick, when there are any.
+func (r *jobRunner) stopAndLog(timeout time.Duration) {
+	running := r.stop(timeout)
+	if len(running) == 0 {
+		return
+	}
+	names := make([]string, 0, len(running))
+	for _, job := range running {
+		names = append(names, job.String())
+	}
+	log.Printf("Extension jobs: a tick was still running %s after the stop: %s", timeout, strings.Join(names, "; "))
+}
+
+// startExtensionJobs joins the jobs point for list: it collects the jobs
+// with cores, the facades extensionCores built for the list, and starts one
+// goroutine for each. It returns the stop, which ends the context of the
+// ticks and waits up to extensionJobStopTimeout for the ticks in hand, and
+// the startup error, which names the extension and the job. Calling the stop
+// again does nothing. With no job it starts no goroutine, logs nothing and
+// returns a stop that does nothing; so it does on an error.
+func startExtensionJobs(list []extension, cores []core.Core) (stop func(), err error) {
+	nothing := func() {}
+	collected, err := extensionJobs(list, cores)
+	if err != nil {
+		return nothing, err
+	}
+	if len(collected) == 0 {
+		return nothing, nil
+	}
+	runner := startJobRunner(collected)
+	for _, job := range collected {
+		log.Printf("Extension jobs: %s started (runs every %s)", job, job.interval)
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() { runner.stopAndLog(extensionJobStopTimeout) })
+	}, nil
 }
