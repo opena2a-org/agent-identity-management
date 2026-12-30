@@ -18,12 +18,24 @@ import { join, posix } from 'path';
  * among them), the message templates and the text of the web pages. Markdown
  * is held by docs-cli-commands.test.ts and outer-markdown-aim-sdk-cli.test.ts.
  *
- * THE COMMANDS. Every `aim-sdk` followed by a space and a word is taken: the
- * word is the subcommand, and the long flags written after it, up to the end
- * of the command, are its flags. A command ends at the end of the line, at a
- * quote, backtick, backslash, `;`, `&`, `|`, `#` or closing tag, after a word
- * that ends in sentence punctuation, and at a bare `--` (what follows is
- * another program's). A string literal that goes on in the next line's literal
+ * THE COMMANDS. Every `aim-sdk` followed by a word is taken: the word is the
+ * subcommand, and the long flags written after it, up to the end of the
+ * command, are its flags. The word may stand after a space, on the next line
+ * (a command wrapped in a docstring or a page, or after a `\n` in a literal),
+ * in quotes, and after a quote or closing tag that closes the name alone
+ * (`'aim-sdk' login`). A value does not end the command, however it is
+ * written: in quotes (escaped or not, joined with `=` or not), joined in
+ * between two literals (`" + url + "`), a `${...}`, or inside a tag
+ * (`<b>address</b>`); the flags after it are read, and so is a flag in quotes
+ * or inside a tag. The lexer that blanks the comments marks where each string
+ * literal opens and closes, so a quote the text shows is told from the quote
+ * that ends the literal. A command ends at the quote or the end of the literal
+ * that closes it, at a backslash, `;`, `&`, `|`, `#` or the closing tag of
+ * what holds it, after a word that ends in sentence punctuation, at a bare
+ * `--` (what follows is another program's), where the program is named again,
+ * and at the end of the line, unless the next line starts with a long flag (a
+ * wrapped command, with the shell's `\` or without). A string literal that
+ * goes on in the next literal, on that line or the following one,
  * is read through. `aim-sdk --flag` with no subcommand is judged against the
  * flags of the program itself. Not taken: `aim-sdk` followed by a placeholder
  * (`{verb}`, `<verb>`, `[options]`), a version or a short flag, the package
@@ -72,6 +84,11 @@ const KNOWN_GAPS: readonly KnownGap[] = [
     file: 'sdk/python/aim_sdk/cli.py',
     command: 'aim-sdk distribution',
     reason: "Prose in cli_version's docstring, \"the aim-sdk distribution's metadata\": the package's name, not a command to run.",
+  },
+  {
+    file: 'sdk/python/aim_sdk/cli.py',
+    command: 'aim-sdk with',
+    reason: 'Prose in the usage docstring, "Same as `aim-sdk` with no arguments": the program run bare, not a subcommand.',
   },
   {
     file: 'sdk/python/aim_sdk/demo.py',
@@ -178,6 +195,14 @@ function readRepo(path: string): string {
 
 type Lang = 'py' | 'go' | 'java' | 'js' | 'html';
 
+/**
+ * What blankComments puts in place of the quotes that open and close a string
+ * literal, when asked to mark them: two code points no text holds (Unicode
+ * keeps them out of interchange).
+ */
+const OPEN = '\uFFFE';
+const CLOSE = '\uFFFF';
+
 function langOf(path: string): Lang {
   if (path.endsWith('.py')) return 'py';
   if (path.endsWith('.go')) return 'go';
@@ -192,11 +217,19 @@ function langOf(path: string): Lang {
  * code left as they are. A small lexer: it knows each language's quotes, its
  * escapes and its comment marks, and no more. A template loses its
  * `<!-- -->` comments and nothing else.
+ *
+ * With `marks`, the quotes that open and close each string literal are made
+ * OPEN and CLOSE, one for one, so that a reader of the text can tell the end
+ * of a literal from a quote the literal shows: every quote character left is
+ * text. A template has no literals and gets no marks.
  */
-function blankComments(text: string, lang: Lang): string {
+function blankComments(text: string, lang: Lang, marks = false): string {
   const out = text.split('');
   const blank = (from: number, to: number): void => {
     for (let k = from; k < to; k++) if (out[k] !== '\n') out[k] = ' ';
+  };
+  const mark = (from: number, to: number, as: string): void => {
+    if (marks) for (let k = from; k < to; k++) out[k] = as;
   };
   const n = text.length;
   if (lang === 'html') {
@@ -226,6 +259,8 @@ function blankComments(text: string, lang: Lang): string {
     if ((lang === 'py' && (three === '"""' || three === "'''")) || (lang === 'java' && three === '"""')) {
       let j = i + 3;
       while (j < n && text.slice(j, j + 3) !== three) j += text[j] === '\\' ? 2 : 1;
+      mark(i, i + 3, OPEN);
+      if (j < n) mark(j, j + 3, CLOSE);
       i = Math.min(n, j + 3);
       continue;
     }
@@ -233,6 +268,8 @@ function blankComments(text: string, lang: Lang): string {
     if (c === '`' && (lang === 'js' || lang === 'go')) {
       let j = i + 1;
       while (j < n && text[j] !== '`') j += lang === 'js' && text[j] === '\\' ? 2 : 1;
+      mark(i, i + 1, OPEN);
+      if (j < n) mark(j, j + 1, CLOSE);
       i = Math.min(n, j + 1);
       continue;
     }
@@ -240,6 +277,8 @@ function blankComments(text: string, lang: Lang): string {
     if (c === '"' || c === "'") {
       let j = i + 1;
       while (j < n && text[j] !== c && text[j] !== '\n') j += text[j] === '\\' ? 2 : 1;
+      mark(i, i + 1, OPEN);
+      if (j < n && text[j] === c) mark(j, j + 1, CLOSE);
       i = Math.min(n, j + 1);
       continue;
     }
@@ -616,9 +655,13 @@ interface Occurrence {
 /**
  * `aim-sdk` where a program's name can stand: not in a longer name, an extras
  * list, an address or a folder's path. The program run by its path
- * (`./aim-sdk`, `.venv/bin/aim-sdk`) is the program.
+ * (`./aim-sdk`, `.venv/bin/aim-sdk`) is the program. What may follow the name
+ * is all that can stand between it and a subcommand: a space, the end of the
+ * line (a command wrapped onto the next one), a line break written `\n`, a
+ * quote or a closing tag around the name alone, or the end of the literal.
  */
-const NAMED = /(?:(?<![\w@/.-])(@[\w.-]+\/)?|(?<=(?<![\w@.-])(?:\.\/|[~\w./-]*\/bin\/)))aim-sdk(?=[ \t"'`])/g;
+const NAMED =
+  /(?:(?<![\w@/.-])(@[\w.-]+\/)?|(?<=(?<![\w@.-])(?:\.\/|[~\w./-]*\/bin\/)))aim-sdk(?=\s|["'`\uFFFE\uFFFF]|\\["'`nrt]|<\/)/g;
 /**
  * An install command that has come to its first package: the tool, the verb
  * and nothing but options since. The name that stands next is the package
@@ -626,47 +669,157 @@ const NAMED = /(?:(?<![\w@/.-])(@[\w.-]+\/)?|(?<=(?<![\w@.-])(?:\.\/|[~\w./-]*\/
  * the line is read as a command, whatever joins it to the install.
  */
 const INSTALLS_NEXT = /\b(?:pip3?|pipx|uv|poetry|npm|pnpm|yarn)\s+(?:pip\s+)?(?:install|add|i|uninstall|remove|show|download)(?:[ \t]+-[\w=.:/-]*)*[ \t]+$/;
-/** The close of one string literal and the opening of the next, on the following line. */
-const LITERAL_JOIN = /^(["'`])[ \t]*\+?[ \t]*\r?\n[ \t]*\+?[ \t]*[fFrRbBuU]{0,2}(["'`])/;
+/** The close of one string literal and the opening of the next, on the same line or the following one. */
+const LITERAL_JOIN = /^\uFFFF+[ \t]*\+?[ \t]*(?:\r?\n[ \t]*)?\+?[ \t]*[fFrRbBuU]{0,2}\uFFFE+/;
+/** A value joined in between two literals: `" + url + "`, the name or one call, on one line or two. */
+const JOINED_VALUE =
+  /^\uFFFF+[ \t]*\+[ \t]*(?:\r?\n[ \t]*)?[\w.]+(?:\([^()\n"'`\uFFFE\uFFFF]*\))?[ \t]*(?:\r?\n[ \t]*)?\+[ \t]*(?:\r?\n[ \t]*)?[fFrRbBuU]{0,2}\uFFFE+/;
+/** One line break in the shown text, real or written `\n`, with a shell's `\` before it and the next line's indentation. */
+const LINE_WRAP = /^[ \t]*(?:\\{1,2}[ \t]*)?(?:\r?\n|(?:\\r)?\\n)[ \t]*/;
+/** A quote or a closing tag that stands right after the name and closes it alone: `'aim-sdk' login`. */
+const NAME_CLOSE = /^(?:\\?["'`]|<\/[\w.-]*>)/;
+/** An opening tag with attributes, before the subcommand: `aim-sdk <b class="cmd">login</b>`. */
+const ATTRIBUTED_TAG = /^<([A-Za-z][\w.-]*)(?:[ \t]+[\w:-]+=(?:["\uFFFE][^"\n\uFFFE\uFFFF]*["\uFFFF]|\{[^{}\n]*\}))+[ \t]*>/;
 const LONG_FLAG = /^--[A-Za-z][\w-]*/;
+/** A word that is the program's name again: another command starts there. */
+const NAME_AGAIN = /(?:^|\/)aim-sdk$/;
 
-/** The subcommand and long flags written from `from`, just after the program's name; null when no command is. */
+/**
+ * Where the quoted value that opens at `at` ends, just past its closing quote:
+ * a quote of the shown text (escaped or not) up to the same quote, or a marked
+ * literal up to its close (JSX text and attributes, where the lexer sees a
+ * string). -1 when no quote opens there or none closes it on the line.
+ */
+function quotedValueEnd(text: string, at: number): number {
+  const marked = text[at] === OPEN;
+  const open = marked ? [OPEN, CLOSE] : /^\\?(["'`])/.exec(text.slice(at, at + 2));
+  if (!open) return -1;
+  for (let j = at + open[0].length; j < text.length && text[j] !== '\n'; j++) {
+    if (text[j] !== open[1]) continue;
+    while (marked && text[j + 1] === CLOSE) j++;
+    return j + 1;
+  }
+  return -1;
+}
+
+/**
+ * The word that starts at `from`, up to a space, a quote, a backslash or the
+ * end of the literal. Read as part of the word, and written `value` in what is
+ * returned: a `${...}` of a template, whatever it holds, and a quoted value
+ * joined with `=`. An apostrophe between two letters is a letter.
+ */
+function readWord(text: string, from: number): { raw: string; end: number } | null {
+  let q = from;
+  let raw = '';
+  for (;;) {
+    const ahead = text.slice(q, q + 400);
+    const plain = /^[^\s"'`\\$\uFFFE\uFFFF]+|^\$(?!\{)/.exec(ahead);
+    if (plain) {
+      raw += plain[0];
+      q += plain[0].length;
+      continue;
+    }
+    if (ahead.startsWith('${')) {
+      const close = closeOf(text, q + 1);
+      if (close < 0 || text.slice(q, close).includes('\n')) break;
+      raw += '$value';
+      q = close + 1;
+      continue;
+    }
+    if (/\w$/.test(raw) && /^'\w/.test(ahead)) {
+      raw += "'";
+      q++;
+      continue;
+    }
+    const end = raw.endsWith('=') ? quotedValueEnd(text, q) : -1;
+    if (end < 0) break;
+    raw += 'value';
+    q = end;
+  }
+  return q > from ? { raw, end: q } : null;
+}
+
+/**
+ * The subcommand and long flags written from `from`, just after the program's
+ * name; null when no command is. Every long flag up to the end of the command
+ * is returned: a value is read past, however it is written (quoted, joined in
+ * between two literals, a `${...}`, inside a tag), and so is a line break that
+ * a long flag follows.
+ */
 function readCommand(text: string, from: number): { subcommand: string | null; flags: string[] } | null {
-  let p = from;
+  let p = from + (NAME_CLOSE.exec(text.slice(from, from + 40))?.[0].length ?? 0);
   let subcommand: string | null | undefined;
   const flags: string[] = [];
+  const opened: string[] = []; // the tags opened inside the command
+  /** Where a word ends the command: a shell's separator, a comment, or the closing tag of what holds the command. */
+  const cutOf = (raw: string): number => {
+    for (const m of raw.matchAll(/[\\;|&#]|<\/([\w.-]*)|<([A-Za-z][\w.-]*)/g)) {
+      if (m[2] !== undefined) opened.push(m[2]);
+      else if (m[1] !== undefined && opened.includes(m[1])) opened.splice(opened.lastIndexOf(m[1]), 1);
+      else return m.index;
+    }
+    return -1;
+  };
   for (;;) {
     let spaced = false;
     for (;;) {
       const ahead = text.slice(p, p + 400);
-      const gap = /^[ \t]+/.exec(ahead) ?? LITERAL_JOIN.exec(ahead);
+      const space = /^(?:[ \t]|\\t)+/.exec(ahead);
+      const join = space ? null : LITERAL_JOIN.exec(ahead);
+      const value = space || join ? null : JOINED_VALUE.exec(ahead);
+      const tag = space || join || value || subcommand !== undefined || !spaced ? null : ATTRIBUTED_TAG.exec(ahead);
+      let wrap = space || join || value || tag ? null : LINE_WRAP.exec(ahead);
+      // A line break is read past when the subcommand, or a long flag of the command, stands on the next line.
+      const next = wrap ? text.slice(p + wrap[0].length, p + wrap[0].length + 8) : '';
+      if (wrap && !(subcommand === undefined ? /^(?:--)?[A-Za-z]/ : /^[[(]*--[A-Za-z]/).test(next)) wrap = null;
+      const gap = space ?? join ?? value ?? tag ?? wrap;
       if (!gap) break;
-      if (/^[ \t]/.test(gap[0])) spaced = true;
+      if (value && subcommand === undefined) return null; // the subcommand is a value: none is written
+      if (tag) opened.push(tag[1]);
+      if (space || wrap) spaced = true;
       p += gap[0].length;
     }
     if (!spaced) break;
-    const raw = /^[^\s"'`]+/.exec(text.slice(p, p + 400))?.[0];
-    if (!raw) break;
-    p += raw.length;
-    const cut = raw.search(/[\\;|&#]|<\//);
+    // What stands in quotes is one word: the word itself when it is a subcommand or a flag in quotes
+    // (`aim-sdk 'login' "--force"`), else a value. What is written right after it belongs to it.
+    const quoted = quotedValueEnd(text, p);
+    if (quoted < 0 && /^\\?["'`]/.test(text.slice(p, p + 2))) break; // a quote nothing closes: the command's own
+    const inner = quoted >= 0 ? text.slice(p, quoted).replace(/[\\"'`\uFFFE\uFFFF]/g, '') : '';
+    const said = /^(?:--)?[A-Za-z][\w-]*(?:=[^\s;|&#<]*)?$/.test(inner) ? inner : 'value';
+    if (quoted >= 0 && said === 'value' && subcommand === undefined) return null; // no subcommand is written
+    const word = readWord(text, quoted >= 0 ? quoted : p);
+    if (quoted < 0 && !word) break;
+    const raw = `${quoted >= 0 ? said : ''}${word?.raw ?? ''}`;
+    p = word?.end ?? quoted;
+    const cut = cutOf(raw);
     const kept = cut >= 0 ? raw.slice(0, cut) : raw;
-    const ends = cut >= 0 || /[.,:;!?][)\]]*$/.test(kept);
-    const trimmed = kept.replace(/[.,:;!?)\]]+$/, '');
+    // The command ends at a cut, after sentence punctuation, and at the quote that closes it.
+    const ends = cut >= 0 || /[.,:;!?][)\]]*$/.test(kept) || /^\\?["'`]/.test(text.slice(p, p + 2));
+    // The word without the tags around it: `<b>login</b>`, `<i>--force</i>`, `class="x">--force</span>`.
+    const bare = kept
+      .replace(/^[^<>]*>/, '')
+      .replace(/^<([A-Za-z][\w.-]*)>([^<>]*)<\/\1>/, '$2')
+      .replace(/^(?:<[A-Za-z][^<>]*>)+(?=[[(]*--)/, '');
+    const trimmed = bare.replace(/[.,:;!?)\]]+$/, '');
+    if (quoted < 0 && NAME_AGAIN.test(trimmed)) {
+      if (subcommand === undefined) return null;
+      break;
+    }
     if (subcommand === undefined) {
-      // A first word in brackets or braces is a placeholder, not a subcommand.
+      // A first word in brackets or braces is a placeholder, not a subcommand; a possessive is its noun.
       const flag = LONG_FLAG.exec(trimmed);
+      const noun = trimmed.replace(/'\w*$/, '');
       if (flag) {
         subcommand = null;
         flags.push(flag[0]);
-      } else if (/^[A-Za-z][\w-]*$/.test(trimmed)) {
-        subcommand = trimmed;
+      } else if (/^[A-Za-z][\w-]*$/.test(noun)) {
+        subcommand = noun;
       } else {
         return null;
       }
     } else {
-      const word = trimmed.replace(/^[[(]+/, '');
       if (kept === '--') break; // what follows is the program `aim-sdk run` starts
-      const flag = LONG_FLAG.exec(word);
+      const flag = LONG_FLAG.exec(trimmed.replace(/^[[(]+/, ''));
       if (flag) flags.push(flag[0]);
       else if (subcommand === null) break; // the program's own flags end at the first other word
     }
@@ -675,7 +828,7 @@ function readCommand(text: string, from: number): { subcommand: string | null; f
   return subcommand === undefined ? null : { subcommand, flags };
 }
 
-/** Every `aim-sdk` command in a text whose comments are blanked. */
+/** Every `aim-sdk` command in a text whose comments are blanked and whose literals are marked. */
 function commandsOf(text: string, npmName: string): Occurrence[] {
   const out: Occurrence[] = [];
   let line = 1;
@@ -722,7 +875,7 @@ interface Examined {
 
 /** The commands a file's text gives, and those among them the command line lacks. */
 function examine(file: string, text: string, defined: Defined): Examined {
-  const commands = commandsOf(blankComments(text, langOf(file)), defined.npmName);
+  const commands = commandsOf(blankComments(text, langOf(file), true), defined.npmName);
   const gaps: Gap[] = [];
   for (const occurrence of commands) {
     const lacks = lacking(occurrence, defined);
@@ -933,7 +1086,7 @@ describe('aim-sdk commands in own text: reading the command line', () => {
 describe('aim-sdk commands in own text: taking them from the text', () => {
   const NPM = '@opena2a/aim-sdk';
   const shown = (text: string, lang: Lang = 'py'): string[] =>
-    commandsOf(blankComments(text, lang), NPM).map((c) => `${c.line} ${c.command}`);
+    commandsOf(blankComments(text, lang, true), NPM).map((c) => `${c.line} ${c.command}`);
 
   it('takes the subcommand and the long flags of string literals and docstrings', () => {
     const python = [
@@ -1054,6 +1207,121 @@ describe('aim-sdk commands in own text: taking them from the text', () => {
     ]);
   });
 
+  it('reads on past a quoted, joined, templated or tagged value to the flags after it', () => {
+    const python = [
+      'print("aim-sdk login --url \\"https://aim.example.com\\" --frce")', // 1: escaped quotes
+      "print('aim-sdk init --name \"my agent\" --token x')", // 2: the other quote
+      'print("aim-sdk init --name \'my agent\' --json, then --not-this")', // 3
+      'print("aim-sdk login --url=\'http://x y\' --force")', // 4: a value joined with =
+      'print("aim-sdk login --url " + aim_url + " --frce")', // 5: a value joined between two literals
+      'print("aim-sdk login --url " + str(aim_url) +', // 6
+      '      " --frce")', // 7
+      'print("aim-sdk login " + "--force " "--frce")', // 8: literals joined on one line
+      'print("aim-sdk init --name o\'brien --frce")', // 9: an apostrophe in a word
+      'print("Run \'aim-sdk login --force\' or \'aim-sdk status\' --not-this")', // 10: the quote that closes the command
+      'print("aim-sdk login --url \'unclosed --not-this")', // 11
+      'print("aim-sdk " + verb + " --not-this")', // 12: a subcommand that is not written
+      'print("aim-sdk login then aim-sdk status --json")', // 13: the next command's flags are its own
+    ].join('\n');
+    expect(shown(python)).toEqual([
+      '1 aim-sdk login --url --frce',
+      '2 aim-sdk init --name --token',
+      '3 aim-sdk init --name --json',
+      '4 aim-sdk login --url --force',
+      '5 aim-sdk login --url --frce',
+      '6 aim-sdk login --url --frce',
+      '8 aim-sdk login --force --frce',
+      '9 aim-sdk init --name --frce',
+      '10 aim-sdk login --force',
+      '10 aim-sdk status',
+      '11 aim-sdk login --url',
+      '13 aim-sdk login',
+      '13 aim-sdk status --json',
+    ]);
+    const page = [
+      'const a = `aim-sdk login --url "${origin}" --frce`;', // 1
+      'const b = `aim-sdk login --url ${origin ? origin : "https://aim.example.com"} --frce`;', // 2
+      "const c = 'aim-sdk login --url ' + origin + ' --frce';", // 3
+      '<code>aim-sdk login --url <b>address</b> --frce</code> --not-this', // 4
+      '<code>aim-sdk login <span className="flag">--frce</span> <em>--force</em></code>', // 5
+      '<code>aim-sdk</code> frobnicate and <code className="font-mono">aim-sdk <b>signin</b></code>', // 6
+      'Don\'t forget <code>aim-sdk init --name "my agent" --frce</code>', // 7
+      '<code>aim-sdk init --name "my agent" --frce</code>', // 8
+    ].join('\n');
+    expect(shown(page, 'js')).toEqual([
+      '1 aim-sdk login --url --frce',
+      '2 aim-sdk login --url --frce',
+      '3 aim-sdk login --url --frce',
+      '4 aim-sdk login --url --frce',
+      '5 aim-sdk login --frce --force',
+      '6 aim-sdk frobnicate',
+      '6 aim-sdk signin',
+      '7 aim-sdk init --name --frce',
+      '8 aim-sdk init --name --frce',
+    ]);
+    expect(shown('<p>aim-sdk login --url "{{ .URL }}" --frce</p>\n<p>the <code>aim-sdk</code> login <i>--frce</i></p>', 'html')).toEqual([
+      '1 aim-sdk login --url --frce',
+      '2 aim-sdk login --frce',
+    ]);
+    expect(shown('msg := "aim-sdk login --url " + url + " --frce"\ns := `aim-sdk init --name "my agent" --frce`', 'go')).toEqual([
+      '1 aim-sdk login --url --frce',
+      '2 aim-sdk init --name --frce',
+    ]);
+    expect(shown('String s = "aim-sdk login --url \\"" + url + "\\" --frce";', 'java')).toEqual(['1 aim-sdk login --url --frce']);
+  });
+
+  it('takes a command wrapped onto the next line', () => {
+    const python = [
+      '"""', // 1
+      'With no sign-in stored, the device grant `aim-sdk', // 2
+      'frobnicate` uses, to --not-this. Entry point of aim-sdk', // 3
+      '    login --frce and of the aim-sdk', // 4
+      '', // 5
+      'status after a blank line is another paragraph.', // 6
+      '    aim-sdk login --url <address> \\', // 7
+      '        --frce --force', // 8
+      '    aim-sdk init', // 9
+      '        --name NAME   the flags listed under it', // 10
+      '    aim-sdk status', // 11
+      '    aim-sdk logout', // 12
+      '    python agent.py --not-this', // 13
+      '"""', // 14
+      'print("Signed out of aim-sdk\\nfrobnicate --now")', // 15
+      'print("aim-sdk login --url <address>\\n    --frce\\nThen --not-this")', // 16
+    ].join('\n');
+    expect(shown(python)).toEqual([
+      '2 aim-sdk frobnicate',
+      '3 aim-sdk login --frce',
+      '7 aim-sdk login --url --frce --force',
+      '9 aim-sdk init --name',
+      '11 aim-sdk status',
+      '12 aim-sdk logout',
+      '15 aim-sdk frobnicate --now',
+      '16 aim-sdk login --url --frce',
+    ]);
+    const page = '<p>\n  Sign in with <code>aim-sdk\n  signin</code> first, then aim-sdk status\n  --frce.\n</p>';
+    expect(shown(page, 'js')).toEqual(['2 aim-sdk signin', '3 aim-sdk status --frce']);
+    expect(shown(page, 'html')).toEqual(['2 aim-sdk signin', '3 aim-sdk status --frce']);
+  });
+
+  it('takes a name closed by a quote or a tag, a word in quotes, and a possessive as its noun', () => {
+    const python = [
+      'print("Same as `aim-sdk` frobnicate, or \'aim-sdk\' login --frce, or \\"aim-sdk\\" status")', // 1
+      'print("aim-sdk \'frobnicate\' \\"--frce\\" \'--url=x\' --name \'my agent\' --force")', // 2
+      'print("the aim-sdk distribution\'s metadata. Not --this")', // 3
+      'print("aim-sdk \'two words\' and \'aim-sdk\'s\' and `aim-sdk`.")', // 4: no subcommand is written
+      'print("aim-sdk\\tlogin\\r\\n  --frce")', // 5
+    ].join('\n');
+    expect(shown(python)).toEqual([
+      '1 aim-sdk frobnicate',
+      '1 aim-sdk login --frce',
+      '1 aim-sdk status',
+      '2 aim-sdk frobnicate --frce --url --name --force',
+      '3 aim-sdk distribution',
+      '5 aim-sdk login --frce',
+    ]);
+  });
+
   it('takes the program run by its path, and leaves a folder or an address of that name', () => {
     const python = [
       'print("run .venv/bin/aim-sdk frobnicate, or ./aim-sdk login, or ~/.local/bin/aim-sdk status --json")', // 1
@@ -1139,6 +1407,22 @@ describe('aim-sdk commands in own text: comparing with the command line', () => 
       '1 aim-sdk login --url --frce --json: flag --frce of login; flag --json of login',
     ]);
     expect(gapsIn('print("aim-sdk --verbose")')).toEqual(['1 aim-sdk --verbose: flag --verbose']);
+  });
+
+  it('reports a planted flag written after a quoted value, and a planted command wrapped onto the next line', () => {
+    expect(gapsIn('const hint = `aim-sdk login --url "${origin}" --frce`;', 'apps/web/app/device/page.tsx')).toEqual([
+      '1 aim-sdk login --url --frce: flag --frce of login',
+    ]);
+    expect(gapsIn('print("aim-sdk init --name \\"my agent\\" --token x")')).toEqual(['1 aim-sdk init --name --token: flag --token of init']);
+    expect(gapsIn('print("aim-sdk login --url " + aim_url + " --frce")')).toEqual(['1 aim-sdk login --url --frce: flag --frce of login']);
+    expect(gapsIn('"""\nthe device grant `aim-sdk\nfrobnicate` uses, and aim-sdk\nlogin, and aim-sdk status\n    --frce\n"""')).toEqual([
+      '2 aim-sdk frobnicate: subcommand frobnicate',
+      '4 aim-sdk status --frce: flag --frce of status',
+    ]);
+    expect(gapsIn('<p>Run <code>aim-sdk\n  signin</code> or <code>aim-sdk</code> enroll</p>', 'apps/web/app/device/page.tsx')).toEqual([
+      '1 aim-sdk signin: subcommand signin',
+      '2 aim-sdk enroll: subcommand enroll',
+    ]);
   });
 
   it('reports a flag the command defines only to refuse it, and a command that follows an install', () => {
