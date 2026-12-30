@@ -236,6 +236,20 @@ export interface VerifyActionOptions {
   /** Risk level override */
   riskLevel?: RiskLevel;
   /**
+   * The agent's own statement of the task this action serves: free text of at
+   * most 280 characters. AIM does not verify it and makes no decision from
+   * it. A deployment that stores declared purposes keeps it beside the
+   * decision; any other drops it. It is sent beside the signed message, not
+   * inside it, and it is not part of any telemetry record. Omitted, nothing
+   * is sent.
+   */
+  declaredPurpose?: string;
+  /**
+   * A reference to the task or credential `declaredPurpose` came from, at
+   * most 128 characters. Sent only with `declaredPurpose`.
+   */
+  purposeRef?: string;
+  /**
    * Optional causal-denial telemetry inputs for this action, so the joiner can
    * assemble a full correlated record. Ignored unless telemetry is enabled.
    *

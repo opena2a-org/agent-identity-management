@@ -11,6 +11,13 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Added: an access request can carry the agent's declared purpose
+
+- `POST /api/v1/agents/:id/authorize` and `POST /api/v1/sdk-api/verifications` accept three optional body members: `declaredPurpose` (free text, 1 to 280 characters), `purposeRef` (at most 128 characters) and `atx` (a credential whose `declaredPurpose.statement`, when set, is the purpose; a `declaredPurpose` member that differs from it is refused). A purpose that breaks a rule is refused with `400` and a reason that names the rule. The purpose is the agent's own statement: the server does not verify it, no authorization step reads it, and the answer is the same with and without it.
+- `AIM_STORE_DECLARED_PURPOSE=true` keeps the purpose in the decision's `access_attestations` row, on both routes, in the new columns `declared_purpose`, `declared_purpose_ref` and `declared_purpose_source` (`request` or `credential`). The text may hold whatever the agent was told. The setting is off by default: the members are checked and dropped, the three columns are `NULL`, and every record is otherwise written as before.
+- With the setting on, a verification's audit entry and verification event keep the purpose too (`declaredPurpose`, `purposeRef`, `purposeSource` in their metadata), so `GET /api/v1/admin/audit-logs/export` includes it and the agent's activity timeline shows it as plain text. `POST /api/v1/agents/:id/authorize` writes no audit entry, as before: its purpose is in the row only. The purpose is left out of the events forwarded to a SIEM.
+- Migration `156_access_attestations_declared_purpose.sql` adds the three nullable columns, each with a check of its bound, and writes no row. It comes after 2.0.0, so `docs/releases/platform-v2.0.0.md` does not count it. See [Declared purpose of an access request](docs/declared-purpose.md).
+
 ### Added: an enrolled agent's outside identity is stored in typed columns, answered as `externalIdentity`, and a list filter
 
 - `POST /api/v1/workload/enroll` stores the issuer and the subject of the token that enrolled an agent, and the id of

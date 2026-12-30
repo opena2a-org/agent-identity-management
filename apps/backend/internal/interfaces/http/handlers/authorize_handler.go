@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -66,6 +67,15 @@ type authorizeRequestBody struct {
 	Attributes []string   `json:"attributes,omitempty"`
 	Action     string     `json:"action,omitempty"`
 	DataClass  string     `json:"dataClass,omitempty"`
+	// DeclaredPurpose is the agent's own statement of what the request is
+	// for, at most domain.MaxAccessPurposeLength characters, and PurposeRef an
+	// optional reference to the task or credential it came from. ATX is an ATX
+	// credential the caller presents: when it carries a declaredPurpose
+	// statement, the purpose is read from there and a DeclaredPurpose that
+	// differs is refused. None of the three takes part in the decision.
+	DeclaredPurpose *string         `json:"declaredPurpose,omitempty"`
+	PurposeRef      *string         `json:"purposeRef,omitempty"`
+	ATX             json.RawMessage `json:"atx,omitempty" swaggertype:"object"`
 }
 
 // Authorize executes an FGA decision for the agent in the URL path.
@@ -109,6 +119,17 @@ func (h *AuthorizeHandler) Authorize(c fiber.Ctx) error {
 		})
 	}
 
+	// The declared purpose is part of the request's shape: bounded and, when
+	// an ATX is presented, compared with the credential's own statement,
+	// before any agent is read. The reason names the member and the rule,
+	// never the text.
+	purpose, refusal := domain.ResolveAccessPurpose(body.DeclaredPurpose, body.PurposeRef, body.ATX)
+	if refusal != "" {
+		return c.Status(fiber.StatusBadRequest).JSON(ErrorResponse{
+			Error: declaredPurposeRefusalPrefix + refusal,
+		})
+	}
+
 	// SECURITY: tenant-scope the agent before invoking FGAEngine.
 	// FGAEngine is org-blind (no CallerOrgID field on FGARequest;
 	// no caller-context reads in FGAEngine.Authorize), so the
@@ -131,6 +152,7 @@ func (h *AuthorizeHandler) Authorize(c fiber.Ctx) error {
 		Attributes: body.Attributes,
 		Action:     body.Action,
 		DataClass:  body.DataClass,
+		Purpose:    purpose,
 	}
 
 	result, err := h.fga.Authorize(c.Context(), req)
@@ -151,4 +173,21 @@ func (h *AuthorizeHandler) Authorize(c fiber.Ctx) error {
 	}
 
 	return c.Status(fiber.StatusOK).JSON(result)
+}
+
+// declaredPurposeRefusalPrefix starts the error text of a request whose
+// declared purpose domain.ResolveAccessPurpose refused; the reason follows it.
+const declaredPurposeRefusalPrefix = "Invalid declared purpose: "
+
+// presentedATX is the atx member of a JSON body, as sent, or nil when the
+// body has none. A member that is not an object is refused by
+// domain.ResolveAccessPurpose.
+func presentedATX(body []byte) json.RawMessage {
+	var members struct {
+		ATX json.RawMessage `json:"atx"`
+	}
+	if json.Unmarshal(body, &members) != nil {
+		return nil
+	}
+	return members.ATX
 }

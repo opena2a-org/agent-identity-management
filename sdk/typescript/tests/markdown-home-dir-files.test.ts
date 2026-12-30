@@ -122,8 +122,8 @@ const KNOWN_GAPS: Gap[] = [
   { file: 'docs/integrations/crewai.md', line: 624, path: '~/.aim/agents/research-crew.json', reason: 'the page names an agent file by a concrete agent name; no SDK source names that file name' },
   { file: 'docs/sdk/authentication.md', line: 432, path: '~/.aim/agents/production-agent.json', reason: 'the page names an agent file by a concrete agent name; no SDK source names that file name' },
   { file: 'docs/sdk/authentication.md', line: 439, path: '~/.aim/agents/production-agent.json', reason: 'the page names an agent file by a concrete agent name; no SDK source names that file name' },
-  { file: 'sdk/python/CHANGELOG.md', line: 898, path: '~/.aim/agents/______evil-py.json', reason: 'the page names an agent file by a concrete agent name; no SDK source names that file name' },
-  { file: 'sdk/typescript/CHANGELOG.md', line: 981, path: '~/.aim/agents/______evil.json', reason: 'the page names an agent file by a concrete agent name; no SDK source names that file name' },
+  { file: 'sdk/python/CHANGELOG.md', line: 907, path: '~/.aim/agents/______evil-py.json', reason: 'the page names an agent file by a concrete agent name; no SDK source names that file name' },
+  { file: 'sdk/typescript/CHANGELOG.md', line: 990, path: '~/.aim/agents/______evil.json', reason: 'the page names an agent file by a concrete agent name; no SDK source names that file name' },
 ];
 
 const key = (file: string, line: number, path: string) => `${file}:${line}:${path}`;

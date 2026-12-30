@@ -174,6 +174,19 @@ def delete_customer(customer_id): ...
 def process_refund(order_id, amount): ...                 # waits for admin approval
 ```
 
+### Declared purpose
+
+`declared_purpose=` states what the decorated call is for, and `purpose_ref=` optionally names the task or credential the statement came from. `agent.verify_capability(...)` takes the same two arguments. Both are in the source of this repository and in no published release yet.
+
+```python
+@agent.perform_action(capability="db:read",
+                      declared_purpose="Summarise open tickets for the weekly report",
+                      purpose_ref="task-7f3a")
+def open_tickets(customer_id): ...
+```
+
+The purpose is the agent's own statement, free text of at most 280 characters. AIM does not verify it and makes no decision from it: the call is allowed or denied as it is without one. The server drops it unless the deployment stores declared purposes (`AIM_STORE_DECLARED_PURPOSE=true`), which keeps the text, whatever it holds, in the decision's record. Without the argument the request is the one the SDK always sent.
+
 ### JIT access
 
 `jit_access=True` pauses execution and creates an approval request in the AIM dashboard. The function returns only after a human approves. An administrator can approve or deny the request on the dashboard's JIT Access Requests page for one hour after it is created; after that the request has expired, the page shows it as expired with no Approve or Deny button, and the agent must ask again. A decision is final. There is no dedicated timeout exception. A request that times out, cannot be verified, or is denied raises through the same enforcement rule as every other verification path: `VerificationUnavailableError` if AIM could not be reached or answer within `timeout_seconds`, `ActionDeniedError` if explicitly denied. Both subclass `AIMError`.

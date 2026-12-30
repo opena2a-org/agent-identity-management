@@ -106,6 +106,12 @@ type FGAEngine struct {
 
 	// decisionObserver receives each final decision. Nil observes nothing.
 	decisionObserver func(FGADecision)
+
+	// storeDeclaredPurpose is the deployment's AIM_STORE_DECLARED_PURPOSE
+	// setting: whether the purpose a request declares is kept, in the decision's
+	// access_attestations row and, by the verification route, in the records
+	// it writes. False, the default, drops it.
+	storeDeclaredPurpose bool
 }
 
 // FGADecision is one final Authorize decision, as the decision observer
@@ -142,6 +148,12 @@ type FGARequest struct {
 	// enforcement mode and its security policies and writes the violation
 	// record a denial calls for. It never comes from a request body.
 	CapabilityCheck CapabilityCheck `json:"-"`
+	// Purpose is the purpose the agent declared for this request, already
+	// validated by domain.ResolveAccessPurpose, or nil. No step reads it: the
+	// decision is the same with and without it, and no span, log line, metric
+	// or observer carries it. recordAttestation keeps it in the decision's row
+	// when the deployment stores declared purposes (docs/declared-purpose.md).
+	Purpose *domain.AccessPurpose `json:"-"`
 }
 
 // CapabilityCheck is a Step 1 decision: whether the agent may use the
@@ -499,6 +511,18 @@ func (e *FGAEngine) SetDaemonURL(url string) {
 // none: the server sets one from FGA_REGISTRY_ASC_URL when it is set.
 func (e *FGAEngine) SetRegistryASCURL(url string) {
 	e.registryASCURL = url
+}
+
+// SetStoreDeclaredPurpose sets whether the purpose a request declares is kept
+// with its decision. A new engine does not keep it: the server turns it on
+// from AIM_STORE_DECLARED_PURPOSE. Set it before the engine serves requests.
+func (e *FGAEngine) SetStoreDeclaredPurpose(store bool) {
+	e.storeDeclaredPurpose = store
+}
+
+// StoresDeclaredPurpose reports the setting. A nil engine stores nothing.
+func (e *FGAEngine) StoresDeclaredPurpose() bool {
+	return e != nil && e.storeDeclaredPurpose
 }
 
 // SetDecisionObserver registers fn to receive every decision Authorize
@@ -1594,21 +1618,39 @@ func (e *FGAEngine) recordToolCall(ctx context.Context, req *FGARequest, result 
 	}
 }
 
-// recordAttestation writes the access_attestations row of one decision and
-// returns its id. The id is not valid when the engine has no database or the
-// write failed.
+// attestedPurpose is what the decision row keeps of the request's declared
+// purpose, in the order of the columns declared_purpose, declared_purpose_ref
+// and declared_purpose_source. All three are NULL unless the deployment stores
+// declared purposes and the request declared one; the reference is NULL when
+// the request sent none.
+func (e *FGAEngine) attestedPurpose(req *FGARequest) (text, ref, source sql.NullString) {
+	if !e.storeDeclaredPurpose || req.Purpose == nil {
+		return
+	}
+	text = sql.NullString{String: req.Purpose.Text, Valid: true}
+	ref = sql.NullString{String: req.Purpose.Ref, Valid: req.Purpose.Ref != ""}
+	source = sql.NullString{String: req.Purpose.Source, Valid: true}
+	return
+}
+
+// recordAttestation writes the access_attestations row of one decision, with
+// the declared purpose when the deployment stores it, and returns the row's
+// id. The id is not valid when the engine has no database or the write failed.
 func (e *FGAEngine) recordAttestation(ctx context.Context, req *FGARequest, result *FGAResult) uuid.NullUUID {
 	if e.db == nil {
 		return uuid.NullUUID{}
 	}
+	purpose, purposeRef, purposeSource := e.attestedPurpose(req)
 	var id uuid.UUID
 	err := e.db.QueryRowContext(ctx,
-		`INSERT INTO access_attestations (agent_id, capability, resource_path, attributes_accessed, fga_outcome, fga_steps_triggered)
-		 VALUES ($1, $2, $3, $4, $5, $6)
+		`INSERT INTO access_attestations (agent_id, capability, resource_path, attributes_accessed, fga_outcome, fga_steps_triggered,
+		                                  declared_purpose, declared_purpose_ref, declared_purpose_source)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		 RETURNING id`,
 		req.AgentID, req.Capability, req.Resource,
 		pq.Array(sqlarray.NonNilStrings(req.Attributes)), result.Outcome,
 		pq.Array(sqlarray.NonNilStrings(result.StepsTriggered)),
+		purpose, purposeRef, purposeSource,
 	).Scan(&id)
 	if err != nil {
 		e.logger.Error("failed to record access attestation", "agentId", req.AgentID, "error", err)

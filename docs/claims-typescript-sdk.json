@@ -3357,6 +3357,88 @@
           "name": "signs the verification with a 64-byte issued key, using its seed"
         }
       ]
+    },
+    {
+      "id": "AIM-TS-README-251",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`verifyAction` can say what the action is for.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.sdk-routes.test.ts",
+        "name": "sends the %s fixture: its method, path and body, with no token exchange and no credential header"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/sdk-verification.declared-purpose.test.ts",
+          "name": "is sent unchanged, beside the signed message"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-252",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "This is in the source after 1.5.0 and in no published release yet.",
+      "proof": null,
+      "reason": "no test runs a published release, and this says that none has it"
+    },
+    {
+      "id": "AIM-TS-README-253",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`declaredPurpose` is the agent's own statement, free text of at most 280 characters, and `purposeRef` an optional reference to the task or credential it came from.",
+      "proof": {
+        "path": "sdk/typescript/src/client/sdk-verification.declared-purpose.test.ts",
+        "name": "is sent unchanged, beside the signed message"
+      },
+      "furtherProofs": [
+        {
+          "path": "apps/backend/internal/domain/access_purpose_test.go",
+          "name": "TestResolveAccessPurpose"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-254",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "AIM does not verify the statement and makes no decision from it: the action is allowed or denied as it is without one.",
+      "proof": {
+        "path": "apps/backend/internal/interfaces/http/handlers/declared_purpose_test.go",
+        "name": "TestCreateVerification_WithTheSettingOnADeclaredPurposeIsStoredUnchanged"
+      },
+      "furtherProofs": [
+        {
+          "path": "apps/backend/internal/interfaces/http/handlers/declared_purpose_test.go",
+          "name": "TestCreateVerification_WithTheSettingAtItsDefaultADeclaredPurposeIsDropped"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-255",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The server drops it unless the deployment stores declared purposes (`AIM_STORE_DECLARED_PURPOSE=true`), which keeps the text, whatever it holds, in the decision's record.",
+      "proof": {
+        "path": "apps/backend/internal/interfaces/http/handlers/declared_purpose_test.go",
+        "name": "TestCreateVerification_WithTheSettingAtItsDefaultADeclaredPurposeIsDropped"
+      },
+      "furtherProofs": [
+        {
+          "path": "apps/backend/internal/interfaces/http/handlers/declared_purpose_test.go",
+          "name": "TestCreateVerification_WithTheSettingOnADeclaredPurposeIsStoredUnchanged"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-256",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "Without the options the request is the one the SDK always sent.",
+      "proof": {
+        "path": "sdk/typescript/src/client/sdk-verification.declared-purpose.test.ts",
+        "name": "is absent from a verification that does not state one"
+      }
     }
   ],
   "otherStatements": [

@@ -1006,6 +1006,10 @@ export default function AgentDetailsPage({
                     badge?: { text: string; variant: 'default' | 'secondary' | 'outline' | 'destructive' };
                     metadata?: Record<string, any>;
                     refusal?: RefusedCall | null;
+                    // The purpose the agent declared for the call, when the
+                    // deployment stores it. The agent's own text: rendered as
+                    // text only, never as markup.
+                    declaredPurpose?: string;
                   }> = [];
 
                   // Add alerts
@@ -1103,7 +1107,11 @@ export default function AgentDetailsPage({
                                  riskLevel === 'medium' ? 'secondary' : 'outline'
                       },
                       metadata: meta,
-                      refusal: refusedCallFinding(activity, agent.id)
+                      refusal: refusedCallFinding(activity, agent.id),
+                      declaredPurpose:
+                        typeof meta.declaredPurpose === 'string' && meta.declaredPurpose !== ''
+                          ? meta.declaredPurpose
+                          : undefined
                     });
                   });
 
@@ -1199,6 +1207,12 @@ export default function AgentDetailsPage({
                                     <div className="min-w-0">
                                       <div className="font-medium text-sm">{event.title}</div>
                                       <div className="text-sm text-muted-foreground">{event.description}</div>
+                                      {event.declaredPurpose !== undefined && (
+                                        <div className="text-sm text-muted-foreground break-words" data-testid="declared-purpose">
+                                          Declared purpose (the agent&apos;s own statement, not verified by AIM):{' '}
+                                          <span>{event.declaredPurpose}</span>
+                                        </div>
+                                      )}
                                       <div className="text-xs text-muted-foreground mt-1">
                                         {event.timestamp.toLocaleString()}
                                       </div>

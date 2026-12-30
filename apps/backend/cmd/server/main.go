@@ -1451,6 +1451,9 @@ func initServices(cfg *config.Config, db *sql.DB, repos *Repositories, cacheServ
 	if v := cfg.FGA.RegistryASCURL; v != "" {
 		fgaEngine.SetRegistryASCURL(v)
 	}
+	// Off unless AIM_STORE_DECLARED_PURPOSE=true: a request's declared purpose
+	// is validated and dropped.
+	fgaEngine.SetStoreDeclaredPurpose(cfg.FGA.StoreDeclaredPurpose)
 
 	// Privileged access management: the tier registry, approval requests,
 	// break-glass declarations and certification campaigns, each record kept
