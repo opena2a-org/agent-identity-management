@@ -25,9 +25,10 @@ import { join, posix } from 'path';
  * in quotes, and after a quote or closing tag that closes the name alone
  * (`'aim-sdk' login`). A value does not end the command, however it is
  * written: in quotes (escaped or not, joined with `=` or not), joined in
- * between two literals (`" + url + "`), a `${...}`, or inside a tag
- * (`<b>address</b>`); the flags after it are read, and so is a flag in quotes
- * or inside a tag. The lexer that blanks the comments marks where each string
+ * between two literals (`" + url + "`), an expression in braces (`${...}`,
+ * an f-string's or a page's `{...}`), or inside a tag (`<b>address</b>`); the
+ * flags after it are read, and so is a flag in quotes, inside a tag, or inside
+ * an expression of the command (`${force ? "--force" : ""}`). The lexer that blanks the comments marks where each string
  * literal opens and closes, so a quote the text shows is told from the quote
  * that ends the literal. A command ends at the quote or the end of the literal
  * that closes it, at a backslash, `;`, `&`, `|`, `#` or the closing tag of
@@ -671,9 +672,15 @@ const NAMED =
 const INSTALLS_NEXT = /\b(?:pip3?|pipx|uv|poetry|npm|pnpm|yarn)\s+(?:pip\s+)?(?:install|add|i|uninstall|remove|show|download)(?:[ \t]+-[\w=.:/-]*)*[ \t]+$/;
 /** The close of one string literal and the opening of the next, on the same line or the following one. */
 const LITERAL_JOIN = /^\uFFFF+[ \t]*\+?[ \t]*(?:\r?\n[ \t]*)?\+?[ \t]*[fFrRbBuU]{0,2}\uFFFE+/;
-/** A value joined in between two literals: `" + url + "`, the name or one call, on one line or two. */
-const JOINED_VALUE =
-  /^\uFFFF+[ \t]*\+[ \t]*(?:\r?\n[ \t]*)?[\w.]+(?:\([^()\n"'`\uFFFE\uFFFF]*\))?[ \t]*(?:\r?\n[ \t]*)?\+[ \t]*(?:\r?\n[ \t]*)?[fFrRbBuU]{0,2}\uFFFE+/;
+/** An expression joined in between two literals, on one line or two: `" + url + "`, `" + (force ? "--force" : "") + "`. */
+const JOINED_VALUE = /^\uFFFF+[ \t]*\+[ \t]*(?:\r?\n[ \t]*)?([^\n;]*?)\+[ \t]*(?:\r?\n[ \t]*)?[fFrRbBuU]{0,2}\uFFFE+/;
+/** What a literal is joined or formatted with when no literal follows: the rest of the line. */
+const JOINED_TAIL = /^\uFFFF+[ \t]*(?:[+%]|\.format\()([^\n;]*)/;
+/** The space a page writes as an expression: `{" "}`. */
+const WRITTEN_SPACE = /^\{[\uFFFE"'][ \t]*[\uFFFF"']\}/;
+/** A long flag inside an expression of the command: `${force ? "--force" : ""}`. */
+const INNER_FLAG = /(?<![\w-])--[A-Za-z][\w-]*/g;
+const innerFlags = (expression: string): string[] => [...expression.matchAll(INNER_FLAG)].map((m) => m[0]);
 /** One line break in the shown text, real or written `\n`, with a shell's `\` before it and the next line's indentation. */
 const LINE_WRAP = /^[ \t]*(?:\\{1,2}[ \t]*)?(?:\r?\n|(?:\\r)?\\n)[ \t]*/;
 /** A quote or a closing tag that stands right after the name and closes it alone: `'aim-sdk' login`. */
@@ -704,26 +711,32 @@ function quotedValueEnd(text: string, at: number): number {
 
 /**
  * The word that starts at `from`, up to a space, a quote, a backslash or the
- * end of the literal. Read as part of the word, and written `value` in what is
- * returned: a `${...}` of a template, whatever it holds, and a quoted value
- * joined with `=`. An apostrophe between two letters is a letter.
+ * end of the literal. Read as part of the word, and written `{value}` in what
+ * is returned: an expression in braces (a template's `${...}`, an f-string's
+ * or a page's `{...}`), whatever it holds, and a quoted value joined with `=`.
+ * The long flags an expression holds are returned beside the word. An
+ * apostrophe between two letters is a letter.
  */
-function readWord(text: string, from: number): { raw: string; end: number } | null {
+function readWord(text: string, from: number): { raw: string; end: number; flags: string[] } | null {
   let q = from;
   let raw = '';
+  const flags: string[] = [];
   for (;;) {
     const ahead = text.slice(q, q + 400);
-    const plain = /^[^\s"'`\\$\uFFFE\uFFFF]+|^\$(?!\{)/.exec(ahead);
+    const plain = /^[^\s"'`\\${\uFFFE\uFFFF]+|^\$(?!\{)/.exec(ahead);
     if (plain) {
       raw += plain[0];
       q += plain[0].length;
       continue;
     }
-    if (ahead.startsWith('${')) {
-      const close = closeOf(text, q + 1);
-      if (close < 0 || text.slice(q, close).includes('\n')) break;
-      raw += '$value';
-      q = close + 1;
+    if (WRITTEN_SPACE.test(ahead)) break;
+    const brace = ahead.startsWith('${') ? q + 1 : ahead[0] === '{' ? q : -1;
+    if (brace >= 0) {
+      const close = closeOf(text, brace);
+      const closes = close >= 0 && !text.slice(q, close).includes('\n');
+      if (closes) flags.push(...innerFlags(text.slice(brace + 1, close)));
+      raw += closes ? '{value}' : text.slice(q, brace + 1);
+      q = closes ? close + 1 : brace + 1;
       continue;
     }
     if (/\w$/.test(raw) && /^'\w/.test(ahead)) {
@@ -736,15 +749,16 @@ function readWord(text: string, from: number): { raw: string; end: number } | nu
     raw += 'value';
     q = end;
   }
-  return q > from ? { raw, end: q } : null;
+  return q > from ? { raw, end: q, flags } : null;
 }
 
 /**
  * The subcommand and long flags written from `from`, just after the program's
  * name; null when no command is. Every long flag up to the end of the command
  * is returned: a value is read past, however it is written (quoted, joined in
- * between two literals, a `${...}`, inside a tag), and so is a line break that
- * a long flag follows.
+ * between two literals, an expression in braces, inside a tag), the flags an
+ * expression of the command holds are the command's, and a line break that a
+ * long flag follows is read past.
  */
 function readCommand(text: string, from: number): { subcommand: string | null; flags: string[] } | null {
   let p = from + (NAME_CLOSE.exec(text.slice(from, from + 40))?.[0].length ?? 0);
@@ -764,7 +778,7 @@ function readCommand(text: string, from: number): { subcommand: string | null; f
     let spaced = false;
     for (;;) {
       const ahead = text.slice(p, p + 400);
-      const space = /^(?:[ \t]|\\t)+/.exec(ahead);
+      const space = /^(?:[ \t]|\\t)+/.exec(ahead) ?? WRITTEN_SPACE.exec(ahead);
       const join = space ? null : LITERAL_JOIN.exec(ahead);
       const value = space || join ? null : JOINED_VALUE.exec(ahead);
       const tag = space || join || value || subcommand !== undefined || !spaced ? null : ATTRIBUTED_TAG.exec(ahead);
@@ -773,8 +787,13 @@ function readCommand(text: string, from: number): { subcommand: string | null; f
       const next = wrap ? text.slice(p + wrap[0].length, p + wrap[0].length + 8) : '';
       if (wrap && !(subcommand === undefined ? /^(?:--)?[A-Za-z]/ : /^[[(]*--[A-Za-z]/).test(next)) wrap = null;
       const gap = space ?? join ?? value ?? tag ?? wrap;
-      if (!gap) break;
+      if (!gap) {
+        // A literal joined or formatted with an expression and no literal after it: the flags the expression holds.
+        if (subcommand !== undefined) flags.push(...innerFlags(JOINED_TAIL.exec(ahead)?.[1] ?? ''));
+        break;
+      }
       if (value && subcommand === undefined) return null; // the subcommand is a value: none is written
+      if (value) flags.push(...innerFlags(value[1]));
       if (tag) opened.push(tag[1]);
       if (space || wrap) spaced = true;
       p += gap[0].length;
@@ -795,11 +814,11 @@ function readCommand(text: string, from: number): { subcommand: string | null; f
     const kept = cut >= 0 ? raw.slice(0, cut) : raw;
     // The command ends at a cut, after sentence punctuation, and at the quote that closes it.
     const ends = cut >= 0 || /[.,:;!?][)\]]*$/.test(kept) || /^\\?["'`]/.test(text.slice(p, p + 2));
-    // The word without the tags around it: `<b>login</b>`, `<i>--force</i>`, `class="x">--force</span>`.
+    // The word without what stands around it: `<b>login</b>`, `<i>--force</i>`, `class="x">--force</span>`, `{{ if .F }}--force`.
     const bare = kept
       .replace(/^[^<>]*>/, '')
       .replace(/^<([A-Za-z][\w.-]*)>([^<>]*)<\/\1>/, '$2')
-      .replace(/^(?:<[A-Za-z][^<>]*>)+(?=[[(]*--)/, '');
+      .replace(/^(?:<[A-Za-z][^<>]*>|\{value\})+(?=[[(]*--)/, '');
     const trimmed = bare.replace(/[.,:;!?)\]]+$/, '');
     if (quoted < 0 && NAME_AGAIN.test(trimmed)) {
       if (subcommand === undefined) return null;
@@ -808,7 +827,7 @@ function readCommand(text: string, from: number): { subcommand: string | null; f
     if (subcommand === undefined) {
       // A first word in brackets or braces is a placeholder, not a subcommand; a possessive is its noun.
       const flag = LONG_FLAG.exec(trimmed);
-      const noun = trimmed.replace(/'\w*$/, '');
+      const noun = trimmed.replace(/(?<=\w)\{value\}$/, '').replace(/'\w*$/, '');
       if (flag) {
         subcommand = null;
         flags.push(flag[0]);
@@ -823,6 +842,7 @@ function readCommand(text: string, from: number): { subcommand: string | null; f
       if (flag) flags.push(flag[0]);
       else if (subcommand === null) break; // the program's own flags end at the first other word
     }
+    flags.push(...(word?.flags ?? []));
     if (ends) break;
   }
   return subcommand === undefined ? null : { subcommand, flags };
@@ -1270,6 +1290,40 @@ describe('aim-sdk commands in own text: taking them from the text', () => {
     expect(shown('String s = "aim-sdk login --url \\"" + url + "\\" --frce";', 'java')).toEqual(['1 aim-sdk login --url --frce']);
   });
 
+  it('takes the flags an expression of the command holds', () => {
+    const python = [
+      'print(f"aim-sdk login{\' --frce\' if force else \'\'} --force")', // 1
+      'print("aim-sdk login " + ("--frce" if force else "") + " --force")', // 2
+      'print("aim-sdk login " + ("--frce" if force else ""))', // 3
+      'print("aim-sdk login %s" % ("--frce" if force else ""))', // 4
+      'print("aim-sdk login {}".format("--frce"))', // 5
+      'print(f"aim-sdk {verb} --url {aim_url}", "--not-this")', // 6: no subcommand is written
+      'print("aim-sdk login --url {" + "unclosed")', // 7
+    ].join('\n');
+    expect(shown(python)).toEqual([
+      '1 aim-sdk login --frce --force',
+      '2 aim-sdk login --frce --force',
+      '3 aim-sdk login --frce',
+      '4 aim-sdk login --frce',
+      '5 aim-sdk login --frce',
+      '7 aim-sdk login --url',
+    ]);
+    const page = [
+      'const d = `aim-sdk login ${force ? "--frce" : ""} --force`;', // 1
+      'const e = `aim-sdk login ${origin ? `--url ${origin}` : ""}`;', // 2
+      "const f = 'aim-sdk login ' + (force ? '--frce' : '');", // 3
+      '<code>aim-sdk login{" "}{force ? "--frce" : ""}{" "}--force</code>', // 4
+    ].join('\n');
+    expect(shown(page, 'js')).toEqual([
+      '1 aim-sdk login --frce --force',
+      '2 aim-sdk login --url',
+      '3 aim-sdk login --frce',
+      '4 aim-sdk login --frce --force',
+    ]);
+    expect(shown('<p>aim-sdk login {{ if .Force }}--frce{{ end }} --force</p>', 'html')).toEqual(['1 aim-sdk login --frce --force']);
+    expect(shown('msg := "aim-sdk login " + forceFlag("--frce") + " --force"', 'go')).toEqual(['1 aim-sdk login --frce --force']);
+  });
+
   it('takes a command wrapped onto the next line', () => {
     const python = [
       '"""', // 1
@@ -1415,6 +1469,9 @@ describe('aim-sdk commands in own text: comparing with the command line', () => 
     ]);
     expect(gapsIn('print("aim-sdk init --name \\"my agent\\" --token x")')).toEqual(['1 aim-sdk init --name --token: flag --token of init']);
     expect(gapsIn('print("aim-sdk login --url " + aim_url + " --frce")')).toEqual(['1 aim-sdk login --url --frce: flag --frce of login']);
+    expect(gapsIn('const hint = `aim-sdk login ${force ? "--frce" : ""}`;', 'apps/web/lib/sdk-tabs.ts')).toEqual([
+      '1 aim-sdk login --frce: flag --frce of login',
+    ]);
     expect(gapsIn('"""\nthe device grant `aim-sdk\nfrobnicate` uses, and aim-sdk\nlogin, and aim-sdk status\n    --frce\n"""')).toEqual([
       '2 aim-sdk frobnicate: subcommand frobnicate',
       '4 aim-sdk status --frce: flag --frce of status',
