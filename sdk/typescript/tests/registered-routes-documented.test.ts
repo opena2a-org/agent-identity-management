@@ -36,11 +36,21 @@ import { join } from 'path';
  *     `POST /api/v1/agents`, `#### GET /api/v1/agents/{id}`,
  *     `GET /.well-known/atp/revocations`;
  *   - a curl command with a URL that has a path: its method is the one -X or
- *     --request names, else POST when it sends data, else GET.
+ *     --request names, else POST when it sends data, else GET;
+ *   - a table row with a method in one cell and a path in another, in either
+ *     order: `| /api/v1/agents/{id} | GET | Get agent details |`;
+ *   - a path that follows a method's path in a list and has no method of its
+ *     own, which takes that method: "`GET /api/v1/x`, also served at
+ *     `/api/v1/y`" names GET /api/v1/y too;
+ *   - a call in a code sample that gives the method and then the URL, on one
+ *     line or two: `http.NewRequest("POST", base+"/api/v1/agents", body)`,
+ *     `axios.post('http://localhost:8080/api/v1/agents', body)`.
  *
  * A host, a query string and a fragment are dropped; a trailing slash is
- * ignored. A path named without a method ("also served at /api/v1/x") names
- * no endpoint: the comparison is of method plus path.
+ * ignored. A path a page names with no method on its line ("`/health` and
+ * `/health/ready` sit at the root") names no endpoint, and neither does a
+ * path it does not write out (`/trending` for /api/v1/compliance/trending):
+ * the comparison is of method plus path.
  *
  * Comparison: method plus path, segment by segment. A path parameter is
  * equal whatever its name or notation: the route's `:id` is the page's
@@ -55,8 +65,11 @@ import { join } from 'path';
  * test was added, each with its method, path and reason. A registered route
  * that is neither named nor listed fails, and so does a listed one that the
  * pages now name or the server no longer registers, so the list stays exact
- * and only shrinks. The counts of routes registered, routes documented and
- * gaps are asserted by one test.
+ * and only shrinks. A listed route whose path a page writes where the reader
+ * finds no method fails as well, unless its reason says the page names the
+ * path without a method: a way of naming an endpoint that the reader does
+ * not know cannot leave a documented route in the list. The counts of routes
+ * registered, routes documented and gaps are asserted by one test.
  */
 
 /** A registered route the API reference does not name. Remove the entry when the reference names the route. */
@@ -68,6 +81,8 @@ interface Gap {
 }
 
 const NOT_DOCUMENTED = 'not documented yet';
+/** In the reason of a gap whose path a page writes but gives no method. */
+const PATH_WITHOUT_METHOD = 'names the path without a method';
 
 /**
  * The registered routes docs/API.md and the pages under docs/api did not name
@@ -163,7 +178,6 @@ const KNOWN_GAPS: readonly Gap[] = [
   { method: 'POST', path: '/api/v1/agents/:id/tags', reason: NOT_DOCUMENTED },
   { method: 'DELETE', path: '/api/v1/agents/:id/tags/:tagId', reason: NOT_DOCUMENTED },
   { method: 'GET', path: '/api/v1/agents/:id/tags/suggestions', reason: NOT_DOCUMENTED },
-  { method: 'GET', path: '/api/v1/agents/:id/trust-score', reason: NOT_DOCUMENTED },
   { method: 'GET', path: '/api/v1/agents/:id/trust-score/history', reason: NOT_DOCUMENTED },
   { method: 'GET', path: '/api/v1/agents/:id/violations', reason: NOT_DOCUMENTED },
   { method: 'POST', path: '/api/v1/agents/bulk-status', reason: NOT_DOCUMENTED },
@@ -176,7 +190,6 @@ const KNOWN_GAPS: readonly Gap[] = [
   { method: 'GET', path: '/api/v1/analytics/verification-activity', reason: NOT_DOCUMENTED },
   { method: 'POST', path: '/api/v1/attestations/:attestation_id/revoke', reason: NOT_DOCUMENTED },
   { method: 'GET', path: '/api/v1/capabilities', reason: NOT_DOCUMENTED },
-  { method: 'GET', path: '/api/v1/compliance/audit-log/access-review', reason: 'docs/API.md names the path without a method, as also serving GET /api/v1/compliance/access-review' },
   { method: 'POST', path: '/api/v1/compliance/check', reason: NOT_DOCUMENTED },
   { method: 'GET', path: '/api/v1/compliance/evidence', reason: 'docs/API.md names it only as `/evidence`, after GET /api/v1/compliance/metrics' },
   { method: 'GET', path: '/api/v1/compliance/evidence/check/:checkName', reason: NOT_DOCUMENTED },
@@ -744,20 +757,39 @@ const METHOD_PATH = new RegExp(String.raw`\b(${METHODS.join('|')})\b[\x60*\s|]*(
 const CURL_URL = new RegExp(`${HOST}(${PATH})`, 'g');
 const CURL_METHOD = new RegExp(String.raw`(?:\s-X\s*|\s--request[\s=])['"]?(${METHODS.join('|')})\b`);
 const CURL_DATA = /\s(?:-d|--data(?:-raw|-binary|-urlencode)?|-F|--form|--json)[\s=]/;
+/** After a method's path: a list's comma, `and`, `or` or `also served at`, then a path with no method of its own. */
+const LISTED_PATH = new RegExp(String.raw`^[\x60*]*\s*(?:(?:,|\band\b|\bor\b|\balso\s+(?:served\s+)?at\b)\s*)+[\x60*]*(?:${HOST})?(${PATH})`);
+/** A table cell that holds only methods, and one that holds only a path. */
+const METHOD_CELL = new RegExp(String.raw`^[\x60*\s]*(?:${METHODS.join('|')})(?:[\x60*\s,\/]+(?:${METHODS.join('|')}))*[\x60*\s]*$`);
+const PATH_CELL = new RegExp(String.raw`^[\x60*\s]*(?:${HOST})?(${PATH})[\x60*\s]*$`);
+/** In a code sample, the start of the string that holds the URL: a quote, an `f` before it, then a host, a format verb or an f-string's `{base}`. */
+const CODE_URL = String.raw`f?["'\x60](?:${HOST}|%[sv]|\{[\w.]+\})?(${PATH})`;
+/** `http.NewRequest("POST", base+"/api/v1/x"`: a quoted method, a comma, and the URL's string in what follows. */
+const CODE_METHOD_ARG = new RegExp(String.raw`["'](${METHODS.join('|')})["']\s*,\s*[\w.+(\s]{0,60}?${CODE_URL}`, 'g');
+/** `axios.post('http://host/api/v1/x'`, `requests.get(f"{base}/api/v1/x"`: a call named for the method, the URL first. */
+const CODE_METHOD_CALL = new RegExp(String.raw`\b\w+\.(${METHODS.map((m) => `[${m[0]}${m[0].toLowerCase()}]${m.slice(1).toLowerCase()}`).join('|')})\(\s*${CODE_URL}`, 'g');
 
 function cleanPath(p: string): string {
   return p.replace(/[.,;:]+$/, '').replace(/\/+$/, '');
 }
 
-/** The endpoints a Markdown page names, with the line each starts on. */
-function docEndpoints(file: string, markdown: string): DocEndpoint[] {
-  const out: DocEndpoint[] = [];
+/** The logical lines of a page, a `\` continuation joined to its line: the text, the 0-based line it starts on and the line after its last. */
+function logicalLines(markdown: string): { start: number; end: number; text: string }[] {
+  const out: { start: number; end: number; text: string }[] = [];
   const lines = markdown.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     const start = i;
     let line = lines[i];
     while (/\\\s*$/.test(line) && i + 1 < lines.length) line = line.replace(/\\\s*$/, ' ') + lines[++i];
+    out.push({ start, end: i + 1, text: line });
+  }
+  return out;
+}
 
+/** The endpoints a Markdown page names, with the line each starts on. */
+function docEndpoints(file: string, markdown: string): DocEndpoint[] {
+  const out: DocEndpoint[] = [];
+  for (const { start, text: line } of logicalLines(markdown)) {
     const seen = new Set<string>();
     const add = (method: string, raw: string, at: number) => {
       const path = cleanPath(raw);
@@ -772,6 +804,31 @@ function docEndpoints(file: string, markdown: string): DocEndpoint[] {
       const at = m.index! + m[0].length - m[2].length;
       covered.add(at);
       add(m[1], m[2], at);
+      // The paths listed after it with no method of their own take its method.
+      let end = m.index! + m[0].length;
+      for (let next = line.slice(end).match(LISTED_PATH); next; next = line.slice(end).match(LISTED_PATH)) {
+        const nextAt = end + next[0].length - next[1].length;
+        covered.add(nextAt);
+        add(m[1], next[1], nextAt);
+        end += next[0].length;
+      }
+    }
+    if (/^\s*\|/.test(line)) {
+      // A table row: the methods of its method cells go with the path of each path cell.
+      const methods: string[] = [];
+      const paths: { path: string; at: number }[] = [];
+      let cellAt = 0;
+      for (const cell of line.split('|')) {
+        if (METHOD_CELL.test(cell)) methods.push(...cell.match(/[A-Z]+/g)!);
+        const p = cell.match(PATH_CELL);
+        if (p) paths.push({ path: p[1], at: cellAt + p[0].lastIndexOf(p[1]) });
+        cellAt += cell.length + 1;
+      }
+      for (const p of paths) {
+        if (covered.has(p.at)) continue;
+        covered.add(p.at);
+        for (const method of methods) add(method, p.path, p.at);
+      }
     }
     const curl = line.search(/(?<![\w-])curl\s/);
     if (curl >= 0) {
@@ -784,7 +841,53 @@ function docEndpoints(file: string, markdown: string): DocEndpoint[] {
       }
     }
   }
-  return out;
+  // Calls in code samples, read over the whole page since a call's method and URL may stand on two lines.
+  const has = new Set(out.map((e) => `${e.line}\0${e.method}\0${e.path}`));
+  for (const call of [CODE_METHOD_ARG, CODE_METHOD_CALL]) {
+    for (const m of markdown.matchAll(call)) {
+      const path = cleanPath(m[2]);
+      const method = m[1].toUpperCase();
+      const line = lineAt(markdown, m.index! + m[0].length - m[2].length);
+      const key = `${line}\0${method}\0${path}`;
+      if (path === '' || has.has(key)) continue;
+      has.add(key);
+      out.push({ file, line, method, path });
+    }
+  }
+  return out.sort((a, b) => a.line - b.line);
+}
+
+/** A path a page writes, after a host or on its own, with or without a method. */
+const WRITTEN_PATH = new RegExp(String.raw`(?:${HOST}|(?<![\w}>\/.-]))(${PATH})`, 'g');
+
+/**
+ * The listed gaps whose path a page writes on a line where the reader found
+ * no endpoint of that path: the page gives it no method the reader knows.
+ * Such a gap is not a route nobody wrote down, and its reason says so; a form
+ * of naming an endpoint that the reader does not know shows up here.
+ */
+function gapsWrittenWithoutMethod(
+  routes: readonly Route[],
+  endpoints: readonly DocEndpoint[],
+  gaps: readonly Gap[],
+  pages: readonly { file: string; markdown: string }[]
+): string[] {
+  const listed = new Map(gaps.map((g) => [routeKey(g.method, g.path), g]));
+  const found = new Map<string, string>();
+  for (const { file, markdown } of pages) {
+    for (const { start, end, text } of logicalLines(markdown)) {
+      const read = new Set(endpoints.filter((e) => e.file === file && e.line > start && e.line <= end).map((e) => e.path));
+      for (const m of text.matchAll(WRITTEN_PATH)) {
+        const path = cleanPath(m[1]);
+        if (path === '' || read.has(path)) continue;
+        for (const r of routesNamedBy(routes, { method: '', path }, true)) {
+          const gap = listed.get(routeKey(r.method, r.path));
+          if (gap && !found.has(show(gap))) found.set(show(gap), `${show(gap)} (${file}:${start + 1})`);
+        }
+      }
+    }
+  }
+  return gaps.map((g) => found.get(show(g))).filter((x): x is string => x !== undefined);
 }
 
 /** The pages of the API reference, as paths from the repository root: docs/API.md and the Markdown under docs/api. */
@@ -830,13 +933,17 @@ function fixedSegmentsMatched(route: string[], doc: string[]): number {
   return route.length === doc.length ? fixed : -1;
 }
 
-/** The routes an endpoint of a page names: those of its method that answer its path with the most fixed segments. */
-function routesNamedBy(routes: readonly Route[], endpoint: { method: string; path: string }): Route[] {
+/**
+ * The routes an endpoint of a page names: those of its method that answer its
+ * path with the most fixed segments. With `anyMethod`, those of every method:
+ * the routes a path written with no method could be.
+ */
+function routesNamedBy(routes: readonly Route[], endpoint: { method: string; path: string }, anyMethod = false): Route[] {
   const doc = segments(endpoint.path);
   let best = -1;
   let named: Route[] = [];
   for (const r of routes) {
-    if (r.method !== endpoint.method && r.method !== 'ALL') continue;
+    if (!anyMethod && r.method !== endpoint.method && r.method !== 'ALL') continue;
     const fixed = fixedSegmentsMatched(segments(r.path), doc);
     if (fixed < 0 || fixed < best) continue;
     if (fixed > best) {
@@ -884,7 +991,8 @@ describe('registered routes and the API reference (docs/API.md, docs/api)', () =
   const table = readRouteTable();
   const routes = distinctRoutes(table.routes);
   const pages = referencePages();
-  const endpoints = pages.flatMap((f) => docEndpoints(f, readFileSync(join(REPO_ROOT, f), 'utf8')));
+  const pageTexts = pages.map((file) => ({ file, markdown: readFileSync(join(REPO_ROOT, file), 'utf8') }));
+  const endpoints = pageTexts.flatMap((p) => docEndpoints(p.file, p.markdown));
   const result = compare(routes, endpoints, KNOWN_GAPS);
 
   it('reads registered routes from the backend source, with no registration left unresolved', () => {
@@ -926,6 +1034,15 @@ describe('registered routes and the API reference (docs/API.md, docs/api)', () =
     expect(result.stale).toEqual([]);
   });
 
+  it('lists as a gap no route whose path the pages write, but for the gaps whose reason says the page gives no method', () => {
+    // A way of naming an endpoint that the reader does not know (the path
+    // before its method, say) leaves the path written and unread: it fails
+    // here, and the gap is not taken for a route nobody wrote down.
+    const written = gapsWrittenWithoutMethod(routes, endpoints, KNOWN_GAPS, pageTexts);
+    expect(written.map((w) => w.replace(/ \([^()]*\)$/, ''))).toEqual(KNOWN_GAPS.filter((g) => g.reason.includes(PATH_WITHOUT_METHOD)).map(show));
+    expect(written).toEqual(['GET /health (docs/API.md:37)', 'GET /health/ready (docs/API.md:37)']);
+  });
+
   it('gives each listed gap once, with a method, a path and a reason', () => {
     const keys = KNOWN_GAPS.map((g) => routeKey(g.method, g.path));
     expect(keys.filter((k, i) => keys.indexOf(k) !== i)).toEqual([]);
@@ -939,7 +1056,7 @@ describe('registered routes and the API reference (docs/API.md, docs/api)', () =
   it('counts the routes registered, the routes documented and the gaps', () => {
     const counts = { registered: routes.length, documented: result.documented.length, gaps: KNOWN_GAPS.length };
     console.log(`API reference coverage: ${counts.registered} routes registered, ${counts.documented} documented, ${counts.gaps} gaps`);
-    expect(counts).toEqual({ registered: 335, documented: 119, gaps: 216 });
+    expect(counts).toEqual({ registered: 335, documented: 121, gaps: 214 });
     expect(result.undocumented.length).toBe(counts.gaps);
     expect(counts.documented + counts.gaps).toBe(counts.registered);
   });
@@ -1008,6 +1125,84 @@ describe('registered routes and the API reference (docs/API.md, docs/api)', () =
     ]);
   });
 
+  it('reads a table row with the method and the path in cells of their own, in either order', () => {
+    const md = [
+      '| Endpoint | Method | Description |',
+      '|----------|--------|-------------|',
+      '| `/api/v1/agents/{id}/trust-score` | GET | Get current trust score |',
+      '| POST | `/api/v1/agents` | Register a new agent |',
+      '| **`/api/v1/tags/{id}`** | `PUT`, `DELETE` | Changes or deletes a tag, see `/api/v1/tags`. |',
+      '| `/api/v1/webhooks` | Lists webhooks, the `GET` of the dashboard. |',
+      '| `GET /api/v1/alert-channels` | Any user of the organization |',
+    ].join('\n');
+    expect(docEndpoints('d.md', md).map((e) => [e.line, show(e)])).toEqual([
+      [3, 'GET /api/v1/agents/{id}/trust-score'],
+      [4, 'POST /api/v1/agents'],
+      [5, 'PUT /api/v1/tags/{id}'],
+      [5, 'DELETE /api/v1/tags/{id}'],
+      [7, 'GET /api/v1/alert-channels'],
+    ]);
+  });
+
+  it('gives a path listed after a method and its path, with no method of its own, that method', () => {
+    const md = [
+      '`GET /api/v1/compliance/access-review`, also served at `/api/v1/compliance/audit-log/access-review`, returns the users.',
+      '`POST /api/v1/a2a/sign`, `/api/v1/a2a/verify` and `/api/v1/a2a/attestations` answer `403`; `/api/v1/a2a/cards` does not.',
+      '`POST /api/v1/a2a/cards`, `PUT /api/v1/a2a/cards/{id}` and the page at `/dashboard/a2a`.',
+    ].join('\n');
+    expect(docEndpoints('d.md', md).map((e) => [e.line, show(e)])).toEqual([
+      [1, 'GET /api/v1/compliance/access-review'],
+      [1, 'GET /api/v1/compliance/audit-log/access-review'],
+      [2, 'POST /api/v1/a2a/sign'],
+      [2, 'POST /api/v1/a2a/verify'],
+      [2, 'POST /api/v1/a2a/attestations'],
+      [3, 'POST /api/v1/a2a/cards'],
+      [3, 'PUT /api/v1/a2a/cards/{id}'],
+    ]);
+  });
+
+  it('reads the method and the URL of a call in a code sample, on one line or two', () => {
+    const md = [
+      'req, err := http.NewRequest("POST", "http://localhost:8080/api/v1/agents", bytes.NewBuffer(jsonBody))',
+      'req, _ := http.NewRequest("POST", a.BaseURL+"/api/v1/agents", body)',
+      'req, _ := http.NewRequest("POST",',
+      '    fmt.Sprintf("%s/api/v1/agents/%s/verify-capability", a.BaseURL, a.AgentID),',
+      "const response = await axios.post('http://localhost:8080/api/v1/agents', {",
+      'const response = await axios.post(',
+      '    `http://localhost:8080/api/v1/agents/${agentId}/verify-capability`,',
+      'r = requests.get(f"{AIM_URL}/api/v1/agents/{agent_id}", headers=headers)',
+      'resp, err := http.Get("http://localhost:8080/api/v1/tags")',
+      'The `get("/api/v1/webhooks")` of a helper with no receiver, and `"POST"` with no URL after it.',
+    ].join('\n');
+    expect(docEndpoints('d.md', md).map((e) => [e.line, show(e)])).toEqual([
+      [1, 'POST /api/v1/agents'],
+      [2, 'POST /api/v1/agents'],
+      [4, 'POST /api/v1/agents/%s/verify-capability'],
+      [5, 'POST /api/v1/agents'],
+      [7, 'POST /api/v1/agents/${agentId}/verify-capability'],
+      [8, 'GET /api/v1/agents/{agent_id}'],
+      [9, 'GET /api/v1/tags'],
+    ]);
+  });
+
+  it('finds a listed gap whose path a page writes where the reader finds no method', () => {
+    const some: Route[] = [
+      { method: 'GET', path: '/api/v1/things', file: 'main.go', line: 7 },
+      { method: 'GET', path: '/api/v1/things/:id', file: 'main.go', line: 8 },
+      { method: 'DELETE', path: '/api/v1/things/:id', file: 'main.go', line: 9 },
+      { method: 'GET', path: '/health', file: 'main.go', line: 10 },
+    ];
+    const gaps: Gap[] = some.map((r) => ({ method: r.method, path: r.path, reason: 'test' }));
+    const written = (markdown: string) => gapsWrittenWithoutMethod(some, docEndpoints('d.md', markdown), gaps, [{ file: 'd.md', markdown }]);
+    expect(written('The things are listed.\n\nSee `/api/v1/things/{id}` (a GET), and http://localhost:8080/health too.')).toEqual([
+      'GET /api/v1/things/:id (d.md:3)',
+      'DELETE /api/v1/things/:id (d.md:3)',
+      'GET /health (d.md:3)',
+    ]);
+    // A path read with a method is not written without one, and a longer path is another path.
+    expect(written('`GET /api/v1/things/{id}` and `GET /api/v1/things/{id}/parts`, with `/api/v1/compliance/health`.')).toEqual([]);
+  });
+
   it('counts a path parameter as equal whatever its name or notation, and a method only for its own route', () => {
     const some: Route[] = [
       { method: 'GET', path: '/api/v1/agents/:id', file: 'main.go', line: 1 },
@@ -1050,6 +1245,12 @@ describe('registered routes and the API reference (docs/API.md, docs/api)', () =
     expect(compare(some, page, [gap('/api/v1/things/:id'), gap('/api/v1/gone'), gap('/api/v1/things/:id', 'DELETE')]).stale).toEqual([
       'GET /api/v1/gone (no longer registered)',
       'DELETE /api/v1/things/:id (no longer registered)',
+    ]);
+
+    // A listed gap is documented by a table that gives its path before its method, too.
+    const table = docEndpoints('docs/api/page.md', '| Endpoint | Method |\n|---|---|\n| `/api/v1/things/{id}` | GET |');
+    expect(compare(some, table, [gap('/api/v1/things/:id'), gap('/api/v1/things')]).stale).toEqual([
+      'GET /api/v1/things/:id (now documented: docs/api/page.md:3)',
     ]);
   });
 });
