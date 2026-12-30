@@ -27,21 +27,27 @@ import { join, posix } from 'path';
  * is read through. `aim-sdk --flag` with no subcommand is judged against the
  * flags of the program itself. Not taken: `aim-sdk` followed by a placeholder
  * (`{verb}`, `<verb>`, `[options]`), a version or a short flag, the package
- * named in an install command (`pip install aim-sdk mcp`), and a name in a
- * path, an address or another npm scope. Every other occurrence is taken,
- * prose as well: where a sentence's next word is no subcommand, the occurrence
- * stands in KNOWN_GAPS with its reason, in sight.
+ * an install command installs (the first name after `pip install` and its
+ * options, as in `pip install aim-sdk mcp`; a command later on that line is
+ * taken), and a name in an address, a folder's path or another npm scope.
+ * Every other occurrence is taken, prose as well: where a sentence's next
+ * word is no subcommand, the occurrence stands in KNOWN_GAPS with its reason,
+ * in sight.
  *
  * THE COMMAND LINE. Read as text, nothing is run. sdk/python/setup.py names the
  * console script `aim-sdk` and the function it calls; the argparse calls in
- * that function give the subcommands and the flags of each. The TypeScript
+ * that function give the subcommands and the flags of each. A flag counts
+ * when the subcommand accepts it: one a parser defines only to refuse (hidden
+ * from the help, or answered with an error by the function the subcommand
+ * runs, as `init` answers `--token`) is not a flag of the command. The TypeScript
  * package counts where it defines the program: a bin named `aim-sdk` in
  * sdk/typescript/package.json would answer the bare command as well, and the
  * bin `npx @opena2a/aim-sdk` runs (the one named after the package, else its
  * only bin) answers a command written with the package's name, so
  * `@opena2a/aim-sdk init` is judged against that bin's dispatch: the quoted
  * `case` labels of its switch are the commands, and the flag literals of the
- * module a case returns into are that command's flags.
+ * module a case returns into are that command's flags, but for those the
+ * module names only to refuse them.
  * outer-markdown-aim-sdk-cli.test.ts reads the argparse calls the same way; its
  * reader is unexported inside a test file, so what is needed is copied here.
  *
@@ -270,25 +276,130 @@ function pythonFunction(source: string, name: string): string {
   return next ? rest.slice(0, next.index) : rest;
 }
 
-/** The subcommands and flags the argparse calls of a module's function define. */
+/** Where the quoted text that opens at `at` ends: the index just past its closing quote. */
+function quoteEnd(text: string, at: number): number {
+  const quote = text.startsWith(text[at].repeat(3), at) ? text[at].repeat(3) : text[at];
+  let j = at + quote.length;
+  while (j < text.length && !text.startsWith(quote, j)) j += text[j] === '\\' ? 2 : 1;
+  return Math.min(text.length, j + quote.length);
+}
+
+/** The index of the bracket that closes the one at `open`, quoted text read through; -1 when none does. */
+function closeOf(text: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"' || c === "'" || c === '`') i = quoteEnd(text, i) - 1;
+    else if (c === '(' || c === '[' || c === '{') depth++;
+    else if ((c === ')' || c === ']' || c === '}') && --depth === 0) return i;
+  }
+  return -1;
+}
+
+/** The text with every quoted run made an empty string, so that what a message says is not read as code. */
+function unquoted(text: string): string {
+  let out = '';
+  for (let i = 0; i < text.length; ) {
+    const c = text[i];
+    if (c === '"' || c === "'" || c === '`') {
+      out += '""';
+      i = quoteEnd(text, i);
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
+
+/** The arguments of the Python call whose opening parenthesis is at `open`. */
+function pythonCall(source: string, open: number): string {
+  const close = closeOf(source, open);
+  if (close < 0) throw new Error(`a call that does not close: ${source.slice(open - 20, open + 40)}`);
+  return source.slice(open + 1, close);
+}
+
+/**
+ * The attributes of the parsed arguments a Python function refuses whatever
+ * else is given: a statement of the function's own body (not one inside
+ * another condition) that reads `if args.x:`, `if args.x is not None:` or the
+ * same through `getattr(args, 'x', ...)`, the one test of its condition, and
+ * whose block ends by returning a non-zero status, raising, exiting non-zero
+ * or calling a parser's error(). The arguments are the function's first
+ * parameter, or what it assigns from parse_args().
+ */
+function refusedAttributes(fn: string): Set<string> {
+  const refused = new Set<string>();
+  const arg = /^def \w+\(\s*(\w+)/.exec(fn)?.[1] ?? /(\w+)\s*=\s*\w+\.parse_args\(/.exec(fn)?.[1];
+  if (!arg) return refused;
+  const lines = fn.split('\n');
+  const own = Math.min(...lines.slice(1).filter((l) => l.trim() !== '').map((l) => (/^[ \t]*/.exec(l) ?? [''])[0].length));
+  const test = new RegExp(
+    `^([ \\t]*)if\\s+(?:${arg}\\.(\\w+)|getattr\\(\\s*${arg}\\s*,\\s*["'](\\w+)["'][^()]*\\))(?:\\s+is\\s+not\\s+None)?\\s*:(.*)$`,
+  );
+  const indentOf = (line: string): number => (/^[ \t]*/.exec(line) ?? [''])[0].length;
+  lines.forEach((line, k) => {
+    const m = test.exec(line);
+    if (!m || m[1].length !== own) return;
+    const block = m[4].trim() ? [m[4]] : [];
+    for (let j = k + 1; j < lines.length && !m[4].trim(); j++) {
+      if (lines[j].trim() === '') continue;
+      if (indentOf(lines[j]) <= m[1].length) break;
+      block.push(lines[j]);
+    }
+    if (block.length === 0) return;
+    // The block's own statements: the lines at its first line's depth, a closing bracket apart.
+    const depth = indentOf(block[0]);
+    const last = block.filter((b) => indentOf(b) === depth && !/^[)\]},\s]*$/.test(b.trim())).pop() ?? '';
+    if (/^(?:return\s+-?[1-9]\d*\s*$|raise\b|(?:sys\.)?exit\(\s*-?[1-9]|\w+\.error\()/.test(last.trim())) {
+      refused.add(m[2] ?? m[3]);
+    }
+  });
+  return refused;
+}
+
+/**
+ * The subcommands the argparse calls of a module's function define, and the
+ * flags each accepts. A flag is accepted when the parser defines it, shows it
+ * (its help is not argparse.SUPPRESS) and neither the function the
+ * subcommand runs (`set_defaults(func=...)`) nor the entry function refuses
+ * it: `init` defines `--token` only so that it can answer it with an error.
+ */
 function readArgparse(module: string, fn: string): CommandLine {
-  const source = pythonFunction(blankComments(module, 'py'), fn);
-  const help = ['-h', '--help']; // argparse gives every parser these
-  const flags = new Set(help);
+  const blanked = blankComments(module, 'py');
+  const source = pythonFunction(blanked, fn);
+  const helpOf = (call: string): string[] => (/\badd_help\s*=\s*False\b/.test(unquoted(call)) ? [] : ['-h', '--help']);
   const commands = new Map<string, Set<string>>();
   const flagsOf = new Map<string, Set<string>>(); // parser variable -> its flags
-  for (const m of source.matchAll(/(\w+)\s*=\s*argparse\.ArgumentParser\(/g)) flagsOf.set(m[1], flags);
-  if (flagsOf.size !== 1) throw new Error(`expected one argparse.ArgumentParser in ${fn}, found ${flagsOf.size}`);
+  const top = [...source.matchAll(/(\w+)\s*=\s*argparse\.ArgumentParser\(/g)];
+  if (top.length !== 1) throw new Error(`expected one argparse.ArgumentParser in ${fn}, found ${top.length}`);
+  const flags = new Set(helpOf(pythonCall(source, top[0].index + top[0][0].length - 1)));
+  flagsOf.set(top[0][1], flags);
   for (const m of source.matchAll(/(?:(\w+)\s*=\s*)?\w+\.add_parser\(\s*(?:["']([\w-]+)["'])?/g)) {
     if (!m[2]) throw new Error(`an add_parser call whose name cannot be read: ${m[0]}`);
-    const own = new Set(help);
+    const own = new Set(helpOf(pythonCall(source, source.indexOf('(', m.index))));
     commands.set(m[2], own);
     if (m[1]) flagsOf.set(m[1], own);
+  }
+  // What each parser refuses, by the attribute a flag is stored under.
+  const refusedByEntry = refusedAttributes(source);
+  const refusedOf = new Map<Set<string>, Set<string>>();
+  for (const m of source.matchAll(/(\w+)\.set_defaults\(\s*func\s*=\s*([\w.]+)/g)) {
+    const own = flagsOf.get(m[1]);
+    if (own) refusedOf.set(own, refusedAttributes(pythonFunction(blanked, m[2])));
   }
   for (const m of source.matchAll(/(\w+)\.add_argument\(\s*((?:["'][^"']*["']\s*,?\s*)*)/g)) {
     const names = [...m[2].matchAll(/["']([^"']*)["']/g)].map((n) => n[1]);
     const own = flagsOf.get(m[1]);
     if (!own || names.length === 0) throw new Error(`an add_argument call that cannot be read: ${m[0]}`);
+    const call = pythonCall(source, source.indexOf('(', m.index));
+    // The attribute argparse stores it under: `dest`, else the first long name.
+    const stored =
+      /\bdest\s*=\s*["'](\w+)["']/.exec(call)?.[1] ??
+      (names.find((n) => n.startsWith('--')) ?? names[0]).replace(/^-+/, '').replace(/-/g, '_');
+    const hidden = /\bhelp\s*=\s*argparse\.SUPPRESS\b/.test(unquoted(call));
+    const refused = refusedByEntry.has(stored) || (refusedOf.get(own)?.has(stored) ?? false);
+    if (hidden || refused) continue;
     for (const name of names) if (name.startsWith('-')) own.add(name);
   }
   return { flags, commands };
@@ -337,13 +448,84 @@ function relativeImports(
   return out;
 }
 
+/** Whether a run of statements ends by refusing: its last one returns a failure, throws or exits non-zero. */
+function endsInRefusal(statements: string): boolean {
+  const last = unquoted(statements)
+    .split(';')
+    .map((piece) => piece.replace(/^[\s{}]+|[\s{}]+$/g, ''))
+    .filter(Boolean)
+    .pop();
+  return /^(?:return\s+-?[1-9]\d*$|return\s*\{\s*ok\s*:\s*false\b|throw\b|process\.exit\(\s*-?[1-9])/.test(last ?? '');
+}
+
+/** The quoted `case` labels of a source, labels that fall through together, each group with what it runs. */
+function caseGroups(source: string): { labels: string[]; body: string }[] {
+  const closes: number[] = []; // where each switch ends
+  for (const m of source.matchAll(/\bswitch\s*\(/g)) {
+    const paren = closeOf(source, m.index + m[0].length - 1);
+    const brace = paren < 0 ? -1 : source.indexOf('{', paren);
+    if (brace >= 0) closes.push(closeOf(source, brace));
+  }
+  const labels = [...source.matchAll(CASE_LABEL)];
+  const groups: { labels: string[]; body: string }[] = [];
+  let group: string[] = [];
+  labels.forEach((label, k) => {
+    group.push(label[2]);
+    const from = label.index + label[0].length;
+    const ends = [k + 1 < labels.length ? labels[k + 1].index : source.length, source.indexOf('default:', from), ...closes];
+    const body = source.slice(from, Math.min(...ends.filter((e) => e >= from)));
+    if (body.trim() === '') return; // falls through to the next label
+    groups.push({ labels: group, body });
+    group = [];
+  });
+  return groups;
+}
+
+/**
+ * The flags a module names only to refuse them: a flag literal, or a constant
+ * that holds one, that an `if` compares its subject with (`===`, `includes`,
+ * `startsWith`; several joined by `||`) and answers by returning a failure,
+ * throwing or exiting non-zero, and a `case` label answered the same way.
+ */
+function refusedFlags(source: string): Set<string> {
+  const refused = new Set<string>();
+  const held = new Map<string, string>(); // constant -> the flag it holds
+  for (const m of source.matchAll(/\b(?:const|let|var)\s+(\w+)\s*(?::[^=;]+)?=\s*(['"])(--?[A-Za-z][\w-]*)\2/g)) held.set(m[1], m[3]);
+  const flagOf = (word: string): string | undefined => /^(['"])(--?[A-Za-z][\w-]*)\1$/.exec(word)?.[2] ?? held.get(word);
+  for (const m of source.matchAll(/\bif\s*\(/g)) {
+    const open = m.index + m[0].length - 1;
+    const close = closeOf(source, open);
+    if (close < 0) continue;
+    const flags = source
+      .slice(open + 1, close)
+      .split('||')
+      .map((part) => {
+        const test = part.trim().replace(/^\((.*)\)$/s, '$1').trim();
+        const sides = /^(\S+)\s*===?\s*(\S+)$/.exec(test);
+        const called = /^[\w.[\]]+\.(?:includes|startsWith)\(\s*(\S+?)\s*\)$/.exec(test);
+        return sides ? flagOf(sides[2]) ?? flagOf(sides[1]) : called ? flagOf(called[1]) : undefined;
+      });
+    if (flags.some((f) => f === undefined)) continue;
+    const rest = source.slice(close + 1);
+    const block = /^\s*\{/.test(rest) ? closeOf(rest, rest.indexOf('{')) : -1;
+    const then = block >= 0 ? rest.slice(0, block + 1) : (/^[^;\n]*/.exec(rest) ?? [''])[0];
+    if (endsInRefusal(then)) for (const f of flags) refused.add(f as string);
+  }
+  for (const group of caseGroups(source)) {
+    if (endsInRefusal(group.body)) for (const label of group.labels) if (label.startsWith('-')) refused.add(label);
+  }
+  return refused;
+}
+
 /**
  * The command line of a bin that dispatches on its first argument with a
  * switch: each quoted `case` label is a command, or a flag of the program when
  * it starts with a dash, and labels that fall through share what follows. A
- * command's flags are the flag literals of the module whose function the case
- * returns into. When the entry file has no such switch (a thin shell), the
- * dispatch is the first module it imports that has one.
+ * label whose case only refuses is none. A command's flags are the flag
+ * literals of the module whose function the case returns into, but for those
+ * the module names only to refuse them (refusedFlags). When the entry file
+ * has no such switch (a thin shell), the dispatch is the first module it
+ * imports that has one.
  */
 function readSwitchDispatch(entry: string, read: (path: string) => string | undefined): CommandLine {
   const load = (path: string): string | undefined => {
@@ -363,26 +545,20 @@ function readSwitchDispatch(entry: string, read: (path: string) => string | unde
   const imports = relativeImports(source, file, read);
   const flags = new Set<string>();
   const commands = new Map<string, Set<string>>();
-  const labels = [...source.matchAll(CASE_LABEL)];
-  let group: string[] = [];
-  labels.forEach((label, k) => {
-    group.push(label[2]);
-    const from = label.index + label[0].length;
-    const fallback = source.indexOf('default:', from);
-    const to = k + 1 < labels.length ? labels[k + 1].index : fallback >= 0 ? fallback : source.length;
-    const body = source.slice(from, to);
-    if (body.trim() === '') return; // falls through to the next label
+  for (const { labels, body } of caseGroups(source)) {
+    if (endsInRefusal(body)) continue; // named only to be refused
     const own = new Set<string>();
     for (const call of body.matchAll(/\breturn\s+(?:await\s+)?(\w+)\s*\(/g)) {
       const module = imports.find((i) => i.names.includes(call[1]));
-      for (const f of (module ? load(module.path) ?? '' : '').matchAll(FLAG_LITERAL)) own.add(f[2]);
+      const text = module ? load(module.path) ?? '' : '';
+      const refused = refusedFlags(text);
+      for (const f of text.matchAll(FLAG_LITERAL)) if (!refused.has(f[2])) own.add(f[2]);
     }
-    for (const name of group) {
+    for (const name of labels) {
       if (name.startsWith('-')) flags.add(name);
       else commands.set(name, own);
     }
-    group = [];
-  });
+  }
   return { flags, commands };
 }
 
@@ -437,10 +613,19 @@ interface Occurrence {
   command: string;
 }
 
-/** `aim-sdk` where a program's name can stand: not in a path, an address, a longer name or an extras list. */
-const NAMED = /(?<![\w@/.-])(@[\w.-]+\/)?aim-sdk(?=[ \t"'`])/g;
-/** An install command up to here on the line: what follows names packages. */
-const INSTALLS = /\b(?:pip3?|pipx|uv|poetry|npm|pnpm|yarn)\s+(?:pip\s+)?(?:install|add|i|uninstall|remove|show|download)\b[^\n;&|]*$/;
+/**
+ * `aim-sdk` where a program's name can stand: not in a longer name, an extras
+ * list, an address or a folder's path. The program run by its path
+ * (`./aim-sdk`, `.venv/bin/aim-sdk`) is the program.
+ */
+const NAMED = /(?:(?<![\w@/.-])(@[\w.-]+\/)?|(?<=(?<![\w@.-])(?:\.\/|[~\w./-]*\/bin\/)))aim-sdk(?=[ \t"'`])/g;
+/**
+ * An install command that has come to its first package: the tool, the verb
+ * and nothing but options since. The name that stands next is the package
+ * installed and the words after it are more packages. Any other `aim-sdk` on
+ * the line is read as a command, whatever joins it to the install.
+ */
+const INSTALLS_NEXT = /\b(?:pip3?|pipx|uv|poetry|npm|pnpm|yarn)\s+(?:pip\s+)?(?:install|add|i|uninstall|remove|show|download)(?:[ \t]+-[\w=.:/-]*)*[ \t]+$/;
 /** The close of one string literal and the opening of the next, on the following line. */
 const LITERAL_JOIN = /^(["'`])[ \t]*\+?[ \t]*\r?\n[ \t]*\+?[ \t]*[fFrRbBuU]{0,2}(["'`])/;
 const LONG_FLAG = /^--[A-Za-z][\w-]*/;
@@ -499,7 +684,7 @@ function commandsOf(text: string, npmName: string): Occurrence[] {
     const program = m[1] ? `${m[1]}${PROGRAM}` : PROGRAM;
     if (m[1] && program !== npmName) continue; // another scope's package
     const lineStart = text.lastIndexOf('\n', m.index) + 1;
-    if (INSTALLS.test(text.slice(lineStart, m.index))) continue;
+    if (INSTALLS_NEXT.test(text.slice(lineStart, m.index))) continue;
     const read = readCommand(text, m.index + m[0].length);
     if (!read) continue;
     for (; counted < m.index; counted++) if (text.charCodeAt(counted) === 10) line++;
@@ -603,6 +788,73 @@ describe('aim-sdk commands in own text: reading the command line', () => {
     expect(() => readArgparse(`${parser}    group.add_argument('--x')`, 'main')).toThrow('add_argument');
   });
 
+  it('leaves out a flag the parser defines only so that the command refuses it', () => {
+    const refusing = [
+      'def init(args):',
+      "    if getattr(args, 'token', None) is not None:",
+      '        # Refused whatever it holds.',
+      '        print("Error: the token is read from the environment, not from a flag (see --help).")',
+      '        return 1',
+      "    if getattr(args, 'json', False):",
+      '        print(json.dumps(answer))',
+      '        return 0',
+      '    if args.dry_run:',
+      '        if not ready():',
+      '            return 1',
+      '        print("would register")',
+      '    if not signed_in():',
+      "        if getattr(args, 'json', False):",
+      '            print(json.dumps({"authenticated": False}))',
+      '            return 1',
+      '        return 1',
+      '    return 0',
+      '',
+      'def demo(options):',
+      '    if options.legacy:',
+      '        raise SystemExit(',
+      '            "--old is gone"',
+      '        )',
+      '    if options.cleanup: return cleanup()',
+      '    if options.ci and options.interactive:',
+      '        return 1',
+      '    return 0',
+      '',
+      'def main():',
+      "    parser = argparse.ArgumentParser(prog='aim-sdk')",
+      "    parser.add_argument('--trace', help=argparse.SUPPRESS)",
+      "    parser.add_argument('--verbose', action='store_true')",
+      "    sub = parser.add_subparsers(dest='command')",
+      "    init_parser = sub.add_parser('init', help='Register (a first agent)')",
+      "    init_parser.add_argument('--token', default=None, help=argparse.SUPPRESS)",
+      "    init_parser.add_argument('--url', help='shown: help=argparse.SUPPRESS is only said in this text')",
+      "    init_parser.add_argument('--json', action='store_true')",
+      "    init_parser.add_argument('--dry-run', action='store_true')",
+      "    init_parser.add_argument('--verbose', action='store_true')",
+      '    init_parser.set_defaults(func=init)',
+      "    demo_parser = sub.add_parser('demo')",
+      "    demo_parser.add_argument('--old', dest='legacy', action='store_true')",
+      "    demo_parser.add_argument('--cleanup', action='store_true')",
+      "    demo_parser.add_argument('--ci', action='store_true')",
+      "    demo_parser.add_argument('--interactive', action='store_true')",
+      "    demo_parser.add_argument('--token')",
+      '    demo_parser.set_defaults(func=demo)',
+      "    sub.add_parser('bare', add_help=False)",
+      '    args = parser.parse_args()',
+      '    if args.verbose:',
+      "        parser.error('--verbose is not supported')",
+      '    return args.func(args)',
+    ].join('\n');
+    const line = readArgparse(refusing, 'main');
+    // --trace is kept out of the help, --verbose is refused by the entry function itself.
+    expect([...line.flags]).toEqual(['-h', '--help']);
+    // --token is hidden and refused by init(); a flag tested with another, or under another condition, is not refused.
+    expect([...(line.commands.get('init') ?? [])]).toEqual(['-h', '--help', '--url', '--json', '--dry-run']);
+    // --old is refused through its dest; demo's own --token is not init's.
+    expect([...(line.commands.get('demo') ?? [])]).toEqual(['-h', '--help', '--cleanup', '--ci', '--interactive', '--token']);
+    expect([...(line.commands.get('bare') ?? [])]).toEqual([]);
+    expect(() => readArgparse(`${refusing.replace('func=init', 'func=gone')}`, 'main')).toThrow('no top-level function gone');
+  });
+
   it('picks the bin npx runs for the package, and the source it is built from', () => {
     expect(binRunByNpx({ name: '@opena2a/aim-sdk', bin: { 'aim-arp': './dist/arp/cli/aim-arp.js' } })).toBe('./dist/arp/cli/aim-arp.js');
     expect(binRunByNpx({ name: '@opena2a/aim-sdk', bin: { 'aim-arp': './a.js', 'aim-sdk': './b.js' } })).toBe('./b.js');
@@ -632,22 +884,49 @@ describe('aim-sdk commands in own text: reading the command line', () => {
         "  case '-V':",
         '    console.log(version());',
         '    return 0;',
+        "  case 'enroll':",
+        "  case '--enroll':",
+        "    console.error('enrollment is held; nothing was sent');",
+        '    return 1;',
         '  default:',
         "    console.error(scrub(command) + ': run --help');",
         '}',
       ].join('\n'),
-      'pkg/src/init.ts': "const VALUE_FLAGS = new Set(['--url', '--name']);\nif (raw === '-h' || raw === \"--help\") help(); // '--gone'\n",
+      'pkg/src/init.ts': [
+        "const VALUE_FLAGS = new Set(['--url', '--name']);",
+        "export const REFUSED_TOKEN_FLAG = '--token';",
+        'const OLD: string = "--legacy";',
+        "if (raw === '-h' || raw === \"--help\") help(); // '--gone'",
+        'if (flag === REFUSED_TOKEN_FLAG) {',
+        "  return { ok: false, error: 'the token is read from the environment; not from a flag' };",
+        '}',
+        "if (OLD === flag || flag === '--older') throw new Error('gone');",
+        "if (argv.includes('--password')) return 1;",
+        "if (flag === '--json') { if (bad) { return 1; } json = true; }",
+        "if (flag === '--dry' && strict) return 1;",
+        'switch (flag) {',
+        "  case '--secret':",
+        "  case '--key':",
+        "    console.error('refused');",
+        '    return 2;',
+        "  case '--quiet':",
+        '    quiet = true;',
+        '    break;',
+        '}',
+        'process.exit(1);',
+      ].join('\n'),
       'pkg/src/config.ts': "export const flag = '--config';\n",
       'pkg/src/cli/telemetry.ts': "const known = { 'opt-out': ['--no-purge'] };\n",
     };
     const line = readSwitchDispatch('pkg/src/cli/bin.ts', (path) => files[path]);
     expect([...line.flags]).toEqual(['--version', '-V']);
     expect([...line.commands.keys()]).toEqual(['init', 'telemetry', 'version']);
-    expect([...(line.commands.get('init') ?? [])]).toEqual(['--url', '--name', '-h', '--help']);
+    // Left out of init: the flags its module names only to refuse them, by a constant, a literal, a list or a case.
+    expect([...(line.commands.get('init') ?? [])]).toEqual(['--url', '--name', '-h', '--help', '--json', '--dry', '--quiet']);
     expect([...(line.commands.get('telemetry') ?? [])]).toEqual(['--no-purge']);
     expect([...(line.commands.get('version') ?? [])]).toEqual([]);
     expect(() => readSwitchDispatch('pkg/src/cli/missing.ts', (path) => files[path])).toThrow('cannot be read');
-    expect(() => readSwitchDispatch('pkg/src/init.ts', (path) => files[path])).toThrow('no switch');
+    expect(() => readSwitchDispatch('pkg/src/config.ts', (path) => files[path])).toThrow('no switch');
   });
 });
 
@@ -753,6 +1032,36 @@ describe('aim-sdk commands in own text: taking them from the text', () => {
     expect(shown(python)).toEqual([]);
   });
 
+  it('takes a command written after an install command, however the two are joined', () => {
+    const python = [
+      'print("pip install aim-sdk, then run aim-sdk frobnicate")', // 1
+      'print("pip install aim-sdk\\nthen run aim-sdk frobnicate --now")', // 2
+      'print("pip install aim-sdk then run aim-sdk login --url <address>")', // 3
+      'print("pip install requests then aim-sdk login")', // 4
+      'print("npm install -g @opena2a/aim-sdk and then npx @opena2a/aim-sdk init")', // 5
+      'print("after pip install --upgrade aim-sdk run `aim-sdk status --json`")', // 6
+      'print("pip install mcp aim-sdk langchain")', // 7: not the first package, so in sight
+      'print("pip3 install -U --pre aim-sdk mcp; uv pip install aim-sdk mcp; poetry add aim-sdk mcp")', // 8
+    ].join('\n');
+    expect(shown(python)).toEqual([
+      '1 aim-sdk frobnicate',
+      '2 aim-sdk frobnicate --now',
+      '3 aim-sdk login --url',
+      '4 aim-sdk login',
+      '5 @opena2a/aim-sdk init',
+      '6 aim-sdk status --json',
+      '7 aim-sdk langchain',
+    ]);
+  });
+
+  it('takes the program run by its path, and leaves a folder or an address of that name', () => {
+    const python = [
+      'print("run .venv/bin/aim-sdk frobnicate, or ./aim-sdk login, or ~/.local/bin/aim-sdk status --json")', // 1
+      'print("see https://github.com/opena2a-org/aim-sdk for more, or sdk/aim-sdk here, or .aim-sdk there")', // 2
+    ].join('\n');
+    expect(shown(python)).toEqual(['1 aim-sdk frobnicate', '1 aim-sdk login', '1 aim-sdk status --json']);
+  });
+
   it('leaves tests, fixtures, generated files and installed packages out of what is read', () => {
     const read = [
       'sdk/python/aim_sdk/cli.py',
@@ -832,6 +1141,47 @@ describe('aim-sdk commands in own text: comparing with the command line', () => 
     expect(gapsIn('print("aim-sdk --verbose")')).toEqual(['1 aim-sdk --verbose: flag --verbose']);
   });
 
+  it('reports a flag the command defines only to refuse it, and a command that follows an install', () => {
+    const module = [
+      'def init(args):',
+      "    if getattr(args, 'token', None) is not None:",
+      '        return 1',
+      '    return 0',
+      '',
+      'def main():',
+      "    parser = argparse.ArgumentParser(prog='aim-sdk')",
+      "    sub = parser.add_subparsers(dest='command')",
+      "    init_parser = sub.add_parser('init')",
+      "    init_parser.add_argument('--token', default=None, help=argparse.SUPPRESS)",
+      "    init_parser.add_argument('--url')",
+      '    init_parser.set_defaults(func=init)',
+    ].join('\n');
+    const bin = [
+      "const REFUSED_TOKEN_FLAG = '--token';",
+      "const VALUE_FLAGS = new Set(['--url']);",
+      'if (flag === REFUSED_TOKEN_FLAG) return { ok: false, error: REFUSED };',
+      "switch (command) { case 'init': return runInit(argv); }",
+    ].join('\n');
+    const files: Record<string, string> = { 'pkg/src/bin.ts': `import { runInit } from './bin';\n${bin}` };
+    const read: Defined = {
+      bare: [readArgparse(module, 'main')],
+      npmName: '@opena2a/aim-sdk',
+      npx: [readSwitchDispatch('pkg/src/bin.ts', (path) => files[path])],
+    };
+    const text = [
+      'print("AIM_BOOTSTRAP_TOKEN is not set. Run: aim-sdk init --token <token> --url <address>")',
+      'print("or: npx @opena2a/aim-sdk init --url <address> --token <token>")',
+      'print("pip install aim-sdk, then run aim-sdk frobnicate")',
+      'print("pip install aim-sdk\\nthen run aim-sdk frobnicate")',
+    ].join('\n');
+    expect(gapsIn(text, 'x.py', read)).toEqual([
+      '1 aim-sdk init --token --url: flag --token of init',
+      '2 @opena2a/aim-sdk init --url --token: flag --token of init',
+      '3 aim-sdk frobnicate: subcommand frobnicate',
+      '4 aim-sdk frobnicate: subcommand frobnicate',
+    ]);
+  });
+
   it('accepts what the command line defines', () => {
     const text = [
       'print("aim-sdk login --url <address> --force")',
@@ -884,6 +1234,16 @@ describe('aim-sdk commands in the SDKs, the backend and the web app', () => {
     expect([...python.commands.keys()]).toContain('login');
     expect([...(python.commands.get('login') ?? [])], 'flags of login').toContain('--url');
     expect([...python.flags], 'flags of the program').toContain('--version');
+    expect([...(python.commands.get('status') ?? [])], 'flags of status').toContain('--json');
+    // init defines --token only to refuse it, in both SDKs: it is not a flag init accepts.
+    expect([...(python.commands.get('init') ?? [])], 'flags of init').toContain('--url');
+    expect([...(python.commands.get('init') ?? [])], 'flags of init').not.toContain('--token');
+    for (const line of defined.npx) expect([...(line.commands.get('init') ?? [])], 'flags of npx init').not.toContain('--token');
+    const planted = 'print("Run: aim-sdk init --token <token>, or npx @opena2a/aim-sdk init --token <token>")';
+    expect(examine('sdk/python/aim_sdk/planted.py', planted, defined).gaps.map((g) => `${g.command}: ${g.lacks.join('; ')}`)).toEqual([
+      'aim-sdk init --token: flag --token of init',
+      '@opena2a/aim-sdk init --token: flag --token of init',
+    ]);
     // The TypeScript package: the bin npx runs for its name has commands of its own.
     expect(defined.npmName).toBe('@opena2a/aim-sdk');
     for (const line of defined.npx) expect(line.commands.size, 'commands of the bin npx runs').toBeGreaterThan(0);
