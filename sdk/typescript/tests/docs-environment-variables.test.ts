@@ -24,7 +24,9 @@ import { join } from 'path';
  *   - Go under apps/backend (os.Getenv, os.LookupEnv, the getEnv helpers and
  *     an injected getenv), tests left out;
  *   - the dashboard under apps/web (process.env), tests left out;
- *   - the Python SDK's package, sdk/python/aim_sdk (os.environ, os.getenv);
+ *   - the Python SDK's package, sdk/python/aim_sdk (os.environ, os.getenv, a
+ *     helper that reads the environment with its own parameter, and a variable
+ *     bound to os.environ in the same function);
  *   - the TypeScript SDK's source, sdk/typescript/src (process.env), tests
  *     left out;
  *   - a script under scripts/ ($NAME in shell, process.env, os.environ), its
@@ -376,6 +378,191 @@ function readingPatterns(text: string, language: Exclude<Language, 'shell'>): Re
   ];
 }
 
+// Python reads the environment in two more forms: through a helper, and through
+// a variable bound to os.environ. Both are found by reading the source.
+
+const PYTHON_STRING = `"(?:\\\\.|[^"\\\\\\n])*"|'(?:\\\\.|[^'\\\\\\n])*'`;
+
+/** Python text without its comments, and with its triple-quoted strings emptied. Line breaks stay. */
+function pythonCode(text: string): string {
+  const skipped = new RegExp(`("""|''')[\\s\\S]*?\\1|${PYTHON_STRING}|#[^\\n]*`, 'g');
+  return text.replace(/\r\n/g, '\n').replace(skipped, (s: string, triple?: string) => {
+    if (triple) return `""${s.replace(/[^\n]/g, '')}`;
+    return s.startsWith('#') ? '' : s;
+  });
+}
+
+/** The code split at a character, where that stands outside every string and bracket. */
+function splitOutside(code: string, at: ',' | '\n'): string[] {
+  const parts = [''];
+  let depth = 0;
+  for (const [t] of code.matchAll(new RegExp(`${PYTHON_STRING}|[\\s\\S]`, 'g'))) {
+    if ('([{'.includes(t)) depth++;
+    else if (')]}'.includes(t)) depth--;
+    if (t === at && depth <= 0) parts.push('');
+    else parts[parts.length - 1] += t;
+  }
+  return parts;
+}
+
+/** What stands between the bracket at `open` and the one that closes it. */
+function insideBrackets(code: string, open: number): string {
+  let depth = 0;
+  let inside = '';
+  for (const [t] of code.slice(open).matchAll(new RegExp(`${PYTHON_STRING}|[\\s\\S]`, 'g'))) {
+    if ('([{'.includes(t)) depth++;
+    else if (')]}'.includes(t) && --depth === 0) return inside.slice(1);
+    inside += t;
+  }
+  return '';
+}
+
+interface PythonFunction {
+  name: string;
+  /** Its first parameter is self or cls, so it is called as `self.name(...)`. */
+  method: boolean;
+  /** The parameters a call can pass by position, self and cls left out. */
+  positional: string[];
+  keywordOnly: string[];
+  /** The function's own code: the functions defined inside it are left out. */
+  body: string;
+}
+
+function pythonFunctions(code: string): PythonFunction[] {
+  const spans = [...code.matchAll(/^([ \t]*)(?:async[ \t]+)?def[ \t]+(\w+)[ \t]*\(/gm)].map((m) => {
+    const open = m.index! + m[0].length - 1;
+    const header = insideBrackets(code, open);
+    const from = open + header.length + 2;
+    // The body ends before the first line indented no deeper than the def.
+    const length = code.slice(from).search(new RegExp(`\\n(?!${m[1]}[ \\t])[ \\t]*\\S`));
+    return { name: m[2], header, start: m.index!, from, to: length < 0 ? code.length : from + length };
+  });
+  return spans.map(({ name, header, from, to }) => {
+    const params = splitOutside(header, ',').map((p) => p.trim().replace(/\s*[:=][\s\S]*$/, '')).filter((p) => p && p !== '/');
+    const method = params[0] === 'self' || params[0] === 'cls';
+    if (method) params.shift();
+    const star = params.findIndex((p) => p.startsWith('*'));
+    let body = code.slice(from, to);
+    for (const inner of spans) if (inner.start >= from && inner.to <= to) body = body.replace(code.slice(inner.start, inner.to), () => '');
+    return {
+      name,
+      method,
+      positional: star < 0 ? params : params.slice(0, star),
+      keywordOnly: star < 0 ? [] : params.slice(star).filter((p) => !p.startsWith('*')),
+      body,
+    };
+  });
+}
+
+const PYTHON_ENVIRON = '(?:_?os\\.)?environ';
+
+/**
+ * Whether the value of an expression can be os.environ itself or a copy of it:
+ * `os.environ if env is None else env`, `dict(os.environ)`. A value taken out
+ * of it, `os.environ["NAME"]`, is not, and neither is what another call returns.
+ */
+function isEnvironMapping(expression: string): boolean {
+  let e = expression.replace(new RegExp(PYTHON_STRING, 'g'), '""').replace(/\.copy\(\s*\)/g, '');
+  for (let before = ''; before !== e; ) {
+    before = e;
+    e = e.replace(/([\w.]*)(\s*)\(([^()]*)\)(\s*[.[])?/g, (_, callee: string, space: string, inside: string, after?: string) => {
+      if (after || !/^(?:dict|if|else|and|or|)$/.test(callee)) return `_${after ?? ''}`;
+      return `${callee}${space}{${inside}}`;
+    });
+  }
+  return new RegExp(`(?<![\\w.])(?<!\\bin\\s+)${PYTHON_ENVIRON}\\b(?!\\s*[.[])`).test(e);
+}
+
+/** The variables a function's own code binds to os.environ. */
+function boundToEnviron(body: string): string[] {
+  if (!/\benviron\b/.test(body)) return [];
+  return splitOutside(body, '\n').flatMap((statement) => {
+    const m = /^\s*([A-Za-z_]\w*)\s*(?::[^=]+)?=(?!=)([\s\S]*)$/.exec(statement);
+    return m && isEnvironMapping(m[2]) ? [m[1]] : [];
+  });
+}
+
+/** `mapping.get(NAME)`, `mapping[NAME]` and `NAME in mapping`; not a line that sets or deletes the key. */
+function mappingReads(mapping: string, name: string): RegExp[] {
+  return [
+    new RegExp(`(?<![\\w.])${mapping}\\.get\\(\\s*${name}\\s*[,)]`, 'g'),
+    new RegExp(`(?<![\\w.])(?<!\\bdel\\s+)${mapping}\\[\\s*${name}\\s*\\](?!\\s*=[^=])`, 'g'),
+    new RegExp(`(?<![\\w.])(?<!\\bfor\\s+)${name}\\s+(?:not\\s+)?in\\s+${mapping}\\b(?!\\s*[.([])`, 'g'),
+  ];
+}
+
+/** A function that reads the environment with one of its own parameters. */
+interface PythonHelper {
+  name: string;
+  method: boolean;
+  param: string;
+  /** The place of the parameter in a call, or -1 when it is passed by keyword only. */
+  at: number;
+}
+
+function pythonHelpers(functions: PythonFunction[]): PythonHelper[] {
+  const readsWith = ({ body }: PythonFunction, param: string) =>
+    // A parameter given another value first is not what the caller passed.
+    !new RegExp(`^\\s*${param}\\s*(?::[^=\\n]+)?=(?!=)`, 'm').test(body) &&
+    [
+      new RegExp(`(?<![\\w.])(?:_?os\\.)?getenv\\(\\s*${param}\\s*[,)]`),
+      ...[PYTHON_ENVIRON, ...boundToEnviron(body)].flatMap((mapping) => mappingReads(mapping, param)),
+    ].some((read) => read.test(body));
+  const found = functions
+    .filter((f) => /\b(?:environ|getenv)\b/.test(f.body))
+    .flatMap((f) =>
+      [...f.positional, ...f.keywordOnly]
+        .filter((param) => readsWith(f, param))
+        .map((param) => ({ of: f, helper: { name: f.name, method: f.method, param, at: f.positional.indexOf(param) } })),
+    );
+  // Where a file defines the name more than once, each definition has to read with that parameter.
+  return found
+    .filter(({ helper: h }) => functions.every((f) => f.name !== h.name || f.method !== h.method || found.some((o) => o.of === f && o.helper.param === h.param)))
+    .map(({ helper }) => helper);
+}
+
+/** The helpers a Python file takes from other files with `from module import helper`, by the name it gives them. */
+function importedHelpers(file: string, text: string, helpers: ReadonlyMap<string, PythonHelper[]>): PythonHelper[] {
+  const found: PythonHelper[] = [];
+  for (const m of pythonCode(text).matchAll(/\bfrom\s+(\.*)([\w.]*)\s+import\s+(?:\(([^)]*)\)|([^\n]+))/g)) {
+    // One dot is the file's own folder, each further dot the folder above.
+    const folder = file.split('/').slice(0, -Math.max(m[1].length, 1));
+    const module = [...(m[1] ? folder : []), ...m[2].split('.').filter(Boolean)].join('/');
+    const isModule = (f: string) => [`${module}.py`, `${module}/__init__.py`].some((p) => (m[1] ? f === p : `/${f}`.endsWith(`/${p}`)));
+    const names = (m[3] ?? m[4]).split(',').map((n) => n.trim().split(/\s+as\s+/));
+    for (const [definedIn, defined] of helpers) {
+      if (!isModule(definedIn)) continue;
+      for (const [name, alias] of names) found.push(...defined.filter((h) => !h.method && h.name === name).map((h) => ({ ...h, name: alias ?? name })));
+    }
+  }
+  return found;
+}
+
+/** The reads of the two forms in one Python text: group 1 is a quoted name, group 2 an identifier that holds one. */
+function pythonFormReads(text: string, imported: readonly PythonHelper[]): RegExpMatchArray[] {
+  const code = pythonCode(text);
+  const functions = pythonFunctions(code);
+  const found: RegExpMatchArray[] = [];
+  for (const { body } of functions) {
+    for (const mapping of boundToEnviron(body)) {
+      for (const read of mappingReads(mapping, NAME_OR_IDENT)) found.push(...body.matchAll(read));
+    }
+  }
+  // A function the file defines itself is the one its calls reach, not an imported one of the same name.
+  const helpers = [...pythonHelpers(functions), ...imported.filter((h) => !functions.some((f) => !f.method && f.name === h.name))];
+  for (const h of helpers) {
+    for (const call of code.matchAll(new RegExp(`(?<![\\w.])(?<!\\bdef\\s+)${h.method ? '(?:self|cls)\\.' : ''}${h.name}\\(`, 'g'))) {
+      const args = splitOutside(insideBrackets(code, call.index! + call[0].length - 1), ',').map((a) => a.trim());
+      const keyword = new RegExp(`^${h.param}\\s*=(?!=)\\s*`);
+      const byKeyword = args.find((a) => keyword.test(a));
+      const byPlace = h.at >= 0 && !args.slice(0, h.at + 1).some((a) => /^\*|^\w+\s*=(?!=)/.test(a)) ? args[h.at] : undefined;
+      const name = new RegExp(`^${NAME_OR_IDENT}$`).exec(byKeyword?.replace(keyword, '') ?? byPlace ?? '');
+      if (name) found.push(name);
+    }
+  }
+  return found;
+}
+
 interface Reads {
   /** Names read from the environment. */
   names: Set<string>;
@@ -399,8 +586,8 @@ interface SourceReads {
   constants: Constant[];
 }
 
-/** What one source text reads from the environment. Comments read nothing. */
-function readsOfSource(text: string, language: Language): SourceReads {
+/** What one source text reads from the environment. Comments read nothing. `imported`: the helpers a Python text imports. */
+function readsOfSource(text: string, language: Language, imported: readonly PythonHelper[] = []): SourceReads {
   const code = withoutComments(text, language);
   const names: string[] = [];
   const idents: string[] = [];
@@ -423,11 +610,11 @@ function readsOfSource(text: string, language: Language): SourceReads {
     }
     return { names, idents, constants };
   }
-  for (const pattern of readingPatterns(code, language)) {
-    for (const m of code.matchAll(pattern)) {
-      if (m[1]) names.push(m[1]);
-      else if (m[2]) idents.push(m[2].slice(m[2].lastIndexOf('.') + 1));
-    }
+  const found = readingPatterns(code, language).flatMap((pattern): RegExpMatchArray[] => [...code.matchAll(pattern)]);
+  if (language === 'python') found.push(...pythonFormReads(text, imported));
+  for (const m of found) {
+    if (m[1]) names.push(m[1]);
+    else if (m[2]) idents.push(m[2].slice(m[2].lastIndexOf('.') + 1));
   }
   if (language === 'js') {
     for (const m of code.matchAll(/\{([^{}]*)\}\s*=\s*process\.env\b/g)) names.push(...(m[1].match(new RegExp(`\\b${ENV_NAME}\\b`, 'g')) ?? []));
@@ -448,12 +635,18 @@ function collectReads(files: string[]): Reads {
   const reads: Reads = { names: new Set(), prefixes: new Set() };
   const take = (c: Constant) => (c.prefix ? reads.prefixes : reads.names).add(c.value);
   const across = new Map<Language, { idents: Set<string>; constants: Constant[] }>();
+  const helpers = new Map<string, PythonHelper[]>();
+  for (const f of files) {
+    if (readerLanguage(f) !== 'python') continue;
+    const defined = pythonHelpers(pythonFunctions(pythonCode(readText(f) ?? '')));
+    if (defined.length > 0) helpers.set(f, defined);
+  }
   for (const f of files) {
     const language = readerLanguage(f);
     if (language === null) continue;
     const t = readText(f);
     if (t === null) continue;
-    const found = readsOfSource(t, language);
+    const found = readsOfSource(t, language, language === 'python' ? importedHelpers(f, t, helpers) : []);
     found.names.forEach((n) => reads.names.add(n));
     // A constant read by its identifier in the file that defines it.
     const here = new Set(found.idents);
@@ -535,6 +728,77 @@ describe('environment variables the env example files and the docs offer', () =>
     const held = readsOfSource(`const madeUpEnv = "${made}"\nfunc f() string { return os.Getenv(madeUpEnv) }`, 'go');
     expect(held.idents).toEqual(['madeUpEnv']);
     expect(held.constants).toEqual([{ ident: 'madeUpEnv', value: made, prefix: false }]);
+  });
+
+  const madeUp = ['AIM', 'MADE', 'UP', '5084'].join('_');
+  const python = (...lines: string[]) => readsOfSource(lines.join('\n'), 'python');
+
+  it('reads a name a Python file passes to a helper that reads the environment with its parameter', () => {
+    const helper = ['def _flag(name: str, default: bool = False) -> bool:', '    """Say whether it is set."""', '    raw = os.environ.get(name)', '    return default if raw is None else raw == "1"', ''];
+    expect(python(...helper, `on = _flag("${madeUp}", default=True)`).names).toEqual([madeUp]);
+    expect(python(...helper, `on = _flag(default=True, name="${madeUp}")`).names).toEqual([madeUp]);
+    // The other ways a helper reads, a parameter that is not the first, and a method.
+    expect(python('def _text(name):', '    return os.getenv(name, "")', `v = _text("${madeUp}")`).names).toEqual([madeUp]);
+    expect(python('def _must(name):', '    return os.environ[name]', `v = _must("${madeUp}")`).names).toEqual([madeUp]);
+    expect(python('def _or(default, name):', '    return os.environ.get(name) or default', `v = _or("${madeUp}_NOT", "${madeUp}")`).names).toEqual([madeUp]);
+    expect(python('class A:', '    def _text(self, name):', '        return os.getenv(name)', '    def b(self):', `        return self._text("${madeUp}")`).names).toEqual([madeUp]);
+    // A constant that holds the name.
+    const held = python(...helper, `MADE_UP_ENV = "${madeUp}"`, 'on = _flag(MADE_UP_ENV)');
+    expect(held.idents).toContain('MADE_UP_ENV');
+    expect(held.constants).toContainEqual({ ident: 'MADE_UP_ENV', value: madeUp, prefix: false });
+    // A helper another file defines is one where it is imported from that file, and only there.
+    const helpers = new Map([['pkg/flags.py', pythonHelpers(pythonFunctions(pythonCode(helper.join('\n'))))]]);
+    const caller = (from: string) => `from ${from} import _flag as flag\non = flag("${madeUp}")`;
+    const inPkg = (text: string) => readsOfSource(text, 'python', importedHelpers('pkg/caller.py', text, helpers)).names;
+    expect(inPkg(caller('.flags'))).toEqual([madeUp]);
+    expect(inPkg(caller('pkg.flags'))).toEqual([madeUp]);
+    expect(inPkg(caller('.other'))).toEqual([]);
+  });
+
+  it('reads a name a Python function takes from a variable it binds to os.environ', () => {
+    const bound = (...lines: string[]) => python('def f(env=None):', '    source = os.environ if env is None else env', ...lines.map((l) => `    ${l}`));
+    expect(bound(`return source.get("${madeUp}")`).names).toEqual([madeUp]);
+    expect(bound(`return source["${madeUp}"]`).names).toEqual([madeUp]);
+    expect(bound(`return "${madeUp}" in source`).names).toEqual([madeUp]);
+    expect(python('def f():', '    env = dict(os.environ)', `    return env.get("${madeUp}")`).names).toEqual([madeUp]);
+    const held = python(`ENV_VAR = "${madeUp}"`, 'def f(env=None):', '    source = os.environ if env is None else env', '    return source.get(ENV_VAR)');
+    expect(held.idents).toEqual(['ENV_VAR']);
+    expect(held.constants).toEqual([{ ident: 'ENV_VAR', value: madeUp, prefix: false }]);
+    // Setting or deleting the key reads nothing.
+    expect(bound(`source["${madeUp}"] = "1"`, `del source["${madeUp}"]`).names).toEqual([]);
+  });
+
+  it('takes no name from a Python mapping that is not bound to os.environ', () => {
+    expect(python('def f(settings):', `    return settings.get("${madeUp}")`).names).toEqual([]);
+    expect(python('def f():', '    source = {}', `    return source.get("${madeUp}") or source["${madeUp}"] or "${madeUp}" in source`).names).toEqual([]);
+    // Bound in another function, or bound to a value taken out of os.environ.
+    expect(python('def f():', '    source = os.environ', '    return source', 'def g(source):', `    return source.get("${madeUp}")`).names).toEqual([]);
+    expect(python('def f():', '    raw = os.environ.get(key, "")', `    return "${madeUp}" in raw`).names).toEqual([]);
+    expect(python('def f():', '    found = load(os.environ)', `    return found.get("${madeUp}")`).names).toEqual([]);
+    // An argument named so in a call is no assignment.
+    expect(python('def f(env):', '    run(', '        env=os.environ,', '    )', `    return env.get("${madeUp}")`).names).toEqual([]);
+  });
+
+  it('takes no name from a call to a Python function that does not read the environment with it', () => {
+    expect(python('def _flag(name, default):', '    return default', `on = _flag("${madeUp}", False)`).names).toEqual([]);
+    // It reads the environment, and with another name than the one passed.
+    expect(python('def _flag(name):', '    return os.environ.get(OTHER) == name', `on = _flag("${madeUp}")`).names).toEqual([]);
+    expect(python('def _flag(name):', '    name = other()', '    return os.environ.get(name)', `on = _flag("${madeUp}")`).names).toEqual([]);
+    expect(python('def _flag(name, default):', '    return os.environ.get(name) or default', `on = _flag(other(), "${madeUp}")`).names).toEqual([]);
+    // Only a comment or a docstring says it reads.
+    expect(python('def _flag(name):', '    """os.environ.get(name)"""', '    return None  # os.environ.get(name)', `on = _flag("${madeUp}")`).names).toEqual([]);
+    // The function of that name is another object's.
+    expect(python('def _flag(name):', '    return os.environ.get(name)', `on = other._flag("${madeUp}")`).names).toEqual([]);
+  });
+
+  it('reads the three settings the Python SDK reads through a helper and a bound mapping', () => {
+    const source = (file: string) => readsOfSource(readText(file) ?? '', 'python');
+    const logging = source('sdk/python/aim_sdk/security_logging.py');
+    expect(logging.names).toEqual(expect.arrayContaining(['AIM_SECURITY_LOG_STDOUT', 'AIM_SECURITY_LOGGING_ENABLED']));
+    const strict = source('sdk/python/aim_sdk/strict_mode.py');
+    expect(strict.idents).toContain('ENV_VAR');
+    expect(strict.constants).toContainEqual({ ident: 'ENV_VAR', value: 'AIM_STRICT_MODE', prefix: false });
+    for (const name of ['AIM_SECURITY_LOG_STDOUT', 'AIM_SECURITY_LOGGING_ENABLED', 'AIM_STRICT_MODE']) expect(reads.names.has(name), name).toBe(true);
   });
 
   it('collects TRUST_REEVALUATION_INTERVAL from the README', () => {
