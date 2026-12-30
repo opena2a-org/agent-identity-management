@@ -258,11 +258,15 @@
                          deprecated nexus-staging-maven-plugin (which targeted
                          the legacy oss.sonatype.org host). Talks directly to
                          central.sonatype.com's portal API and auto-releases
-                         the staged bundle when autoPublish=true. -->
+                         the staged bundle when autoPublish=true.
+                         Do not go back to 0.5.0: while it waits for
+                         "published", its client fails on the "warnings" field
+                         in Central's status answer, so a release that is
+                         already public ends red. -->
                     <plugin>
                         <groupId>org.sonatype.central</groupId>
                         <artifactId>central-publishing-maven-plugin</artifactId>
-                        <version>0.5.0</version>
+                        <version>0.12.0</version>
                         <extensions>true</extensions>
                         <configuration>
                             <publishingServerId>central</publishingServerId>
