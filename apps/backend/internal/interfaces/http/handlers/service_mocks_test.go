@@ -609,10 +609,14 @@ func (m *MockAlertServiceImpl) CountBySeverity(ctx context.Context, orgID uuid.U
 
 // MockVerificationEventServiceImpl implements VerificationEventServicer interface
 type MockVerificationEventServiceImpl struct {
+	// LoggedMarks holds the marks of the last LogVerificationEvent call.
+	LoggedMarks []application.VerificationEventMark
+
 	LogVerificationEventFunc func(ctx context.Context, source domain.VerificationEventSource, orgID uuid.UUID, agentID uuid.UUID, protocol domain.VerificationProtocol, verificationType domain.VerificationType, status domain.VerificationEventStatus, durationMs int, initiatorType domain.InitiatorType, initiatorID *uuid.UUID, metadata map[string]interface{}) (*domain.VerificationEvent, error)
 }
 
-func (m *MockVerificationEventServiceImpl) LogVerificationEvent(ctx context.Context, source domain.VerificationEventSource, orgID uuid.UUID, agentID uuid.UUID, protocol domain.VerificationProtocol, verificationType domain.VerificationType, status domain.VerificationEventStatus, durationMs int, initiatorType domain.InitiatorType, initiatorID *uuid.UUID, metadata map[string]interface{}) (*domain.VerificationEvent, error) {
+func (m *MockVerificationEventServiceImpl) LogVerificationEvent(ctx context.Context, source domain.VerificationEventSource, orgID uuid.UUID, agentID uuid.UUID, protocol domain.VerificationProtocol, verificationType domain.VerificationType, status domain.VerificationEventStatus, durationMs int, initiatorType domain.InitiatorType, initiatorID *uuid.UUID, metadata map[string]interface{}, marks ...application.VerificationEventMark) (*domain.VerificationEvent, error) {
+	m.LoggedMarks = marks
 	if m.LogVerificationEventFunc != nil {
 		return m.LogVerificationEventFunc(ctx, source, orgID, agentID, protocol, verificationType, status, durationMs, initiatorType, initiatorID, metadata)
 	}
@@ -1330,11 +1334,11 @@ func (m *MockComplianceServiceExtendedImpl) GetEvidenceForCheck(ctx context.Cont
 
 // MockVerificationEventServiceExtendedImpl implements VerificationEventServicerExtended interface
 type MockVerificationEventServiceExtendedImpl struct {
-	LogVerificationEventFunc     func(ctx context.Context, source domain.VerificationEventSource, orgID uuid.UUID, agentID uuid.UUID, protocol domain.VerificationProtocol, verificationType domain.VerificationType, status domain.VerificationEventStatus, durationMs int, initiatorType domain.InitiatorType, initiatorID *uuid.UUID, metadata map[string]interface{}) (*domain.VerificationEvent, error)
+	LogVerificationEventFunc     func(ctx context.Context, source domain.VerificationEventSource, orgID uuid.UUID, agentID uuid.UUID, protocol domain.VerificationProtocol, verificationType domain.VerificationType, status domain.VerificationEventStatus, durationMs int, initiatorType domain.InitiatorType, initiatorID *uuid.UUID, metadata map[string]interface{}, marks ...application.VerificationEventMark) (*domain.VerificationEvent, error)
 	GetLast24HoursStatisticsFunc func(ctx context.Context, orgID uuid.UUID) (*domain.VerificationStatistics, error)
 }
 
-func (m *MockVerificationEventServiceExtendedImpl) LogVerificationEvent(ctx context.Context, source domain.VerificationEventSource, orgID uuid.UUID, agentID uuid.UUID, protocol domain.VerificationProtocol, verificationType domain.VerificationType, status domain.VerificationEventStatus, durationMs int, initiatorType domain.InitiatorType, initiatorID *uuid.UUID, metadata map[string]interface{}) (*domain.VerificationEvent, error) {
+func (m *MockVerificationEventServiceExtendedImpl) LogVerificationEvent(ctx context.Context, source domain.VerificationEventSource, orgID uuid.UUID, agentID uuid.UUID, protocol domain.VerificationProtocol, verificationType domain.VerificationType, status domain.VerificationEventStatus, durationMs int, initiatorType domain.InitiatorType, initiatorID *uuid.UUID, metadata map[string]interface{}, marks ...application.VerificationEventMark) (*domain.VerificationEvent, error) {
 	if m.LogVerificationEventFunc != nil {
 		return m.LogVerificationEventFunc(ctx, source, orgID, agentID, protocol, verificationType, status, durationMs, initiatorType, initiatorID, metadata)
 	}
@@ -1499,7 +1503,7 @@ func (m *MockAlertServiceForVerificationImpl) DetectUnusualAccessPatterns(ctx co
 
 // MockVerificationEventServiceForVerificationImpl implements VerificationEventServicerForVerification interface
 type MockVerificationEventServiceForVerificationImpl struct {
-	LogVerificationEventFunc     func(ctx context.Context, source domain.VerificationEventSource, orgID uuid.UUID, agentID uuid.UUID, protocol domain.VerificationProtocol, verificationType domain.VerificationType, status domain.VerificationEventStatus, durationMs int, initiatorType domain.InitiatorType, initiatorID *uuid.UUID, metadata map[string]interface{}) (*domain.VerificationEvent, error)
+	LogVerificationEventFunc     func(ctx context.Context, source domain.VerificationEventSource, orgID uuid.UUID, agentID uuid.UUID, protocol domain.VerificationProtocol, verificationType domain.VerificationType, status domain.VerificationEventStatus, durationMs int, initiatorType domain.InitiatorType, initiatorID *uuid.UUID, metadata map[string]interface{}, marks ...application.VerificationEventMark) (*domain.VerificationEvent, error)
 	CreateVerificationEventFunc  func(ctx context.Context, source domain.VerificationEventSource, req *application.CreateVerificationEventRequest) (*domain.VerificationEvent, error)
 	GetVerificationEventFunc     func(ctx context.Context, id uuid.UUID) (*domain.VerificationEvent, error)
 	UpdateVerificationResultFunc func(ctx context.Context, id uuid.UUID, result domain.VerificationResult, reason *string, metadata map[string]interface{}) error
@@ -1508,7 +1512,7 @@ type MockVerificationEventServiceForVerificationImpl struct {
 	UpdateExecutionStatusFunc    func(ctx context.Context, id uuid.UUID, executed bool, strictMode bool, executedAt time.Time, executionError *string) error
 }
 
-func (m *MockVerificationEventServiceForVerificationImpl) LogVerificationEvent(ctx context.Context, source domain.VerificationEventSource, orgID uuid.UUID, agentID uuid.UUID, protocol domain.VerificationProtocol, verificationType domain.VerificationType, status domain.VerificationEventStatus, durationMs int, initiatorType domain.InitiatorType, initiatorID *uuid.UUID, metadata map[string]interface{}) (*domain.VerificationEvent, error) {
+func (m *MockVerificationEventServiceForVerificationImpl) LogVerificationEvent(ctx context.Context, source domain.VerificationEventSource, orgID uuid.UUID, agentID uuid.UUID, protocol domain.VerificationProtocol, verificationType domain.VerificationType, status domain.VerificationEventStatus, durationMs int, initiatorType domain.InitiatorType, initiatorID *uuid.UUID, metadata map[string]interface{}, marks ...application.VerificationEventMark) (*domain.VerificationEvent, error) {
 	if m.LogVerificationEventFunc != nil {
 		return m.LogVerificationEventFunc(ctx, source, orgID, agentID, protocol, verificationType, status, durationMs, initiatorType, initiatorID, metadata)
 	}

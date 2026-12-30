@@ -49,6 +49,11 @@ func observedVerificationEventPredicate(sourcesParam int) string {
 
 // Create inserts a new verification event. The event must carry a known
 // source; created_at is always the database clock.
+//
+// The event's enforcement mode is the one it carries, or else the mode of its
+// organization as the insert reads it. The warning flag the event carries is
+// stored only as migration 157's trigger allows: an event that is not allowed
+// is stored without it. After the insert the event holds both as stored.
 func (r *VerificationEventRepositorySimple) Create(event *domain.VerificationEvent) error {
 	if !event.Source.IsKnown() {
 		return fmt.Errorf("%w: got %q", domain.ErrVerificationEventSourceRequired, event.Source)
@@ -61,11 +66,19 @@ func (r *VerificationEventRepositorySimple) Create(event *domain.VerificationEve
 			confidence, trust_score, duration_ms, error_code, error_reason,
 			initiator_type, initiator_id, initiator_name, initiator_ip,
 			action, resource_type, resource_id, location,
-			started_at, completed_at, details, metadata, source
+			started_at, completed_at, details, metadata, source,
+			allowed_with_warning, enforcement_mode
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-			$17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29
-		) RETURNING id, created_at`
+			$17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29,
+			$30, COALESCE($31::varchar, (SELECT enforcement_mode FROM organizations WHERE id = $1))
+		) RETURNING id, created_at, allowed_with_warning, enforcement_mode`
+
+	var enforcementMode *string
+	if event.EnforcementMode != nil {
+		mode := string(*event.EnforcementMode)
+		enforcementMode = &mode
+	}
 
 	metadataJSON, err := json.Marshal(event.Metadata)
 	if err != nil {
@@ -80,7 +93,29 @@ func (r *VerificationEventRepositorySimple) Create(event *domain.VerificationEve
 		event.InitiatorType, event.InitiatorID, event.InitiatorName, event.InitiatorIP,
 		event.Action, event.ResourceType, event.ResourceID, event.Location,
 		event.StartedAt, event.CompletedAt, event.Details, metadataJSON, string(event.Source),
-	).Scan(&event.ID, &event.CreatedAt)
+		event.AllowedWithWarning, enforcementMode,
+	).Scan(&event.ID, &event.CreatedAt, &event.AllowedWithWarning, nullEnforcementMode{&event.EnforcementMode})
+}
+
+// nullEnforcementMode scans the enforcement_mode column of a verification
+// event into dest. NULL, the value of an event recorded before the column
+// existed, leaves dest nil.
+type nullEnforcementMode struct {
+	dest **domain.EnforcementMode
+}
+
+// Scan implements sql.Scanner.
+func (n nullEnforcementMode) Scan(src interface{}) error {
+	var text sql.NullString
+	if err := text.Scan(src); err != nil {
+		return err
+	}
+	*n.dest = nil
+	if text.Valid {
+		mode := domain.EnforcementMode(text.String)
+		*n.dest = &mode
+	}
+	return nil
 }
 
 // GetByID returns the verification event with the id. An event whose
@@ -93,7 +128,8 @@ func (r *VerificationEventRepositorySimple) GetByID(id uuid.UUID) (*domain.Verif
 			confidence, trust_score, duration_ms, error_code, error_reason,
 			initiator_type, initiator_id, initiator_name, initiator_ip,
 			action, resource_type, resource_id, location,
-			started_at, completed_at, created_at, details, metadata
+			started_at, completed_at, created_at, details, metadata,
+			allowed_with_warning, enforcement_mode
 		FROM verification_events WHERE id = $1 AND organization_id IS NOT NULL`
 
 	event := &domain.VerificationEvent{}
@@ -115,6 +151,7 @@ func (r *VerificationEventRepositorySimple) GetByID(id uuid.UUID) (*domain.Verif
 		&initiatorIP, &action, &resourceType, &resourceID,
 		&location, &event.StartedAt, &completedAt, &event.CreatedAt,
 		&details, &metadataJSON,
+		&event.AllowedWithWarning, nullEnforcementMode{&event.EnforcementMode},
 	)
 	if err != nil {
 		return nil, err
@@ -209,7 +246,8 @@ func (r *VerificationEventRepositorySimple) GetByOrganization(orgID uuid.UUID, l
 			confidence, trust_score, duration_ms, error_code, error_reason,
 			initiator_type, initiator_id, initiator_name, initiator_ip,
 			action, resource_type, resource_id, location,
-			started_at, completed_at, created_at, details, metadata
+			started_at, completed_at, created_at, details, metadata,
+			allowed_with_warning, enforcement_mode
 		FROM verification_events
 		WHERE organization_id = $1
 		ORDER BY created_at DESC
@@ -242,6 +280,7 @@ func (r *VerificationEventRepositorySimple) GetByOrganization(orgID uuid.UUID, l
 			&initiatorIP, &action, &resourceType, &resourceID,
 			&location, &event.StartedAt, &completedAt, &event.CreatedAt,
 			&details, &metadataJSON,
+			&event.AllowedWithWarning, nullEnforcementMode{&event.EnforcementMode},
 		)
 		if err != nil {
 			return nil, 0, err
@@ -334,7 +373,8 @@ func (r *VerificationEventRepositorySimple) GetByAgent(agentID uuid.UUID, limit,
 			confidence, trust_score, duration_ms, error_code, error_reason,
 			initiator_type, initiator_id, initiator_name, initiator_ip,
 			action, resource_type, resource_id, location,
-			started_at, completed_at, created_at, details, metadata
+			started_at, completed_at, created_at, details, metadata,
+			allowed_with_warning, enforcement_mode
 		FROM verification_events
 		WHERE agent_id = $1
 		ORDER BY created_at DESC
@@ -367,6 +407,7 @@ func (r *VerificationEventRepositorySimple) GetByAgent(agentID uuid.UUID, limit,
 			&initiatorIP, &action, &resourceType, &resourceID,
 			&location, &event.StartedAt, &completedAt, &event.CreatedAt,
 			&details, &metadataJSON,
+			&event.AllowedWithWarning, nullEnforcementMode{&event.EnforcementMode},
 		)
 		if err != nil {
 			return nil, 0, err
@@ -459,7 +500,8 @@ func (r *VerificationEventRepositorySimple) GetByMCPServer(mcpServerID uuid.UUID
 			confidence, trust_score, duration_ms, error_code, error_reason,
 			initiator_type, initiator_id, initiator_name, initiator_ip,
 			action, resource_type, resource_id, location,
-			started_at, completed_at, created_at, details, metadata
+			started_at, completed_at, created_at, details, metadata,
+			allowed_with_warning, enforcement_mode
 		FROM verification_events
 		WHERE mcp_server_id = $1
 		ORDER BY created_at DESC
@@ -492,6 +534,7 @@ func (r *VerificationEventRepositorySimple) GetByMCPServer(mcpServerID uuid.UUID
 			&initiatorIP, &action, &resourceType, &resourceID,
 			&location, &event.StartedAt, &completedAt, &event.CreatedAt,
 			&details, &metadataJSON,
+			&event.AllowedWithWarning, nullEnforcementMode{&event.EnforcementMode},
 		)
 		if err != nil {
 			return nil, 0, err
@@ -579,7 +622,8 @@ func (r *VerificationEventRepositorySimple) GetRecentEvents(orgID uuid.UUID, min
 			confidence, trust_score, duration_ms, error_code, error_reason,
 			initiator_type, initiator_id, initiator_name, initiator_ip,
 			action, resource_type, resource_id, location,
-			started_at, completed_at, created_at, details, metadata
+			started_at, completed_at, created_at, details, metadata,
+			allowed_with_warning, enforcement_mode
 		FROM verification_events
 		WHERE organization_id = $1
 		AND created_at >= NOW() - INTERVAL '1 minute' * $2
@@ -612,6 +656,7 @@ func (r *VerificationEventRepositorySimple) GetRecentEvents(orgID uuid.UUID, min
 			&initiatorIP, &action, &resourceType, &resourceID,
 			&location, &event.StartedAt, &completedAt, &event.CreatedAt,
 			&details, &metadataJSON,
+			&event.AllowedWithWarning, nullEnforcementMode{&event.EnforcementMode},
 		)
 		if err != nil {
 			return nil, err
@@ -833,6 +878,10 @@ func (r *VerificationEventRepositorySimple) GetStatistics(orgID uuid.UUID, start
 // organization and status. It is the write of the automatic expiry: the caller
 // has loaded the event and checked its owner. An administrator's approval or
 // denial goes through DecidePending, which checks both in its own statement.
+//
+// Neither statement names allowed_with_warning: the trigger of migration 157
+// runs on the row either one writes and stores the flag false unless the row is
+// left with the status success and the result verified.
 func (r *VerificationEventRepositorySimple) UpdateResult(id uuid.UUID, result domain.VerificationResult, reason *string, metadata map[string]interface{}) error {
 	// The metadata given replaces the event's metadata; nothing is merged.
 	metadataJSON, err := json.Marshal(metadata)
@@ -1015,7 +1064,8 @@ func (r *VerificationEventRepositorySimple) GetPendingVerifications(orgID uuid.U
 			confidence, trust_score, duration_ms, error_code, error_reason,
 			initiator_type, initiator_id, initiator_name, initiator_ip,
 			action, resource_type, resource_id, location,
-			started_at, completed_at, created_at, details, metadata
+			started_at, completed_at, created_at, details, metadata,
+			allowed_with_warning, enforcement_mode
 		FROM verification_events
 		WHERE organization_id = $1
 		AND status = 'pending'
@@ -1048,6 +1098,7 @@ func (r *VerificationEventRepositorySimple) GetPendingVerifications(orgID uuid.U
 			&initiatorIP, &action, &resourceType, &resourceID,
 			&location, &event.StartedAt, &completedAt, &event.CreatedAt,
 			&details, &metadataJSON,
+			&event.AllowedWithWarning, nullEnforcementMode{&event.EnforcementMode},
 		)
 		if err != nil {
 			return nil, err
@@ -1223,7 +1274,8 @@ func (r *VerificationEventRepositorySimple) SearchAdminVerifications(
 			confidence, trust_score, duration_ms, error_code, error_reason,
 			initiator_type, initiator_id, initiator_name, initiator_ip,
 			action, resource_type, resource_id, location,
-			started_at, completed_at, created_at, details, metadata
+			started_at, completed_at, created_at, details, metadata,
+			allowed_with_warning, enforcement_mode
 		FROM verification_events
 		WHERE %s
 		ORDER BY created_at DESC
@@ -1257,6 +1309,7 @@ func (r *VerificationEventRepositorySimple) SearchAdminVerifications(
 			&initiatorIP, &action, &resourceType, &resourceID,
 			&location, &event.StartedAt, &completedAt, &event.CreatedAt,
 			&details, &metadataJSON,
+			&event.AllowedWithWarning, nullEnforcementMode{&event.EnforcementMode},
 		)
 		if err != nil {
 			return nil, 0, nil, err

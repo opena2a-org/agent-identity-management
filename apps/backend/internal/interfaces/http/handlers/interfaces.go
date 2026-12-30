@@ -118,7 +118,7 @@ type AlertServicer interface {
 
 // VerificationEventServicer defines the methods from VerificationEventService that handlers use
 type VerificationEventServicer interface {
-	LogVerificationEvent(ctx context.Context, source domain.VerificationEventSource, orgID uuid.UUID, agentID uuid.UUID, protocol domain.VerificationProtocol, verificationType domain.VerificationType, status domain.VerificationEventStatus, durationMs int, initiatorType domain.InitiatorType, initiatorID *uuid.UUID, metadata map[string]interface{}) (*domain.VerificationEvent, error)
+	LogVerificationEvent(ctx context.Context, source domain.VerificationEventSource, orgID uuid.UUID, agentID uuid.UUID, protocol domain.VerificationProtocol, verificationType domain.VerificationType, status domain.VerificationEventStatus, durationMs int, initiatorType domain.InitiatorType, initiatorID *uuid.UUID, metadata map[string]interface{}, marks ...application.VerificationEventMark) (*domain.VerificationEvent, error)
 }
 
 // MCPAttestationServicer defines the methods from MCPAttestationService that handlers use

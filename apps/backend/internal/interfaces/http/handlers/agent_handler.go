@@ -815,6 +815,9 @@ func (h *AgentHandler) VerifyCapability(c fiber.Ctx) error {
 
 	// Fetch agent and verify capabilities
 	decisionCtx, toolCall := telemetry.BeginToolCall(c.Context())
+	// monitored holds the first rule that objects to the call and does not stop
+	// it; the verification event's warning flag is set from it below.
+	decisionCtx, monitored := telemetry.WatchMonitoredCall(decisionCtx)
 	decision, reason, auditID, err := h.agentService.VerifyCapability(
 		decisionCtx,
 		agentID,
@@ -922,6 +925,9 @@ func (h *AgentHandler) VerifyCapability(c fiber.Ctx) error {
 			"riskLevel":        detectedRiskLevel,
 			"riskAutoDetected": riskAutoDetected,
 		},
+		// Allowed although a rule objected: the event says so. The event's
+		// enforcement mode is the organization's as the insert reads it.
+		application.LetThroughWithWarning(decision && monitored.Rule() != ""),
 	); err != nil {
 		log.Printf("agent %s: the capability verification event was not written: %v", agentID, err)
 	}

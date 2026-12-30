@@ -1285,7 +1285,7 @@ func agentIDWrites(t *testing.T) (auditCalls, eventWrites []string) {
 							types.ExprString(x.Args[2]), types.ExprString(x.Args[4]), types.ExprString(x.Args[5]), metadataAgentKeys(fn, x.Args[8])))
 					case sel.Sel.Name == "LogAgentAction":
 						auditCalls = append(auditCalls, fmt.Sprintf("%s: a call of LogAgentAction with %d arguments, not read", rel, len(x.Args)))
-					case sel.Sel.Name == "LogVerificationEvent" && len(x.Args) == 11:
+					case sel.Sel.Name == "LogVerificationEvent" && len(x.Args) >= 11 && onlyWarningMarks(x.Args[11:]):
 						eventWrites = append(eventWrites, fmt.Sprintf("%s: LogVerificationEvent, agent %s, initiator %s %s", rel,
 							types.ExprString(x.Args[3]), types.ExprString(x.Args[8]), types.ExprString(x.Args[9])))
 					case sel.Sel.Name == "LogVerificationEvent":
@@ -1723,4 +1723,28 @@ func TestAgentDeleteKeepsAuditRows(t *testing.T) {
 	}
 	t.Logf("after an agent's delete: audit rows stay and give the agent's id in resource_id; of %d record columns in %d migrations, %d stay with the id, %d stay with the column NULL, %d go with the agent",
 		len(agentRecordTables), files, kept, cleared, gone)
+}
+
+// onlyWarningMarks reports whether every argument a call of
+// LogVerificationEvent gives after its eleven named ones is a call of
+// LetThroughWithWarning, the mark that sets the event's warning flag and
+// neither its agent nor its initiator. A call with any other mark is not read.
+func onlyWarningMarks(marks []ast.Expr) bool {
+	for _, mark := range marks {
+		call, ok := mark.(*ast.CallExpr)
+		if !ok {
+			return false
+		}
+		name := ""
+		switch fn := call.Fun.(type) {
+		case *ast.SelectorExpr:
+			name = fn.Sel.Name
+		case *ast.Ident:
+			name = fn.Name
+		}
+		if name != "LetThroughWithWarning" {
+			return false
+		}
+	}
+	return true
 }

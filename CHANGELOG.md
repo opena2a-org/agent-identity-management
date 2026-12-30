@@ -11,6 +11,43 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Added: a verification event says whether it was allowed with a warning, and the enforcement mode it was recorded under
+
+- A verification event has two new members: `allowedWithWarning`, which says the action was let through although a
+  rule objected to it, and `enforcementMode`, `strict` or `monitoring`.
+- The two routes that decide an agent's capability set the flag. `POST /api/v1/agents/{id}/verify-capability` sets it
+  when the answer is allowed and the capability check let the action through against a rule: the agent has no granted
+  capability or not this one, is not yet verified, is below the capability's own trust threshold, or a security policy
+  alerted without blocking. `POST /api/v1/sdk-api/verifications` and `POST /api/v1/verifications` set it when the
+  answer is `approved` or `auto-approved` and one of those rules objected, the agent lacks the capability, or a check
+  of the agent's FGA policy denied and monitoring mode let the action run; their answer gives the same value as
+  `allowedWithWarning`. A denied or pending request is recorded without the flag. So are the events of the other
+  writers: an agent's automatic verification at registration, an agent's own report of a result, and an MCP server's
+  verification.
+- An event recorded by `POST /api/v1/sdk-api/verifications` or `POST /api/v1/verifications` holds the mode that route
+  applied to the decision. Every other event the backend records holds the mode of its organization at the moment it
+  is inserted. A later write to an event does not change its mode. An event recorded before migration 157 has no
+  `enforcementMode`.
+- The stored flag is decided in one place, a database trigger function, on every insert of an event and on every
+  update that names the event's status, result or flag: it is kept only on an event whose status is `success` and
+  whose result is `verified` or not set. So an event that an administrator's decision, the expiry on a read, the
+  background expiry or any other statement leaves denied, failed, pending, timed out or expired holds `false`, whatever
+  it held before. An approved event that expires holds `false` from then on.
+- The reads return both members: `GET /api/v1/verification-events`, `/recent`, `/agent/{id}`, `/mcp/{id}` and `/{id}`,
+  and each row of `GET /api/v1/admin/verifications/pending`. The read of one verification
+  (`GET /api/v1/verifications/{id}` and `GET /api/v1/sdk-api/verifications/{id}`) gives `allowedWithWarning`, `true`
+  only on an answer that is `approved`; its `enforcementMode` is still the organization's mode at the read, which the
+  SDK acts on. The event's `strictMode`, the SDK's own report after the act, is unchanged.
+- Migration `157_verification_event_warning_and_mode.sql` adds the columns `allowed_with_warning` and
+  `enforcement_mode` to `verification_events`, a check on the mode's two values, and the trigger. It rewrites no row:
+  every event recorded before it holds `false` and no mode. It comes after 2.0.0, so
+  `docs/releases/platform-v2.0.0.md` does not count it.
+- Not in this change: the text of the alerts about a let-through action, the activity feed, the Python SDK and the
+  dashboard pages do not read the two members yet.
+- Tests: `verification_event_warning_test.go` (repository, service and handlers), `monitored_call_test.go`, and, against
+  a database, `verification_event_warning_integration_test.go` and `verification_expiry_warning_integration_test.go`,
+  which run each statement that writes a result with a denial or an expiry.
+
 ### Added: an access request can carry the agent's declared purpose
 
 - `POST /api/v1/agents/:id/authorize` and `POST /api/v1/sdk-api/verifications` accept three optional body members: `declaredPurpose` (free text, 1 to 280 characters), `purposeRef` (at most 128 characters) and `atx` (a credential whose `declaredPurpose.statement`, when set, is the purpose; a `declaredPurpose` member that differs from it is refused). A purpose that breaks a rule is refused with `400` and a reason that names the rule. The purpose is the agent's own statement: the server does not verify it, no authorization step reads it, and the answer is the same with and without it.
