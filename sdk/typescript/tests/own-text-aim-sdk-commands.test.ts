@@ -1,0 +1,922 @@
+import { describe, it, expect } from 'vitest';
+import { existsSync, readdirSync, readFileSync } from 'fs';
+import { join, posix } from 'path';
+
+/**
+ * Every `aim-sdk` command the product's own text tells a user to run is one the
+ * command line has: an error message, a hint the SDK prints or a dashboard page
+ * that names a subcommand or a flag the program does not define stops the user
+ * who follows it at once, with a usage error.
+ *
+ * THE TEXT. The non-test source under sdk/python, sdk/typescript, sdk/java,
+ * apps/backend and apps/web, found by walking those folders: every .py, .ts,
+ * .tsx, .js, .jsx, .mjs, .cjs, .go and .java file and every .html, .tmpl, .tpl
+ * and .gotmpl template. Installed packages, build output, virtual
+ * environments, generated files (.d.ts, *.pb.go, *_gen.go, a file whose head
+ * says it is generated) and tests with their fixtures are left out. Comments
+ * are blanked first, so what is read is the string literals (Python docstrings
+ * among them), the message templates and the text of the web pages. Markdown
+ * is held by docs-cli-commands.test.ts and outer-markdown-aim-sdk-cli.test.ts.
+ *
+ * THE COMMANDS. Every `aim-sdk` followed by a space and a word is taken: the
+ * word is the subcommand, and the long flags written after it, up to the end
+ * of the command, are its flags. A command ends at the end of the line, at a
+ * quote, backtick, backslash, `;`, `&`, `|`, `#` or closing tag, after a word
+ * that ends in sentence punctuation, and at a bare `--` (what follows is
+ * another program's). A string literal that goes on in the next line's literal
+ * is read through. `aim-sdk --flag` with no subcommand is judged against the
+ * flags of the program itself. Not taken: `aim-sdk` followed by a placeholder
+ * (`{verb}`, `<verb>`, `[options]`), a version or a short flag, the package
+ * named in an install command (`pip install aim-sdk mcp`), and a name in a
+ * path, an address or another npm scope. Every other occurrence is taken,
+ * prose as well: where a sentence's next word is no subcommand, the occurrence
+ * stands in KNOWN_GAPS with its reason, in sight.
+ *
+ * THE COMMAND LINE. Read as text, nothing is run. sdk/python/setup.py names the
+ * console script `aim-sdk` and the function it calls; the argparse calls in
+ * that function give the subcommands and the flags of each. The TypeScript
+ * package counts where it defines the program: a bin named `aim-sdk` in
+ * sdk/typescript/package.json would answer the bare command as well, and the
+ * bin `npx @opena2a/aim-sdk` runs (the one named after the package, else its
+ * only bin) answers a command written with the package's name, so
+ * `@opena2a/aim-sdk init` is judged against that bin's dispatch: the quoted
+ * `case` labels of its switch are the commands, and the flag literals of the
+ * module a case returns into are that command's flags.
+ * outer-markdown-aim-sdk-cli.test.ts reads the argparse calls the same way; its
+ * reader is unexported inside a test file, so what is needed is copied here.
+ *
+ * KNOWN_GAPS lists the occurrences that name what the command line lacks, each
+ * with the file, the command as written (the program, the subcommand and the
+ * long flags, in the order the file gives them; values and other words left
+ * out) and one sentence of reason. An unlisted gap fails the test, and so does
+ * a listed entry that no longer occurs. The test mends nothing.
+ */
+
+interface KnownGap {
+  /** The source file, from the repository root. */
+  file: string;
+  /** The command as written: program, subcommand and long flags, in the file's order. */
+  command: string;
+  /** One sentence saying why it stands here. */
+  reason: string;
+}
+
+const KNOWN_GAPS: readonly KnownGap[] = [
+  {
+    file: 'sdk/python/aim_sdk/cli.py',
+    command: 'aim-sdk distribution',
+    reason: "Prose in cli_version's docstring, \"the aim-sdk distribution's metadata\": the package's name, not a command to run.",
+  },
+  {
+    file: 'sdk/python/aim_sdk/demo.py',
+    command: 'aim-sdk CLI',
+    reason: 'Prose in a docstring, "Entry point used by the aim-sdk CLI": the program\'s name, not a command to run.',
+  },
+];
+
+const REPO_ROOT = join(__dirname, '..', '..', '..');
+const SOURCE_ROOTS = ['sdk/python', 'sdk/typescript', 'sdk/java', 'apps/backend', 'apps/web'];
+const SETUP_PY = 'sdk/python/setup.py';
+const NPM_MANIFEST = 'sdk/typescript/package.json';
+const PROGRAM = 'aim-sdk';
+
+// ---------------------------------------------------------------------------
+// Which files are read
+// ---------------------------------------------------------------------------
+
+const SOURCE_FILE = /\.(py|ts|tsx|js|jsx|mjs|cjs|go|java|html|tmpl|tpl|gotmpl)$/;
+
+/** Folders of installed packages, build output and environments, never walked. */
+const LEFT_OUT_DIRS = new Set([
+  'node_modules',
+  'dist',
+  'build',
+  'out',
+  '.next',
+  '.turbo',
+  'coverage',
+  'target',
+  '.venv',
+  'venv',
+  '__pycache__',
+  '.pytest_cache',
+  '.mypy_cache',
+  '.ruff_cache',
+  '.git',
+]);
+
+/** Folders that hold tests or their fixtures. */
+const TEST_DIRS = new Set(['test', 'tests', '__tests__', '__mocks__', 'testdata', 'e2e', 'fixtures']);
+
+/** Whether a path, from the repository root, is a test file or lies in a test folder. */
+function isTestPath(path: string): boolean {
+  const parts = path.split('/');
+  const base = parts[parts.length - 1];
+  const dirs = parts.slice(0, -1);
+  if (dirs.some((d) => TEST_DIRS.has(d))) return true;
+  // Go test-helper packages: httptest-style folders such as smtptest or vaultkvtest.
+  if (base.endsWith('.go') && dirs.length > 0 && /test$/.test(dirs[dirs.length - 1])) return true;
+  return (
+    /_test\.go$/.test(base) ||
+    /^test_helpers?\.go$/.test(base) ||
+    /\.(test|spec)\.[cm]?[jt]sx?$/.test(base) ||
+    /^test_.*\.py$/.test(base) ||
+    /_test\.py$/.test(base) ||
+    base === 'conftest.py' ||
+    /^(vitest|jest|playwright)\.(.*\.)?(config|setup)\.[cm]?[jt]s$/.test(base)
+  );
+}
+
+/** Whether a file's name says a tool wrote it. */
+function isGeneratedPath(path: string): boolean {
+  return /\.d\.[cm]?ts$|\.pb\.go$|_gen\.go$|\.gen\.[cm]?[jt]sx?$|\.generated\.\w+$|\.min\.js$/.test(path);
+}
+
+/** Whether a file's first lines say a tool wrote it. */
+function isGeneratedText(text: string): boolean {
+  const head = text.split('\n', 6).join('\n');
+  return /Code generated .* DO NOT EDIT|@generated\b/.test(head);
+}
+
+/** Whether a path, from the repository root, is one of the source files this test reads. */
+function isReadSource(path: string): boolean {
+  if (!SOURCE_ROOTS.some((root) => path.startsWith(`${root}/`))) return false;
+  if (path.split('/').some((p) => LEFT_OUT_DIRS.has(p) || p.endsWith('.egg-info'))) return false;
+  return SOURCE_FILE.test(path) && !isGeneratedPath(path) && !isTestPath(path);
+}
+
+/** Every file under a folder of the repository, left-out folders not entered, as sorted root-relative paths. */
+function walk(relDir: string): string[] {
+  const abs = join(REPO_ROOT, relDir);
+  if (!existsSync(abs)) return [];
+  const out: string[] = [];
+  for (const entry of readdirSync(abs, { withFileTypes: true })) {
+    const rel = `${relDir}/${entry.name}`;
+    if (entry.isDirectory()) {
+      if (LEFT_OUT_DIRS.has(entry.name) || entry.name.endsWith('.egg-info')) continue;
+      out.push(...walk(rel));
+    } else if (entry.isFile()) {
+      out.push(rel);
+    }
+  }
+  return out.sort();
+}
+
+function readRepo(path: string): string {
+  return readFileSync(join(REPO_ROOT, path), 'utf8');
+}
+
+// ---------------------------------------------------------------------------
+// Comments out, strings and displayed text kept
+// ---------------------------------------------------------------------------
+
+type Lang = 'py' | 'go' | 'java' | 'js' | 'html';
+
+function langOf(path: string): Lang {
+  if (path.endsWith('.py')) return 'py';
+  if (path.endsWith('.go')) return 'go';
+  if (path.endsWith('.java')) return 'java';
+  if (/\.(html|tmpl|tpl|gotmpl)$/.test(path)) return 'html';
+  return 'js';
+}
+
+/**
+ * The text with every comment's characters made spaces (newlines kept, so
+ * offsets and lines stay), and string literals, Python docstrings, JSX text and
+ * code left as they are. A small lexer: it knows each language's quotes, its
+ * escapes and its comment marks, and no more. A template loses its
+ * `<!-- -->` comments and nothing else.
+ */
+function blankComments(text: string, lang: Lang): string {
+  const out = text.split('');
+  const blank = (from: number, to: number): void => {
+    for (let k = from; k < to; k++) if (out[k] !== '\n') out[k] = ' ';
+  };
+  const n = text.length;
+  if (lang === 'html') {
+    for (const m of text.matchAll(/<!--[\s\S]*?(?:-->|$)/g)) blank(m.index, m.index + m[0].length);
+    return out.join('');
+  }
+  let i = 0;
+  while (i < n) {
+    const c = text[i];
+    const two = text.slice(i, i + 2);
+    const three = text.slice(i, i + 3);
+    // Comments.
+    if ((lang === 'py' && c === '#') || (lang !== 'py' && two === '//')) {
+      const end = text.indexOf('\n', i);
+      blank(i, end < 0 ? n : end);
+      i = end < 0 ? n : end;
+      continue;
+    }
+    if (lang !== 'py' && two === '/*') {
+      const end = text.indexOf('*/', i + 2);
+      const stop = end < 0 ? n : end + 2;
+      blank(i, stop);
+      i = stop;
+      continue;
+    }
+    // Triple-quoted strings: Python's both quotes, Java's text blocks.
+    if ((lang === 'py' && (three === '"""' || three === "'''")) || (lang === 'java' && three === '"""')) {
+      let j = i + 3;
+      while (j < n && text.slice(j, j + 3) !== three) j += text[j] === '\\' ? 2 : 1;
+      i = Math.min(n, j + 3);
+      continue;
+    }
+    // Multi-line strings: JS template literals (escapes) and Go raw strings (none).
+    if (c === '`' && (lang === 'js' || lang === 'go')) {
+      let j = i + 1;
+      while (j < n && text[j] !== '`') j += lang === 'js' && text[j] === '\\' ? 2 : 1;
+      i = Math.min(n, j + 1);
+      continue;
+    }
+    // One-line strings and character literals.
+    if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < n && text[j] !== c && text[j] !== '\n') j += text[j] === '\\' ? 2 : 1;
+      i = Math.min(n, j + 1);
+      continue;
+    }
+    i++;
+  }
+  return out.join('');
+}
+
+// ---------------------------------------------------------------------------
+// The command line, read from its source
+// ---------------------------------------------------------------------------
+
+/** What one program defines. */
+interface CommandLine {
+  /** Flags of the program itself, written before any subcommand. */
+  flags: Set<string>;
+  /** Each subcommand, with the flags it accepts. */
+  commands: Map<string, Set<string>>;
+}
+
+/** The module file and the function setup.py's console script of this name runs. */
+function consoleEntry(setupPy: string, script: string): { file: string; fn: string } {
+  const entry = new RegExp(`["']${script}\\s*=\\s*([\\w.]+):(\\w+)["']`).exec(blankComments(setupPy, 'py'));
+  if (!entry) throw new Error(`${SETUP_PY} has no console script ${script}`);
+  return { file: `sdk/python/${entry[1].replace(/\./g, '/')}.py`, fn: entry[2] };
+}
+
+/** A top-level Python function, from its `def` to the next line that starts at the margin. */
+function pythonFunction(source: string, name: string): string {
+  const start = new RegExp(`^def ${name}\\(`, 'm').exec(source);
+  if (!start) throw new Error(`no top-level function ${name}`);
+  const rest = source.slice(start.index);
+  const next = /\n(?=[^\s)\]}])/.exec(rest);
+  return next ? rest.slice(0, next.index) : rest;
+}
+
+/** The subcommands and flags the argparse calls of a module's function define. */
+function readArgparse(module: string, fn: string): CommandLine {
+  const source = pythonFunction(blankComments(module, 'py'), fn);
+  const help = ['-h', '--help']; // argparse gives every parser these
+  const flags = new Set(help);
+  const commands = new Map<string, Set<string>>();
+  const flagsOf = new Map<string, Set<string>>(); // parser variable -> its flags
+  for (const m of source.matchAll(/(\w+)\s*=\s*argparse\.ArgumentParser\(/g)) flagsOf.set(m[1], flags);
+  if (flagsOf.size !== 1) throw new Error(`expected one argparse.ArgumentParser in ${fn}, found ${flagsOf.size}`);
+  for (const m of source.matchAll(/(?:(\w+)\s*=\s*)?\w+\.add_parser\(\s*(?:["']([\w-]+)["'])?/g)) {
+    if (!m[2]) throw new Error(`an add_parser call whose name cannot be read: ${m[0]}`);
+    const own = new Set(help);
+    commands.set(m[2], own);
+    if (m[1]) flagsOf.set(m[1], own);
+  }
+  for (const m of source.matchAll(/(\w+)\.add_argument\(\s*((?:["'][^"']*["']\s*,?\s*)*)/g)) {
+    const names = [...m[2].matchAll(/["']([^"']*)["']/g)].map((n) => n[1]);
+    const own = flagsOf.get(m[1]);
+    if (!own || names.length === 0) throw new Error(`an add_argument call that cannot be read: ${m[0]}`);
+    for (const name of names) if (name.startsWith('-')) own.add(name);
+  }
+  return { flags, commands };
+}
+
+interface NpmManifest {
+  name?: string;
+  bin?: string | Record<string, string>;
+}
+
+/** The programs an npm manifest defines, each with its file; a bare string is named after the package. */
+function binsOf(manifest: NpmManifest): Map<string, string> {
+  const unscoped = (manifest.name ?? '').replace(/^@[^/]+\//, '');
+  if (typeof manifest.bin === 'string') return new Map([[unscoped, manifest.bin]]);
+  return new Map(Object.entries(manifest.bin ?? {}));
+}
+
+/** The file `npx <package>` runs: the bin named after the package, else its only bin, else none. */
+function binRunByNpx(manifest: NpmManifest): string | undefined {
+  const bins = binsOf(manifest);
+  const unscoped = (manifest.name ?? '').replace(/^@[^/]+\//, '');
+  return bins.get(unscoped) ?? (bins.size === 1 ? [...bins.values()][0] : undefined);
+}
+
+/** The TypeScript source a built bin comes from: ./dist/a/b.js is src/a/b.ts. */
+function binSource(packageDir: string, bin: string): string {
+  return `${packageDir}/${bin.replace(/^\.\//, '').replace(/^dist\//, 'src/').replace(/\.[cm]?js$/, '.ts')}`;
+}
+
+const CASE_LABEL = /\bcase\s+(['"])([^'"\n]+)\1\s*:/g;
+const FLAG_LITERAL = /(['"])(--?[A-Za-z][\w-]*)\1/g;
+
+/** The named imports of a module from files beside it, each resolved to a path `read` can answer. */
+function relativeImports(
+  source: string,
+  file: string,
+  read: (path: string) => string | undefined,
+): { names: string[]; path: string }[] {
+  const out: { names: string[]; path: string }[] = [];
+  for (const m of source.matchAll(/\bimport\s*\{([^}]*)\}\s*from\s*(['"])(\.[^'"]*)\2/g)) {
+    const base = posix.join(posix.dirname(file), m[3]);
+    const path = [`${base}.ts`, `${base}/index.ts`].find((p) => read(p) !== undefined);
+    const names = m[1].split(',').map((n) => n.trim().split(/\s+as\s+/).pop() ?? '').filter(Boolean);
+    if (path) out.push({ names, path });
+  }
+  return out;
+}
+
+/**
+ * The command line of a bin that dispatches on its first argument with a
+ * switch: each quoted `case` label is a command, or a flag of the program when
+ * it starts with a dash, and labels that fall through share what follows. A
+ * command's flags are the flag literals of the module whose function the case
+ * returns into. When the entry file has no such switch (a thin shell), the
+ * dispatch is the first module it imports that has one.
+ */
+function readSwitchDispatch(entry: string, read: (path: string) => string | undefined): CommandLine {
+  const load = (path: string): string | undefined => {
+    const text = read(path);
+    return text === undefined ? undefined : blankComments(text, 'js');
+  };
+  const hasCases = (text: string | undefined): text is string => text !== undefined && [...text.matchAll(CASE_LABEL)].length > 0;
+  let file = entry;
+  let source = load(entry);
+  if (source === undefined) throw new Error(`the bin's source ${entry} cannot be read`);
+  if (!hasCases(source)) {
+    const next = relativeImportsAll(source, entry, read).find((p) => hasCases(load(p)));
+    if (!next) throw new Error(`no switch on the command in ${entry} or a module it imports`);
+    file = next;
+    source = load(next) as string;
+  }
+  const imports = relativeImports(source, file, read);
+  const flags = new Set<string>();
+  const commands = new Map<string, Set<string>>();
+  const labels = [...source.matchAll(CASE_LABEL)];
+  let group: string[] = [];
+  labels.forEach((label, k) => {
+    group.push(label[2]);
+    const from = label.index + label[0].length;
+    const fallback = source.indexOf('default:', from);
+    const to = k + 1 < labels.length ? labels[k + 1].index : fallback >= 0 ? fallback : source.length;
+    const body = source.slice(from, to);
+    if (body.trim() === '') return; // falls through to the next label
+    const own = new Set<string>();
+    for (const call of body.matchAll(/\breturn\s+(?:await\s+)?(\w+)\s*\(/g)) {
+      const module = imports.find((i) => i.names.includes(call[1]));
+      for (const f of (module ? load(module.path) ?? '' : '').matchAll(FLAG_LITERAL)) own.add(f[2]);
+    }
+    for (const name of group) {
+      if (name.startsWith('-')) flags.add(name);
+      else commands.set(name, own);
+    }
+    group = [];
+  });
+  return { flags, commands };
+}
+
+/** Every module beside it that a file imports from, named imports or not. */
+function relativeImportsAll(source: string, file: string, read: (path: string) => string | undefined): string[] {
+  const out: string[] = [];
+  for (const m of source.matchAll(/\bfrom\s*(['"])(\.[^'"]*)\1/g)) {
+    const base = posix.join(posix.dirname(file), m[2]);
+    const path = [`${base}.ts`, `${base}/index.ts`].find((p) => read(p) !== undefined);
+    if (path) out.push(path);
+  }
+  return out;
+}
+
+/** What answers a command, by how it is written. */
+interface Defined {
+  /** A bare `aim-sdk`: the Python SDK's console script, and the npm package's bin of that name if it has one. */
+  bare: CommandLine[];
+  /** The npm package's name; a command written with it (`npx @scope/aim-sdk ...`) runs `npx`. */
+  npmName: string;
+  /** What `npx <npmName>` runs; empty when the package has no bin npx can pick. */
+  npx: CommandLine[];
+}
+
+function readDefined(): Defined {
+  const entry = consoleEntry(readRepo(SETUP_PY), PROGRAM);
+  const python = readArgparse(readRepo(entry.file), entry.fn);
+  const manifest = JSON.parse(readRepo(NPM_MANIFEST)) as NpmManifest;
+  const packageDir = posix.dirname(NPM_MANIFEST);
+  const read = (path: string): string | undefined => (existsSync(join(REPO_ROOT, path)) ? readRepo(path) : undefined);
+  const lineOf = (bin: string | undefined): CommandLine[] => (bin ? [readSwitchDispatch(binSource(packageDir, bin), read)] : []);
+  return {
+    bare: [python, ...lineOf(binsOf(manifest).get(PROGRAM))],
+    npmName: manifest.name ?? '',
+    npx: lineOf(binRunByNpx(manifest)),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The commands the text gives
+// ---------------------------------------------------------------------------
+
+interface Occurrence {
+  line: number;
+  /** `aim-sdk`, or the npm package's name when the command is written with it. */
+  program: string;
+  /** The subcommand, or null when only flags of the program itself follow. */
+  subcommand: string | null;
+  /** The long flags, in the order written. */
+  flags: string[];
+  /** Program, subcommand and long flags, in the order written. */
+  command: string;
+}
+
+/** `aim-sdk` where a program's name can stand: not in a path, an address, a longer name or an extras list. */
+const NAMED = /(?<![\w@/.-])(@[\w.-]+\/)?aim-sdk(?=[ \t"'`])/g;
+/** An install command up to here on the line: what follows names packages. */
+const INSTALLS = /\b(?:pip3?|pipx|uv|poetry|npm|pnpm|yarn)\s+(?:pip\s+)?(?:install|add|i|uninstall|remove|show|download)\b[^\n;&|]*$/;
+/** The close of one string literal and the opening of the next, on the following line. */
+const LITERAL_JOIN = /^(["'`])[ \t]*\+?[ \t]*\r?\n[ \t]*\+?[ \t]*[fFrRbBuU]{0,2}(["'`])/;
+const LONG_FLAG = /^--[A-Za-z][\w-]*/;
+
+/** The subcommand and long flags written from `from`, just after the program's name; null when no command is. */
+function readCommand(text: string, from: number): { subcommand: string | null; flags: string[] } | null {
+  let p = from;
+  let subcommand: string | null | undefined;
+  const flags: string[] = [];
+  for (;;) {
+    let spaced = false;
+    for (;;) {
+      const ahead = text.slice(p, p + 400);
+      const gap = /^[ \t]+/.exec(ahead) ?? LITERAL_JOIN.exec(ahead);
+      if (!gap) break;
+      if (/^[ \t]/.test(gap[0])) spaced = true;
+      p += gap[0].length;
+    }
+    if (!spaced) break;
+    const raw = /^[^\s"'`]+/.exec(text.slice(p, p + 400))?.[0];
+    if (!raw) break;
+    p += raw.length;
+    const cut = raw.search(/[\\;|&#]|<\//);
+    const kept = cut >= 0 ? raw.slice(0, cut) : raw;
+    const ends = cut >= 0 || /[.,:;!?][)\]]*$/.test(kept);
+    const trimmed = kept.replace(/[.,:;!?)\]]+$/, '');
+    if (subcommand === undefined) {
+      // A first word in brackets or braces is a placeholder, not a subcommand.
+      const flag = LONG_FLAG.exec(trimmed);
+      if (flag) {
+        subcommand = null;
+        flags.push(flag[0]);
+      } else if (/^[A-Za-z][\w-]*$/.test(trimmed)) {
+        subcommand = trimmed;
+      } else {
+        return null;
+      }
+    } else {
+      const word = trimmed.replace(/^[[(]+/, '');
+      if (kept === '--') break; // what follows is the program `aim-sdk run` starts
+      const flag = LONG_FLAG.exec(word);
+      if (flag) flags.push(flag[0]);
+      else if (subcommand === null) break; // the program's own flags end at the first other word
+    }
+    if (ends) break;
+  }
+  return subcommand === undefined ? null : { subcommand, flags };
+}
+
+/** Every `aim-sdk` command in a text whose comments are blanked. */
+function commandsOf(text: string, npmName: string): Occurrence[] {
+  const out: Occurrence[] = [];
+  let line = 1;
+  let counted = 0;
+  for (const m of text.matchAll(NAMED)) {
+    const program = m[1] ? `${m[1]}${PROGRAM}` : PROGRAM;
+    if (m[1] && program !== npmName) continue; // another scope's package
+    const lineStart = text.lastIndexOf('\n', m.index) + 1;
+    if (INSTALLS.test(text.slice(lineStart, m.index))) continue;
+    const read = readCommand(text, m.index + m[0].length);
+    if (!read) continue;
+    for (; counted < m.index; counted++) if (text.charCodeAt(counted) === 10) line++;
+    const words = [program, ...(read.subcommand === null ? [] : [read.subcommand]), ...read.flags];
+    out.push({ line, program, subcommand: read.subcommand, flags: read.flags, command: words.join(' ') });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// The comparison
+// ---------------------------------------------------------------------------
+
+/** What an occurrence names that no command line answering it defines; empty when it names nothing such. */
+function lacking(occurrence: Occurrence, defined: Defined): string[] {
+  const lines = occurrence.program === PROGRAM ? defined.bare : defined.npx;
+  const { subcommand, flags } = occurrence;
+  if (subcommand === null) return flags.filter((f) => !lines.some((l) => l.flags.has(f))).map((f) => `flag ${f}`);
+  if (!lines.some((l) => l.commands.has(subcommand))) return [`subcommand ${subcommand}`];
+  const accepted = new Set(lines.flatMap((l) => [...(l.commands.get(subcommand) ?? [])]));
+  return flags.filter((f) => !accepted.has(f)).map((f) => `flag ${f} of ${subcommand}`);
+}
+
+interface Gap {
+  file: string;
+  line: number;
+  command: string;
+  lacks: string[];
+}
+
+interface Examined {
+  commands: number;
+  gaps: Gap[];
+}
+
+/** The commands a file's text gives, and those among them the command line lacks. */
+function examine(file: string, text: string, defined: Defined): Examined {
+  const commands = commandsOf(blankComments(text, langOf(file)), defined.npmName);
+  const gaps: Gap[] = [];
+  for (const occurrence of commands) {
+    const lacks = lacking(occurrence, defined);
+    if (lacks.length > 0) gaps.push({ file, line: occurrence.line, command: occurrence.command, lacks });
+  }
+  return { commands: commands.length, gaps };
+}
+
+/** The gaps not listed, and the listed entries that no longer occur. */
+function compare(found: readonly Gap[], listed: readonly KnownGap[]): { unlisted: string[]; stale: string[] } {
+  const key = (g: { file: string; command: string }): string => `${g.file}: ${g.command}`;
+  const foundKeys = new Set(found.map(key));
+  const listedKeys = new Set(listed.map(key));
+  return {
+    unlisted: found.filter((g) => !listedKeys.has(key(g))).map((g) => `${g.file}:${g.line}: ${g.command} (no ${g.lacks.join(', no ')})`),
+    stale: [...listedKeys].filter((k) => !foundKeys.has(k)),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+describe('aim-sdk commands in own text: reading the command line', () => {
+  const module = [
+    'def helper():',
+    "    other = argparse.ArgumentParser(prog='other')",
+    '',
+    'def main():',
+    "    parser = argparse.ArgumentParser(prog='aim-sdk')",
+    "    parser.add_argument('--version', '-V', action='version')",
+    "    sub = parser.add_subparsers(dest='command')",
+    "    login_parser = sub.add_parser(\n        'login',\n        help='Log in',\n    )",
+    "    login_parser.add_argument(\n        '--url',\n        default='x')",
+    "    login_parser.add_argument('--force', '-f', action='store_true')",
+    "    # sub.add_parser('gone')",
+    "    sub.add_parser('logout')",
+    '',
+    "if __name__ == '__main__':",
+    '    sys.exit(main())',
+  ].join('\n');
+
+  it('reads the console entry point from the packaging file', () => {
+    const setupPy = 'setup(\n  entry_points={"console_scripts": [\n    # "aim-sdk=old.cli:run",\n    "aim-sdk=aim_sdk.cli:main",\n  ]},\n)';
+    expect(consoleEntry(setupPy, 'aim-sdk')).toEqual({ file: 'sdk/python/aim_sdk/cli.py', fn: 'main' });
+    expect(() => consoleEntry('setup(name="aim-sdk")', 'aim-sdk')).toThrow('no console script');
+  });
+
+  it('reads the subcommands and the flags of each from the entry function alone', () => {
+    const line = readArgparse(module, 'main');
+    expect([...line.flags]).toEqual(['-h', '--help', '--version', '-V']);
+    expect([...line.commands.keys()]).toEqual(['login', 'logout']);
+    expect([...(line.commands.get('login') ?? [])]).toEqual(['-h', '--help', '--url', '--force', '-f']);
+    expect([...(line.commands.get('logout') ?? [])]).toEqual(['-h', '--help']);
+  });
+
+  it('refuses an entry function or an argparse call it cannot read', () => {
+    const parser = 'def main():\n    p = argparse.ArgumentParser()\n';
+    expect(() => readArgparse(module, 'run')).toThrow('no top-level function run');
+    expect(() => readArgparse('def main():\n    pass\n', 'main')).toThrow('expected one argparse.ArgumentParser');
+    expect(() => readArgparse(`${parser}    s.add_parser(NAME)`, 'main')).toThrow('add_parser');
+    expect(() => readArgparse(`${parser}    p.add_argument(FLAG)`, 'main')).toThrow('add_argument');
+    expect(() => readArgparse(`${parser}    group.add_argument('--x')`, 'main')).toThrow('add_argument');
+  });
+
+  it('picks the bin npx runs for the package, and the source it is built from', () => {
+    expect(binRunByNpx({ name: '@opena2a/aim-sdk', bin: { 'aim-arp': './dist/arp/cli/aim-arp.js' } })).toBe('./dist/arp/cli/aim-arp.js');
+    expect(binRunByNpx({ name: '@opena2a/aim-sdk', bin: { 'aim-arp': './a.js', 'aim-sdk': './b.js' } })).toBe('./b.js');
+    expect(binRunByNpx({ name: '@opena2a/aim-sdk', bin: { one: './a.js', two: './b.js' } })).toBeUndefined();
+    expect(binRunByNpx({ name: '@opena2a/aim-sdk' })).toBeUndefined();
+    expect([...binsOf({ name: '@opena2a/aim-sdk', bin: './dist/cli.js' })]).toEqual([['aim-sdk', './dist/cli.js']]);
+    expect(binSource('sdk/typescript', './dist/arp/cli/aim-arp.js')).toBe('sdk/typescript/src/arp/cli/aim-arp.ts');
+  });
+
+  it('reads the commands and flags of a bin that dispatches with a switch', () => {
+    const files: Record<string, string> = {
+      'pkg/src/cli/bin.ts': "import { dispatch } from './main';\ndispatch(process.argv.slice(2));\n",
+      'pkg/src/cli/main.ts': [
+        "import { runInit, scrub } from '../init';",
+        "import { loadConfig } from '../config';",
+        "import { runTelemetry } from './telemetry';",
+        'switch (command) {',
+        "  case 'init':",
+        '    return runInit(argv.slice(1));',
+        "  case 'telemetry': {",
+        '    const config = loadConfig();',
+        '    return runTelemetry(argv[1], config);',
+        '  }',
+        "  // case 'register':",
+        "  case 'version':",
+        "  case '--version':",
+        "  case '-V':",
+        '    console.log(version());',
+        '    return 0;',
+        '  default:',
+        "    console.error(scrub(command) + ': run --help');",
+        '}',
+      ].join('\n'),
+      'pkg/src/init.ts': "const VALUE_FLAGS = new Set(['--url', '--name']);\nif (raw === '-h' || raw === \"--help\") help(); // '--gone'\n",
+      'pkg/src/config.ts': "export const flag = '--config';\n",
+      'pkg/src/cli/telemetry.ts': "const known = { 'opt-out': ['--no-purge'] };\n",
+    };
+    const line = readSwitchDispatch('pkg/src/cli/bin.ts', (path) => files[path]);
+    expect([...line.flags]).toEqual(['--version', '-V']);
+    expect([...line.commands.keys()]).toEqual(['init', 'telemetry', 'version']);
+    expect([...(line.commands.get('init') ?? [])]).toEqual(['--url', '--name', '-h', '--help']);
+    expect([...(line.commands.get('telemetry') ?? [])]).toEqual(['--no-purge']);
+    expect([...(line.commands.get('version') ?? [])]).toEqual([]);
+    expect(() => readSwitchDispatch('pkg/src/cli/missing.ts', (path) => files[path])).toThrow('cannot be read');
+    expect(() => readSwitchDispatch('pkg/src/init.ts', (path) => files[path])).toThrow('no switch');
+  });
+});
+
+describe('aim-sdk commands in own text: taking them from the text', () => {
+  const NPM = '@opena2a/aim-sdk';
+  const shown = (text: string, lang: Lang = 'py'): string[] =>
+    commandsOf(blankComments(text, lang), NPM).map((c) => `${c.line} ${c.command}`);
+
+  it('takes the subcommand and the long flags of string literals and docstrings', () => {
+    const python = [
+      '"""', // 1
+      '    aim-sdk login --url http://localhost:8080  # Login to self-hosted --not-this', // 2
+      '    AIM_BOOTSTRAP_TOKEN=aim_ob_... aim-sdk init   # Register', // 3
+      '"""', // 4
+      'print("Run \'aim-sdk login\' to authenticate --not-this")', // 5
+      'print(f"sign in first: aim-sdk login --force --url {aim_url}")', // 6
+      'USAGE = "Usage: aim-sdk run [--name NAME] [--quiet] -- <program> --theirs, e.g. aim-sdk run -- python agent.py"', // 7
+      'print("aim-sdk run: the program did not load --not-this")', // 8
+      'print("then run aim-sdk init again with --name <another-name>. Not --this")', // 9
+      'print("  1. Remove the stale sign-in:  aim-sdk logout\\n  2. --not-this")', // 10
+      'print("aim-sdk login --url=http://x --allow-http -f")', // 11
+    ].join('\n');
+    expect(shown(python)).toEqual([
+      '2 aim-sdk login --url',
+      '3 aim-sdk init',
+      '5 aim-sdk login',
+      '6 aim-sdk login --force --url',
+      '7 aim-sdk run --name --quiet',
+      '7 aim-sdk run',
+      '8 aim-sdk run',
+      '9 aim-sdk init --name',
+      '10 aim-sdk logout',
+      '11 aim-sdk login --url --allow-http',
+    ]);
+  });
+
+  it('reads a command through a string literal that goes on in the next line', () => {
+    const python = [
+      'raise ConfigurationError(', // 1
+      '    f"start one locally, or run \'aim-sdk login "', // 2
+      '    f"--url <URL>\' to point the SDK at your server."', // 3
+      ')', // 4
+      'hints = ["aim-sdk status",', // 5
+      '         "--json is not part of the line above"]', // 6
+      'const hint = "run aim-sdk login " +', // 7
+      '  "--force first";', // 8
+    ].join('\n');
+    expect(shown(python)).toEqual(['2 aim-sdk login --url', '5 aim-sdk status', '7 aim-sdk login --force']);
+  });
+
+  it('takes commands from templates and the text of web pages', () => {
+    const page = [
+      'const commands = [origin ? `aim-sdk login --url ${origin}` : "aim-sdk login", detect(name)].join("\\n");', // 1
+      'return (', // 2
+      '  <p>', // 3
+      '    Run <code className="font-mono">aim-sdk status</code> to confirm --not-this.', // 4
+      '    {/* aim-sdk frobnicate */}', // 5
+      '  </p>', // 6
+      ');', // 7
+      'const install = `pip install aim-sdk && aim-sdk login --url ${origin}`;', // 8
+    ].join('\n');
+    expect(shown(page, 'js')).toEqual(['1 aim-sdk login --url', '1 aim-sdk login', '4 aim-sdk status', '8 aim-sdk login --url']);
+    expect(shown('<p>Run aim-sdk login.</p>\n<!-- aim-sdk gone -->\n<b>aim-sdk demo --cleanup</b>', 'html')).toEqual([
+      '1 aim-sdk login',
+      '3 aim-sdk demo --cleanup',
+    ]);
+    expect(shown('msg := "Run `aim-sdk login --force`" // aim-sdk gone\n/* aim-sdk gone */ s := `aim-sdk status --json`', 'go')).toEqual([
+      '1 aim-sdk login --force',
+      '2 aim-sdk status --json',
+    ]);
+    expect(shown('String s = "Run aim-sdk demo"; /** {@code aim-sdk gone} */', 'java')).toEqual(['1 aim-sdk demo']);
+  });
+
+  it('takes the flags of the program itself, and a command written with the npm package name', () => {
+    expect(shown('print("`aim-sdk --version`, `-V` and `aim-sdk version` print it")')).toEqual(['1 aim-sdk --version', '1 aim-sdk version']);
+    expect(shown('print("aim-sdk --version prints --not-this")')).toEqual(['1 aim-sdk --version']);
+    const ts = [
+      'err(`  ${ENV}=<token> npx @opena2a/aim-sdk init [--url <url>] [--name <name>]`);', // 1
+      "err('Run `npx @opena2a/aim-sdk init --help` for usage.');", // 2
+      "log('Run any of these as: npx @opena2a/aim-sdk telemetry <subcommand>\\n');", // 3
+      "log('npx @other/aim-sdk frobnicate');", // 4
+    ].join('\n');
+    expect(shown(ts, 'js')).toEqual([
+      '1 @opena2a/aim-sdk init --url --name',
+      '2 @opena2a/aim-sdk init --help',
+      '3 @opena2a/aim-sdk telemetry',
+    ]);
+  });
+
+  it('leaves out comments, placeholders, versions, install commands and names that are not the program', () => {
+    const python = [
+      '# run aim-sdk frobnicate', // a comment
+      'print(f"aim-sdk {cli_version()}")', // a version
+      'print(f"  aim-sdk {verb} --url https://aim.example.com")', // a placeholder
+      'print("aim-sdk <verb> and aim-sdk [options] and aim-sdk 2.0.3 and aim-sdk -V")',
+      'if "aim_sdk" in package_lower or "aim-sdk" in package_lower:', // code after a literal
+      'print("pip install aim-sdk mcp")',
+      'print("npm install --save @opena2a/aim-sdk zod")',
+      'print("pip install \\"aim-sdk[pqc]\\" or aim-sdk==1.2.3")',
+      'print("see https://github.com/opena2a-org/aim-sdk for more, or sdk/aim-sdk here, or my-aim-sdk login")',
+      'print("aim-sdk\'s own files and aim-sdk.")',
+    ].join('\n');
+    expect(shown(python)).toEqual([]);
+  });
+
+  it('leaves tests, fixtures, generated files and installed packages out of what is read', () => {
+    const read = [
+      'sdk/python/aim_sdk/cli.py',
+      'sdk/python/demo_agent.py',
+      'sdk/typescript/src/cli/init.ts',
+      'sdk/java/src/main/java/org/opena2a/aim/client/AgentType.java',
+      'apps/backend/internal/interfaces/http/handlers/sdk_handler.go',
+      'apps/backend/internal/infrastructure/email/templates/welcome.html',
+      'apps/web/app/device/page.tsx',
+      'apps/web/lib/sdk-tabs.ts',
+    ];
+    const leftOut = [
+      'sdk/python/tests/test_cli.py',
+      'sdk/python/aim_sdk/test_cli.py',
+      'sdk/python/conftest.py',
+      'sdk/python/aim_sdk.egg-info/entry_points.py',
+      'sdk/python/.venv/lib/site.py',
+      'sdk/python/README.md',
+      'sdk/typescript/tests/own-text-aim-sdk-commands.test.ts',
+      'sdk/typescript/tests/fixtures/sample.ts',
+      'sdk/typescript/src/cli/init.test.ts',
+      'sdk/typescript/dist/index.js',
+      'sdk/typescript/node_modules/commander/index.js',
+      'sdk/typescript/vitest.harness.config.ts',
+      'sdk/java/src/test/java/org/opena2a/aim/ClientTest.java',
+      'sdk/java/target/classes/Generated.java',
+      'apps/backend/internal/application/agent_service_test.go',
+      'apps/backend/internal/smtptest/server.go',
+      'apps/backend/internal/api/api.pb.go',
+      'apps/web/next-env.d.ts',
+      'apps/web/.next/server/app/page.js',
+      'apps/web/components/agent/first-run-panel.test.tsx',
+      'docs/index.html',
+      'examples/demo/agent.py',
+    ];
+    expect(read.filter((p) => !isReadSource(p))).toEqual([]);
+    expect(leftOut.filter((p) => isReadSource(p))).toEqual([]);
+    expect(isGeneratedText('// Code generated by sqlc. DO NOT EDIT.\npackage db\n')).toBe(true);
+    expect(isGeneratedText('/* @generated */\nexport {};\n')).toBe(true);
+    expect(isGeneratedText('"""Command line of the SDK."""\nprint("generated")\n')).toBe(false);
+  });
+});
+
+describe('aim-sdk commands in own text: comparing with the command line', () => {
+  const python: CommandLine = {
+    flags: new Set(['-h', '--help', '--version', '-V']),
+    commands: new Map([
+      ['login', new Set(['-h', '--help', '--url', '--force', '-f'])],
+      ['init', new Set(['-h', '--help', '--url', '--name'])],
+      ['status', new Set(['-h', '--help', '--json'])],
+    ]),
+  };
+  const npm: CommandLine = {
+    flags: new Set(['--help']),
+    commands: new Map([
+      ['init', new Set(['--url', '--name', '--help'])],
+      ['telemetry', new Set(['--no-purge'])],
+    ]),
+  };
+  const defined: Defined = { bare: [python], npmName: '@opena2a/aim-sdk', npx: [npm] };
+  const gapsIn = (text: string, file = 'sdk/python/aim_sdk/hints.py', against: Defined = defined): string[] =>
+    examine(file, text, against).gaps.map((g) => `${g.line} ${g.command}: ${g.lacks.join('; ')}`);
+
+  it('reports a planted aim-sdk command the command line lacks', () => {
+    expect(gapsIn('print("Not signed in. Run: aim-sdk frobnicate --url <address>")')).toEqual([
+      '1 aim-sdk frobnicate --url: subcommand frobnicate',
+    ]);
+    expect(gapsIn('const hint = <code>aim-sdk signin</code>;', 'apps/web/app/device/page.tsx')).toEqual(['1 aim-sdk signin: subcommand signin']);
+    expect(gapsIn('return fmt.Errorf("run `aim-sdk enroll` first")', 'apps/backend/internal/x.go')).toEqual(['1 aim-sdk enroll: subcommand enroll']);
+    expect(gapsIn('print("aim-sdk Login")')).toEqual(['1 aim-sdk Login: subcommand Login']);
+  });
+
+  it('reports a planted flag the subcommand does not accept', () => {
+    expect(gapsIn('print("aim-sdk login --url <address> --frce --json")\nprint("aim-sdk status --json")')).toEqual([
+      '1 aim-sdk login --url --frce --json: flag --frce of login; flag --json of login',
+    ]);
+    expect(gapsIn('print("aim-sdk --verbose")')).toEqual(['1 aim-sdk --verbose: flag --verbose']);
+  });
+
+  it('accepts what the command line defines', () => {
+    const text = [
+      'print("aim-sdk login --url <address> --force")',
+      'print("aim-sdk init --name <name> --help")',
+      'print("aim-sdk status --json, or `aim-sdk --version`")',
+      'print("`npx @opena2a/aim-sdk init --url <url>` and `npx @opena2a/aim-sdk telemetry opt-out --no-purge`")',
+    ].join('\n');
+    expect(examine('sdk/python/aim_sdk/hints.py', text, defined)).toEqual({ commands: 6, gaps: [] });
+  });
+
+  it('judges a command written with the npm package name against the bin npx runs, not the console script', () => {
+    expect(gapsIn('print("npx @opena2a/aim-sdk login")')).toEqual(['1 @opena2a/aim-sdk login: subcommand login']);
+    expect(gapsIn('print("aim-sdk telemetry status")')).toEqual(['1 aim-sdk telemetry: subcommand telemetry']);
+    expect(gapsIn('print("npx @opena2a/aim-sdk init --force")')).toEqual(['1 @opena2a/aim-sdk init --force: flag --force of init']);
+    // A package with no bin npx can pick answers nothing.
+    expect(gapsIn('print("npx @opena2a/aim-sdk init")', 'x.py', { ...defined, npx: [] })).toEqual(['1 @opena2a/aim-sdk init: subcommand init']);
+    // A bin named aim-sdk in the npm package answers the bare command too.
+    const both: Defined = { ...defined, bare: [python, npm] };
+    const bare = 'print("aim-sdk telemetry --no-purge")\nprint("aim-sdk init --force")\nprint("aim-sdk login --no-purge")';
+    expect(gapsIn(bare, 'x.py', both)).toEqual(['2 aim-sdk init --force: flag --force of init', '3 aim-sdk login --no-purge: flag --no-purge of login']);
+  });
+
+  it('fails on a gap that is not listed and on a listed entry that no longer occurs', () => {
+    const found = examine('sdk/python/aim_sdk/hints.py', 'print("Run: aim-sdk frobnicate")\nprint("aim-sdk login --frce")', defined).gaps;
+    const listed: KnownGap[] = found.map((g) => ({ file: g.file, command: g.command, reason: 'Planted.' }));
+    expect(compare(found, listed)).toEqual({ unlisted: [], stale: [] });
+    expect(compare(found, listed.slice(1))).toEqual({
+      unlisted: ['sdk/python/aim_sdk/hints.py:1: aim-sdk frobnicate (no subcommand frobnicate)'],
+      stale: [],
+    });
+    expect(compare(found.slice(1), listed)).toEqual({ unlisted: [], stale: ['sdk/python/aim_sdk/hints.py: aim-sdk frobnicate'] });
+    // The same command in another file is another entry.
+    expect(compare(found, listed.map((g) => ({ ...g, file: 'sdk/python/aim_sdk/other.py' }))).unlisted).toHaveLength(2);
+  });
+});
+
+describe('aim-sdk commands in the SDKs, the backend and the web app', () => {
+  const defined = readDefined();
+  const files = SOURCE_ROOTS.flatMap((root) => walk(root)).filter(isReadSource);
+  const examined = files.flatMap((file) => {
+    const text = readRepo(file);
+    return isGeneratedText(text) ? [] : [{ file, ...examine(file, text, defined) }];
+  });
+  const commandsUnder = (root: string): number =>
+    examined.filter((e) => e.file.startsWith(`${root}/`)).reduce((sum, e) => sum + e.commands, 0);
+
+  it('reads a command line with subcommands, login among them', () => {
+    const [python] = defined.bare;
+    expect(python.commands.size, 'subcommands read from the console script').toBeGreaterThan(0);
+    expect([...python.commands.keys()]).toContain('login');
+    expect([...(python.commands.get('login') ?? [])], 'flags of login').toContain('--url');
+    expect([...python.flags], 'flags of the program').toContain('--version');
+    // The TypeScript package: the bin npx runs for its name has commands of its own.
+    expect(defined.npmName).toBe('@opena2a/aim-sdk');
+    for (const line of defined.npx) expect(line.commands.size, 'commands of the bin npx runs').toBeGreaterThan(0);
+  });
+
+  it('finds commands in the text it reads', () => {
+    for (const root of SOURCE_ROOTS) {
+      expect(examined.some((e) => e.file.startsWith(`${root}/`)), `source files read under ${root}/`).toBe(true);
+    }
+    const commands = examined.reduce((sum, e) => sum + e.commands, 0);
+    console.log(
+      `aim-sdk commands examined: ${commands} in ${examined.length} source files ` +
+        `(${SOURCE_ROOTS.map((root) => `${root}: ${commandsUnder(root)}`).join(', ')}); gaps listed: ${KNOWN_GAPS.length}`,
+    );
+    expect(commands, 'aim-sdk commands found in the text').toBeGreaterThan(0);
+    expect(commandsUnder('sdk/python'), 'aim-sdk commands in the Python SDK').toBeGreaterThan(0);
+    expect(commandsUnder('sdk/typescript'), 'aim-sdk commands in the TypeScript SDK').toBeGreaterThan(0);
+    expect(commandsUnder('apps/web'), 'aim-sdk commands in the web app').toBeGreaterThan(0);
+  });
+
+  it('lists each known gap once, with a file that is read and one sentence of reason', () => {
+    const keys = KNOWN_GAPS.map((g) => `${g.file}: ${g.command}`);
+    expect(keys.filter((k, i) => keys.indexOf(k) !== i), 'listed twice').toEqual([]);
+    for (const gap of KNOWN_GAPS) {
+      expect(files, `${gap.file} is a source file this test reads`).toContain(gap.file);
+      expect(gap.command.split(' ')[0], `${gap.command} starts with the program`).toMatch(/(^|\/)aim-sdk$/);
+      expect(gap.reason.trim(), `reason of ${gap.command}`).toMatch(/^\S.*[.]$/);
+    }
+  });
+
+  it('names only subcommands and flags the command line defines, but for the gaps listed in KNOWN_GAPS', () => {
+    const { unlisted, stale } = compare(examined.flatMap((e) => e.gaps), KNOWN_GAPS);
+    expect(unlisted, 'shown to a user, not defined by the command line and not listed in KNOWN_GAPS').toEqual([]);
+    expect(stale, 'listed in KNOWN_GAPS and no longer occurring: remove the entry').toEqual([]);
+  });
+});
