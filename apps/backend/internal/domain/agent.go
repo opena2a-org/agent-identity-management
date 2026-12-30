@@ -117,22 +117,51 @@ type Agent struct {
 	// the agent is for (atx-spec core.md §1.5). Identity/attestation + offline
 	// detection signal only; never an authorization input. Nil = not declared.
 	DeclaredPurpose *DeclaredPurpose `json:"declaredPurpose,omitempty"`
+	// ExternalIdentity is the identity an outside platform gave the workload a
+	// workload enrolment made this agent from. Nil for an agent no enrolment
+	// made. It is not a member of the agent's own JSON: the agent read and list
+	// routes answer it as externalIdentity.
+	ExternalIdentity *AgentExternalIdentity `json:"-"`
 	// RegistrationPendingReason says why a registration left the agent pending.
 	// It is set by the registration that created the agent, empty when the agent
 	// was verified, and not stored.
 	RegistrationPendingReason string `json:"-"`
 }
 
+// AgentExternalIdentity is who an outside platform says an enrolled agent is:
+// the issuer and the subject of the token that enrolled it, and the id of the
+// workload enrolment rule that accepted the token. It is stored in the agents
+// columns external_issuer, external_subject and enrollment_rule_id. The
+// token's text is not part of it and is stored nowhere.
+type AgentExternalIdentity struct {
+	Issuer  string `json:"issuer"`
+	Subject string `json:"subject"`
+	// EnrollmentRuleID is the id the rule had at the enrolment. It stays when
+	// the rule is deleted.
+	EnrollmentRuleID *uuid.UUID `json:"enrollmentRuleId,omitempty"`
+}
+
 // AgentListFilter narrows a list of an organization's agents to the agents
-// whose status and type equal its fields. An empty field does not narrow the
-// list. The comparison is exact, so a value no agent holds matches no agent.
+// whose status, type and outside identity equal its fields. An empty field
+// does not narrow the list. The comparison is exact, so a value no agent holds
+// matches no agent. ExternalIssuer and ExternalSubject are compared with the
+// issuer and the subject of an agent's ExternalIdentity; an agent without one
+// passes neither.
 type AgentListFilter struct {
-	Status    AgentStatus
-	AgentType AgentType
+	Status          AgentStatus
+	AgentType       AgentType
+	ExternalIssuer  string
+	ExternalSubject string
 }
 
 // Matches reports whether the agent passes the filter.
 func (f AgentListFilter) Matches(agent *Agent) bool {
+	if f.ExternalIssuer != "" && (agent.ExternalIdentity == nil || agent.ExternalIdentity.Issuer != f.ExternalIssuer) {
+		return false
+	}
+	if f.ExternalSubject != "" && (agent.ExternalIdentity == nil || agent.ExternalIdentity.Subject != f.ExternalSubject) {
+		return false
+	}
 	return (f.Status == "" || agent.Status == f.Status) &&
 		(f.AgentType == "" || agent.AgentType == f.AgentType)
 }

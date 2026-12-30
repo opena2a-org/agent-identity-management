@@ -123,6 +123,7 @@ func (f *cardReplaceFixture) expectAgentRead() {
 		"created_by_name", "created_by_email", "created_by_sdk_token_id", "created_by_api_key_id",
 		"updated_by", "updated_by_name", "updated_by_email",
 		"capability_violation_count", "is_compromised", "declared_purpose",
+		"external_issuer", "external_subject", "enrollment_rule_id",
 	}).AddRow(
 		f.agentID.String(), f.orgID.String(), "card-agent", "Card Agent", nil, string(domain.AgentTypeAI), string(domain.AgentStatusVerified), nil,
 		nil, nil, "Ed25519", nil, nil, nil,
@@ -132,6 +133,7 @@ func (f *cardReplaceFixture) expectAgentRead() {
 		"", "", nil, nil,
 		nil, "", "",
 		0, false, nil,
+		nil, nil, nil,
 	))
 }
 

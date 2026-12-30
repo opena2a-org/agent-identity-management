@@ -108,6 +108,7 @@ func TestSignA2ARequestSignsWithTheServerHeldKeyAndWritesNoKey(t *testing.T) {
 		"", "", nil, nil,
 		nil, "", "",
 		int64(0), false, nil,
+		nil, nil, nil,
 	)
 	expectAgentKeyWrites(agentMock)
 	agentMock.ExpectQuery(`FROM agents\s+WHERE id = \$1`).WithArgs(id).WillReturnRows(row)
