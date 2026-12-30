@@ -214,17 +214,21 @@ jobs:
         if: steps.idempotence.outputs.skip != 'true'
         run: |
           VERSION="$(cat VERSION)"
-          # Retry — PyPI CDN propagation routinely lags 30–120s after upload, so a
-          # 25s window produced false-red runs on successful publishes. ~2 minutes.
-          for i in $(seq 1 12); do
-            STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://pypi.org/pypi/aim-sdk/${VERSION}/json")
+          URL="https://pypi.org/pypi/aim-sdk/${VERSION}/json"
+          # 30 reads, 20s apart: the 600s window of the Maven job below. A read
+          # that gets no HTTP answer reports 000 and is retried like any other.
+          for i in $(seq 1 30); do
+            STATUS=$(curl -s -o /dev/null -w "%{http_code}" "$URL" || true)
             if [ "$STATUS" = "200" ]; then
               echo "✓ aim-sdk ${VERSION} is live on PyPI"
               exit 0
             fi
-            sleep 10
+            sleep 20
           done
-          echo "✗ aim-sdk ${VERSION} not visible on PyPI after publish — investigate"
+          echo "✗ aim-sdk ${VERSION} not visible on PyPI after publish"
+          echo "  Read: ${URL}"
+          echo "  30 reads, 20s apart; gave up after ${SECONDS}s. Last HTTP status: ${STATUS} (000 = no answer)"
+          echo "  The upload step before this one succeeded. If that URL answers 200 now, PyPI was slow."
           exit 1
 
   # Publishes the TypeScript @opena2a/aim-sdk to npm on an
@@ -338,25 +342,37 @@ jobs:
         if: steps.idempotence.outputs.skip != 'true'
         run: |
           VERSION="$(node -p "require('./package.json').version")"
-          # Retry — npm registry propagation can lag 30–120s after upload, so a 25s
-          # window produced false-red runs on successful publishes. ~2 minutes.
-          for i in $(seq 1 12); do
-            if npm view "@opena2a/aim-sdk@${VERSION}" version > /dev/null 2>&1; then
-              echo "✓ @opena2a/aim-sdk@${VERSION} is live on npm"
-              # Provenance check: dist.attestations must be non-empty
-              # under Trusted Publishing. Empty means the publish went
-              # through without OIDC (unexpected) — flag it.
-              ATTEST=$(npm view "@opena2a/aim-sdk@${VERSION}" dist.attestations --json 2>/dev/null || echo "")
+          SPEC="@opena2a/aim-sdk@${VERSION}"
+          # 30 reads, 20s apart: the 600s window of the Maven job below. The
+          # registry can take minutes to list a version, and its CDN may serve
+          # the package document for 300s (cache-control: max-age=300).
+          # Each read gets an empty npm cache of its own, so no answer stored
+          # earlier in this job can stand in for the registry's.
+          ERR="$(mktemp)"
+          for i in $(seq 1 30); do
+            CACHE="$(mktemp -d)"
+            # Provenance check: dist.attestations must be non-empty
+            # under Trusted Publishing. Empty means the publish went
+            # through without OIDC (unexpected) — flag it. A read that
+            # fails says nothing about provenance, so it is retried.
+            if npm view "$SPEC" version --cache "$CACHE" > /dev/null 2> "$ERR" &&
+               ATTEST=$(npm view "$SPEC" dist.attestations --json --cache "$CACHE" 2> "$ERR"); then
+              echo "✓ ${SPEC} is live on npm"
               if [ -z "$ATTEST" ] || [ "$ATTEST" = "null" ]; then
                 echo "⚠  Published but dist.attestations is empty — provenance NOT attached."
+                echo "  Read: npm view ${SPEC} dist.attestations, on read ${i} of 30, ${SECONDS}s after the first"
                 exit 1
               fi
               echo "✓ SLSA provenance attached"
               exit 0
             fi
-            sleep 10
+            sleep 20
           done
-          echo "✗ @opena2a/aim-sdk@${VERSION} not visible on npm after publish — investigate"
+          echo "✗ ${SPEC} not visible on npm after publish"
+          echo "  Read: npm view ${SPEC} (version, then dist.attestations), with an empty npm cache each time"
+          echo "  30 reads, 20s apart; gave up after ${SECONDS}s. npm's last answer:"
+          sed 's/^/    /' "$ERR"
+          echo "  The publish step before this one succeeded. If npm view lists the version now, the registry was slow."
           exit 1
 
   # Publishes the Java org.opena2a:aim-sdk to Maven Central on an
