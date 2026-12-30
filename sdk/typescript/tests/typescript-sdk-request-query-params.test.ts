@@ -66,11 +66,20 @@ import * as ts from 'typescript';
  * parameters and cannot be read: one after a parameter's value
  * (`?q=${q}${more}`), at the end of a path's segment (`/tasks${query}`), or
  * handed to a GET beside its path (get(path, options)). An expression that is
- * a whole segment, or a whole value, stands for one. A text with a query that
- * does not start as a path (new URL('api/v1/x?a=1', base)) is counted too,
- * whether or not a call that sends it is found. Only words ('Did it work?
- * yes=1') and a regular expression's source ('(?:a|b)') are no request, and
- * only where they neither start as a path nor are handed to a sending call.
+ * a whole segment, or a whole value, stands for one. A path that ends with
+ * such an expression is counted wherever it stands: handed to a call that
+ * sends it or to another call, inside new URL(...), returned by a helper
+ * (return `${BASE}/tasks${query}`), kept in a variable, a field or a member;
+ * and, handed to fetch, to the file's own client or to new URL(...), also
+ * where it does not start with a slash. A URL object and a helper's result are
+ * not followed to the call that sends them: a URL inside new URL(...), and one
+ * a helper returns, is counted where it is written, as unresolved, its call
+ * not found. Only logged or thrown, it is left out with that reason. A text
+ * with a query that does not start as a path (new URL('api/v1/x?a=1', base))
+ * is counted too, whether or not a call that sends it is found. Only words
+ * ('Did it work? yes=1') and a regular expression's source ('(?:a|b)') are no
+ * request, and only where they neither start as a path nor are handed to a
+ * sending call.
  * Floors on the requests and parameters resolved keep the test from passing by
  * finding nothing. Nothing is run and nothing is sent.
  */
@@ -231,6 +240,7 @@ const isAppend = (n: ts.Node): n is ts.BinaryExpression => isBinary(n, ts.Syntax
 const isWrite = (n: ts.Node): n is ts.BinaryExpression =>
   isBinary(n, ts.SyntaxKind.EqualsToken, ts.SyntaxKind.PlusEqualsToken, ts.SyntaxKind.BarBarEqualsToken, ts.SyntaxKind.QuestionQuestionEqualsToken);
 const isNothing = (n: ts.Node) => n.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(n) && n.text === 'undefined');
+const isUrlObject = (n: ts.Node): n is ts.NewExpression => ts.isNewExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'URL';
 const isSearchParams = (n: ts.Node): n is ts.NewExpression => ts.isNewExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'URLSearchParams';
 
 /** The name a call calls: f() and x.y.f() are both f. */
@@ -845,6 +855,19 @@ function sdkRequests(sf: ts.SourceFile, aimFields: ReadonlySet<string>): { reque
   const isUrl = (form: Form) => !/\s/.test(form.path) && (form.path === '' ? form.base !== null || form.asked : form.path.startsWith('/') || (!form.base && /^https?:\/\//.test(form.path)));
   const sends = (call: ts.CallExpression) => ['fetch', 'request', 'send'].includes(calleeName(call)) || methodOf(call) !== null;
 
+  /** Whether a call is fetch, or one of the file's own functions or methods that sends a request. */
+  const isClient = (call: ts.CallExpression): boolean => {
+    const callee = unwrap(call.expression);
+    const name = calleeName(call);
+    if (name === 'fetch') return true;
+    if (!ts.isIdentifier(callee) && !(ts.isPropertyAccessExpression(callee) && callee.expression.kind === ts.SyntaxKind.ThisKeyword)) return false;
+    let declared = false;
+    walk(sf, (n) => {
+      declared = declared || ((ts.isMethodDeclaration(n) || ts.isFunctionDeclaration(n)) && n.name !== undefined && ts.isIdentifier(n.name) && n.name.text === name);
+    });
+    return declared && methodOf(call) !== null;
+  };
+
   const sinks = new Map<ts.Node, Sink>();
   walk(sf, (node) => {
     if (isLiteralText(node) || ts.isTemplateExpression(node)) sinksOf(node).forEach((s) => sinks.set(s.expr, s));
@@ -873,6 +896,9 @@ function sdkRequests(sf: ts.SourceFile, aimFields: ReadonlySet<string>): { reque
       // blank in the path or where a name would stand, or a ? that opens a group, in a text that does not start as a
       // path and is not handed to a call that sends it. A name that cannot be read otherwise ($top, a:b) is counted
       // with its request, as unresolved.
+      // Handed, as it stands, to fetch, to the file's own client or to new URL(...): a URL even where it does not start
+      // as a path. A call known as a sender by its name alone (get, delete) may be a Map's, and its key is no URL.
+      const handed = call !== null ? member === null && isClient(call) : isUrlObject(expr.parent) && expr.parent.arguments?.[0] === expr;
       const words = (form.blank || form.group || /\s/.test(form.path)) && !/^(?:\/|https?:\/\/)/.test(form.path) && !(call !== null && sends(call));
       if (options && url && (form.path !== '' || form.base)) {
         answered.add(call!);
@@ -887,7 +913,9 @@ function sdkRequests(sf: ts.SourceFile, aimFields: ReadonlySet<string>): { reque
         else count(`${JSON.stringify(form.path.split(HOLE).join('${...}'))} writes parameters, and the URL it is added to cannot be found`);
       } else if (withPath && new RegExp(`^${WRITTEN}=`).test(form.path)) {
         count(`${JSON.stringify(form.path.split(HOLE).join('${...}'))} is handed beside the path, and may be its query`);
-      } else if (url && form.tail && call && sends(call) && !silent && /\/[\w.-]/.test(form.path)) {
+      } else if (form.tail && !words && (url ? /\/[\w.-]/.test(form.path) : handed && /[\w.-]/.test(form.path))) {
+        // A path that ends with an expression that cannot be read, wherever it stands: handed to a call that sends it
+        // or to another call, inside new URL(...), returned by a helper, kept in a field.
         count(`the path ends with ${textOf(form.tail)}, which may hold a query`);
       } else if (url && form.query.made.size > 0) count();
     }
@@ -1888,6 +1916,76 @@ ${body}
       expect([then, found.requests, found.resolved, found.unresolved.map((u) => u.id).join()]).toEqual([then, 1, 0, expect.stringContaining('a URLSearchParams whose way into a URL cannot be followed')]);
     }
     expect(run("  a(q: string) { console.log(`/api/v1/others?${new URLSearchParams({ q })}`); }")).toMatchObject({ requests: 0, unresolved: [], leftOut: [LOGGED] });
+  });
+
+  describe('a path that ends with an expression it cannot read is counted wherever it stands, and never dropped', () => {
+    const LOST = 'the call that sends it cannot be found';
+    const TAIL = 'the path ends with query, which may hold a query';
+    const NO_PATH = 'the path is api/v1/others${...}, which cannot be read';
+    /** Requests, requests resolved, gaps, what is left out, and what is unresolved (without the file). */
+    const counted = (body: string) => {
+      const found = run(body);
+      return [found.requests, found.resolved, found.gaps, found.leftOut.map((l) => l.why), found.unresolved.map((u) => u.id.replace('sdk/made-up.ts ', ''))];
+    };
+    const once = (where: string, ...why: string[]) => [1, 0, [], [], why.map((w) => `${where}: ${w}`)];
+
+    // The URL object is not followed to the call it is handed to, so the call is not found.
+    it('inside new URL(...) handed to a call that sends it', () => {
+      const inUrl = [
+        '  a(query: string) { return fetch(new URL(`/api/v1/others${query}`, this.config.baseUrl)); }',
+        '  a(query: string) { const url = new URL(`/api/v1/others${query}`, this.config.baseUrl); return fetch(url); }',
+        '  a(query: string) { const path = `/api/v1/others${query}`; return fetch(new URL(path, this.config.baseUrl)); }',
+        '  a(query: string) { return fetch(new URL(`${this.config.baseUrl}/api/v1/others${query}`)); }',
+        "  a(query: string) { return this.host.request('GET', new URL('/api/v1/others' + query, this.config.baseUrl)); }",
+      ];
+      for (const body of inUrl) expect([body, ...counted(body)]).toEqual([body, ...once('(method?) /api/v1/:param', LOST, TAIL)]);
+      // The same where the text does not start with a slash.
+      expect(counted('  a(query: string) { return fetch(new URL(`api/v1/others${query}`, this.config.baseUrl)); }')).toEqual(once('(method?) (path?)', LOST, NO_PATH, TAIL));
+    });
+
+    // The helper is not followed to the call its result is handed to, so the call is not found.
+    it('returned by a helper whose result is handed to a call that sends it', () => {
+      const helper = (returns: string) => `  private listPath(query: string) { ${returns} }\n  list(q: string) { return this.get(this.listPath(q)); }`;
+      expect(counted(helper('return `${BASE}/tasks${query}`;'))).toEqual(once('(method?) /api/v1/things/:param', LOST, TAIL));
+      expect(counted(helper('const path = `${BASE}/tasks${query}`; return path;'))).toEqual(once('(method?) /api/v1/things/:param', LOST, TAIL));
+      expect(counted(helper("return BASE + '/tasks' + query;"))).toEqual(once('(method?) /api/v1/things/:param', LOST, TAIL));
+      expect(counted('  list(q: string) { const listPath = (query: string) => `${BASE}/tasks${query}`; return this.get(listPath(q)); }')).toEqual(once('(method?) /api/v1/things/:param', LOST, TAIL));
+      // A helper whose path starts with an address that cannot be read.
+      const behind = counted(helper('return `${this.prefix}/tasks${query}`;'));
+      expect(behind.slice(0, 4)).toEqual([1, 0, [], []]);
+      expect(behind[4]).toEqual(expect.arrayContaining([`(method?) (path?): ${LOST}`, `(method?) (path?): ${TAIL}`]));
+    });
+
+    it('handed to a call that is not known to send it, kept in a field, written as a member, or written without a leading slash', () => {
+      expect(counted('  a(query: string) { return this.build(`/api/v1/others${query}`); }')).toEqual(once('(method?) /api/v1/:param', 'the method this.build sends cannot be read', TAIL));
+      expect(counted('  a(query: string) { this.path = `/api/v1/others${query}`; }')).toEqual(once('(method?) /api/v1/:param', LOST, TAIL));
+      expect(counted('  a(query: string) { return { url: `/api/v1/others${query}` }; }')).toEqual(once('(method?) /api/v1/:param', LOST, TAIL));
+      // Without a leading slash, where it is handed to fetch or to the file's own client.
+      expect(counted('  a(query: string) { return fetch(`api/v1/others${query}`); }')).toEqual(once('GET (path?)', NO_PATH, TAIL));
+      expect(counted('  a(query: string) { return this.get(`api/v1/others${query}`); }')).toEqual(once('GET (path?)', NO_PATH, TAIL));
+    });
+
+    it('is read where the expression is written, left out where it is only logged or thrown, and no request where it is no path', () => {
+      // Where the expression can be read, the request is counted with the names read; the call is still not found.
+      const read = "const query = c ? `?cursor=${c}` : '';";
+      expect(counted(`  a(c?: string) { ${read} return fetch(new URL(\`/api/v1/others\${query}\`, this.config.baseUrl)); }`)).toEqual(once('(method?) /api/v1/others', LOST));
+      expect(counted(`  private listPath(c?: string) { ${read} return \`/api/v1/others\${query}\`; }\n  list(q: string) { return this.get(this.listPath(q)); }`)).toEqual(once('(method?) /api/v1/others', LOST));
+      const sent = run(`  a(c?: string) { ${read} return this.get(\`/api/v1/others\${query}\`); }`);
+      expect([sent.requests, sent.resolved, sent.gaps.map((g) => g.id), sent.unresolved]).toEqual([1, 1, ['sdk/made-up.ts GET /api/v1/others ?cursor'], []]);
+
+      // Only logged or thrown, it is left out with the reason.
+      for (const silent of ['console.log(`/api/v1/others${query}`)', 'throw new Error(`/api/v1/others${query}`)']) {
+        expect([silent, ...counted(`  a(query: string) { ${silent}; }`)]).toEqual([silent, 0, 0, [], ['a URL that is logged, encoded or thrown, not sent'], []]);
+      }
+      // No request: an expression that is a whole segment or is encoded, the key of a Map, and words.
+      const none = [
+        '  a(id: string) { return fetch(new URL(`/api/v1/others/${id}`, this.config.baseUrl)); }',
+        '  a(id: string) { return fetch(new URL(`/api/v1/others/x${encodeURIComponent(id)}`, this.config.baseUrl)); }',
+        '  a(id: string) { this.cache.delete(`tamper:${id}:x${id}`); return this.cache.get(`thing-${id}`); }',
+        '  a(id: string) { return `Hello ${id}, see /docs${id}`; }',
+      ];
+      for (const body of none) expect([body, ...counted(body)]).toEqual([body, 0, 0, [], [], []]);
+    });
   });
 
   it('counts a request with a name it cannot read as unresolved, and still compares the names it can read', () => {
