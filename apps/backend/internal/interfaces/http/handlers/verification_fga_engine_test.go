@@ -76,6 +76,12 @@ type fgaVerificationCase struct {
 	allowed   bool
 	reason    string
 	verifyErr error
+	// service, when set, is step 1 itself, in place of the stub that answers
+	// allowed and reason.
+	service AgentServicerForVerification
+	// lacksGrant makes the stub's second read of the grants, after the
+	// decision, answer that the agent does not hold the capability.
+	lacksGrant bool
 	// storePurpose is the deployment's AIM_STORE_DECLARED_PURPOSE setting, and
 	// expect adds expectations to the engine's database, matched in any order.
 	storePurpose bool
@@ -144,6 +150,13 @@ func newFGAVerificationApp(t *testing.T, agent *domain.Agent, tc fgaVerification
 		fa.verified++
 		return tc.allowed, tc.reason, uuid.New(), tc.verifyErr
 	}
+	if tc.lacksGrant {
+		svc.HasCapabilityNoAlertFunc = func(context.Context, uuid.UUID, string, string) (bool, error) { return false, nil }
+	}
+	var agentService AgentServicerForVerification = svc
+	if tc.service != nil {
+		agentService = tc.service
+	}
 	audit := &MockAuditServiceForVerificationImpl{LogFunc: func(_ context.Context, entry *domain.AuditLog) error {
 		fa.audits = append(fa.audits, entry)
 		return nil
@@ -158,7 +171,7 @@ func newFGAVerificationApp(t *testing.T, agent *domain.Agent, tc fgaVerification
 		return &domain.Organization{ID: id, EnforcementMode: tc.mode}, nil
 	}}
 	h := &VerificationHandler{
-		agentServicer:             svc,
+		agentServicer:             agentService,
 		auditServicer:             audit,
 		alertServicer:             &MockAlertServiceForVerificationImpl{},
 		verificationEventServicer: events,

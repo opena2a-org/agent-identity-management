@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"context"
+	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"net/http/httptest"
 	"strings"
@@ -69,6 +71,180 @@ func TestVerifyCapabilityRoute_AnActionLetThroughIsRecordedWithAWarning(t *testi
 			answer, warned := verifyCapabilityEvent(t, store, service, tc.asks)
 			require.Equal(t, tc.answer, answer)
 			assert.Equal(t, tc.warned, warned)
+		})
+	}
+}
+
+// grantRouteStore is a verified agent that holds granted (nothing when it is
+// empty), on an organization in the given mode with no security policy of its
+// own, and the real AgentService and SecurityPolicyService over them: the
+// service's whole path for a capability the agent holds no grant for runs,
+// with its violation record, its alert and its trust score write.
+func newGrantRouteStore(mode domain.EnforcementMode, granted string) (*statusRouteStore, *application.AgentService) {
+	orgID := uuid.New()
+	store := &statusRouteStore{
+		agent: &domain.Agent{ID: uuid.New(), OrganizationID: orgID, Name: "flights-agent", DisplayName: "Flights Agent",
+			Status: domain.AgentStatusVerified, TrustScore: 0.9},
+		org:     &domain.Organization{ID: orgID, EnforcementMode: mode},
+		granted: granted,
+	}
+	alerts := grantRouteAlertRepo{statusRouteAlertRepo{store: store}}
+	service := application.NewAgentService(grantRouteAgentRepo{statusRouteAgentRepo{store: store}}, nil, grantRouteTrustScoreRepo{}, nil, alerts,
+		application.NewSecurityPolicyService(grantRoutePolicyRepo{}, alerts, nil),
+		grantRouteCapabilityRepo{statusRouteCapabilityRepo{store: store}}, nil, nil, nil, statusRouteOrgRepo{store: store}, nil)
+	return store, service
+}
+
+type grantRouteAgentRepo struct{ statusRouteAgentRepo }
+
+func (grantRouteAgentRepo) UpdateTrustScore(uuid.UUID, float64) error { return nil }
+
+type grantRouteTrustScoreRepo struct{ domain.TrustScoreRepository }
+
+func (grantRouteTrustScoreRepo) UpdateScore(uuid.UUID, float64) error { return nil }
+
+type grantRoutePolicyRepo struct {
+	domain.SecurityPolicyRepository
+}
+
+func (grantRoutePolicyRepo) GetByType(uuid.UUID, domain.PolicyType) ([]*domain.SecurityPolicy, error) {
+	return nil, nil
+}
+
+type grantRouteCapabilityRepo struct{ statusRouteCapabilityRepo }
+
+func (grantRouteCapabilityRepo) GetCapabilityDefinition(string, string, *uuid.UUID) (*domain.CapabilityDefinition, error) {
+	return nil, sql.ErrNoRows
+}
+
+type grantRouteAlertRepo struct{ statusRouteAlertRepo }
+
+func (r grantRouteAlertRepo) CreateCoalesced(*domain.Alert, time.Time, time.Time) (bool, error) {
+	r.store.alerts++
+	return true, nil
+}
+
+func (grantRouteAlertRepo) GetByOrganization(uuid.UUID, int, int) ([]*domain.Alert, error) {
+	return nil, nil
+}
+
+// The fault as it was reported: an agent that holds only flights:search asks
+// for flights:book. In monitoring mode the action is let through and a
+// capability violation is recorded that is not blocked; the route's
+// verification event says it was allowed with a warning. In strict mode the
+// same request is denied and its event carries no warning. An agent with no
+// granted capability at all is recorded the same way, and an agent that holds
+// what it asks for is recorded without the warning.
+func TestVerifyCapabilityRoute_AnAgentWithoutTheGrantLetThroughIsRecordedWithAWarning(t *testing.T) {
+	const held, asked = "flights:search", "flights:book"
+	for _, tc := range []struct {
+		name       string
+		mode       domain.EnforcementMode
+		granted    string
+		asks       string
+		answer     int
+		warned     bool
+		violations int
+	}{
+		{"monitoring mode lets through a capability the agent does not hold", domain.EnforcementModeMonitoring, held, asked, fiber.StatusOK, true, 1},
+		{"strict mode denies it", domain.EnforcementModeStrict, held, asked, fiber.StatusForbidden, false, 1},
+		{"monitoring mode lets through an agent with no granted capability", domain.EnforcementModeMonitoring, "", asked, fiber.StatusOK, true, 1},
+		{"strict mode denies the agent with no granted capability", domain.EnforcementModeStrict, "", asked, fiber.StatusForbidden, false, 1},
+		{"a capability the agent holds, in monitoring mode", domain.EnforcementModeMonitoring, held, held, fiber.StatusOK, false, 0},
+		{"a capability the agent holds, in strict mode", domain.EnforcementModeStrict, held, held, fiber.StatusOK, false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, service := newGrantRouteStore(tc.mode, tc.granted)
+			answer, warned := verifyCapabilityEvent(t, store, service, tc.asks)
+			require.Equal(t, tc.answer, answer)
+			assert.Equal(t, tc.warned, warned, "the event's warning flag")
+			assert.Equal(t, tc.violations, store.violations, "capability violations recorded")
+		})
+	}
+}
+
+// The same fault on the route the SDK asks, over the real engine and the real
+// AgentService: POST /api/v1/sdk-api/verifications answers auto-approved with
+// allowedWithWarning, and its event holds the flag and the mode monitoring.
+// After the switch to strict the same request is denied, and its event holds
+// no flag and the mode strict.
+func TestCreateVerification_AnAgentWithoutTheGrantLetThroughIsRecordedWithAWarning(t *testing.T) {
+	const held, asked = "flights:search", "flights:book"
+	for _, tc := range []struct {
+		name    string
+		mode    domain.EnforcementMode
+		granted string
+		asks    string
+		code    int
+		answer  string
+		warned  bool
+	}{
+		{"monitoring mode lets through a capability the agent does not hold", domain.EnforcementModeMonitoring, held, asked, fiber.StatusCreated, "auto-approved", true},
+		{"strict mode denies it", domain.EnforcementModeStrict, held, asked, fiber.StatusForbidden, "denied", false},
+		{"monitoring mode lets through an agent with no granted capability", domain.EnforcementModeMonitoring, "", asked, fiber.StatusCreated, "auto-approved", true},
+		{"strict mode denies the agent with no granted capability", domain.EnforcementModeStrict, "", asked, fiber.StatusForbidden, "denied", false},
+		{"a capability the agent holds, in monitoring mode", domain.EnforcementModeMonitoring, held, held, fiber.StatusCreated, "auto-approved", false},
+		{"a capability the agent holds, in strict mode", domain.EnforcementModeStrict, held, held, fiber.StatusCreated, "approved", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pub, priv := mustKeypair(t)
+			store, service := newGrantRouteStore(tc.mode, tc.granted)
+			key := base64.StdEncoding.EncodeToString(pub)
+			store.agent.PublicKey = &key
+			fa := newFGAVerificationApp(t, store.agent, fgaVerificationCase{mode: tc.mode, service: service})
+
+			code, body := fa.post(t, store.agent, pub, priv, tc.asks, map[string]interface{}{"note": "plain"})
+			require.Equal(t, tc.code, code, body)
+			assert.Equal(t, tc.answer, body["status"])
+			assert.Equal(t, tc.warned, body["allowedWithWarning"], "the route's answer")
+
+			require.Len(t, fa.events, 1)
+			event := fa.events[0]
+			assert.Equal(t, tc.warned, event.AllowedWithWarning, "the event's warning flag")
+			require.NotNil(t, event.EnforcementMode)
+			assert.Equal(t, tc.mode, *event.EnforcementMode)
+			if tc.answer == "denied" {
+				require.NotNil(t, event.Result)
+				assert.Equal(t, domain.VerificationResultDenied, *event.Result)
+			}
+		})
+	}
+}
+
+// The route reads the agent's grants a second time after the decision. An
+// approval whose second read finds no grant for the capability is recorded
+// with the warning even when the decision named no rule; a denied or pending
+// request whose second read finds none is recorded without it.
+func TestCreateVerification_AnApprovalWithoutTheGrantAtTheSecondReadIsRecordedWithAWarning(t *testing.T) {
+	plain := map[string]interface{}{"note": "plain"}
+	jit := map[string]interface{}{"jit_access": true}
+	for _, tc := range []struct {
+		name    string
+		app     fgaVerificationCase
+		context map[string]interface{}
+		answer  string
+		warned  bool
+	}{
+		{"approved in strict mode, and the grant is gone", fgaVerificationCase{mode: domain.EnforcementModeStrict, allowed: true, reason: fgaAllowReason, lacksGrant: true},
+			plain, "approved", true},
+		{"auto-approved in monitoring mode, and the grant is gone", fgaVerificationCase{mode: domain.EnforcementModeMonitoring, allowed: true, reason: fgaAllowReason, lacksGrant: true},
+			plain, "auto-approved", true},
+		{"approved, and the grant is held", fgaVerificationCase{mode: domain.EnforcementModeStrict, allowed: true, reason: fgaAllowReason},
+			plain, "approved", false},
+		{"denied without the grant", fgaVerificationCase{mode: domain.EnforcementModeStrict, reason: "refused", lacksGrant: true},
+			plain, "denied", false},
+		{"pending without the grant", fgaVerificationCase{mode: domain.EnforcementModeStrict, reason: "refused", lacksGrant: true},
+			jit, "pending", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pub, priv := mustKeypair(t)
+			agent := refusalAgent(domain.AgentStatusVerified, pub)
+			fa := newFGAVerificationApp(t, agent, tc.app)
+			_, body := fa.post(t, agent, pub, priv, "db:read", tc.context)
+			require.Equal(t, tc.answer, body["status"], body)
+			assert.Equal(t, tc.warned, body["allowedWithWarning"], "the route's answer")
+			require.Len(t, fa.events, 1)
+			assert.Equal(t, tc.warned, fa.events[0].AllowedWithWarning, "the event's warning flag")
 		})
 	}
 }

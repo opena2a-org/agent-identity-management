@@ -46,7 +46,10 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
   dashboard pages do not read the two members yet.
 - Tests: `verification_event_warning_test.go` (repository, service and handlers), `monitored_call_test.go`, and, against
   a database, `verification_event_warning_integration_test.go` and `verification_expiry_warning_integration_test.go`,
-  which run each statement that writes a result with a denial or an expiry.
+  which run each statement that writes a result with a denial or an expiry. The handlers' and the service's tests ask
+  for `flights:book` as an agent that holds only `flights:search`, and as one with no granted capability, on both
+  routes and in `VerifyCapability`, in monitoring and in strict mode; they also cover an approval whose second read of
+  the grants finds none, and a security policy that alerts without blocking.
 
 ### Added: an access request can carry the agent's declared purpose
 
