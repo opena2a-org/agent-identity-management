@@ -48,6 +48,10 @@ case "${1:-}" in
     done
     exit 0 ;;
   compose)
+    if [ "${STUB_COMPOSE_MISSING:-no}" = yes ]; then
+      echo "docker: unknown command: docker compose" >&2
+      exit 1
+    fi
     printf 'compose started with AIM_PROJECT=%s AIM_BACKEND_PORT=%s AIM_FRONTEND_PORT=%s\n' \
       "${AIM_PROJECT:-}" "${AIM_BACKEND_PORT:-}" "${AIM_FRONTEND_PORT:-}" >> "$STUB_LOG"
     # The issuer read-back: aim-issuer-check's line on stdout and exit 0, its
@@ -151,6 +155,14 @@ expect_no_path()  { if [ ! -e "$CASE_DIR/$1" ]; then pass "no $1 created"; else 
 dump()            { [ "$CASE_RC" -eq "$1" ] || sed 's/^/    | /' "$CASE_OUT"; }
 
 echo "== quickstart.sh and a database volume left by an earlier install =="
+
+# A reachable engine can still lack the Compose plugin.
+PREPARE="" run_case missing-compose STUB_COMPOSE_MISSING=yes
+expect_rc 1
+expect_out "docker compose version"
+expect_no_path aim
+expect_not_ran "curl"
+expect_not_ran "docker compose -f"
 
 # 1. Install directory deleted, both volumes remain.
 PREPARE="" run_case deleted-dir STUB_VOLUMES="aim_postgres_data aim_redis_data"
