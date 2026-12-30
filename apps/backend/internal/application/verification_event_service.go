@@ -53,6 +53,7 @@ func (s *VerificationEventService) LogVerificationEvent(
 	initiatorType domain.InitiatorType,
 	initiatorID *uuid.UUID,
 	metadata map[string]interface{},
+	marks ...VerificationEventMark,
 ) (*domain.VerificationEvent, error) {
 	if !source.IsKnown() {
 		return nil, fmt.Errorf("%w: got %q", domain.ErrVerificationEventSourceRequired, source)
@@ -118,12 +119,28 @@ func (s *VerificationEventService) LogVerificationEvent(
 		Metadata:         metadata,
 		Source:           source,
 	}
+	for _, mark := range marks {
+		mark(event)
+	}
 
 	if err := s.eventRepo.Create(event); err != nil {
 		return nil, fmt.Errorf("failed to create verification event: %w", err)
 	}
 
 	return event, nil
+}
+
+// VerificationEventMark sets a member of an event LogVerificationEvent is about
+// to write.
+type VerificationEventMark func(*domain.VerificationEvent)
+
+// LetThroughWithWarning marks the event as one of an action that was let
+// through although a rule objected to it. The repository stores the mark only
+// on an event that is allowed (domain.VerificationEvent.AllowedWithWarning).
+func LetThroughWithWarning(warned bool) VerificationEventMark {
+	return func(event *domain.VerificationEvent) {
+		event.AllowedWithWarning = warned
+	}
 }
 
 // CreateVerificationEvent creates a verification event with full details.
@@ -199,6 +216,9 @@ func (s *VerificationEventService) CreateVerificationEvent(
 		Details:          req.Details,
 		Metadata:         req.Metadata,
 		Source:           source,
+
+		AllowedWithWarning: req.AllowedWithWarning,
+		EnforcementMode:    req.EnforcementMode,
 
 		// Store runtime configuration for drift tracking
 		CurrentMCPServers:   req.CurrentMCPServers,
@@ -401,6 +421,13 @@ type CreateVerificationEventRequest struct {
 	CompletedAt      *time.Time
 	Details          *string
 	Metadata         map[string]interface{}
+
+	// AllowedWithWarning: the action was let through although a rule objected
+	// to it. The repository stores it only on an event that is allowed.
+	AllowedWithWarning bool
+	// EnforcementMode is the mode the caller applied to the decision. Nil
+	// records the organization's mode as the insert reads it.
+	EnforcementMode *domain.EnforcementMode
 
 	// Configuration Drift Detection (WHO and WHAT)
 	CurrentMCPServers   []string // Runtime: MCP servers being communicated with

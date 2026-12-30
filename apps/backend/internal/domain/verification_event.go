@@ -129,6 +129,24 @@ type VerificationEvent struct {
 	Status           VerificationEventStatus `json:"status"`
 	Result           *VerificationResult     `json:"result,omitempty"`
 
+	// AllowedWithWarning is true on an event of an action that was let through
+	// although a rule objected to it: the agent was not granted the capability,
+	// is not yet verified, is below the capability's trust threshold, or a
+	// security policy or an FGA check objected, and the organization's mode or
+	// the policy let the action run. The writer of the event sets it; the
+	// database then stores it true only on a row whose status is success and
+	// whose result is verified or absent (migration 157: one trigger function,
+	// on every insert and on every update that names the status, the result or
+	// the flag). So an event that is written or left denied, failed, pending,
+	// timed out or expired reads false, whatever it was before.
+	AllowedWithWarning bool `json:"allowedWithWarning"`
+	// EnforcementMode is the enforcement mode of the event's organization when
+	// the event was recorded: the mode the writer applied when it names one,
+	// else the organization's mode at the insert. A later write to the event
+	// does not change it. It is absent on an event recorded before migration
+	// 157. It is not StrictMode, which is the SDK's own report after the act.
+	EnforcementMode *EnforcementMode `json:"enforcementMode,omitempty"`
+
 	// Cryptographic proof
 	Signature   *string `json:"signature,omitempty"`
 	MessageHash *string `json:"messageHash,omitempty"`

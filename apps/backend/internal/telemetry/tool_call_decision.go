@@ -97,11 +97,50 @@ func NoteToolCallDenied(ctx context.Context, rule string) {
 
 // NoteToolCallMonitored names a rule that objects to the call and does not stop
 // it, because the organization is in monitoring mode or the policy only alerts.
-// The first one named is the one the event carries.
+// The first one named is the one the event carries, and the one a
+// MonitoredCall on the context holds.
 func NoteToolCallMonitored(ctx context.Context, rule string) {
 	if call := toolCallFrom(ctx); call != nil && call.monitoredBy == "" {
 		call.monitoredBy = rule
 	}
+	if watch := monitoredCallFrom(ctx); watch != nil && watch.rule == "" {
+		watch.rule = rule
+	}
+}
+
+// MonitoredCall holds, for one call, the first rule that objected to it and did
+// not stop it. Unlike ToolCall it is collected whether the decision event is on
+// or off: the route that answers the call sets the warning flag of the
+// verification event from it. It belongs to the goroutine that decides.
+type MonitoredCall struct {
+	rule string
+}
+
+type monitoredCallKey struct{}
+
+// WatchMonitoredCall returns the context to decide one call under and the
+// MonitoredCall that every NoteToolCallMonitored under that context fills. A
+// context that already carries one returns it.
+func WatchMonitoredCall(ctx context.Context) (context.Context, *MonitoredCall) {
+	if watch := monitoredCallFrom(ctx); watch != nil {
+		return ctx, watch
+	}
+	watch := &MonitoredCall{}
+	return context.WithValue(ctx, monitoredCallKey{}, watch), watch
+}
+
+func monitoredCallFrom(ctx context.Context) *MonitoredCall {
+	watch, _ := ctx.Value(monitoredCallKey{}).(*MonitoredCall)
+	return watch
+}
+
+// Rule is the first rule that objected to the call and did not stop it, or ""
+// when none did. A nil MonitoredCall answers "".
+func (m *MonitoredCall) Rule() string {
+	if m == nil {
+		return ""
+	}
+	return m.rule
 }
 
 // ToolCallAnswer is what the route answers the agent.

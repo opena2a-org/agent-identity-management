@@ -3181,6 +3181,10 @@ func startConsensusVerificationRecheck(attestations *application.MCPAttestationS
 // expiredAt, originalResult and expirationReason; the original result of an
 // event that had none is recorded as 'pending'. Metadata that is not an object
 // is replaced by those keys.
+//
+// The statement does not name allowed_with_warning. The trigger of migration
+// 157 runs on each row it writes and stores the flag false on it, as on every
+// row whose result is 'expired'.
 const expireVerificationsSQL = `
 	UPDATE verification_events
 	SET

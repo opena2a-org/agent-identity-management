@@ -173,6 +173,10 @@ type VerificationResponse struct {
 	EnforcementMode  string    `json:"enforcementMode"`  // "strict" or "monitoring" - tells SDK what to do on denial
 	RiskLevel        string    `json:"riskLevel"`        // The higher of the level detected from the capability and the level the request named
 	RiskAutoDetected bool      `json:"riskAutoDetected"` // Whether the level is the one detected from the capability: false only when the request named a level at least as high
+
+	// AllowedWithWarning: the status is approved or auto-approved and a rule
+	// objected to the action. False with every other status.
+	AllowedWithWarning bool `json:"allowedWithWarning"`
 }
 
 // CreateVerification handles POST /api/v1/verifications
@@ -517,6 +521,9 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 	// just-in-time flag and a failed read change it below. So this route, not
 	// the engine, emits the tool call decision event, once the status is set.
 	decisionCtx, toolCall := telemetry.BeginToolCall(c.Context())
+	// monitored holds the first rule that objects to the call and does not stop
+	// it; the verification event's warning flag is set from it below.
+	decisionCtx, monitored := telemetry.WatchMonitoredCall(decisionCtx)
 	auditIDFromVerify := uuid.New()
 	var (
 		allowed      bool
@@ -644,7 +651,8 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 	// honeytoken detection for this request; using the alerting variant here would
 	// double-fire the honeytoken alert/audit for a single verification (#293).
 	hasCapability, err := h.getAgentService().HasCapabilityNoAlert(c.Context(), agentID, in.capability, in.resource)
-	if err == nil && !hasCapability {
+	lacksCapability := err == nil && !hasCapability
+	if lacksCapability {
 		// Determine if this action warrants an alert based on risk level and approval status
 		isLowRisk := isLowRiskCapability(in.capability)
 		isDenied := status == "denied"
@@ -860,6 +868,13 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 	// Calculate confidence score based on verification factors
 	confidence := h.calculateVerificationConfidence(agent, status, signatureVerified, publicKeyMatched)
 
+	// The mode this route applied to the decision: a mode that could not be
+	// read was applied as strict above.
+	appliedMode := domain.EnforcementModeStrict
+	if isMonitoringMode {
+		appliedMode = domain.EnforcementModeMonitoring
+	}
+
 	completedAt := startTime
 	verificationEventReq := &application.CreateVerificationEventRequest{
 		OrganizationID:   agent.OrganizationID,
@@ -881,6 +896,9 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 		StartedAt:        startTime.Add(-time.Duration(verificationDurationMs) * time.Millisecond),
 		CompletedAt:      &completedAt,
 		Metadata:         eventMetadata,
+
+		AllowedWithWarning: allowedWithWarning(status, monitored.Rule() != "" || lacksCapability),
+		EnforcementMode:    &appliedMode,
 	}
 
 	// Save verification event using service
@@ -925,6 +943,8 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 		EnforcementMode:  enforcementMode,
 		RiskLevel:        detectedRiskLevel,
 		RiskAutoDetected: riskAutoDetected,
+
+		AllowedWithWarning: verificationEventReq.AllowedWithWarning,
 	}
 
 	switch status {
@@ -945,6 +965,14 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 	}
 
 	return c.Status(statusCode).JSON(response)
+}
+
+// allowedWithWarning reports whether a verification with this status is
+// recorded as allowed with a warning: the route answered approved or
+// auto-approved, and a rule objected to the call. A denied or pending request
+// is never one, whatever objected.
+func allowedWithWarning(status string, ruleObjected bool) bool {
+	return ruleObjected && (status == "approved" || status == "auto-approved")
 }
 
 // customJSONFormat adds spaces after colons and commas to match Python's json.dumps format
@@ -1507,6 +1535,9 @@ func (h *VerificationHandler) writeVerificationResponse(c fiber.Ctx, event *doma
 		response.Status = "pending"
 		response.ExpiresAt = expiresAt
 	}
+	// The event's stored flag, on an answer that is approved. An approval this
+	// read finds past its time answers expired before the expiry is stored.
+	response.AllowedWithWarning = event.AllowedWithWarning && response.Status == "approved"
 
 	return c.Status(fiber.StatusOK).JSON(response)
 }
@@ -1722,6 +1753,11 @@ type PendingVerificationResponse struct {
 	ServerReason string                 `json:"serverReason"`
 	RequestedAt  time.Time              `json:"requestedAt"`
 	ExpiresAt    time.Time              `json:"expiresAt"`
+	// AllowedWithWarning and EnforcementMode are the event's own
+	// (domain.VerificationEvent); the mode is absent on an event recorded
+	// before it was stored.
+	AllowedWithWarning bool                    `json:"allowedWithWarning"`
+	EnforcementMode    *domain.EnforcementMode `json:"enforcementMode,omitempty"`
 }
 
 // storedRiskLevel is the risk level the server stored in a verification
@@ -1916,6 +1952,9 @@ func (h *VerificationHandler) ListPendingVerifications(c fiber.Ctx) error {
 			ServerReason: pendingServerReason(event),
 			RequestedAt:  event.CreatedAt,
 			ExpiresAt:    event.CreatedAt.Add(domain.PendingVerificationWindow),
+
+			AllowedWithWarning: event.AllowedWithWarning,
+			EnforcementMode:    event.EnforcementMode,
 		})
 	}
 
