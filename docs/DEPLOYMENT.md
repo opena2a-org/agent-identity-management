@@ -797,9 +797,29 @@ To give an agent a credential from CyberArk:
 
 ### Declared Purpose of an Access Request
 
-An agent can send, with an access request, its own statement of what the call is for. The server checks its length and otherwise drops it. Set `AIM_STORE_DECLARED_PURPOSE=true` to keep it in the decision's `access_attestations` row, for `POST /api/v1/agents/:id/authorize` and `POST /api/v1/sdk-api/verifications` alike. A verification's audit entry and verification event keep it too, so the audit export includes it; the authorize route writes neither, so its purpose is in the row only. Any other value, and no value, leaves it off.
+An agent can send, with an access request, its own statement of what the call is for. The backend can store that statement with the decision it makes. This is off by default. One setting turns it on, read when the server starts:
 
-The stored text is what the agent wrote and may hold whatever the agent was told. The server does not verify it and makes no decision from it, and it is not forwarded to a SIEM. See [Declared purpose of an access request](declared-purpose.md).
+| Setting | Default | What it does |
+|---|---|---|
+| `AIM_STORE_DECLARED_PURPOSE` | `false` | Exactly `true` turns the storing on. Unset, empty or any other value, `TRUE` and `1` included, leaves it off |
+
+`docker-compose.yml` and `docker-compose.quickstart.yml` hand the `backend` service only the variables its `environment` lists, and this setting is not among them. With either file, add it to that `environment`; in `.env` alone it does not reach the server.
+
+**While it is off.** The server checks the purpose against the limits below and drops it. Nothing of it is stored: the three columns below are `NULL`, and no other record holds it.
+
+**While it is on.** Each decision the authorization engine makes for `POST /api/v1/agents/:id/authorize` and `POST /api/v1/sdk-api/verifications`, an allow or a denial, keeps the request's purpose in its row of the `access_attestations` table:
+
+| Column | What it holds | Limit |
+|---|---|---|
+| `declared_purpose` | The purpose, as the agent sent it | 280 characters |
+| `declared_purpose_ref` | The reference to a task or credential sent with it, `NULL` when there was none | 128 characters |
+| `declared_purpose_source` | `request` when the purpose was a member of the request, `credential` when it was read from a credential the request presents | One of the two words |
+
+A verification's audit entry and verification event keep the same three values, so the audit export includes them. The authorize route writes neither, so its purpose is in the row only.
+
+**Limits.** A purpose or a reference over its limit is refused with `400`, whether the setting is on or off; it is not cut to fit. The stored text is not shortened or redacted: it is what the agent wrote, and may hold whatever the agent was told. Turning the setting off again removes nothing already stored.
+
+The server does not verify the purpose and makes no decision from it, and it is not forwarded to a SIEM. See [Declared purpose of an access request](declared-purpose.md).
 
 ### Database Migrations and the Application Role
 
