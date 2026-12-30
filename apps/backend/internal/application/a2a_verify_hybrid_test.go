@@ -34,6 +34,7 @@ func expectHybridAgentRow(mock sqlmock.Sqlmock, id, orgID uuid.UUID, publicKey s
 		"", "", nil, nil,
 		nil, "", "",
 		int64(0), false, nil,
+		nil, nil, nil,
 	)
 	mock.ExpectQuery(`FROM agents\s+WHERE id = \$1`).WithArgs(id).WillReturnRows(row)
 }

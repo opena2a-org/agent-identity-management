@@ -361,6 +361,20 @@ func main() {
 	app.Get("/health/ready", healthReadyExtensionChecks(extensionChecks).newHealthReadyHandler(db.PingContext, redisReadyCheck(cfg.Redis.Configured, redisClient),
 		revocationReadyCheck(revocationList), issuerRevocationListReadyCheck(services.IssuerRevocationList)))
 
+	// The facades of the extensions, one for each, built once: every point
+	// that hands an extension its facade is handed this slice. With no
+	// extension none is built and no statement runs.
+	extensionFacades := extensionCores(extensions, db, repos.Agent, nil)
+
+	// The events point: a function of an extension subscribed to a webhook
+	// kind is called after the write that raised the event. A subscription
+	// that breaks a rule ends startup, and the line names the extension.
+	// With no extension the webhook service has no listener.
+	stopExtensionEvents, err := startExtensionEvents(extensions, extensionFacades, services.Webhook)
+	if err != nil {
+		log.Fatal("Extensions: ", err)
+	}
+
 	// System status endpoint (no auth required). Its version is the stamped
 	// build version, reported as GET /health/ready reports it.
 	var statusRedisPing func(context.Context) error
@@ -486,6 +500,16 @@ func main() {
 	stopRegistryBridge := startRegistryBridgeJob(services.RegistryBridge)
 	defer stopRegistryBridge()
 
+	// Start the jobs of the extensions, after the server's own. A job that
+	// breaks a rule ends startup, and the line names the extension and the
+	// job. The stop ends the tick in hand and waits for it up to a bound, so
+	// no tick holds the shutdown. With no extension no goroutine is started.
+	stopExtensionJobs, err := startExtensionJobs(extensions, extensionFacades)
+	if err != nil {
+		log.Fatal("Extensions: ", err)
+	}
+	defer stopExtensionJobs()
+
 	// Graceful shutdown
 	go func() {
 		if err := app.Listen(apiAddr, apiListenConfig(cfg.Server.Host)); err != nil {
@@ -507,6 +531,10 @@ func main() {
 		fga = services.FGA
 	}
 	shutdownGracefully(app, apiShutdownTimeout, fga, fgaDrainTimeout)
+	// The API listener has stopped. End the handlers of the extensions'
+	// events: the one in hand is waited for up to a bound, and an event raised
+	// after this reaches no extension.
+	stopExtensionEvents()
 	// The API listener has stopped. End the webhook deliveries waiting for a
 	// retry, so their records say abandoned and not retrying; an event raised
 	// after this is recorded as abandoned and not sent.
@@ -1451,6 +1479,9 @@ func initServices(cfg *config.Config, db *sql.DB, repos *Repositories, cacheServ
 	if v := cfg.FGA.RegistryASCURL; v != "" {
 		fgaEngine.SetRegistryASCURL(v)
 	}
+	// Off unless AIM_STORE_DECLARED_PURPOSE=true: a request's declared purpose
+	// is validated and dropped.
+	fgaEngine.SetStoreDeclaredPurpose(cfg.FGA.StoreDeclaredPurpose)
 
 	// Privileged access management: the tier registry, approval requests,
 	// break-glass declarations and certification campaigns, each record kept

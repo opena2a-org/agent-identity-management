@@ -132,6 +132,16 @@ PaymentResult payment = agent.performAction(
 );
 ```
 
+To state what a call is for, pass a declared purpose as the last argument of the longest `verifyCapability` overload (in the source of this repository, built from `sdk/java`):
+
+```java
+VerificationResult result = agent.verifyCapability(
+    "db:read", "users_table", RiskLevel.LOW, null, false, 300,
+    "Summarise open tickets for the weekly report");
+```
+
+The purpose is the agent's own statement, free text of at most 280 characters. AIM does not verify it and makes no decision from it. The server drops it unless the deployment stores declared purposes (`AIM_STORE_DECLARED_PURPOSE=true`). `null`, and every other overload, sends the request the SDK always sent.
+
 ### `@SecureAction` annotation (AspectJ)
 
 Wire the aspect once at startup:

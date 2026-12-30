@@ -11,6 +11,32 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Added: an access request can carry the agent's declared purpose
+
+- `POST /api/v1/agents/:id/authorize` and `POST /api/v1/sdk-api/verifications` accept three optional body members: `declaredPurpose` (free text, 1 to 280 characters), `purposeRef` (at most 128 characters) and `atx` (a credential whose `declaredPurpose.statement`, when set, is the purpose; a `declaredPurpose` member that differs from it is refused). A purpose that breaks a rule is refused with `400` and a reason that names the rule. The purpose is the agent's own statement: the server does not verify it, no authorization step reads it, and the answer is the same with and without it.
+- `AIM_STORE_DECLARED_PURPOSE=true` keeps the purpose in the decision's `access_attestations` row, on both routes, in the new columns `declared_purpose`, `declared_purpose_ref` and `declared_purpose_source` (`request` or `credential`). The text may hold whatever the agent was told. The setting is off by default: the members are checked and dropped, the three columns are `NULL`, and every record is otherwise written as before.
+- With the setting on, a verification's audit entry and verification event keep the purpose too (`declaredPurpose`, `purposeRef`, `purposeSource` in their metadata), so `GET /api/v1/admin/audit-logs/export` includes it and the agent's activity timeline shows it as plain text. `POST /api/v1/agents/:id/authorize` writes no audit entry, as before: its purpose is in the row only. The purpose is left out of the events forwarded to a SIEM.
+- Migration `156_access_attestations_declared_purpose.sql` adds the three nullable columns, each with a check of its bound, and writes no row. It comes after 2.0.0, so `docs/releases/platform-v2.0.0.md` does not count it. See [Declared purpose of an access request](docs/declared-purpose.md).
+
+### Added: an enrolled agent's outside identity is stored in typed columns, answered as `externalIdentity`, and a list filter
+
+- `POST /api/v1/workload/enroll` stores the issuer and the subject of the token that enrolled an agent, and the id of
+  the rule that accepted it, in three columns of `agents`: `external_issuer`, `external_subject` and
+  `enrollment_rule_id`. They are the three values the enrolment already writes to the agent's metadata under
+  `workloadEnrollment`, which it still writes. The token is not stored.
+- `GET /api/v1/agents/{id}` answers them as `externalIdentity`, with `issuer`, `subject` and `enrollmentRuleId`. An
+  agent no enrolment made, for example one the SDK's `secure()` registered, has no such member, and a registration body
+  cannot set one.
+- `GET /api/v1/agents` takes `externalIssuer` and `externalSubject` and returns the agents of the caller's organization
+  with that issuer and that subject. `externalSubject` without `externalIssuer` is answered `400`.
+- Migration `155_agents_external_identity.sql` adds the three nullable columns and two indexes, and fills the columns
+  of the agents enrolled before it from their metadata. It changes no other column and no `updated_at`.
+  It comes after 2.0.0, so `docs/releases/platform-v2.0.0.md` does not count it.
+- The check that a later enrolment makes for an agent of the same rule, subject and name is unchanged.
+  See [API](docs/API.md#get-apiv1agentsid).
+- Tests: `agent_external_identity_integration_test.go`, `agent_external_identity_migration_integration_test.go`,
+  `agent_handler_list_filter_test.go`, `agent_repository_create_id_test.go`, `workload_enrollment_service_test.go`.
+
 ### Changed: the OTel demo's dashboard and backend smoke script read the `gen_ai.agent.*` names beside the earlier ones
 
 - The backend emits nothing new and removes nothing: since 2.0.0 the `fga.authorize` span carries the

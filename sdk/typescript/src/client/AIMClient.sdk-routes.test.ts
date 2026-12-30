@@ -143,6 +143,8 @@ describe('verifyAction', () => {
         // The minimal request is made with no context at all.
         context: name === 'verify_action' ? (body.context as Record<string, unknown>) : undefined,
         riskLevel: body.riskLevel as RiskLevel | undefined,
+        declaredPurpose: body.declaredPurpose as string | undefined,
+        purposeRef: body.purposeRef as string | undefined,
       });
 
       expect(result.actionAllowed).toBe(true);

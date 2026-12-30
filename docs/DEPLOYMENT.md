@@ -795,6 +795,12 @@ To give an agent a credential from CyberArk:
 
 `POST /api/v1/secrets/namespaces/:id/credentials` and `POST /api/v1/secrets/namespaces/:id/rotate` on such a namespace are answered `409 {"error":"the namespace's backend is read-only: store and rotate its credential in the backend"}`; nothing is sent to CCP and no audit entry is written. Deleting the namespace sends nothing to CCP, so the account stays in the safe. A resolve request is answered `403 {"error":"Secret resolution refused"}` when the server runs without the backend (the secrets audit entry's deny reason is `backend not available: cyberark_ccp`), and when CCP finds no account for the namespace or answers with an error (`credential retrieval failed`).
 
+### Declared Purpose of an Access Request
+
+An agent can send, with an access request, its own statement of what the call is for. The server checks its length and otherwise drops it. Set `AIM_STORE_DECLARED_PURPOSE=true` to keep it in the decision's `access_attestations` row, for `POST /api/v1/agents/:id/authorize` and `POST /api/v1/sdk-api/verifications` alike. A verification's audit entry and verification event keep it too, so the audit export includes it; the authorize route writes neither, so its purpose is in the row only. Any other value, and no value, leaves it off.
+
+The stored text is what the agent wrote and may hold whatever the agent was told. The server does not verify it and makes no decision from it, and it is not forwarded to a SIEM. See [Declared purpose of an access request](declared-purpose.md).
+
 ### Database Migrations and the Application Role
 
 `aim-server migrate` applies the pending migrations and exits without starting the server. It reads only the `POSTGRES_*` variables and is meant to run as the role that owns the schema. A missing `POSTGRES_HOST`, `POSTGRES_USER` or `POSTGRES_DB` stops it with one line that names each missing variable.

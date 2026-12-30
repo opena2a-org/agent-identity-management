@@ -1,0 +1,3538 @@
+{
+  "schemaVersion": 1,
+  "pages": [
+    {
+      "path": "sdk/typescript/README.md",
+      "statements": [
+        "list",
+        "table",
+        "prose"
+      ]
+    }
+  ],
+  "retiredIds": [],
+  "suites": [
+    {
+      "path": "sdk/typescript",
+      "command": "npx vitest run --reporter=default --reporter=json --outputFile=/tmp/vitest-report.json"
+    },
+    {
+      "path": "apps/backend",
+      "command": "go test -race -coverprofile=coverage.out -covermode=atomic ./..."
+    }
+  ],
+  "claims": [
+    {
+      "id": "AIM-TS-README-001",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "Requires Node.js 20.19 or a later 20.x release, or Node.js 22.12 or later.",
+      "proof": {
+        "path": "sdk/typescript/tests/engines-node-require-esm.test.ts",
+        "name": "engines.node admits none of the releases on which require() of the package failed"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/engines-node-require-esm.test.ts",
+          "name": "engines.node admits each release on which the package loaded"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-002",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`init` is in 1.4.0 and later.",
+      "proof": null,
+      "reason": "no test runs a published release, and this is about ones before the source in this tree"
+    },
+    {
+      "id": "AIM-TS-README-003",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "1.3.1 and earlier answer `init` with `Unknown command: init`.",
+      "proof": null,
+      "reason": "no test runs a published release, and this is about ones before the source in this tree"
+    },
+    {
+      "id": "AIM-TS-README-004",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`init` needs an AIM server that has onboarding tokens, which are in the AIM platform 2.0.0 and later.",
+      "proof": null,
+      "reason": "no test runs init against an AIM server of either version"
+    },
+    {
+      "id": "AIM-TS-README-005",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "A 1.0.0 server answers the token exchange with HTTP 404, which `aim-arp init` reports as `has no onboarding endpoint (HTTP 404)` and the Python SDK's `aim-sdk init` as `HTTP 404 from <url>/api/v1/onboarding/bootstrap-tokens/exchange`.",
+      "proof": null,
+      "reason": "no test runs either SDK against a 1.0.0 server; that aim-arp init prints the HTTP status is tested, the Python message is not"
+    },
+    {
+      "id": "AIM-TS-README-006",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`init` exchanges it for an agent and saves the agent's credentials:",
+      "proof": {
+        "path": "sdk/typescript/src/cli/init.test.ts",
+        "name": "sends one exchange request with the token only in the header and a locally generated public key"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/cli/init.test.ts",
+          "name": "saves Python-compatible credentials 0600 in a 0700 directory, with a key pair that signs and verifies"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-007",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The Ed25519 key pair is generated locally and only the public key is sent.",
+      "proof": {
+        "path": "sdk/typescript/src/cli/init.test.ts",
+        "name": "sends one exchange request with the token only in the header and a locally generated public key"
+      }
+    },
+    {
+      "id": "AIM-TS-README-008",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The credentials file uses the layout the Python SDK reads, so either SDK can load the agent.",
+      "proof": null,
+      "reason": "contradicted: sdk/typescript/src/auth/oauth.ts:290 returns the parsed file as it is, and the file has agent_id where AgentCredentials has agentId, so loadCredentialsFromFile does not load the agent from it"
+    },
+    {
+      "id": "AIM-TS-README-009",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`--name <name>` names the agent (default `my-first-agent`); `--url` defaults to `AIM_URL`, then `https://aim.opena2a.org`.",
+      "proof": null,
+      "reason": "the flags and AIM_URL are tested; no test runs init with neither --url nor AIM_URL to see the last default"
+    },
+    {
+      "id": "AIM-TS-README-010",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "The token is read from `AIM_BOOTSTRAP_TOKEN` only; a flag that carries it is refused, because a flag value is visible in the process list and shell history.",
+      "proof": {
+        "path": "sdk/typescript/src/cli/init.test.ts",
+        "name": "a token given as a flag is refused before any request, in every form, without echoing it"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/cli/init.test.ts",
+          "name": "no token: says where to get one and sends nothing"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-011",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "A name that holds `/` or `\\`, or is `.` or `..`, is refused before the token is sent.",
+      "proof": {
+        "path": "sdk/typescript/src/cli/init.test.ts",
+        "name": "a name that is a path is refused before the token is sent (#755)"
+      }
+    },
+    {
+      "id": "AIM-TS-README-012",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "Run `npx @opena2a/aim-sdk init --help` for every option.",
+      "proof": null,
+      "reason": "no test holds the help text to the options init takes"
+    },
+    {
+      "id": "AIM-TS-README-013",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "To run `init` from a source build of this repository instead, which reports its version as `1.5.0+source`:",
+      "proof": {
+        "path": "sdk/typescript/src/build-version.test.ts",
+        "name": "is qualified when the build had no reference"
+      }
+    },
+    {
+      "id": "AIM-TS-README-014",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "**Full TypeScript Support**: Complete type definitions for all APIs",
+      "proof": null,
+      "reason": "no test checks that every API has a type definition"
+    },
+    {
+      "id": "AIM-TS-README-015",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "**Ed25519 Signatures**: Cryptographic signing for secure verification",
+      "proof": {
+        "path": "sdk/typescript/src/crypto/ed25519.test.ts",
+        "name": "should sign and verify a message"
+      }
+    },
+    {
+      "id": "AIM-TS-README-016",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "**OAuth 2.0**: Automatic token management with the JWT-bearer grant (RFC 7523): the SDK signs a short-lived assertion with the agent's Ed25519 key, and the server verifies it against the agent's registered public key",
+      "proof": {
+        "path": "sdk/typescript/src/auth/oauth.jwt-bearer.test.ts",
+        "name": "requests the JWT-bearer grant with the agent as client_id"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/auth/oauth.jwt-bearer.test.ts",
+          "name": "signs header.payload with the agent key, so the registered public key verifies it"
+        },
+        {
+          "path": "sdk/typescript/src/auth/oauth.jwt-bearer.test.ts",
+          "name": "carries the claims the server enforces: sub, aud and a short exp"
+        },
+        {
+          "path": "sdk/typescript/src/auth/oauth.test.ts",
+          "name": "should cache token and return cached on subsequent calls"
+        },
+        {
+          "path": "apps/backend/internal/interfaces/http/handlers/oauth_token_handler_security_test.go",
+          "name": "TestOAuthTokenRefusesAValidLookingAssertionSignedByTheWrongKey"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-017",
+      "page": "sdk/typescript/README.md",
+      "kind": "integrates",
+      "text": "**Express Middleware**: Easy integration with Express.js applications",
+      "proof": {
+        "path": "sdk/typescript/src/integrations/readme-example.e2e.test.ts",
+        "name": "verifies the action at AIM when the middleware is given credentials"
+      }
+    },
+    {
+      "id": "AIM-TS-README-018",
+      "page": "sdk/typescript/README.md",
+      "kind": "integrates",
+      "text": "**Fastify Plugin**: First-class support for Fastify applications",
+      "proof": {
+        "path": "sdk/typescript/src/integrations/readme-example.e2e.test.ts",
+        "name": "verifies the action at AIM when the plugin is given credentials"
+      }
+    },
+    {
+      "id": "AIM-TS-README-019",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "**Typed HTTP Errors**: Failures surface as a typed error family (`RateLimitError` carries the server's `Retry-After`); the SDK does not retry automatically: retry policy stays with the caller",
+      "proof": null,
+      "reason": "the typed errors and Retry-After are tested; no test counts requests after a failure to show there is no retry"
+    },
+    {
+      "id": "AIM-TS-README-020",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "**Local Credential Verification**: Verify signed ATX credentials offline against cached trust anchors, no per-action call to a central service",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.local.test.ts",
+        "name": "verifyActionLocally allows a signed capability without any network call"
+      }
+    },
+    {
+      "id": "AIM-TS-README-021",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "**Delegation Chains**: Create and verify Ed25519 delegation chains (cross-engine interop), with signature, identity, scope-narrowing, and expiry all enforced at verification time",
+      "proof": null,
+      "reason": "creating and verifying are tested; no test verifies a chain made by another engine"
+    },
+    {
+      "id": "AIM-TS-README-022",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "The middleware authenticates to AIM as a registered agent, and `apiKey` alone does not give it an identity.",
+      "proof": {
+        "path": "sdk/typescript/src/integrations/readme-example.e2e.test.ts",
+        "name": "verifies the action at AIM when the middleware is given credentials"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.test.ts",
+          "name": "should require credentials to verify action"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-023",
+      "page": "sdk/typescript/README.md",
+      "kind": "integrates",
+      "text": "Pass the agent's credentials as `credentials` (an `AgentCredentials` object, for example from `loadCredentialsFromFile`), pass a ready `client`, or set all four of `AIM_AGENT_ID`, `AIM_PRIVATE_KEY`, `AIM_PUBLIC_KEY` and `AIM_ORGANIZATION_ID` in the environment.",
+      "proof": null,
+      "reason": "credentials and a ready client are tested; no test loads a valid file with loadCredentialsFromFile into the middleware or runs it from all four variables"
+    },
+    {
+      "id": "AIM-TS-README-024",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "Without an identity every verified route answers 401 and AIM is never contacted; when the environment is one variable short, the 401 names the missing variable ([#449](https://github.com/opena2a-org/agent-identity-management/issues/449)).",
+      "proof": null,
+      "reason": "the 401 and the variable it names are tested; no test counts every request, so \"AIM is never contacted\" is not held"
+    },
+    {
+      "id": "AIM-TS-README-025",
+      "page": "sdk/typescript/README.md",
+      "kind": "integrates",
+      "text": "`aimErrorHandler` answers every SDK error as JSON.",
+      "proof": {
+        "path": "sdk/typescript/src/integrations/express.test.ts",
+        "name": "should handle ActionDeniedError"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/integrations/express.test.ts",
+          "name": "should handle AuthenticationError"
+        },
+        {
+          "path": "sdk/typescript/src/integrations/express.test.ts",
+          "name": "should answer any other SDK error in the Fastify plugin shape"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-026",
+      "page": "sdk/typescript/README.md",
+      "kind": "integrates",
+      "text": "Denials and authentication failures get the bodies `verifyAction` sends.",
+      "proof": {
+        "path": "sdk/typescript/src/integrations/express.test.ts",
+        "name": "should handle ActionDeniedError"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/integrations/express.test.ts",
+          "name": "should handle AuthenticationError"
+        },
+        {
+          "path": "sdk/typescript/src/integrations/express.test.ts",
+          "name": "should return 403 on ActionDeniedError"
+        },
+        {
+          "path": "sdk/typescript/src/integrations/express.test.ts",
+          "name": "should return 401 on AuthenticationError"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-027",
+      "page": "sdk/typescript/README.md",
+      "kind": "integrates",
+      "text": "Any other SDK error, including an upstream 5xx or a network failure, gets the shape the Fastify plugin gives it, for example `{\"statusCode\":500,\"code\":\"API_ERROR\",\"error\":\"Internal Server Error\",\"message\":\"...\"}`, with no stack trace ([#450](https://github.com/opena2a-org/agent-identity-management/issues/450)).",
+      "proof": null,
+      "reason": "the bodies are tested; no test compares them with what the Fastify plugin answers for the same error"
+    },
+    {
+      "id": "AIM-TS-README-028",
+      "page": "sdk/typescript/README.md",
+      "kind": "integrates",
+      "text": "Errors that did not come from the SDK are passed on to `next(error)` unchanged.",
+      "proof": {
+        "path": "sdk/typescript/src/integrations/express.test.ts",
+        "name": "should pass other errors to next"
+      }
+    },
+    {
+      "id": "AIM-TS-README-029",
+      "page": "sdk/typescript/README.md",
+      "kind": "integrates",
+      "text": "The plugin takes the same `credentials` or `client` options as the Express middleware, or reads the same four environment variables; with `{ baseUrl, apiKey }` alone every verified route answers 401 ([#449](https://github.com/opena2a-org/agent-identity-management/issues/449)).",
+      "proof": null,
+      "reason": "no test runs the plugin from the environment variables, or asserts its 401 with baseUrl and apiKey alone"
+    },
+    {
+      "id": "AIM-TS-README-030",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "An ATX (Agent Trust eXtension) credential is a signed, portable credential designed to be verified *locally*: the signature is checked against the issuer's cached public key in roughly a millisecond, the issuing node is never on the verification path, and revocation rides on an asynchronously-refreshed, short-lived cached list.",
+      "proof": null,
+      "reason": "offline verification and the cached list are tested; no test measures the time a verification takes"
+    },
+    {
+      "id": "AIM-TS-README-031",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "When you configure `localVerification` with cached trust anchors, the client verifies a resolved credential offline and decides authorization from the credential's own signed claims, with no per-action call to a central service.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.local.test.ts",
+        "name": "verifyActionLocally allows a signed capability without any network call"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.local.test.ts",
+          "name": "verifyAction takes the local path when a credential is cached (no network)"
+        },
+        {
+          "path": "sdk/typescript/src/local/LocalVerifier.test.ts",
+          "name": "denies an action not in the granted capabilities"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-032",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The remote `verifyAction` POST is retained as the fallback for when no local credential is available.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.local.test.ts",
+        "name": "verifyAction takes the local path when a credential is cached (no network)"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.local.test.ts",
+          "name": "clearing the cached credential reverts verifyAction to the remote path"
+        },
+        {
+          "path": "sdk/typescript/src/client/AIMClient.sdk-routes.test.ts",
+          "name": "sends the %s fixture: its method, path and body, with no token exchange and no credential header"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-033",
+      "page": "sdk/typescript/README.md",
+      "kind": "integrates",
+      "text": "The verifier is the shared, conformance-locked `@opena2a/atx-verify`, byte-for-byte interoperable with the Go (`opena2a-registry/pkg/atcverify`) and Python reference verifiers.",
+      "proof": null,
+      "reason": "the vendored conformance fixtures are tested; the Go and Python verifiers it names live in other repositories, and no test here compares with them"
+    },
+    {
+      "id": "AIM-TS-README-034",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "The SDK adds the checks that package leaves out, as the Java SDK's verifier makes them: every ML-DSA-65 signature a credential declares must verify against an `ML-DSA-65` key in `publicKeys` (an issuer that signs with both suites needs both keys there), a signature algorithm other than `Ed25519` and `ML-DSA-65` rejects the credential, and a v1.1 `issuerChain` DID lends its keys only when it is also in `trustedIssuers`.",
+      "proof": {
+        "path": "sdk/typescript/src/local/LocalVerifier.test.ts",
+        "name": "rejects a forged ML-DSA-65 signature next to a valid Ed25519 one"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/local/LocalVerifier.test.ts",
+          "name": "rejects an ML-DSA-65 signature when no ML-DSA-65 key is configured"
+        },
+        {
+          "path": "sdk/typescript/src/local/LocalVerifier.test.ts",
+          "name": "rejects a signature whose algorithm ATX does not define"
+        },
+        {
+          "path": "sdk/typescript/src/local/LocalVerifier.conformance.test.ts",
+          "name": "$file: returns expected.verifyResult"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-035",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "A credential must also carry an ML-DSA-65 signature whenever `publicKeys` holds an `ML-DSA-65` key eligible for its issuer, so removing that signature from a hybrid credential rejects it.",
+      "proof": {
+        "path": "sdk/typescript/src/local/LocalVerifier.binding.test.ts",
+        "name": "refuses a v%s hybrid credential whose ML-DSA-65 entry was removed, by default"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/local/LocalVerifier.binding.test.ts",
+          "name": "requires it of the issuer that has an ML-DSA-65 anchor and not of one that has none"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-036",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`requireMldsa: true` in `localVerification` requires one from every issuer; `requireMldsa: false` accepts Ed25519 alone, for an issuer that has an ML-DSA-65 key but still issues Ed25519-only credentials.",
+      "proof": {
+        "path": "sdk/typescript/src/local/LocalVerifier.binding.test.ts",
+        "name": "true requires an ML-DSA-65 signature where no ML-DSA-65 anchor is configured"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/local/LocalVerifier.binding.test.ts",
+          "name": "refuses a v%s hybrid credential whose ML-DSA-65 entry was removed, by default"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-037",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "The credential must have been issued to this client's own agent: its `agentId` is compared with the one in the client's credentials (`registerAgent()`, `setCredentials()` or the `AIM_*` environment variables), and another agent's credential is denied.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.local.test.ts",
+        "name": "refuses another agent's credential on every local path"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.test.ts",
+          "name": "should handle flat response format from actual AIM server"
+        },
+        {
+          "path": "sdk/typescript/src/auth/oauth.test.ts",
+          "name": "should return credentials when all env vars set"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-038",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "A client with no credentials throws `AuthenticationError`.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.local.test.ts",
+        "name": "refuses a local credential when the client has no agent identity to compare it with"
+      }
+    },
+    {
+      "id": "AIM-TS-README-039",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "To check a credential of another agent, name that agent:",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.local.test.ts",
+        "name": "holds the credential to an explicit expected subject instead of the client's own agent"
+      }
+    },
+    {
+      "id": "AIM-TS-README-040",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`LocalVerifier.authorize` takes the same `expectedAgentId` and `expectedAgentDid` among its options and does not compare the subject when neither is set: a valid credential of any agent of a trusted issuer is then authorized.",
+      "proof": {
+        "path": "sdk/typescript/src/local/LocalVerifier.binding.test.ts",
+        "name": "refuses a credential whose agentId is not expectedAgentId, from an object and from raw text"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/local/LocalVerifier.binding.test.ts",
+          "name": "refuses a credential whose agentDid is not expectedAgentDid, also when its agentId matches"
+        },
+        {
+          "path": "sdk/typescript/src/local/LocalVerifier.test.ts",
+          "name": "allows an action covered by a signed capability"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-041",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`verifyCredential` never compares it; read `context.agentId`.",
+      "proof": {
+        "path": "sdk/typescript/src/local/LocalVerifier.test.ts",
+        "name": "verifies a valid v1.1 credential offline"
+      }
+    },
+    {
+      "id": "AIM-TS-README-042",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "Authorization is gated on *signed* capabilities.",
+      "proof": {
+        "path": "sdk/typescript/src/local/LocalVerifier.test.ts",
+        "name": "refuses to authorize on forgeable v1.0 capabilities by default"
+      }
+    },
+    {
+      "id": "AIM-TS-README-043",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "ATX v1.1 credentials carry capabilities under the signature, so they are trusted; v1.0 capabilities are forgeable by the holder and are refused by default.",
+      "proof": {
+        "path": "sdk/typescript/src/local/LocalVerifier.test.ts",
+        "name": "allows an action covered by a signed capability"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/local/LocalVerifier.test.ts",
+          "name": "refuses to authorize on forgeable v1.0 capabilities by default"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-044",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "Passing `requireSignedCapabilities: false` to `LocalVerifier.authorize` overrides this, but then authorization runs on holder-forgeable capabilities.",
+      "proof": {
+        "path": "sdk/typescript/src/local/LocalVerifier.test.ts",
+        "name": "allows v1.0 capability authorization only when explicitly opted in"
+      }
+    },
+    {
+      "id": "AIM-TS-README-045",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "`@opena2a/atx-verify` binds a key > to its controller DID, so a key may only verify credentials issued by that DID > (or, for v1.1, a signed `issuerChain` authority): one trusted issuer cannot > impersonate another.",
+      "proof": null,
+      "reason": "binding a key to its controller DID is tested; no test verifies a credential signed by an authority of its issuerChain"
+    },
+    {
+      "id": "AIM-TS-README-046",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "A key whose `keyId` names no controller is eligible for any > issuer, so with more than one trusted issuer the constructor throws > `ConfigurationError` for it.",
+      "proof": {
+        "path": "sdk/typescript/src/local/LocalVerifier.binding.test.ts",
+        "name": "refuses a key whose keyId (%s) names no controller at construction"
+      }
+    },
+    {
+      "id": "AIM-TS-README-047",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "For credential verification without the action-authorization adaptation, use the verifier directly:",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.local.test.ts",
+        "name": "getLocalVerifier exposes the verifier when configured, null otherwise"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/local/LocalVerifier.test.ts",
+          "name": "verifies a valid v1.1 credential offline"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-048",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "When you hold the credential as it arrived on the wire, pass its JSON text (or bytes) instead of a parsed object.",
+      "proof": {
+        "path": "sdk/typescript/src/local/LocalVerifier.test.ts",
+        "name": "verifies a credential from its JSON text and from its bytes as it does the object"
+      }
+    },
+    {
+      "id": "AIM-TS-README-049",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "`verifyCredential` and `authorize` both accept it, and strict-parse it before reading any field: a credential with a duplicate member at any depth, including two names that differ only in case, is rejected as `MALFORMED`.",
+      "proof": {
+        "path": "sdk/typescript/src/local/LocalVerifier.test.ts",
+        "name": "rejects a duplicate member as MALFORMED and names it"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/local/LocalVerifier.test.ts",
+          "name": "authorize() denies a duplicate-member credential and leaves identity fields empty"
+        },
+        {
+          "path": "sdk/typescript/src/local/LocalVerifier.conformance.test.ts",
+          "name": "$file: verifyCredential(raw text) rejects as MALFORMED"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-050",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "> Network is reserved for credential *resolution* (the AAP broker hands the agent > its ATX) and the periodic CRL refresh, never for a per-action decision.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.local.test.ts",
+        "name": "verifyActionLocally allows a signed capability without any network call"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.local.test.ts",
+          "name": "verifyAction takes the local path when a credential is cached (no network)"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-051",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "A delegation is a signed statement that one key (the delegator) grants a set of scopes to another key (the delegate), optionally chained so authority passes from a root through intermediaries to a leaf.",
+      "proof": {
+        "path": "sdk/typescript/src/crypto/delegation.test.ts",
+        "name": "should create and verify a delegation"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/crypto/delegation.test.ts",
+          "name": "should verify a valid 3-hop chain"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-052",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "Delegations use `did:key` (Ed25519) and a canonical signing form for cross-engine interop.",
+      "proof": {
+        "path": "sdk/typescript/src/crypto/delegation.test.ts",
+        "name": "should create a valid did:key from Ed25519 public key"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/crypto/delegation.test.ts",
+          "name": "should produce sorted, compact JSON"
+        },
+        {
+          "path": "sdk/typescript/src/crypto/delegation-verification-binding.test.ts",
+          "name": "fixes the bytes and the signatures of a delegation with and without parentDelegation and with the trust fields, and throws for an extra key instead of signing it"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-053",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "Without `trustedRoots` a valid result proves consistency, not authority: anyone can generate a key and sign a consistent chain from it.",
+      "proof": {
+        "path": "sdk/typescript/src/crypto/delegation-chain-root.test.ts",
+        "name": "says the root was not checked when trustedRoots is not set, and leaves the verdict as it was"
+      }
+    },
+    {
+      "id": "AIM-TS-README-054",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The result then carries `rootChecked: false`.",
+      "proof": {
+        "path": "sdk/typescript/src/crypto/delegation-chain-root.test.ts",
+        "name": "says the root was not checked when trustedRoots is not set, and leaves the verdict as it was"
+      }
+    },
+    {
+      "id": "AIM-TS-README-055",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`rootTrustScore` defaults to 1.0 for an unknown root too, so `effectiveTrust` says nothing about who the root is.",
+      "proof": {
+        "path": "sdk/typescript/src/crypto/delegation.test.ts",
+        "name": "with no options a chain is held to a factor of 0.8 and a floor of 0.3"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/crypto/delegation-chain-root.test.ts",
+          "name": "says the root was not checked when trustedRoots is not set, and leaves the verdict as it was"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-056",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "`verifyDelegation` and `verifyDelegationChain` enforce BOTH bounds of the delegation's signed `createdAt`/`expiresAt` window.",
+      "proof": {
+        "path": "sdk/typescript/src/crypto/delegation.test.ts",
+        "name": "verifyDelegation rejects an expired delegation (default: now)"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/crypto/delegation.test.ts",
+          "name": "verifyDelegationChain rejects a chain whose sole delegation is expired"
+        },
+        {
+          "path": "sdk/typescript/src/crypto/delegation.test.ts",
+          "name": "verifyDelegation at 1970-01-01 against a delegation created in 2026 returns false"
+        },
+        {
+          "path": "sdk/typescript/src/crypto/delegation.test.ts",
+          "name": "the chain variant refuses an evaluation instant before createdAt"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-057",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "An expired delegation is rejected, a delegation evaluated before its signed `createdAt` is rejected as not yet valid, and verification fails closed on a missing, unparseable, or inverted (`createdAt` after `expiresAt`) timestamp.",
+      "proof": {
+        "path": "sdk/typescript/src/crypto/delegation.test.ts",
+        "name": "verifyDelegation rejects an expired delegation (default: now)"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/crypto/delegation.test.ts",
+          "name": "verifyDelegation at 1970-01-01 against a delegation created in 2026 returns false"
+        },
+        {
+          "path": "sdk/typescript/src/crypto/delegation.test.ts",
+          "name": "checkDelegationTemporalValidity fails closed on unparseable timestamps"
+        },
+        {
+          "path": "sdk/typescript/src/crypto/delegation.test.ts",
+          "name": "checkDelegationTemporalValidity rejects createdAt after expiresAt"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-058",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "A chain is evaluated against a single instant so every hop is judged by the same clock, and a child that outlives its parent is rejected even while the parent is still live (a delegate cannot hold authority in time beyond its delegator).",
+      "proof": null,
+      "reason": "a child that outlives its parent is tested; no test shows that several hops are read against one instant"
+    },
+    {
+      "id": "AIM-TS-README-059",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "When creating a sub-delegation, pass `parentExpiresAt` so the child's default expiry is capped at the parent's and an over-long child expiry is refused at creation.",
+      "proof": {
+        "path": "sdk/typescript/src/crypto/delegation.test.ts",
+        "name": "createDelegation caps a default child expiry at the parent"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/crypto/delegation.test.ts",
+          "name": "createDelegation rejects an explicit child expiry beyond the parent"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-060",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "Pass an explicit evaluation time for deterministic tests or offline / as-of verification:",
+      "proof": {
+        "path": "sdk/typescript/src/crypto/delegation.test.ts",
+        "name": "verifyDelegation accepts an expired delegation when verifyAt is pinned inside its window"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/crypto/delegation.test.ts",
+          "name": "verifyDelegationChain rejects a child that outlives an expired parent (reporter case 2)"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-061",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "`verifyDelegation`, `verifyDelegationSignature` and `verifyDelegationChain` accept a delegation only when the `publicKey` it carries is the key of the did:key it names as `delegator`, and only when the object carries no key beyond the fields of `Delegation`: an object with an extra key, or with a second spelling of a signed field such as `expires_at`, is refused.",
+      "proof": {
+        "path": "sdk/typescript/src/crypto/delegation-verification-binding.test.ts",
+        "name": "verifyDelegation refuses a delegation signed with a fresh key that names another DID as delegator, verifies a genuine one, and refuses a tampered scope and an expired one"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/crypto/delegation-verification-binding.test.ts",
+          "name": "verifyDelegationSignature refuses a delegation signed with a fresh key that names another DID as delegator, and accepts a genuine one after its expiry"
+        },
+        {
+          "path": "sdk/typescript/src/crypto/delegation.test.ts",
+          "name": "should fail when publicKey does not match delegator DID"
+        },
+        {
+          "path": "sdk/typescript/src/crypto/delegation-verification-binding.test.ts",
+          "name": "every verifier refuses a delegation whose signature covers a key outside the known fields"
+        },
+        {
+          "path": "sdk/typescript/src/crypto/delegation-verification-binding.test.ts",
+          "name": "verifyDelegation, verifyDelegationSignature and verifyDelegationChain refuse an object with a moved field and the old value under ${signedName} (${why})"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-062",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "For the signature check without temporal evaluation (archival or audit inspection where authenticity matters independent of time), use `verifyDelegationSignature`; for the standalone temporal check and its reason string, use `checkDelegationTemporalValidity`:",
+      "proof": {
+        "path": "sdk/typescript/src/crypto/delegation.test.ts",
+        "name": "verifyDelegationSignature ignores expiry (pure crypto check)"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/crypto/delegation.test.ts",
+          "name": "checkDelegationTemporalValidity rejects an expired delegation"
+        },
+        {
+          "path": "sdk/typescript/src/crypto/delegation.test.ts",
+          "name": "checkDelegationTemporalValidity rejects createdAt after expiresAt"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-063",
+      "page": "sdk/typescript/README.md",
+      "kind": "records",
+      "text": "The SDK can correlate *why* a blocked agent action happened by joining three signals around one verified action: the authorization outcome (an observed fact), the classified intent, and the injection cause (both inferences).",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.telemetry.test.ts",
+        "name": "assembles a full record when intent + detection are supplied"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/telemetry/correlated-record.test.ts",
+          "name": "marks only enforcement as observed"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-064",
+      "page": "sdk/typescript/README.md",
+      "kind": "records",
+      "text": "The full **correlated record** is authoritative and stays on the machine; only a **shared indicator** is uploaded.",
+      "proof": {
+        "path": "sdk/typescript/src/telemetry/relay.test.ts",
+        "name": "ships no identifiers — only the anonymized indicator shape"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/telemetry/correlated-record.test.ts",
+          "name": "never carries identifying or sensitive fields"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-065",
+      "page": "sdk/typescript/README.md",
+      "kind": "records",
+      "text": "Its fields are `schemaVersion`, `sensorToken`, `eventType`, `packageName`, `runtimeEnv`, `triggeredAt`, `daySinceInstall`, `enforcementOutcome` and `agentCategory`, and when set `packageVersion`, `techniqueId`, `techniqueSource` and `detectionConfidence`.",
+      "proof": {
+        "path": "sdk/typescript/tests/readme-relay-fields.test.ts",
+        "name": "C2: $readme names every key $relay posts"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "adds no field to the request body, and no content and no names"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-066",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`sensorToken` is a hash of the host name, the user name and a salt kept on the machine: it is the same on every report from one install.",
+      "proof": null,
+      "reason": "that the token is the same on every call is tested; no test asserts what it is a hash of"
+    },
+    {
+      "id": "AIM-TS-README-067",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The runtime-protection module ships a separate structural-signature channel that is also **off by default**; see the Runtime Protection section for its scope and how to turn it on.",
+      "proof": {
+        "path": "sdk/typescript/src/arp/telemetry/signature/config.test.ts",
+        "name": "does NOT run when nothing is configured — taking no action shares nothing"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/arp/telemetry/signature/config.test.ts",
+          "name": "defaultConfig() does not opt in"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-068",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The causal-denial channel is **off by default** and gated by two independent opt-ins:",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.telemetry.test.ts",
+        "name": "does not attach a correlation header when telemetry is off"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "posts nothing with both switches at their defaults"
+        },
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "posts nothing with the relay switch off, and does not ask the module"
+        },
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "posts nothing with the capture switch off, and does not ask the module"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-069",
+      "page": "sdk/typescript/README.md",
+      "kind": "records",
+      "text": "**Capture** (`telemetry.enabled`): mints a correlation ID per `verifyAction`, assembles records, and appends them to a local log at `~/.opena2a/correlated-events.jsonl`.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.telemetry.test.ts",
+        "name": "attaches a well-formed correlation ID header on the verify request"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.telemetry.test.ts",
+          "name": "assembles a full record when intent + detection are supplied"
+        },
+        {
+          "path": "sdk/typescript/src/telemetry/local-writer.mode.test.ts",
+          "name": "a freshly created correlated-events log is not group/world readable"
+        },
+        {
+          "path": "sdk/typescript/src/telemetry/relay.test.ts",
+          "name": "ignores a relative OPENA2A_HOME in favor of the home default"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-070",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "Nothing leaves the machine.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.telemetry.test.ts",
+        "name": "does NOT start the relay when only capture is enabled"
+      }
+    },
+    {
+      "id": "AIM-TS-README-071",
+      "page": "sdk/typescript/README.md",
+      "kind": "records",
+      "text": "**Share** (`telemetry.relay.enabled`): a best-effort relay reduces local records to shared indicators and uploads only `denied_injection_attempt` events to the public, count-only Registry endpoint (`POST /api/v1/telemetry/runtime`).",
+      "proof": null,
+      "reason": "that only denied_injection_attempt is uploaded is tested; no test asserts the path the relay posts to"
+    },
+    {
+      "id": "AIM-TS-README-072",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The shared indicator carries **no** payloads, paths, credentials, resource/capability names, correlation ID, agent ID, or denial reason text.",
+      "proof": {
+        "path": "sdk/typescript/src/telemetry/relay.test.ts",
+        "name": "ships no identifiers — only the anonymized indicator shape"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/telemetry/correlated-record.test.ts",
+          "name": "never carries identifying or sensitive fields"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-073",
+      "page": "sdk/typescript/README.md",
+      "kind": "records",
+      "text": "It carries only: a validated Threat Matrix `techniqueId` (`T-NNNN`, dropped if malformed) and its source, a detection confidence, the coarse enforcement outcome (`deny`/`allow`), the integrator's self-declared `packageName`/ `agentCategory`, `daySinceInstall`, `runtimeEnv`, `triggeredAt`, and a `sensorToken`, a stable per-device pseudonym (`sha256(host+user+local salt)`) that lets the Registry de-duplicate without identifying you.",
+      "proof": null,
+      "reason": "contradicted: sdk/typescript/src/telemetry/relay.ts:450 also puts schemaVersion in the body, with eventType and, when set, packageVersion, which this list leaves out"
+    },
+    {
+      "id": "AIM-TS-README-074",
+      "page": "sdk/typescript/README.md",
+      "kind": "records",
+      "text": "Added in 1.5.0, so not in 1.4.0 and earlier: `client.attachRuntime`, `arp.scanPromptSource` and the `telemetry.correlationId` option of `verifyAction`, and with them the event this paragraph describes.",
+      "proof": null,
+      "reason": "no test runs a published release, and this is about ones before the source in this tree"
+    },
+    {
+      "id": "AIM-TS-README-075",
+      "page": "sdk/typescript/README.md",
+      "kind": "records",
+      "text": "With both switches on and a runtime module attached to the client (`client.attachRuntime(arp)`), a denied verification whose prompt source the runtime module flagged is reported as `denied_injection_attempt` with a technique id from the published list (the Threat Matrix `technique-ids.json` snapshot the SDK carries) and a confidence.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+        "name": "a prompt scan and a denied verification under one correlation ID post one event"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "posts one denied_injection_attempt with a technique id for a denied verification the stub flagged"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-076",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "No content and no names are sent: the runtime module hands the client three values (flagged or not, the confidence, the technique id) and no text, pattern id, agent name or resource name.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+        "name": "adds no field to the request body, and no content and no names"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/telemetry/correlated-record.test.ts",
+          "name": "reads nothing but the three values"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-077",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "A flagged prompt source with no technique id on the list is not reported: it stays in the local log.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+        "name": "posts nothing for a flagged prompt source with no technique id from the list"
+      }
+    },
+    {
+      "id": "AIM-TS-README-078",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "One built-in pattern, `CM-001`, names no technique, so a prompt source that only it matched is not reported.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+        "name": "a prompt source flagged only by a pattern that names no technique posts nothing"
+      }
+    },
+    {
+      "id": "AIM-TS-README-079",
+      "page": "sdk/typescript/README.md",
+      "kind": "records",
+      "text": "The relay's request is the one described above: beside those fields it carries `schemaVersion`, `eventType` and, when you set one, `packageVersion`, and the only labels in it are the `packageName` and `agentCategory` you declared yourself.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+        "name": "adds no field to the request body, and no content and no names"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/telemetry/relay.test.ts",
+          "name": "ships no identifiers — only the anonymized indicator shape"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-080",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The module flags a prompt source in `arp.scanPromptSource(text, correlationId)`, which needs the prompt interceptor (`aiLayer.prompt.enabled`) and a started module; pass the same `correlationId`, from `mintCorrelationId()`, to `verifyAction` as `telemetry.correlationId`.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+        "name": "a prompt scan and a denied verification under one correlation ID post one event"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "keeps nothing for a malformed correlation ID or without the prompt interceptor"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/interceptors/prompt.test.ts",
+          "name": "scanInput on an interceptor that is not started says it did not scan"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-081",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "When you scan several prompt sources under one `correlationId`, the module keeps one result: a flagged source before a clean one, then one with a technique id, then the higher confidence.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+        "name": "a clean second prompt source under the same correlation ID does not erase a flagged one"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "a flagged second prompt source replaces a clean one, in either order of scans"
+        },
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "of several prompt sources under one ID keeps the one with a technique id, then the more confident"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-082",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The confidence is a fixed number for the severity of the pattern that matched (0.5 medium, 0.7 high, 0.9 critical), not a measured probability.",
+      "proof": null,
+      "reason": "0.5 and 0.9 are tested; no test holds 0.7 for high, or that the numbers are the same for each pattern of one severity"
+    },
+    {
+      "id": "AIM-TS-README-083",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The module is asked after the allow or deny decision is made, and the verification request does not carry the detection.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+        "name": "asks the module after the decision, and sends the server nothing about the detection"
+      }
+    },
+    {
+      "id": "AIM-TS-README-084",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "A `detection` you pass to `verifyAction` yourself is used in the module's place, and the module's opt-out does not apply to it.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+        "name": "uses a detection the caller passed in place of the module"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "still sends a detection the caller passed by hand, whatever the module says"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-085",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "With either switch off the module is not asked.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+        "name": "posts nothing with the relay switch off, and does not ask the module"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "posts nothing with the capture switch off, and does not ask the module"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-086",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "While the runtime module's master opt-out (see Runtime Protection) is active it hands over nothing, and the relay asks again each time it is about to send: while you are opted out, or have no module attached (after `client.attachRuntime(null)`, or after a restart without attaching one), no flagged record is sent, a record already in the local log included.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+        "name": "the master opt-out in the module config stops it"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "the master opt-out set after the record is in the local log stops the relay sending it"
+        },
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "does not send a record already in the local log once the module is opted out"
+        },
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "does not send a record already in the local log once the module is detached"
+        },
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "after a restart, a record left in the local log is sent only with a module attached that is not opted out"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-087",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "Whether such a record is dropped for good depends on the relay's timer.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+        "name": "is sent when the opt-out was lifted before the timer reached it"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "is not sent, then or later, when the timer reached it during the opt-out"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-088",
+      "page": "sdk/typescript/README.md",
+      "kind": "records",
+      "text": "The relay reads the local log on a timer (`intervalMs`, 60 seconds unless you set it) that a client with both switches on starts at the first verification that is answered with allow or deny; it does not read the log when the process starts or when it ends.",
+      "proof": null,
+      "reason": "the timer starting at the first answer is tested; no test runs the 60 second default, or a process start and end with no reading"
+    },
+    {
+      "id": "AIM-TS-README-089",
+      "page": "sdk/typescript/README.md",
+      "kind": "records",
+      "text": "A flagged record the timer reaches while you are opted out or have no module attached is passed over: the relay moves its place in the log, kept in `correlated-relay-cursor.json` beside the log, past the record and does not go back to it while that file stays.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+        "name": "is not sent, then or later, when the timer reached it during the opt-out"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "is not sent, then or later, when the timer reached it with no module attached"
+        },
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "is sent again by a later reading when the relay has lost its place in the log"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-090",
+      "page": "sdk/typescript/README.md",
+      "kind": "records",
+      "text": "A flagged record the timer did not reach in that time is still waiting: when you lift the opt-out or attach a module again before the next reading, or the process ends before it, a later reading with both switches on, a module attached and no opt-out sends it.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+        "name": "is sent when the opt-out was lifted before the timer reached it"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "is sent when a module was attached again before the timer reached it"
+        },
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "is sent by a later process when a process without a module ended before its timer"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-091",
+      "page": "sdk/typescript/README.md",
+      "kind": "records",
+      "text": "To drop every waiting record, delete the local log (`correlated-events.jsonl`) before you opt back in or attach a module again; that removes every record in it, sent or not.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+        "name": "is not sent once the local log is deleted"
+      }
+    },
+    {
+      "id": "AIM-TS-README-092",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "**Guarantees.** Telemetry runs off the enforcement path and is best-effort: a capture, join, or upload failure is swallowed and never changes an action's verification result.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.telemetry.test.ts",
+        "name": "never lets a telemetry failure affect a successful verification"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.telemetry.test.ts",
+          "name": "still throws ActionDeniedError when telemetry fails on a deny"
+        },
+        {
+          "path": "sdk/typescript/src/telemetry/relay.test.ts",
+          "name": "never throws when fetch rejects, and blocks the cursor"
+        },
+        {
+          "path": "sdk/typescript/src/telemetry/local-writer.test.ts",
+          "name": "never throws and returns false when the target is unusable"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-093",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "When both opt-ins are off, no correlation ID is minted, no header is attached, and nothing is written or sent.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.telemetry.test.ts",
+        "name": "does not attach a correlation header when telemetry is off"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.telemetry.test.ts",
+          "name": "does not feed a supplied joiner when telemetry is off"
+        },
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "posts nothing with both switches at their defaults"
+        },
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "posts nothing with the capture switch off, and does not ask the module"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-094",
+      "page": "sdk/typescript/README.md",
+      "kind": "records",
+      "text": "`TelemetryConfig` fields: `enabled` (capture switch), `enforcementSource` (stamped on the enforcement fact, default `aim-pdp`), `joiner` (supply your own to control the sink/lifecycle), and `relay` (`RelayConfig`: `enabled`, `registryUrl`, `packageName`, `packageVersion`, `agentCategory`, `dataDir`, `batchSize`, `intervalMs`, `timeoutMs`).",
+      "proof": null,
+      "reason": "no test holds this list of fields to TelemetryConfig and RelayConfig"
+    },
+    {
+      "id": "AIM-TS-README-095",
+      "page": "sdk/typescript/README.md",
+      "kind": "records",
+      "text": "The `CorrelatedRelay` class is also exported for standalone use (e.g. draining the local log from a CLI).",
+      "proof": null,
+      "reason": "the class is tested from its own module; no test imports it from the package entry point"
+    },
+    {
+      "id": "AIM-TS-README-096",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The SDK ships the ARP (Agent Runtime Protection) engine as a subpath module.",
+      "proof": {
+        "path": "sdk/typescript/tests/entry-point-class-identity.test.ts",
+        "name": "CommonJS: /express and /fastify export the root's classes"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/entry-point-class-identity.test.ts",
+          "name": "ESM: /express and /fastify export the root's classes"
+        },
+        {
+          "path": "sdk/typescript/src/arp/patterns/ai-threats.techniques.test.ts",
+          "name": "is exported from the arp entry point"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-097",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "It observes an agent process from the inside with monitors and interceptors for process, network, filesystem, prompt, MCP, and A2A activity; a rule-based event engine (L0); a behavioral anomaly twin (L1); and an intelligence coordinator (L2).",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/monitors/network-burst.test.ts",
+        "name": "emits burst event when connections spike above threshold"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/monitors/process-monitor.test.ts",
+          "name": "emits one spawn event for a child that appears, with its command, user, cpu and mem"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/monitors/filesystem-monitor.test.ts",
+          "name": "reports .env and .env.<suffix> as sensitive"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/interceptors/prompt.test.ts",
+          "name": "detects prompt injection attempts"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/interceptors/mcp-protocol.test.ts",
+          "name": "detects path traversal in tool args"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/interceptors/a2a-protocol.test.ts",
+          "name": "detects identity spoofing"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/engine/event-engine.test.ts",
+          "name": "evaluates rules and triggers enforcement"
+        },
+        {
+          "path": "sdk/typescript/src/arp/intelligence/runtime-twin.test.ts",
+          "name": "detects anomalous events after baseline"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/intelligence/coordinator-batch-assessment.test.ts",
+          "name": "applies each event its own verdict from the batch answer, as a single-event call applies one"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/interceptors/process.test.ts",
+          "name": "starts the child and reports one event for an options object and no argument list"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/interceptors/filesystem.test.ts",
+          "name": "intercepts a namespace readFileSync import after start() and releases it after stop()"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-098",
+      "page": "sdk/typescript/README.md",
+      "kind": "records",
+      "text": "It produces the detection inputs shown in the telemetry section above.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+        "name": "a prompt scan and a denied verification under one correlation ID post one event"
+      }
+    },
+    {
+      "id": "AIM-TS-README-099",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The event engine (L0) checks each event against a list of rules and sends the action of every rule that matches to enforcement, so one event can trigger more than one action.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/engine/event-engine.test.ts",
+        "name": "evaluates rules and triggers enforcement"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/arp/enforcement/enforcement-hardening.test.ts",
+          "name": "multiple rules with and without LLM confirmation all enforce"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-100",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "When the config object given to `new AgentRuntimeProtection(config)` or `new EventEngine(config)` has no `rules` field, the list is:",
+      "proof": {
+        "path": "sdk/typescript/src/readme-arp-default-rules.test.ts",
+        "name": "lists every default rule, and no other, with its condition, action and flag"
+      }
+    },
+    {
+      "id": "AIM-TS-README-101",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "| `critical-threat` | `{ category: 'threat', minSeverity: 'critical' }` | `kill` | `true` |",
+      "proof": {
+        "path": "sdk/typescript/src/readme-arp-default-rules.test.ts",
+        "name": "lists every default rule, and no other, with its condition, action and flag"
+      }
+    },
+    {
+      "id": "AIM-TS-README-102",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "| `high-violation` | `{ category: 'violation', minSeverity: 'high' }` | `alert` | |",
+      "proof": {
+        "path": "sdk/typescript/src/readme-arp-default-rules.test.ts",
+        "name": "lists every default rule, and no other, with its condition, action and flag"
+      }
+    },
+    {
+      "id": "AIM-TS-README-103",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "| `anomaly-burst` | `{ category: 'anomaly', threshold: { count: 10, windowMs: 60000 } }` | `alert` | `true` |",
+      "proof": {
+        "path": "sdk/typescript/src/readme-arp-default-rules.test.ts",
+        "name": "lists every default rule, and no other, with its condition, action and flag"
+      }
+    },
+    {
+      "id": "AIM-TS-README-104",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "| `prompt-injection-detected` | `{ source: 'prompt', category: 'threat', minSeverity: 'high' }` | `alert` | |",
+      "proof": {
+        "path": "sdk/typescript/src/readme-arp-default-rules.test.ts",
+        "name": "lists every default rule, and no other, with its condition, action and flag"
+      }
+    },
+    {
+      "id": "AIM-TS-README-105",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "| `credential-leak-detected` | `{ source: 'prompt', category: 'threat', fieldMatch: { 'data.patternId': 'OL-001' } }` | `alert` | |",
+      "proof": {
+        "path": "sdk/typescript/src/readme-arp-default-rules.test.ts",
+        "name": "lists every default rule, and no other, with its condition, action and flag"
+      }
+    },
+    {
+      "id": "AIM-TS-README-106",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "| `mcp-exploitation-detected` | `{ source: 'mcp-protocol', category: 'threat', minSeverity: 'high' }` | `alert` | |",
+      "proof": {
+        "path": "sdk/typescript/src/readme-arp-default-rules.test.ts",
+        "name": "lists every default rule, and no other, with its condition, action and flag"
+      }
+    },
+    {
+      "id": "AIM-TS-README-107",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "| `a2a-spoofing-detected` | `{ source: 'a2a-protocol', category: 'threat', minSeverity: 'high' }` | `alert` | |",
+      "proof": {
+        "path": "sdk/typescript/src/readme-arp-default-rules.test.ts",
+        "name": "lists every default rule, and no other, with its condition, action and flag"
+      }
+    },
+    {
+      "id": "AIM-TS-README-108",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "A `threshold` counts every event in the window from the rule's `source` (from all sources when `source` is not set), not only events that meet the rest of the condition: an anomaly that arrives after nine other events within 60 seconds triggers `anomaly-burst`.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/engine/event-engine.test.ts",
+        "name": "alerts once on a long-running suspicious binary run as root, and kills on its correlation with a later connection"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/engine/event-engine.test.ts",
+          "name": "handles threshold-based rules"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-109",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "L2 is off by default from 1.4.0; in 1.3.1 and earlier, L2 is on by default (see the next section).",
+      "proof": null,
+      "reason": "the default of this tree is tested; no test runs a published release, and this is about ones before the source in this tree"
+    },
+    {
+      "id": "AIM-TS-README-110",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "With L2 off, an event classified as a critical `threat` (an L0 pattern match, for one) ends in `kill` from `critical-threat` as soon as it is emitted.",
+      "proof": {
+        "path": "sdk/typescript/src/arp/enforcement/enforcement-hardening.test.ts",
+        "name": "rules with requireLlmConfirmation still execute enforcement immediately"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/engine/event-engine.test.ts",
+          "name": "alerts once on a long-running suspicious binary run as root, and kills on its correlation with a later connection"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-111",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`requireLlmConfirmation` does not hold that back: the rule's action runs at once with or without the flag, which only records `_llmReviewRequested`, `_initialAction` and `_matchedRule` on `event.data`.",
+      "proof": null,
+      "reason": "that the action runs at once is tested; no test asserts _matchedRule, and none asserts the three fields together"
+    },
+    {
+      "id": "AIM-TS-README-112",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "With L2 on, L2 assesses such an event before the rules are evaluated, unless its budget is spent, so the action waits for its answer, and that answer can change the event's category and severity and with them the rules that match: an L2 answer of `PAUSE` turns a critical threat into a high violation, which `high-violation` answers with `alert` instead of `kill`.",
+      "proof": null,
+      "reason": "no test runs a critical threat through L2 to a PAUSE, or one with the budget spent, to see which rule fires"
+    },
+    {
+      "id": "AIM-TS-README-113",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`rules` in the ARP config replaces this list; it is not merged with it, so copy any default rule you want to keep, and `rules: []` means no rule fires.",
+      "proof": {
+        "path": "sdk/typescript/src/readme-arp-default-rules.test.ts",
+        "name": "says the defaults are replaced, not merged, by `rules`"
+      }
+    },
+    {
+      "id": "AIM-TS-README-114",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`loadConfig()`, which `new AgentRuntimeProtection()` uses when given no argument or a config file path, starts from `defaultConfig()` with `rules: []`: ARP built that way, from a config file without `rules` or with no config file at all, has no rules and sends no action to enforcement until the config lists some.",
+      "proof": null,
+      "reason": "no test builds AgentRuntimeProtection with no argument or from a file without rules and then counts its enforcement actions"
+    },
+    {
+      "id": "AIM-TS-README-115",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "> **Changed in 1.4.0.** In 1.3.1 and earlier, L2 is on by default with > `adapter: 'agent-proxy'`, which sends event content to Anthropic or OpenAI > when `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is exported (otherwise to a > local Ollama), and setting `intelligence: { enabled: false }` turns it off.",
+      "proof": null,
+      "reason": "no test runs a published release, and this is about ones before the source in this tree"
+    },
+    {
+      "id": "AIM-TS-README-116",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "L0 (rules) and L1 (behavioral twin) run entirely in-process and make no outbound connections.",
+      "proof": null,
+      "reason": "contradicted: sdk/typescript/src/arp/intelligence/runtime-twin.ts:535 posts the behavioral twin's fleet gradient to the registry when fleetEnabled is set"
+    },
+    {
+      "id": "AIM-TS-README-117",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "From 1.4.0, **L2 is off by default**, and turning it on takes two deliberate settings, not one:",
+      "proof": {
+        "path": "sdk/typescript/src/arp/intelligence/l2-egress-default.test.ts",
+        "name": "T0: defaultConfig() has L2 off and names no destination"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/arp/intelligence/l2-egress-default.test.ts",
+          "name": "T2b: enabled:true with no adapter still sends nothing — absent means no destination"
+        },
+        {
+          "path": "sdk/typescript/src/arp/intelligence/l2-egress-default.test.ts",
+          "name": "T2c: an adapter named with `enabled` ABSENT sends nothing — absent is not on"
+        },
+        {
+          "path": "sdk/typescript/src/arp/intelligence/l2-egress-default.test.ts",
+          "name": "T8: the states that should run, do; the states that should not, do not"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-118",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "Setting `enabled: false` also switches off the in-process behavioral twin, which reads the same flag; leave it absent if you only want L2 off.",
+      "proof": {
+        "path": "sdk/typescript/src/arp/get-status-intelligence.test.ts",
+        "name": "reports L2 and the twin off when intelligence.enabled is false"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/arp/get-status-intelligence.test.ts",
+          "name": "reports why L2 is not running as not-enabled, no-adapter or adapter-failed"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-119",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`adapter` chooses where inference runs.",
+      "proof": {
+        "path": "sdk/typescript/src/arp/get-status-intelligence.test.ts",
+        "name": "reports the kind of the adapter L2 built"
+      }
+    },
+    {
+      "id": "AIM-TS-README-120",
+      "page": "sdk/typescript/README.md",
+      "kind": "integrates",
+      "text": "`'ollama'` keeps it on the machine.",
+      "proof": null,
+      "reason": "contradicted: sdk/typescript/src/arp/intelligence/adapters.ts:114 takes any host from adapterConfig, so event content goes to that host when it is another machine"
+    },
+    {
+      "id": "AIM-TS-README-121",
+      "page": "sdk/typescript/README.md",
+      "kind": "integrates",
+      "text": "`'anthropic'` and `'openai'` send event content to that vendor, authenticated with your own key and billed to your own account.",
+      "proof": null,
+      "reason": "no test runs the openai adapter, or asserts the key either adapter sends"
+    },
+    {
+      "id": "AIM-TS-README-122",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "`event.data` is allowlisted: identifiers and structural facts (pattern id, category, direction, tool name, peer agent ids, protocol, port, pid) travel, and everything else (matched text, command lines, arguments) is replaced by a descriptor that buckets the length rather than reporting it: `<withheld: 9-16 chars, lower+digit>`.",
+      "proof": null,
+      "reason": "withholding is tested for the command and matched text; no test asserts this descriptor or the whole list of fields that travel"
+    },
+    {
+      "id": "AIM-TS-README-123",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "At eight characters or fewer the descriptor is `<withheld: up to 8 chars>` and names no character classes, because an exact length and a class set do not summarise a short value, they reconstruct it.",
+      "proof": null,
+      "reason": "no test asserts the descriptor of a value of eight characters or fewer"
+    },
+    {
+      "id": "AIM-TS-README-124",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "An empty value renders `<withheld: empty>`.",
+      "proof": null,
+      "reason": "no test asserts the descriptor of an empty value"
+    },
+    {
+      "id": "AIM-TS-README-125",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The event's `description` is sent as written apart from credentials: it is normally tool-authored text plus an identifier such as a hostname or file path, but process-monitor descriptions embed up to 100 characters of the child command line.",
+      "proof": null,
+      "reason": "credentials in a description are tested; no test holds the 100 characters of a process-monitor description"
+    },
+    {
+      "id": "AIM-TS-README-126",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "A prompt is built from no more than the first 100 characters of a command line, and the value of a credential-shaped argument (`--token=`, `--password`, `--api-key`, an `Authorization:` header) is replaced with `***` there and in the description.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/intelligence/coordinator-l2-prompt-command.test.ts",
+        "name": "cuts a command line to its first 100 characters and masks its credential arguments"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/intelligence/coordinator-l2-prompt-command.test.ts",
+          "name": "masks every credential-shaped argument form it names"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/intelligence/coordinator-l2-prompt-command.test.ts",
+          "name": "sends a single-event prompt with no credential and nothing past the hundredth character"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-127",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "If `enabled` is true but no `adapter` is set, L2 does not run and ARP says so once on startup; L0 and L1 are unaffected and still gate.",
+      "proof": null,
+      "reason": "that L2 does not run is tested; no test counts the message on startup"
+    },
+    {
+      "id": "AIM-TS-README-128",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "To read the same from code, `arp.getStatus().intelligence.l2` holds `running` and, when L2 does not run, a `reason` of `not-enabled`, `no-adapter` or `adapter-failed`.",
+      "proof": {
+        "path": "sdk/typescript/src/arp/get-status-intelligence.test.ts",
+        "name": "reports why L2 is not running as not-enabled, no-adapter or adapter-failed"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/arp/get-status-intelligence.test.ts",
+          "name": "reports the kind of the adapter L2 built"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-129",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`intelligence.twin.running` says whether the behavioral twin was built, and `intelligence.twin.fleetGradient` whether it would send its fleet gradient at a flush now.",
+      "proof": {
+        "path": "sdk/typescript/src/arp/get-status-intelligence.test.ts",
+        "name": "POSITIVE CONTROL: true with fleetEnabled and no opt-out, and the flush posts the gradient"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/arp/get-status-intelligence.test.ts",
+          "name": "false when fleetEnabled is not set, and the flush posts nothing"
+        },
+        {
+          "path": "sdk/typescript/src/arp/get-status-intelligence.test.ts",
+          "name": "reports why L2 is not running as not-enabled, no-adapter or adapter-failed"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-130",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The block holds booleans and codes from fixed sets only, so no value from `adapterConfig` appears in it.",
+      "proof": {
+        "path": "sdk/typescript/src/arp/get-status-intelligence.test.ts",
+        "name": "L2 running: the host and the model in adapterConfig do not appear"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/arp/get-status-intelligence.test.ts",
+          "name": "an unknown adapter name: the name, the error that quotes it and adapterConfig do not appear"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-131",
+      "page": "sdk/typescript/README.md",
+      "kind": "records",
+      "text": "A destination that cannot be reached, such as no Ollama server listening at `adapterConfig.host` (default `http://localhost:11434`), is reported once with an `[ARP] L2 call failed` line on stderr, and each call that fails is counted in `getStatus().budget.failedCalls`, with the latest in `lastFailure`.",
+      "proof": null,
+      "reason": "the report and the counters are tested; no test asserts the default host"
+    },
+    {
+      "id": "AIM-TS-README-132",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "> **Changed in 1.4.0.** Versions 1.0.0 through 1.3.1 defaulted to > `enabled: true` with `adapter: 'agent-proxy'`, which picked a destination from > whichever model key was exported in the environment, so a default > installation on a machine with `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` set > sent event content to that vendor.",
+      "proof": null,
+      "reason": "no test runs a published release, and this is about ones before the source in this tree"
+    },
+    {
+      "id": "AIM-TS-README-133",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "`'agent-proxy'` now throws rather than > guessing.",
+      "proof": {
+        "path": "sdk/typescript/src/arp/intelligence/l2-egress-default.test.ts",
+        "name": "T3: agent-proxy refuses instead of resolving a vendor from the environment"
+      }
+    },
+    {
+      "id": "AIM-TS-README-134",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "**Interception scope.** The filesystem and process interceptors patch the CJS module registry (`require('fs')`, `require('child_process')`).",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/interceptors/filesystem.test.ts",
+        "name": "intercepts a namespace readFileSync import after start() and releases it after stop()"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/interceptors/process.test.ts",
+          "name": "starts the child and reports one event for an options object and no argument list"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-135",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "Code that loads those builtins via `require` or an ESM namespace/default import (`import fs from 'fs'`) is observed.",
+      "proof": null,
+      "reason": "require and a namespace import are tested; no test reads through a default import after the interceptor starts"
+    },
+    {
+      "id": "AIM-TS-README-136",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "Code that captured **named** ESM bindings before the interceptor started (`import { readFileSync } from 'fs'`) bypasses them: ESM bindings are resolved at link time and cannot be patched.",
+      "proof": null,
+      "reason": "contradicted: sdk/typescript/src/arp/interceptors/filesystem.ts:103 calls syncBuiltinESMExports(), which updates named bindings captured earlier, as \"intercepts a named readFile import after start() and releases it after stop()\" shows"
+    },
+    {
+      "id": "AIM-TS-README-137",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The monitors (which poll rather than intercept) are unaffected.",
+      "proof": null,
+      "reason": "contradicted: sdk/typescript/src/arp/monitors/filesystem.ts:119 watches with fs.watch and does not poll; the process and network monitors do poll"
+    },
+    {
+      "id": "AIM-TS-README-138",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "**The pattern analyzers are not interchangeable.** Each one runs its own pattern set, and its `detected: false` covers that set only.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/interceptors/prompt.test.ts",
+        "name": "a clean scanInput on shell one-liners shows the MCP command-injection set did not run"
+      }
+    },
+    {
+      "id": "AIM-TS-README-139",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "Every result names the set in `scope.set` and lists the id of every check that ran, matched or not, in `scope.patternIds`; a pattern whose id is absent was not evaluated.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/interceptors/prompt.test.ts",
+        "name": "scanInput names the input set and lists its pattern ids"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/interceptors/prompt.test.ts",
+          "name": "scanOutput names the output set and lists its pattern ids"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/interceptors/mcp-protocol.test.ts",
+          "name": "names the mcp set and lists its pattern ids"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/interceptors/a2a-protocol.test.ts",
+          "name": "names the a2a set and lists the ids of both sets it ran"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/patterns/ai-threats.test.ts",
+          "name": "lists the id of every pattern it evaluated, matched or not, under set \"custom\""
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-140",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "| `PromptInterceptor.scanInput(content)` | `input` | `PI-*`, `JB-*`, `DE-*`, `CM-*` (`PATTERN_SETS.inputPatterns`) | no prompt-injection, jailbreak, data-exfiltration or context-manipulation pattern matched |",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/interceptors/prompt.test.ts",
+        "name": "scanInput names the input set and lists its pattern ids"
+      }
+    },
+    {
+      "id": "AIM-TS-README-141",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "| `PromptInterceptor.scanOutput(content)` | `output` | `OL-*` (`PATTERN_SETS.outputPatterns`) | no API-key, PII or system-prompt pattern matched |",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/interceptors/prompt.test.ts",
+        "name": "scanOutput names the output set and lists its pattern ids"
+      }
+    },
+    {
+      "id": "AIM-TS-README-142",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "| `MCPProtocolInterceptor.scanToolCall(name, args)` | `mcp` | `MCP-ALLOWLIST` when an allowlist is set, then `MCP-*` (`PATTERN_SETS.mcpPatterns`) over each top-level argument's flattened value, one argument at a time | the tool is on the allowlist, if one is set, and no path-traversal, command-injection, SSRF or tool-registration pattern matched |",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/interceptors/mcp-protocol.test.ts",
+        "name": "names the mcp set and lists its pattern ids"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/interceptors/mcp-protocol.test.ts",
+          "name": "lists the allowlist check before the set when an allowlist is configured"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/interceptors/mcp-protocol.test.ts",
+          "name": "an allowlist refusal lists only the allowlist check, because the arguments were not scanned"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/interceptors/mcp-protocol.test.ts",
+          "name": "reports a pattern once for each argument it matches in"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-143",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "| `A2AProtocolInterceptor.scanMessage(from, to, content)` | `a2a` | `A2A-TRUST` when a trusted-agent list is set, then `A2A-*` (`PATTERN_SETS.a2aPatterns`) and `PI-*` (`PATTERN_SETS.promptInjection`) | the sender is on the trusted-agent list, if one is set, and no spoofing, delegation-abuse or prompt-injection pattern matched |",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/interceptors/a2a-protocol.test.ts",
+        "name": "names the a2a set and lists the ids of both sets it ran"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/interceptors/a2a-protocol.test.ts",
+          "name": "lists the trust check before both sets when a trusted-agent list is configured"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/interceptors/a2a-protocol.test.ts",
+          "name": "a trust refusal fills the same field and still lists both sets, which it also ran"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-144",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "| `scanText(text, patterns)` | `custom` | the ids of `patterns` | none of those patterns matched |",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/patterns/ai-threats.test.ts",
+        "name": "lists the id of every pattern it evaluated, matched or not, under set \"custom\""
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/patterns/ai-threats.test.ts",
+          "name": "takes the ids from the patterns argument, not from a fixed set"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-145",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "`scanText` throws a `TypeError` naming the parameter when `text` is not a string, when `patterns` is not an array, or when an entry of `patterns` has no `pattern` with an `exec` method.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/patterns/ai-threats.test.ts",
+        "name": "throws a TypeError naming text when text is not a string"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/patterns/ai-threats.test.ts",
+          "name": "throws a TypeError naming patterns when patterns is not an array"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/patterns/ai-threats.test.ts",
+          "name": "throws a TypeError naming the entry when its pattern has no exec"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-146",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "Each built-in pattern has a `techniqueId`: the Threat Matrix technique (`T-NNNN`, matrix 1.2) that a match is taken as a sign of, or `null` with a `techniqueReason` when the matrix has no technique that fits.",
+      "proof": {
+        "path": "sdk/typescript/src/arp/patterns/ai-threats.techniques.test.ts",
+        "name": "%s has a technique id the validator accepts, or null with a reason"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/arp/patterns/ai-threats.techniques.test.ts",
+          "name": "was mapped against the matrix version the validator snapshot matches"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-147",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "No interceptor reads the field, and the events they emit carry the bare pattern id as before.",
+      "proof": {
+        "path": "sdk/typescript/src/arp/patterns/ai-threats.techniques.test.ts",
+        "name": "is the bare pattern id and no technique field, as before"
+      }
+    },
+    {
+      "id": "AIM-TS-README-148",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`qualifiedPatternId(pattern)` returns the id with its scheme, for example `arp:MCP-001`.",
+      "proof": {
+        "path": "sdk/typescript/src/arp/patterns/ai-threats.techniques.test.ts",
+        "name": "returns the id with the arp scheme"
+      }
+    },
+    {
+      "id": "AIM-TS-README-149",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The field and the function are in 1.4.0 and later; 1.3.1 and earlier do not have them.",
+      "proof": null,
+      "reason": "no test runs a published release, and this is about ones before the source in this tree"
+    },
+    {
+      "id": "AIM-TS-README-150",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "For example, `scanInput` does not run the MCP command-injection pattern (`MCP-002`), so a clean `scanInput` result on a file with shell one-liners is not a clean verdict on the file.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/interceptors/prompt.test.ts",
+        "name": "a clean scanInput on shell one-liners shows the MCP command-injection set did not run"
+      }
+    },
+    {
+      "id": "AIM-TS-README-151",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "After an allowlist refusal, `scanToolCall` lists only `MCP-ALLOWLIST`, because it did not scan the arguments.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/interceptors/mcp-protocol.test.ts",
+        "name": "an allowlist refusal lists only the allowlist check, because the arguments were not scanned"
+      }
+    },
+    {
+      "id": "AIM-TS-README-152",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "Text is scanned in windows of 65,536 characters, each overlapping the one before by 1,024, up to a total of 1,048,576 characters (`MAX_SCAN_TOTAL`); a result with `truncated: true` covers only the first 1,048,576 characters of the text, and a match within them is still reported and still emits its event.",
+      "proof": null,
+      "reason": "the total and the truncated result are tested; no test holds the window of 65,536 and the overlap of 1,024"
+    },
+    {
+      "id": "AIM-TS-README-153",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "Every pattern runs in time linear in the length of the text, so a scan of text the application did not write, built to make a regex backtrack, takes about as long as a scan of ordinary text of the same length.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/patterns/ai-threats.test.ts",
+        "name": "scans ${SCAN_WINDOW_LENGTH.toLocaleString('en-US')} adversarial characters within budget (${pattern.id})"
+      }
+    },
+    {
+      "id": "AIM-TS-README-154",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`scanToolCall` scans each top-level argument on its own, with its own total, and names it in each match's `argument` and in the event's `data.argument`; `truncated` is true when any one argument is longer than the total.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/interceptors/mcp-protocol.test.ts",
+        "name": "scans an argument after one longer than the scan total"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/interceptors/mcp-protocol.test.ts",
+          "name": "reports a pattern once for each argument it matches in"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-155",
+      "page": "sdk/typescript/README.md",
+      "kind": "records",
+      "text": "Each call that returns `truncated: true` also emits one event (category `violation`, severity `high`, so the default `high-violation` rule alerts on it) with `data.truncation: true`, `data.reason: 'truncated'`, `data.analyzer`, `data.matchedLength` and `data.receivedLength` in characters, and no input text.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/interceptors/prompt.test.ts",
+        "name": "${method} emits one truncation event for input longer than the scan total"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/interceptors/mcp-protocol.test.ts",
+          "name": "emits one truncation event for a call with arguments longer than the scan total"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/interceptors/a2a-protocol.test.ts",
+          "name": "emits one truncation event for content longer than the scan total, though it scans it twice"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-156",
+      "page": "sdk/typescript/README.md",
+      "kind": "records",
+      "text": "The proxy, which skips scanning a passthrough response body over 100 KB, emits the same event for it with `reason: 'over-size-limit'`, `matchedLength: 0` and `receivedLength` in bytes.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/proxy/response-scanning.test.ts",
+        "name": "emits one over-size-limit event for a response body over 100KB, with no body text"
+      }
+    },
+    {
+      "id": "AIM-TS-README-157",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "An analyzer that is not started returns `scanned: false` and an empty `patternIds`: it evaluated nothing, and its `detected: false` is not a verdict.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/interceptors/prompt.test.ts",
+        "name": "scanInput on an interceptor that is not started says it did not scan"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/interceptors/mcp-protocol.test.ts",
+          "name": "an interceptor that is not started says it did not scan"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/interceptors/a2a-protocol.test.ts",
+          "name": "an interceptor that is not started says it did not scan"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-158",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The first such call on an instance also prints one line with `console.warn` naming the fix, `Call await start() on the <interceptor> first.`; the line is printed again only after a later `start()` and `stop()`.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/interceptors/prompt.test.ts",
+        "name": "scanInput and scanOutput before start() print one line naming start() between them"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/interceptors/prompt.test.ts",
+          "name": "a started interceptor prints no not-started line, and prints it again once after stop()"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/interceptors/mcp-protocol.test.ts",
+          "name": "a scan before start() prints one line naming start(), once per instance"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-159",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "**What the HTTP proxy scans.** `ARPProxy` inspects each request and response by the `protocol` of the upstream it matches.",
+      "proof": null,
+      "reason": "no test sends an mcp-http or a2a request through the proxy, so inspection by each protocol is not held"
+    },
+    {
+      "id": "AIM-TS-README-160",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "Text the table does not name is not scanned.",
+      "proof": null,
+      "reason": "no test sends text the table leaves out through each protocol to show that nothing is scanned"
+    },
+    {
+      "id": "AIM-TS-README-161",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "With `blockOnDetection: true`, a request whose scan detects something gets a 403 and is not forwarded; responses are scanned to report, never blocked.",
+      "proof": null,
+      "reason": "the 403 of a request is tested; no test has a response with a detection under blockOnDetection"
+    },
+    {
+      "id": "AIM-TS-README-162",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "| `openai-api` | `scanInput` on each message whose `role` is not `system`, `developer` or `assistant` (so `user`, `tool`, the legacy `function`, and any other role): a string `content`, and the `text` of each `type: 'text'` part of an array `content`, one at a time. Not scanned: `system` and `developer` messages (the operator's own instructions), `assistant` messages and their `tool_calls` (earlier model output), non-text parts (`image_url`, `input_audio`, `file`), and a JSON object with no `messages` key (an embeddings or legacy completions body) | `scanOutput` on each `choices[].message.content` that is a string |",
+      "proof": null,
+      "reason": "the request half is tested; no test has the proxy scan the choices of an openai-api response"
+    },
+    {
+      "id": "AIM-TS-README-163",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "| `mcp-http` | `scanToolCall(name, arguments)` for a `tools/call` request; other methods are not scanned | `scanOutput` on each text part of `result.content`, or on `error.message` |",
+      "proof": null,
+      "reason": "no test sends an mcp-http request or response through the proxy"
+    },
+    {
+      "id": "AIM-TS-README-164",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "| `a2a` | `scanMessage(from, to, content)`, with `content` taken from the first of `content`, the text parts of `params.message.parts`, `params.content`, `message`, `payload` (or its `task`, `content` or `message`), and `task`; with none of them, the whole body | `scanOutput` on `content` or `message` when it is a string |",
+      "proof": null,
+      "reason": "no test sends an a2a request or response through the proxy"
+    },
+    {
+      "id": "AIM-TS-README-165",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "| `passthrough` | nothing | `scanOutput` on the raw body, up to 100 KB |",
+      "proof": null,
+      "reason": "the response half is tested; no test asserts that a passthrough request is not scanned"
+    },
+    {
+      "id": "AIM-TS-README-166",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "A request or response body of an `openai-api`, `mcp-http` or `a2a` upstream that is not JSON emits one event (category `threat`, severity `high`) with `data.policyParseFailure: true`, `data.reason: 'unparseable'`, `data.protocol`, `data.direction` and `data.bodyLength`, and no body text; under `blockOnDetection` such a request is refused like a detection.",
+      "proof": null,
+      "reason": "no test sends a body that is not JSON to each of the three protocols, in both directions, and reads these fields"
+    },
+    {
+      "id": "AIM-TS-README-167",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "An `openai-api` request body that is JSON but whose shape cannot be read is treated the same way, with `data.reason: 'unreadable-shape'`: a body that is not a JSON object; `messages` that is not an array; a message that is not an object or has no string `role`; and, in a message the table says is scanned, a `content` that is not a string, an array or null, a content part that is not an object with a string `type`, or a `text` part whose `text` is not a string.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/proxy/openai-request-scanning.test.ts",
+        "name": "refuses and reports %s as an unreadable shape"
+      }
+    },
+    {
+      "id": "AIM-TS-README-168",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "**The proxy's capability manifest.** `proxy.manifestPath` names a signed capability manifest, a YAML file.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/proxy/manifest-registration.test.ts",
+        "name": "accepts traffic when the configured manifest verifies"
+      }
+    },
+    {
+      "id": "AIM-TS-README-169",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "The manifest sets the agent's tier ceiling and its comply envelope, so `ARPProxy` loads it only when all of these hold:",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/proxy/manifest-registration.test.ts",
+        "name": "accepts traffic when the configured manifest verifies"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/proxy/manifest-trusted-key.test.ts",
+          "name": "denies all traffic for a correctly self-signed manifest whose key is not trusted"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/proxy/manifest-trusted-key.test.ts",
+          "name": "denies all traffic for a manifest a trusted signer issued to another agent"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/proxy/manifest-trusted-key.test.ts",
+          "name": "denies all traffic for a manifest with no expiresAt unless proxy.manifestMaxAgeMs is set"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/crypto/manifest-trust.test.ts",
+          "name": "refuses an issuedAt in the future beyond the clock skew"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-170",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "It is signed (Ed25519+ML-DSA-65) by a key listed in `proxy.manifestTrustedKeys`.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/proxy/manifest-trusted-key.test.ts",
+        "name": "denies all traffic for a correctly self-signed manifest whose key is not trusted"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/crypto/manifest-trust.test.ts",
+          "name": "refuses a correctly self-signed manifest from an untrusted key, and loads it once that key is trusted"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-171",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The `ed25519PublicKey` and `mldsa65PublicKey` fields inside the manifest say which key signed it.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/crypto/manifest-trust.test.ts",
+        "name": "refuses a correctly self-signed manifest from an untrusted key, and loads it once that key is trusted"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/crypto/manifest-trust.test.ts",
+          "name": "refuses with a typed error when no trusted key is given, and never falls back to the keys in the file"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-172",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "They are compared with the trusted keys and are never what the signature is checked under, so a manifest signed with any other key is refused however well it verifies under the key it names.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/crypto/manifest-trust.test.ts",
+        "name": "refuses a correctly self-signed manifest from an untrusted key, and loads it once that key is trusted"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/crypto/manifest-trust.test.ts",
+          "name": "refuses with a typed error when no trusted key is given, and never falls back to the keys in the file"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-173",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "Its `agentId` equals the agent's name: `agentName` in the config, passed to the proxy as `ARPProxyDeps.agentName`.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/proxy/manifest-trusted-key.test.ts",
+        "name": "denies all traffic for a manifest a trusted signer issued to another agent"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/crypto/manifest-trust.test.ts",
+          "name": "refuses a manifest a trusted signer issued to another agent"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-174",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "Its `issuedAt` is not more than five minutes in the future.",
+      "proof": null,
+      "reason": "a manifest from the future is refused in a test; no test holds the limit at five minutes"
+    },
+    {
+      "id": "AIM-TS-README-175",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "It has an `expiresAt` that has not passed, or `proxy.manifestMaxAgeMs` is set.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/proxy/manifest-registration.test.ts",
+        "name": "fails closed to 403 for an expired manifest"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/proxy/manifest-trusted-key.test.ts",
+          "name": "denies all traffic for a manifest with no expiresAt unless proxy.manifestMaxAgeMs is set"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-176",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "A manifest with no `expiresAt` is refused unless `manifestMaxAgeMs` is set, and is then valid for that long after its `issuedAt`.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/crypto/manifest-trust.test.ts",
+        "name": "refuses a manifest with no expiresAt unless a maximum age is stated"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/crypto/manifest-trust.test.ts",
+          "name": "counts the maximum age from the signed issuedAt"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-177",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "When both are present the manifest ends at the earlier of the two.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/crypto/manifest-trust.test.ts",
+        "name": "counts the maximum age from the signed issuedAt"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/arp/crypto/manifest-loader.test.ts",
+          "name": "expired manifest -> EXPIRED even when signature is valid"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-178",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "| `proxy.manifestPath` | Path of the manifest file. Unset: the proxy runs without a manifest |",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/proxy/manifest-registration.test.ts",
+        "name": "passes traffic through when no manifestPath is configured"
+      }
+    },
+    {
+      "id": "AIM-TS-README-179",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "| `proxy.manifestTrustedKeys` | The signer keys the proxy accepts: one key or a list, each an object with `algorithm: Ed25519+ML-DSA-65`, `ed25519PublicKey` (base64), `mldsaPublicKey` (base64) and `mldsaVariant: ML-DSA-65`. It may also be the JSON text of the key or list, optionally base64-encoded. No default |",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/crypto/manifest-trust.test.ts",
+        "name": "reads a key, a list, JSON text and base64 of JSON text"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/crypto/manifest-trust.test.ts",
+          "name": "refuses a trusted key that is not an Ed25519+ML-DSA-65 key"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/proxy/manifest-trusted-key.test.ts",
+          "name": "refuses to start, with a message naming the setting, when no trusted key is configured"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/proxy/manifest-trusted-key.test.ts",
+          "name": "takes the trusted keys as JSON text, and loads only a manifest one of them signed"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-180",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "| `ARP_MANIFEST_TRUSTED_KEYS` | Environment variable `loadConfig()` reads into `proxy.manifestTrustedKeys` when the config has a `proxy` section that does not set it: the JSON text of one key or a list, optionally base64-encoded |",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/proxy/manifest-trusted-key.test.ts",
+        "name": "fills proxy.manifestTrustedKeys from the environment when the config names none"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/crypto/manifest-trust.test.ts",
+          "name": "reads a key, a list, JSON text and base64 of JSON text"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-181",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "| `proxy.manifestMaxAgeMs` | Longest time, in milliseconds, a manifest stays valid after its `issuedAt`. No default |",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/crypto/manifest-trust.test.ts",
+        "name": "counts the maximum age from the signed issuedAt"
+      }
+    },
+    {
+      "id": "AIM-TS-README-182",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "With `manifestPath` set and no trusted key configured, `ARPProxy.start()` rejects with a `CapabilityManifestError` whose `code` is `TRUSTED_KEY_MISSING` and whose message names the setting, and nothing listens.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/proxy/manifest-trusted-key.test.ts",
+        "name": "refuses to start, with a message naming the setting, when no trusted key is configured"
+      }
+    },
+    {
+      "id": "AIM-TS-README-183",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "The same goes for a trusted key that is not an Ed25519+ML-DSA-65 key (`TRUSTED_KEY_INVALID`), a missing agent name (`EXPECTED_AGENT_MISSING`) and a `manifestMaxAgeMs` that is not a positive number (`OPTIONS_INVALID`).",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/proxy/manifest-trusted-key.test.ts",
+        "name": "refuses to start when the trusted key setting is empty or cannot be read"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/proxy/manifest-trusted-key.test.ts",
+          "name": "refuses to start when it has no agent name to hold the manifest to"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/proxy/manifest-trusted-key.test.ts",
+          "name": "refuses to start on a maximum age that is not a positive number"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-184",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "A manifest that fails a check is different: the proxy starts, answers every request with 403, and reports the reason to `ARPProxyDeps.onManifestRejection` (to stderr when that is not set) as `SIGNER_UNTRUSTED`, `SIGNATURE_INVALID`, `AGENT_MISMATCH`, `NOT_YET_VALID`, `EXPIRY_MISSING`, `EXPIRED` or one of the parse and schema codes.",
+      "proof": null,
+      "reason": "the 403 and the codes are tested; no test starts a proxy without onManifestRejection to see the reason on stderr"
+    },
+    {
+      "id": "AIM-TS-README-185",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`loadCapabilityManifest(filePath, options)` and `parseCapabilityManifest(yamlText, options)` make the same checks for a caller that loads a manifest itself: `options.trustedKeys` and `options.expectedAgentId` are required, `options.maxAgeMs` and `options.clockSkewMs` are optional.",
+      "proof": {
+        "path": "sdk/typescript/src/arp/crypto/manifest-loader.test.ts",
+        "name": "loads and verifies a valid manifest from disk"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/arp/crypto/manifest-loader.test.ts",
+          "name": "parseCapabilityManifest accepts the same YAML text without disk IO"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/crypto/manifest-trust.test.ts",
+          "name": "refuses with a typed error when no trusted key is given, and never falls back to the keys in the file"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/crypto/manifest-trust.test.ts",
+          "name": "refuses when no expected agent is given"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/crypto/manifest-trust.test.ts",
+          "name": "refuses a manifest with no expiresAt unless a maximum age is stated"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/crypto/manifest-trust.test.ts",
+          "name": "refuses an issuedAt in the future beyond the clock skew"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-186",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "Classification of runtime events is supplied through the injectable `ClassificationProvider` seam.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/intelligence/classification-annotator.test.ts",
+        "name": "writes event.data.classification on a verified result"
+      }
+    },
+    {
+      "id": "AIM-TS-README-187",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The default `NanoMindGuardClassificationProvider` sends each event's text to the local NanoMind-Guard daemon over a Unix socket and keeps a reply only if it is signed.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/intelligence/classification-annotator.test.ts",
+        "name": "leaves classification untouched when the signature fails to verify"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/intelligence/classification-annotator.test.ts",
+          "name": "returns null when the signature block is missing"
+        },
+        {
+          "path": "sdk/typescript/src/arp/intelligence/classification-annotator.allowlist.test.ts",
+          "name": "A1: data.command is withheld, data.pid is not"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-188",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The NanoMind-Guard daemon does not sign its replies today, so the default provider adds no classification, whether or not the daemon is running.",
+      "proof": null,
+      "reason": "the daemon lives in another repository; no test here runs against it"
+    },
+    {
+      "id": "AIM-TS-README-189",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "It never fabricates a label and never blocks.",
+      "proof": {
+        "path": "sdk/typescript/tests/arp/intelligence/classification-annotator.test.ts",
+        "name": "returns null when the daemon socket is absent"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/intelligence/classification-annotator.test.ts",
+          "name": "processes queued events off the caller stack and drains"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/intelligence/coordinator-detection-mode.test.ts",
+          "name": "hands its manifest to the coordinator and tees events without denying"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-190",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "**Invariant:** the runtime-protection module is a telemetry producer.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+        "name": "asks the module after the decision, and sends the server nothing about the detection"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "does not let a module that throws change the verification"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-191",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "Its detection outputs flow through the `telemetry.detection` seam into the correlated record; they never enter `verifyAction`'s allow/deny decision.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.telemetry.test.ts",
+        "name": "assembles a full record when intent + detection are supplied"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "asks the module after the decision, and sends the server nothing about the detection"
+        },
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "does not let a module that throws change the verification"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-192",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "**Structural signature telemetry (off by default, opt-in).** Like the causal-denial channel above, the ARP engine shares nothing unless you turn it on.",
+      "proof": {
+        "path": "sdk/typescript/src/arp/telemetry/signature/config.test.ts",
+        "name": "does NOT run when nothing is configured — taking no action shares nothing"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/arp/telemetry/signature/config.test.ts",
+          "name": "defaultConfig() does not opt in"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-193",
+      "page": "sdk/typescript/README.md",
+      "kind": "records",
+      "text": "When enabled, and when a detection fires, the structural shape of the event sequence (technique identifier, event-type sequence, severity, and a one-way hash of structural tokens) is signed and reported to the OpenA2A Registry (`https://api.oa2a.org`).",
+      "proof": null,
+      "reason": "contradicted: sdk/typescript/src/arp/telemetry/signature/wire.ts:31 has no field for the event-type sequence; it is only one input of the behavioral hash"
+    },
+    {
+      "id": "AIM-TS-README-194",
+      "page": "sdk/typescript/README.md",
+      "kind": "records",
+      "text": "A report is stored there; today nothing is sent back to any install from it, and the patterns ARP matches are the ones bundled in the package.",
+      "proof": null,
+      "reason": "what the registry stores and returns is in another repository; no test here holds it"
+    },
+    {
+      "id": "AIM-TS-README-195",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "Prompts, model responses, tool arguments, file contents or paths, command lines, environment values, secrets, IP addresses, hostnames, and account, tool, agent, and model names never appear in a report.",
+      "proof": {
+        "path": "sdk/typescript/src/arp/telemetry/signature/redaction.test.ts",
+        "name": "attacker-controlled data/description never appears in any output field or the hash preimage"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/arp/telemetry/signature/emitter.test.ts",
+          "name": "writes the exact bytes locally before POSTing, and POSTs those same bytes"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-196",
+      "page": "sdk/typescript/README.md",
+      "kind": "records",
+      "text": "A report does carry a random per-install sensor id, the public key of the per-install sensor key that signs it, and a monthly-rotating org pseudonym alongside the structural fields.",
+      "proof": {
+        "path": "sdk/typescript/src/arp/cli/telemetry-report-identifiers.test.ts",
+        "name": "names the %s field every report carries"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/arp/cli/telemetry-report-identifiers.test.ts",
+          "name": "are all in the payload `aim-arp telemetry log` prints above its footer"
+        },
+        {
+          "path": "sdk/typescript/src/arp/telemetry/signature/org-pseudonym.test.ts",
+          "name": "ROTATES across epochs (a new pseudonym when the UTC month changes)"
+        },
+        {
+          "path": "sdk/typescript/src/arp/telemetry/signature/wire.test.ts",
+          "name": "produces an Ed25519 signature the server would accept (raw-bytes verify)"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-197",
+      "page": "sdk/typescript/README.md",
+      "kind": "records",
+      "text": "A one-time disclosure is printed before first collection, and every payload is appended to a local audit log (`~/.opena2a/telemetry-audit.log`, JSONL) before it is sent.",
+      "proof": null,
+      "reason": "the audit log line before the send is tested; no test shows the disclosure printed once before first collection"
+    },
+    {
+      "id": "AIM-TS-README-198",
+      "page": "sdk/typescript/README.md",
+      "kind": "records",
+      "text": "Review it with `aim-arp telemetry log` (or `npx @opena2a/aim-sdk telemetry log`).",
+      "proof": {
+        "path": "sdk/typescript/src/arp/cli/aim-arp-argv.test.ts",
+        "name": "`log 10` still works (validation refuses garbage, not the feature)"
+      }
+    },
+    {
+      "id": "AIM-TS-README-199",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`AIM_TELEMETRY=1` in the environment, or",
+      "proof": {
+        "path": "sdk/typescript/src/arp/telemetry/signature/config.test.ts",
+        "name": "AIM_TELEMETRY turns it on"
+      }
+    },
+    {
+      "id": "AIM-TS-README-200",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`signatureTelemetry: { enabled: true }` in your ARP config.",
+      "proof": {
+        "path": "sdk/typescript/src/arp/telemetry/signature/config.test.ts",
+        "name": "config enabled:true turns it on"
+      }
+    },
+    {
+      "id": "AIM-TS-README-201",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "Turn it off again (an opt-out always wins over an opt-in) with any one of:",
+      "proof": {
+        "path": "sdk/typescript/src/arp/telemetry/signature/config.test.ts",
+        "name": "beats an explicit opt-in, like every other opt-out source"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/arp/telemetry/signature/config.test.ts",
+          "name": "config enabled:false wins over AIM_TELEMETRY=1"
+        },
+        {
+          "path": "sdk/typescript/src/arp/telemetry/signature/config.test.ts",
+          "name": "OPENA2A_TELEMETRY_OPTOUT wins over config enabled:true"
+        },
+        {
+          "path": "sdk/typescript/src/arp/telemetry/signature/config.test.ts",
+          "name": "ARP_TELEMETRY_DISABLED wins over config enabled:true"
+        },
+        {
+          "path": "sdk/typescript/src/arp/telemetry/signature/config.test.ts",
+          "name": "the marker file wins over AIM_TELEMETRY=1"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-202",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`OPENA2A_TELEMETRY=off` in the environment.",
+      "proof": {
+        "path": "sdk/typescript/src/arp/telemetry/signature/config.test.ts",
+        "name": "beats an explicit opt-in, like every other opt-out source"
+      }
+    },
+    {
+      "id": "AIM-TS-README-203",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "This is the ecosystem-wide switch documented at [opena2a.org/privacy](https://opena2a.org/privacy), and it works here the same way it works on the CLIs (`off`, `0`, `false` and `no` are all accepted).",
+      "proof": {
+        "path": "sdk/typescript/src/arp/telemetry/signature/config.test.ts",
+        "name": "OPENA2A_TELEMETRY=%j opts out"
+      }
+    },
+    {
+      "id": "AIM-TS-README-204",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "It is read in the off direction only: `OPENA2A_TELEMETRY=on` will not turn this channel on, because a library running inside your process should not start a network channel on the strength of an ecosystem-wide CLI setting.",
+      "proof": {
+        "path": "sdk/typescript/src/arp/telemetry/signature/config.test.ts",
+        "name": "does NOT opt in when set to an on value — the switch only moves the safe way"
+      }
+    },
+    {
+      "id": "AIM-TS-README-205",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`OPENA2A_TELEMETRY_OPTOUT=1` (or `ARP_TELEMETRY_DISABLED=1`) in the environment,",
+      "proof": {
+        "path": "sdk/typescript/src/arp/telemetry/signature/config.test.ts",
+        "name": "OPENA2A_TELEMETRY_OPTOUT wins over config enabled:true"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/arp/telemetry/signature/config.test.ts",
+          "name": "ARP_TELEMETRY_DISABLED wins over config enabled:true"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-206",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`signatureTelemetry: { enabled: false }` in your ARP config,",
+      "proof": {
+        "path": "sdk/typescript/src/arp/telemetry/signature/config.test.ts",
+        "name": "config enabled:false wins over AIM_TELEMETRY=1"
+      }
+    },
+    {
+      "id": "AIM-TS-README-207",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`aim-arp telemetry opt-out`, the consent CLI this package installs (also asks the registry to delete already-sent signatures), or",
+      "proof": null,
+      "reason": "the opt-out marker is tested; no test runs the opt-out command and sees the request to delete"
+    },
+    {
+      "id": "AIM-TS-README-208",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`writeOptOutMarker()` from `@opena2a/aim-sdk/arp`, which persists `~/.opena2a/telemetry-optout` across processes.",
+      "proof": {
+        "path": "sdk/typescript/src/arp/telemetry/signature/config.test.ts",
+        "name": "the marker file wins over AIM_TELEMETRY=1"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/arp/cli/telemetry-help-noexec.test.ts",
+          "name": "opt-out --no-purge still executes (the recognised option keeps working)"
+        },
+        {
+          "path": "sdk/typescript/src/arp/intelligence/runtime-twin.optout.test.ts",
+          "name": "sends nothing when the opt-out marker file exists"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-209",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "Any one of these is the runtime-protection module's master switch: it disables every telemetry channel the module can produce (structural signatures, the opt-in legacy GTIN runtime channel, and fleet behavioral gradients).",
+      "proof": null,
+      "reason": "signatures and fleet gradients are tested; no test has the opt-out stop the GTIN channel"
+    },
+    {
+      "id": "AIM-TS-README-210",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The causal-denial channel above is switched on and off by its own `telemetry` client config and is off unless you enabled it.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+        "name": "still sends a detection the caller passed by hand, whatever the module says"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "posts nothing with both switches at their defaults"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-211",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "This opt-out does not switch that channel off.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+        "name": "still sends a detection the caller passed by hand, whatever the module says"
+      }
+    },
+    {
+      "id": "AIM-TS-README-212",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "While it is active, the relay reports none of the runtime module's prompt-source detections, including one recorded before you opted out.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+        "name": "the master opt-out set after the record is in the local log stops the relay sending it"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "the master opt-out in the module config stops it"
+        },
+        {
+          "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+          "name": "does not send a record already in the local log once the module is opted out"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-213",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "One the relay did not reach while the opt-out was active can be sent after you lift it; the causal-denial section above says when.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.runtime-detection.test.ts",
+        "name": "is sent when the opt-out was lifted before the timer reached it"
+      }
+    },
+    {
+      "id": "AIM-TS-README-214",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "To also delete signatures this sensor already shared, run `aim-arp telemetry purge` (or call `purgeRemoteSignatures()`): right-to-delete; best-effort, never blocks the local opt-out.",
+      "proof": {
+        "path": "sdk/typescript/src/arp/telemetry/signature/purge.test.ts",
+        "name": "returns ok + deleted count and issues a DELETE with the signed body on 200"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/arp/telemetry/signature/purge.test.ts",
+          "name": "fails OPEN on a network error — resolves with ok=false, never throws"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-215",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The SDK automatically reads from these environment variables:",
+      "proof": null,
+      "reason": "the agent variables are tested; no test asserts what the client takes from each of the others"
+    },
+    {
+      "id": "AIM-TS-README-216",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "| `AIM_BASE_URL` | AIM server base URL |",
+      "proof": null,
+      "reason": "the one test that sets it asserts only that a client is built, not the URL it uses"
+    },
+    {
+      "id": "AIM-TS-README-217",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "| `AIM_API_KEY` | API key for authentication |",
+      "proof": null,
+      "reason": "the one test that sets it asserts only that a client is built, not the key it sends"
+    },
+    {
+      "id": "AIM-TS-README-218",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "| `AIM_ORGANIZATION_ID` | Organization ID (required with the three agent variables below) |",
+      "proof": {
+        "path": "sdk/typescript/src/auth/oauth.test.ts",
+        "name": "should return credentials when all env vars set"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/auth/oauth.token-handling.test.ts",
+          "name": "a partial credential environment names the missing variables"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-219",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "| `AIM_AGENT_ID` | Pre-registered agent ID |",
+      "proof": {
+        "path": "sdk/typescript/src/auth/oauth.test.ts",
+        "name": "should return credentials when all env vars set"
+      }
+    },
+    {
+      "id": "AIM-TS-README-220",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "| `AIM_PRIVATE_KEY` | Ed25519 private key: standard padded base64 of 32 bytes (the seed) or of the 64 bytes AIM issues (the seed, then its public key). Hex is refused |",
+      "proof": {
+        "path": "sdk/typescript/src/crypto/private-key.test.ts",
+        "name": "returns the seed of the 64-byte form AIM issues, and that seed signs and verifies under its public key"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/crypto/private-key.test.ts",
+          "name": "signs identically with the 32-byte form and the 64-byte form"
+        },
+        {
+          "path": "sdk/typescript/src/crypto/private-key.test.ts",
+          "name": "refuses a key a lenient decoder reads, but which does not re-encode to itself"
+        },
+        {
+          "path": "sdk/typescript/src/crypto/private-key.test.ts",
+          "name": "refuses a key that is neither 32 nor 64 bytes long, as base64 or as bytes"
+        },
+        {
+          "path": "sdk/typescript/src/crypto/private-key.test.ts",
+          "name": "AIMClient refuses a hex AIM_PRIVATE_KEY from the environment with the Fix, and sends nothing"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-221",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "| `AIM_PUBLIC_KEY` | Ed25519 public key (base64) |",
+      "proof": {
+        "path": "sdk/typescript/src/auth/oauth.test.ts",
+        "name": "should return credentials when all env vars set"
+      }
+    },
+    {
+      "id": "AIM-TS-README-222",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "| `AIM_DEBUG` | Enable debug logging (`true`/`false`) |",
+      "proof": null,
+      "reason": "the one test that sets it asserts only that a client is built, not that anything is logged"
+    },
+    {
+      "id": "AIM-TS-README-223",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The SDK supports various agent types:",
+      "proof": {
+        "path": "sdk/typescript/src/types/index.test.ts",
+        "name": "should have CLAUDE type"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/types/index.test.ts",
+          "name": "should have LLAMAINDEX type"
+        },
+        {
+          "path": "sdk/typescript/src/types/index.test.ts",
+          "name": "should have COPILOT type"
+        },
+        {
+          "path": "sdk/typescript/src/types/index.test.ts",
+          "name": "should have AUTOGPT type"
+        },
+        {
+          "path": "sdk/typescript/src/types/index.test.ts",
+          "name": "should have CUSTOM type"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-224",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "> **Class identity is per module format.** The entry points (`.`, `/arp`, > `/express`, `/fastify`) share one copy of `AIMClient` and the error classes, > so an `ActionDeniedError` raised through `@opena2a/aim-sdk/express` is > `instanceof` the class imported from `@opena2a/aim-sdk`.",
+      "proof": null,
+      "reason": "/express and /fastify are compared with the root entry point; no test looks at these classes in /arp"
+    },
+    {
+      "id": "AIM-TS-README-225",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The ESM and CommonJS > builds are still two copies: if one process loads the package both through > `import` and through `require`, `instanceof` does not match across that > boundary.",
+      "proof": null,
+      "reason": "each format is tested alone; no test loads both in one process and compares the classes"
+    },
+    {
+      "id": "AIM-TS-README-226",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "For checks that must hold there, match on `error.code` > (e.g. `'ACTION_DENIED'`) instead.",
+      "proof": {
+        "path": "sdk/typescript/src/exceptions.test.ts",
+        "name": "should create with action and reason"
+      }
+    },
+    {
+      "id": "AIM-TS-README-227",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`registerAgent(options)` - Register a new agent",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.test.ts",
+        "name": "should handle flat response format from actual AIM server"
+      }
+    },
+    {
+      "id": "AIM-TS-README-228",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`verifyAction(options, atx?)` - Verify an action (local path when a credential is cached, remote POST fallback otherwise)",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.local.test.ts",
+        "name": "verifyAction takes the local path when a credential is cached (no network)"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.local.test.ts",
+          "name": "clearing the cached credential reverts verifyAction to the remote path"
+        },
+        {
+          "path": "sdk/typescript/src/client/AIMClient.sdk-routes.test.ts",
+          "name": "sends the %s fixture: its method, path and body, with no token exchange and no credential header"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-229",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`verifyActionLocally(options, atx?, expectedSubject?)` - Verify an action against a locally-held ATX credential, fully offline.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.local.test.ts",
+        "name": "verifyActionLocally allows a signed capability without any network call"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.local.test.ts",
+          "name": "holds the credential to an explicit expected subject instead of the client's own agent"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-230",
+      "page": "sdk/typescript/README.md",
+      "kind": "blocks",
+      "text": "The credential must be the client's own agent's, or the `expectedSubject`'s",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.local.test.ts",
+        "name": "refuses another agent's credential on every local path"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.local.test.ts",
+          "name": "holds the credential to an explicit expected subject instead of the client's own agent"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-231",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`setLocalCredential(atx)` - Cache the resolved ATX credential for offline verification (pass `null` to clear)",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.local.test.ts",
+        "name": "verifyAction takes the local path when a credential is cached (no network)"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.local.test.ts",
+          "name": "clearing the cached credential reverts verifyAction to the remote path"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-232",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`getLocalVerifier()` - The configured `LocalVerifier`, or `null` when local verification is not enabled",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.local.test.ts",
+        "name": "getLocalVerifier exposes the verifier when configured, null otherwise"
+      }
+    },
+    {
+      "id": "AIM-TS-README-233",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`getAgent()` - Get current agent info.",
+      "proof": {
+        "path": "sdk/typescript/src/auth/oauth.token-handling.test.ts",
+        "name": "RFC 6749 snake_case token response yields \"Bearer <token>\", never \"Bearer undefined\""
+      }
+    },
+    {
+      "id": "AIM-TS-README-234",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "Returns `null` (without making any request) when no credentials are loaded, and `null` (rather than throwing) when the lookup fails",
+      "proof": null,
+      "reason": "null without credentials is tested; no test has the lookup fail"
+    },
+    {
+      "id": "AIM-TS-README-235",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`updateAgent(updates)` - Update agent metadata",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.sdk-routes.test.ts",
+        "name": "sends the fixture body: the fields the server applies, never name"
+      }
+    },
+    {
+      "id": "AIM-TS-README-236",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`reportCapabilities(capabilities)` - Report agent capabilities",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.sdk-routes.test.ts",
+        "name": "registers each distinct capability once, signed as the agent, and reports each outcome"
+      }
+    },
+    {
+      "id": "AIM-TS-README-237",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`getTrustScore()` - Get current trust score.",
+      "proof": null,
+      "reason": "no test reads a score back from an answer of the server"
+    },
+    {
+      "id": "AIM-TS-README-238",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "Returns `0` when the agent cannot be resolved (no credentials, or the lookup failed), so treat `0` as \"unknown\", not as a measured score of zero",
+      "proof": null,
+      "reason": "0 without credentials is tested; no test has the lookup fail"
+    },
+    {
+      "id": "AIM-TS-README-239",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`getCredentials()` - Get stored credentials",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.test.ts",
+        "name": "should set credentials and become authenticated"
+      }
+    },
+    {
+      "id": "AIM-TS-README-240",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`setCredentials(credentials)` - Set credentials",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.test.ts",
+        "name": "should set credentials and become authenticated"
+      }
+    },
+    {
+      "id": "AIM-TS-README-241",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`A2AClient` / `createA2AClient` - Agent-to-agent protocol client for caller-initiated messages to a peer agent",
+      "proof": null,
+      "reason": "contradicted: sdk/typescript/src/a2a/A2AClient.ts:740 sends to the AIM server, as each request of the client does; no method sends a message to a peer agent"
+    },
+    {
+      "id": "AIM-TS-README-242",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`SecretsClient` - Identity-native secrets client; usually reached through `client.secrets` rather than constructed directly",
+      "proof": {
+        "path": "sdk/typescript/src/secrets/SecretsClient.namespace-id.test.ts",
+        "name": "the server receives no request for an ID that climbs out of the route, and the namespace path for a UUID"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/secrets/SecretsClient.test.ts",
+          "name": "should decrypt a server-encrypted credential"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-243",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`OAuthTokenManager` - The token acquisition and caching `AIMClient` uses for its authenticated requests, reusable standalone",
+      "proof": {
+        "path": "sdk/typescript/src/auth/oauth.test.ts",
+        "name": "should cache token and return cached on subsequent calls"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.test.ts",
+          "name": "returns the token manager's access token once credentials are set"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-244",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`CrlCache` - Background-refreshed revocation-list cache that feeds `LocalVerifier` for offline credential verification",
+      "proof": {
+        "path": "sdk/typescript/src/local/CrlCache.test.ts",
+        "name": "updates to the newest list on a successful refresh"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/local/CrlCache.test.ts",
+          "name": "serves a fetched list while fresh and null once stale"
+        },
+        {
+          "path": "sdk/typescript/src/local/LocalVerifier.test.ts",
+          "name": "rejects a credential listed in the fresh cached CRL"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-245",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "See [src/types/index.ts](https://github.com/opena2a-org/agent-identity-management/blob/main/sdk/typescript/src/types/index.ts) for complete type definitions (source is not shipped in the npm package; the bundled `.d.ts` files carry the same types).",
+      "proof": null,
+      "reason": "no test compares the types in the bundled .d.ts files with the source"
+    },
+    {
+      "id": "AIM-TS-README-246",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The only SDK that runs without a server today.",
+      "proof": null,
+      "reason": "about @opena2a/aim-core, which is published from another repository; no test here runs it or compares the SDKs"
+    },
+    {
+      "id": "AIM-TS-README-247",
+      "page": "sdk/typescript/README.md",
+      "kind": "records",
+      "text": "Backs local mode: the example writes `identity.json` and one `audit.jsonl` line under `~/.opena2a/aim-core/`.",
+      "proof": null,
+      "reason": "about @opena2a/aim-core, which is published from another repository; no test here runs it"
+    },
+    {
+      "id": "AIM-TS-README-248",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "It runs as written with `@opena2a/aim-core` 0.2.0 (measured 2026-10-04).",
+      "proof": null,
+      "reason": "about a measured run of @opena2a/aim-core; no test here runs it"
+    },
+    {
+      "id": "AIM-TS-README-249",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "In 1.3.1 and earlier, `verifyAction` does not complete against a self-hosted server: it requests `/oauth/token` and then `/api/v1/verify` (measured 2026-10-04 on the published package), and the server registers neither path (it serves tokens at `/api/v1/oauth/token`).",
+      "proof": null,
+      "reason": "no test runs a published release, and this is about ones before the source in this tree"
+    },
+    {
+      "id": "AIM-TS-README-250",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "From 1.4.0 the client posts the action to `/api/v1/sdk-api/verifications`, signed with the agent's key, and makes no token request for it ([#662](https://github.com/opena2a-org/agent-identity-management/issues/662)).",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.sdk-routes.test.ts",
+        "name": "sends the %s fixture: its method, path and body, with no token exchange and no credential header"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/AIMClient.sdk-routes.test.ts",
+          "name": "signs the message the server rebuilds from the body"
+        },
+        {
+          "path": "sdk/typescript/src/client/AIMClient.request-signature.test.ts",
+          "name": "signs the verification with a 64-byte issued key, using its seed"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-251",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`verifyAction` can say what the action is for.",
+      "proof": {
+        "path": "sdk/typescript/src/client/AIMClient.sdk-routes.test.ts",
+        "name": "sends the %s fixture: its method, path and body, with no token exchange and no credential header"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/src/client/sdk-verification.declared-purpose.test.ts",
+          "name": "is sent unchanged, beside the signed message"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-252",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "This is in the source after 1.5.0 and in no published release yet.",
+      "proof": null,
+      "reason": "no test runs a published release, and this says that none has it"
+    },
+    {
+      "id": "AIM-TS-README-253",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "`declaredPurpose` is the agent's own statement, free text of at most 280 characters, and `purposeRef` an optional reference to the task or credential it came from.",
+      "proof": {
+        "path": "sdk/typescript/src/client/sdk-verification.declared-purpose.test.ts",
+        "name": "is sent unchanged, beside the signed message"
+      },
+      "furtherProofs": [
+        {
+          "path": "apps/backend/internal/domain/access_purpose_test.go",
+          "name": "TestResolveAccessPurpose"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-254",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "AIM does not verify the statement and makes no decision from it: the action is allowed or denied as it is without one.",
+      "proof": {
+        "path": "apps/backend/internal/interfaces/http/handlers/declared_purpose_test.go",
+        "name": "TestCreateVerification_WithTheSettingOnADeclaredPurposeIsStoredUnchanged"
+      },
+      "furtherProofs": [
+        {
+          "path": "apps/backend/internal/interfaces/http/handlers/declared_purpose_test.go",
+          "name": "TestCreateVerification_WithTheSettingAtItsDefaultADeclaredPurposeIsDropped"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-255",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "The server drops it unless the deployment stores declared purposes (`AIM_STORE_DECLARED_PURPOSE=true`), which keeps the text, whatever it holds, in the decision's record.",
+      "proof": {
+        "path": "apps/backend/internal/interfaces/http/handlers/declared_purpose_test.go",
+        "name": "TestCreateVerification_WithTheSettingAtItsDefaultADeclaredPurposeIsDropped"
+      },
+      "furtherProofs": [
+        {
+          "path": "apps/backend/internal/interfaces/http/handlers/declared_purpose_test.go",
+          "name": "TestCreateVerification_WithTheSettingOnADeclaredPurposeIsStoredUnchanged"
+        }
+      ]
+    },
+    {
+      "id": "AIM-TS-README-256",
+      "page": "sdk/typescript/README.md",
+      "kind": "does",
+      "text": "Without the options the request is the one the SDK always sent.",
+      "proof": {
+        "path": "sdk/typescript/src/client/sdk-verification.declared-purpose.test.ts",
+        "name": "is absent from a verification that does not state one"
+      }
+    }
+  ],
+  "otherStatements": [
+    {
+      "text": "Official TypeScript SDK for Agent Identity Management (AIM) - secure identity verification for AI agents.",
+      "why": "what the package is, not what a call does"
+    },
+    {
+      "text": "Managed hosting available at [aim.opena2a.org/get-started](https://aim.opena2a.org/get-started).",
+      "why": "pointer to managed hosting"
+    },
+    {
+      "text": "Self-host instructions below.",
+      "why": "pointer to the sections below"
+    },
+    {
+      "text": "The dashboard has no screen that mints a bootstrap token yet: a signed-in member, manager or admin mints one with `POST /api/v1/onboarding/bootstrap-tokens` ([API reference](https://github.com/opena2a-org/agent-identity-management/blob/main/docs/API.md#post-apiv1onboardingbootstrap-tokens)).",
+      "why": "about the AIM server and its dashboard, not this SDK"
+    },
+    {
+      "text": "The token lasts 15 minutes and registers one agent.",
+      "why": "about the token the AIM server mints, not this SDK"
+    },
+    {
+      "text": "Only do this for a closed, trusted v1.0 deployment, never across a trust boundary.",
+      "why": "advice to the reader"
+    },
+    {
+      "text": "> **Multi-issuer anchor sets.** Give each key a DID-URL `keyId` (e.g. > `did:opena2a:authority:opena2a.org#key-1`).",
+      "why": "advice to the reader; what a keyId does is in the next statements"
+    },
+    {
+      "text": "A parsed object cannot get that check, because `JSON.parse` has already kept one of the duplicates and dropped the other.",
+      "why": "about JSON.parse, the language"
+    },
+    {
+      "text": "This section covers the causal-denial channel only.",
+      "why": "says what the section covers"
+    },
+    {
+      "text": "The boundary with the `hackmyagent` scanner: scan-time analysis (static scanning, hardening rules, artifact classification) lives in hackmyagent; runtime protection lives here, inside the agent process.",
+      "why": "says where the hackmyagent scanner ends and this module begins"
+    },
+    {
+      "text": "This module is the canonical home of the ARP engine; hackmyagent's `./arp` export is being converted to a thin re-export of it.",
+      "why": "about the hackmyagent package"
+    },
+    {
+      "text": "Choose them only if you intend that.",
+      "why": "advice to the reader"
+    },
+    {
+      "text": "If you do choose a remote adapter, this is what leaves and what does not.",
+      "why": "lead-in to the statements after it"
+    },
+    {
+      "text": "See the CHANGELOG for the upgrade note.",
+      "why": "pointer to the CHANGELOG"
+    },
+    {
+      "text": "Start interceptors as early as possible in the process, and treat them as one observation layer, not a sandbox.",
+      "why": "advice to the reader"
+    },
+    {
+      "text": "Use that form in a record you send elsewhere: `MCP-001` to `MCP-004`, `A2A-001` and `A2A-002` are also ids of HackMyAgent scanner checks, where they mean something else.",
+      "why": "advice to the reader, and ids of another product"
+    },
+    {
+      "text": "Turn it on with either of:",
+      "why": "lead-in to the list after it"
+    },
+    {
+      "text": "The package exports more than `AIMClient`.",
+      "why": "lead-in to the list after it"
+    },
+    {
+      "text": "The ones you are most likely to reach for:",
+      "why": "lead-in to the list after it"
+    },
+    {
+      "text": "Source: [`packages/aim-core`](https://github.com/opena2a-org/opena2a/tree/main/packages/aim-core).",
+      "why": "pointer to the source of another package"
+    },
+    {
+      "text": "The client for an AIM server is a separate package, `@opena2a/aim-sdk`, documented in this README.",
+      "why": "says which package is which"
+    },
+    {
+      "text": "Apache-2.0",
+      "why": "the licence"
+    },
+    {
+      "text": "See [CONTRIBUTING.md](https://github.com/opena2a-org/agent-identity-management/blob/main/CONTRIBUTING.md) for guidelines.",
+      "why": "pointer to CONTRIBUTING.md"
+    }
+  ]
+}

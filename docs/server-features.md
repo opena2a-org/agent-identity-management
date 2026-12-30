@@ -16,6 +16,8 @@ What the AIM server adds over the SDKs' local checks: the authorization engine, 
 
 Step 5 runs only when the policy's risk level is HIGH or MEDIUM; it is skipped for LOW. It hands the request to a NanoMind daemon (`FGA_DAEMON_URL`, default `http://127.0.0.1:47200`) without holding the decision, records the daemon's classification, and never denies. Neither compose file in this repository starts that daemon.
 
+Both routes accept the agent's declared purpose for the call: `declaredPurpose` (free text, at most 280 characters), an optional `purposeRef`, and an optional `atx` credential to read the purpose from. It is the agent's own statement: the server does not verify it, no step reads it, and the answer is the same with and without it. It is dropped unless the deployment sets `AIM_STORE_DECLARED_PURPOSE=true`, which keeps it in the decision's `access_attestations` row and, for a verification, in its audit entry and verification event. See [Declared purpose of an access request](declared-purpose.md).
+
 On `POST /api/v1/agents/:id/authorize`, step 1 is the agent's status and then its grants. A verified agent is answered from the capabilities granted to it. A `pending` agent is answered from them only when its organization is in monitoring mode; in strict mode it is denied with `Agent not verified - all actions denied`. A suspended or revoked agent, or one whose stored status is not a known value, is denied in both modes. Each of these is a denial by step 1 (`deniedBy: capability_check`) with HTTP 200, and writes no violation record and raises no alert. When the agent's status or its organization's enforcement mode cannot be read, the route answers HTTP 500.
 
 The SDKs do not call `POST /api/v1/agents/:id/authorize`. `@perform_action` (Python) and `performAction()` (Java) post each call to `/api/v1/sdk-api/verifications`, where step 1 is the server's capability check: the capabilities granted to the agent, the minimum trust score of each capability's definition, the organization's enforcement mode and its security policies. Steps 2 to 5 then run on the agent's FGA policy for the capability, or on the default policy. A call's `context` may name what it touches under the members the authorize route takes in its body: `attributes` (a list of field names), `action` and `dataClass`; the attribute check reads them, and the tool call and attestation records keep them. A denial by the attribute, context or chain check is enforced as the organization's mode enforces every other denial on that route: in strict mode the call is denied with the check's reason, and in monitoring mode it runs, with the denial recorded in the audit entry and the verification event under `fgaDeniedBy` and `fgaDeniedReason`. Both records carry the decision's `fgaOutcome` and `fgaStepsTriggered`. The route records an `fga.authorize` span for each decision with one child span per step that ran.
@@ -140,6 +142,58 @@ The Registry bridge is a job in the server that sends counts about MCP servers t
 **What it never sends.** The body has no field for the organization's name or id, an agent's name, id or trust score, a user, the name or URL an MCP server is registered under, the content of an audit log entry or an attestation, or a prompt. The package name and version are text a caller typed, and they are sent as typed.
 
 The setting covers the bridge only. A server with `REGISTRY_ATC_TOKEN` set also sends requests to issue and revoke Agent Trust Credentials to the same address. An issuance request names the agent and carries its trust score, and neither kind of request reads this setting.
+
+## What deleting an agent removes and what it keeps
+
+**What stays.** The agent's audit rows stay after the agent is deleted. They are the entries of the audit log (`audit_logs`), and a row about the agent still gives the agent's id as its resource. In a row about something the agent did itself, the delete empties one column, the one that gives the id of the agent that acted (`agent_id`); the resource and the metadata stay as written. Two kinds of row then give the agent's id nowhere: the row of a triggered honeytoken capability and the row of a refused workload enrollment.
+
+Verification events, API call records, A2A security violations, A2A call chain entries and the MCP servers the agent registered stay too, and the column that links them to the agent is emptied in the same way. The deployment guide says [what a verification event keeps, and what happens to audit rows when a user or an organization is deleted](DEPLOYMENT.md#audit-rows-when-a-user-an-organization-an-agent-or-an-mcp-server-is-deleted).
+
+**What is removed.** The agent itself is removed, and every kind of record in this table is removed with it. A record of the table that links two agents, such as an A2A task, is removed when either of them is deleted. The secrets access log is a record of its own, apart from the audit log, and is removed.
+
+| Removed with the agent | What it is | Database table |
+|---|---|---|
+| API keys | The API keys issued for the agent | `api_keys` |
+| Secret namespaces | The agent's namespaces for stored secrets | `secret_namespaces` |
+| Stored credentials | The encrypted credentials AIM holds in those namespaces | `secret_credentials` |
+| Secrets access log | The record of each use of those namespaces, allowed or refused | `secret_audit_log` |
+| Secret backend settings | Which secret store the agent uses, and its settings | `secret_backend_configs` |
+| Capabilities | The capabilities granted to the agent | `agent_capabilities` |
+| Capability requests | The agent's requests for more capabilities | `capability_requests` |
+| Capability violations | The agent's tries at a capability it does not have | `capability_violations` |
+| Capability reports | What capability detection reported about the agent | `agent_capability_reports` |
+| Authorization policies | The agent's fine-grained authorization policies | `fga_policies` |
+| Security context | The risk summary that the context rules of those policies read | `agent_security_contexts` |
+| Tool call history | The calls that the chain check of an authorization reads | `tool_call_history` |
+| Privileged access approvals | Requests for a SUPER_PRIVILEGED capability, with the answer | `pending_approvals` |
+| Certification decisions | What reviewers decided on the agent's capabilities in certification campaigns | `certification_decisions` |
+| Trust score and its history | The agent's trust scores and their changes over time | `trust_scores`, `trust_score_history` |
+| User feedback | Ratings and comments people gave on the agent | `user_feedback`, `agent_user_feedback` |
+| Execution isolation reports | What the agent reported about its sandbox, network, filesystem and process isolation | `isolation_attestations` |
+| NanoMind evaluations | NanoMind's threat scores for the agent | `nanomind_tme_evaluations` |
+| Compliance events | Compliance checks of the agent, passed or failed | `agent_compliance_events` |
+| Health checks | Uptime checks of the agent and their response times | `agent_health_checks` |
+| Recorded actions | Actions of the agent, each with whether it succeeded | `agent_actions` |
+| Activity metrics | Hourly counts of the agent's calls, verifications and errors | `agent_activity_metrics` |
+| Behavior baselines | The usual behavior that drift is measured against | `agent_behavior_baselines`, `agent_behavioral_baselines` |
+| Behavior anomalies | Where the agent departed from its usual behavior | `behavioral_anomalies` |
+| Data transfers | The size and destination of the agent's transfers, one by one and in hourly totals | `data_transfers`, `data_transfer_aggregates` |
+| MCP server connections | Which MCP servers the agent is connected to | `agent_mcp_connections` |
+| MCP server detections | The MCP servers the SDK detected in the agent | `detections`, `agent_mcp_detections` |
+| MCP server attestations | The attestations the agent made of MCP servers | `mcp_attestations` |
+| Tags on the agent | Which tags the agent has | `agent_tags` |
+| A2A agent card | The agent's card for other agents to read | `a2a_agent_cards` |
+| A2A skills | The skills listed from that card | `a2a_skills` |
+| A2A tasks | The tasks the agent gave to other agents or took from them | `a2a_tasks` |
+| A2A messages | The record of the messages the agent sent | `a2a_messages` |
+| A2A consent records | Consents to share a person's data between the agent and another agent | `a2a_consent_records` |
+| A2A delegations | Which agents the agent may delegate to, and which may delegate to it | `a2a_delegation` |
+| A2A dependencies | Which agents the agent depends on, and which depend on it | `a2a_agent_dependencies` |
+| A2A attestations | What the agent attested of other agents, and what they attested of it | `a2a_agent_attestations` |
+| A2A trust scores | The agent's A2A trust score, and the trust between it and each other agent | `a2a_trust_scores`, `a2a_peer_trust` |
+| A2A task reports from other organizations | How many of the agent's tasks another organization reported finished or failed | `a2a_cross_org_task_reports` |
+| A2A revocation entry | The agent's entry in the lookup list of A2A verification; the signed revocation list [still lists a deleted agent](API.md#delete-apiv1agentsid) for a time | `a2a_revoked_agents` |
+| One-time values | Challenges sent to the agent, and values that stop a signed request from being used twice | `agent_identity_challenges`, `attestation_challenges`, `agent_request_nonces`, `a2a_request_nonces` |
 
 ## Web dashboard
 

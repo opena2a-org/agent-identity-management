@@ -76,6 +76,10 @@ type fgaVerificationCase struct {
 	allowed   bool
 	reason    string
 	verifyErr error
+	// storePurpose is the deployment's AIM_STORE_DECLARED_PURPOSE setting, and
+	// expect adds expectations to the engine's database, matched in any order.
+	storePurpose bool
+	expect       func(mock sqlmock.Sqlmock)
 }
 
 // fgaVerificationApp mounts CreateVerification bare, as cmd/server does on
@@ -119,6 +123,14 @@ func newFGAVerificationApp(t *testing.T, agent *domain.Agent, tc fgaVerification
 	engine := application.NewFGAEngine(db, nil, slog.Default())
 	// Nothing listens here, so a dispatched intent check fails open at once.
 	engine.SetDaemonURL("http://127.0.0.1:1")
+	engine.SetStoreDeclaredPurpose(tc.storePurpose)
+	if tc.expect != nil {
+		mock.MatchExpectationsInOrder(false)
+		tc.expect(mock)
+		t.Cleanup(func() {
+			assert.NoError(t, mock.ExpectationsWereMet(), "the attestation row the test expects was written")
+		})
+	}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()

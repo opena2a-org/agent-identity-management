@@ -1192,6 +1192,8 @@ class AIMClient:
         timeout_seconds: int = 300,
         telemetry: Optional[Dict[str, Any]] = None,
         _deadline: Optional[float] = None,
+        declared_purpose: Optional[str] = None,
+        purpose_ref: Optional[str] = None,
     ) -> VerificationDecision:
         """
         Ask AIM to decide on a capability, and return a typed three-state decision.
@@ -1289,6 +1291,14 @@ class AIMClient:
                 "Initialize with private_key/public_key or use "
                 "register_agent() to generate keys automatically."
             )
+
+        # The declared purpose rides beside the signed message, as the server
+        # reads it: it is this agent's own statement, AIM does not verify it and
+        # decides nothing from it. Absent, the body is the one it always was.
+        if declared_purpose is not None:
+            request_payload["declaredPurpose"] = declared_purpose
+            if purpose_ref is not None:
+                request_payload["purposeRef"] = purpose_ref
 
         # SDK API endpoint
         endpoint = "/api/v1/sdk-api/verifications"
@@ -1748,6 +1758,8 @@ class AIMClient:
         context: Optional[Dict[str, Any]] = None,
         timeout_seconds: int = 300,
         telemetry: Optional[Dict[str, Any]] = None,
+        declared_purpose: Optional[str] = None,
+        purpose_ref: Optional[str] = None,
     ) -> Dict:
         """
         Request verification for a capability from AIM.
@@ -1774,6 +1786,16 @@ class AIMClient:
                 detector / intent classifier populate; joined with the enforcement
                 outcome into one correlated record. Ignored unless telemetry
                 capture was opted in at client construction.
+            declared_purpose: Optional. This agent's own statement of the task
+                the call serves: free text of at most 280 characters. AIM does
+                not verify it and makes no decision from it. A deployment that
+                stores declared purposes keeps it beside the decision; any
+                other drops it. It is sent beside the signed message, not inside
+                it, and is not part of any telemetry record. ``None`` sends
+                nothing.
+            purpose_ref: Optional reference to the task or credential the
+                purpose came from, at most 128 characters. Sent only with
+                ``declared_purpose``.
 
         Returns:
             Verification result dict with keys:
@@ -1804,6 +1826,8 @@ class AIMClient:
             timeout_seconds=timeout_seconds,
             telemetry=telemetry,
             _deadline=deadline,
+            declared_purpose=declared_purpose,
+            purpose_ref=purpose_ref,
         )
 
         if decision.outcome is Outcome.ALLOW:
@@ -1858,6 +1882,8 @@ class AIMClient:
         timeout_seconds: int = 300,
         what: Optional[str] = None,
         telemetry: Optional[Dict[str, Any]] = None,
+        declared_purpose: Optional[str] = None,
+        purpose_ref: Optional[str] = None,
     ):
         """
         Verify a capability and apply the one enforcement rule.
@@ -1887,6 +1913,14 @@ class AIMClient:
                 unknown_source=unknown_source,
             )
 
+        # Passed only when the caller stated one, so the call is the one it
+        # always was otherwise.
+        purpose_args: Dict[str, Any] = {}
+        if declared_purpose is not None:
+            purpose_args["declared_purpose"] = declared_purpose
+            if purpose_ref is not None:
+                purpose_args["purpose_ref"] = purpose_ref
+
         try:
             result = self.verify_capability(
                 capability=capability,
@@ -1894,6 +1928,7 @@ class AIMClient:
                 context=context,
                 timeout_seconds=timeout_seconds,
                 telemetry=telemetry,
+                **purpose_args,
             )
         except ActionDeniedError as e:
             decision = e.decision or _synthetic(Outcome.DENY, str(e))
@@ -3998,10 +4033,19 @@ class AIMClient:
         jit_access: bool = False,
         risk_level: str = None,
         auto_register: bool = True,
-        grant: Optional[str] = None
+        grant: Optional[str] = None,
+        declared_purpose: Optional[str] = None,
+        purpose_ref: Optional[str] = None,
     ):
         """
         Decorator for automatic capability verification and action tracking.
+
+        ``declared_purpose`` is this agent's own statement of the task the
+        decorated call serves (free text, at most 280 characters), and
+        ``purpose_ref`` an optional reference to the task or credential it came
+        from. AIM does not verify the statement and makes no decision from it; a
+        deployment that stores declared purposes keeps it beside the decision.
+        Left out, the request is the one it always was.
 
         This decorator wraps a function to automatically:
         1. Auto-register the capability if not already registered (configurable)
@@ -4122,6 +4166,8 @@ class AIMClient:
                     context=merged_context,
                     timeout_seconds=timeout_seconds,
                     what=f"'{cap}'",
+                    declared_purpose=declared_purpose,
+                    purpose_ref=purpose_ref,
                 )
                 if verdict.blocked:
                     self._report_blocked_execution(decision.verification_id, verdict.error)

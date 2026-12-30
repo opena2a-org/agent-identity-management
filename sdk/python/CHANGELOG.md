@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added: `verify_capability` and `@perform_action` can state what the call is for
+
+- `declared_purpose=` sends the agent's own statement of the task the call serves (free text of at most 280
+  characters), and `purpose_ref=` an optional reference to the task or credential it came from, as the members
+  `declaredPurpose` and `purposeRef` of the verification body, beside the signed message and not inside it. AIM does not
+  verify the statement and makes no decision from it; a server that stores declared purposes
+  (`AIM_STORE_DECLARED_PURPOSE=true`) keeps it beside the decision, and any other drops it. The purpose is not part of
+  any telemetry record. A call without the arguments sends the body it sent before.
+
 ### Added: `aim-sdk run -- <program>` runs an agent program under the SDK with no code change
 
 - The command registers the agent as `secure()` does, with the stored sign-in or by the platform's token when
