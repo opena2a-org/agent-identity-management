@@ -2253,7 +2253,9 @@ public class AIMClient implements AutoCloseable {
      * @return VerificationResult when approved
      * @throws ActionDeniedException if the action is denied, with the denial reason AIM
      *         answered when it gave one, or if the verification expired before approval
-     * @throws VerificationException if timeout or polling fails, or if the
+     * @throws JITAccessTimeoutException if the request is still undecided when
+     *         timeoutSeconds have passed; it is a VerificationException
+     * @throws VerificationException if the wait is interrupted, or if the
      *         agent has no signing key or the IDs are not UUIDs
      */
     public VerificationResult waitForApproval(String verificationId, int timeoutSeconds) {
@@ -2270,7 +2272,8 @@ public class AIMClient implements AutoCloseable {
      * @param resource       The resource being accessed (for result)
      * @return VerificationResult when approved
      * @throws ActionDeniedException if the action is denied or the verification expired
-     * @throws VerificationException if timeout or polling fails
+     * @throws JITAccessTimeoutException if the request is still undecided at the timeout
+     * @throws VerificationException if the wait is interrupted
      */
     private VerificationResult waitForApproval(String verificationId, int timeoutSeconds,
                                                String capability, String resource) {
@@ -2344,7 +2347,7 @@ public class AIMClient implements AutoCloseable {
             }
         }
 
-        throw new VerificationException("Timeout waiting for JIT approval after " + timeoutSeconds + " seconds");
+        throw new JITAccessTimeoutException(verificationId, timeoutSeconds);
     }
 
     /**

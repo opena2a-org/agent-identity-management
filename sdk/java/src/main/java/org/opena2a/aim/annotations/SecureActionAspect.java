@@ -8,6 +8,8 @@ import org.opena2a.aim.client.AIMClient;
 import org.opena2a.aim.client.RiskLevel;
 import org.opena2a.aim.client.VerificationResult;
 import org.opena2a.aim.exceptions.ActionDeniedException;
+import org.opena2a.aim.exceptions.ConfigurationException;
+import org.opena2a.aim.exceptions.VerificationException;
 import org.opena2a.aim.security.EventTypes;
 import org.opena2a.aim.security.RiskDetector;
 import org.opena2a.aim.security.SecurityLogger;
@@ -32,8 +34,15 @@ import java.util.UUID;
  *   <li>Automatic risk level detection from capability patterns</li>
  *   <li>Security event logging for SOC/SIEM integration</li>
  *   <li>Execution timing and metrics</li>
- *   <li>JIT approval workflow support</li>
+ *   <li>JIT approval: {@code jitAccess = true} sends the flag with the
+ *       verification and, when AIM answers that the request is pending, holds
+ *       the method until an administrator decides or {@code jitTimeout}
+ *       seconds have passed</li>
  * </ul>
+ *
+ * <p>The method runs only after AIM answered with an approval. A denial, a
+ * timeout, a network error and an answer that cannot be read all end in an
+ * exception, and the method is not run.</p>
  *
  * <h2>Setup:</h2>
  * <ol>
@@ -85,6 +94,14 @@ public class SecureActionAspect {
 
     /**
      * Around advice for methods annotated with @SecureAction.
+     *
+     * @throws ConfigurationException if the annotation has {@code jitAccess = true}
+     *         and no client is set; the method is not run
+     * @throws org.opena2a.aim.exceptions.JITAccessTimeoutException if the
+     *         annotation has {@code jitAccess = true} and the request is still
+     *         undecided after {@code jitTimeout} seconds; the method is not run
+     * @throws ActionDeniedException if AIM did not approve the action; the method is not run
+     * @throws VerificationException if the verification could not be completed; the method is not run
      */
     @Around("@annotation(org.opena2a.aim.annotations.SecureAction)")
     public Object verifyAction(ProceedingJoinPoint joinPoint) throws Throwable {
@@ -95,8 +112,20 @@ public class SecureActionAspect {
 
         String capability = annotation.capability();
         String resource = annotation.resource();
+        boolean jitAccess = annotation.jitAccess();
         String executionId = UUID.randomUUID().toString();
         Instant startTime = Instant.now();
+
+        // jitAccess = true says an approval stands before this method. Without
+        // a client there is nobody to ask, so the method is refused, not run.
+        if (jitAccess && client == null) {
+            logger.error("AIMClient not configured: {}.{} has jitAccess = true and was not run",
+                    method.getDeclaringClass().getSimpleName(), method.getName());
+            throw new ConfigurationException(
+                    "@SecureAction(jitAccess = true) on " + method.getDeclaringClass().getSimpleName()
+                            + "." + method.getName() + " needs an AIMClient to ask for approval, and none is set."
+                            + " Call SecureActionAspect.setClient(client) before the method is used.");
+        }
 
         // Determine risk level (auto-detect if AUTO)
         RiskLevel riskLevel = annotation.riskLevel();
@@ -130,12 +159,31 @@ public class SecureActionAspect {
 
         // Verify capability if client is configured
         if (client != null) {
-            VerificationResult result = client.verifyCapability(
-                    capability,
-                    resource,
-                    riskLevel,
-                    null
-            );
+            // The annotation's own jitAccess and jitTimeout go to the client:
+            // with jitAccess = true the request carries the flag and, when AIM
+            // answers that it is pending, the client waits up to jitTimeout
+            // seconds for an administrator's decision. Whatever the client
+            // throws ends this call, so the method below is not reached.
+            VerificationResult result;
+            try {
+                result = client.verifyCapability(
+                        capability,
+                        resource,
+                        riskLevel,
+                        null,
+                        jitAccess,
+                        annotation.jitTimeout()
+                );
+            } catch (VerificationException e) {
+                // The client hands a denial over as the cause of a
+                // VerificationException. On the approval path the caller gets
+                // the denial itself.
+                if (jitAccess && e.getCause() instanceof ActionDeniedException) {
+                    logger.warn("Action denied: {} on {} ({})", capability, resource, e.getCause().getMessage());
+                    throw (ActionDeniedException) e.getCause();
+                }
+                throw e;
+            }
 
             if (!result.isVerified()) {
                 long latencyMs = Duration.between(startTime, Instant.now()).toMillis();
