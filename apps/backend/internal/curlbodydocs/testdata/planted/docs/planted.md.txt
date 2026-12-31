@@ -1,0 +1,10 @@
+# Planted key
+
+One command. `name` is a field of the handler's request type; `nmae` is the
+planted misspelling.
+
+```bash
+curl -X POST http://localhost:8080/api/v1/widgets \
+  -H "Content-Type: application/json" \
+  -d '{"name": "gear", "nmae": "gear"}'
+```

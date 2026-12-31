@@ -1,0 +1,51 @@
+// Fixture: the route registration TestPlantedUnknownKeyIsReported reads. It
+// is parsed, never compiled.
+package main
+
+import (
+	"github.com/gofiber/fiber/v3"
+
+	"example.test/fixture/internal/handlers"
+)
+
+const importPath = "/import"
+
+type Handlers struct {
+	Widget *handlers.WidgetHandler
+	Note   *handlers.NoteHandler
+}
+
+type labelDeps struct {
+	Authenticate fiber.Handler
+	Replace      fiber.Handler
+}
+
+func mountRoutes(app *fiber.App, h *Handlers) {
+	v1 := app.Group("/api/v1")
+
+	widgets := v1.Group("/widgets")
+	widgets.Get("/", h.Widget.List)
+	widgets.Post("/", h.Widget.Create)
+	widgets.Put("/:id", requireMember(), h.Widget.Update)
+	widgets.Post("/:id/verify", h.Widget.Verify)
+	widgets.Post("/flexible", h.Widget.CreateFlexible)
+	widgets.Post("/strict", h.Widget.CreateStrict)
+
+	v1.Post(importPath, h.Widget.Import)
+
+	mountNoteRoutes(v1, h.Note.Create)
+	registerLabelRoutes(v1, labelDeps{Authenticate: requireMember(), Replace: h.Widget.ReplaceLabels})
+}
+
+func mountNoteRoutes(v1 fiber.Router, create fiber.Handler) {
+	notes := v1.Group("/notes")
+	notes.Post("/", create)
+}
+
+func registerLabelRoutes(r fiber.Router, d labelDeps) {
+	r.Put("/widgets/:id/labels", d.Authenticate, d.Replace)
+}
+
+func requireMember() fiber.Handler {
+	return func(c fiber.Ctx) error { return c.Next() }
+}
