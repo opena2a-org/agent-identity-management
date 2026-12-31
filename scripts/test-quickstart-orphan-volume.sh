@@ -130,7 +130,8 @@ fail() { echo "  FAIL: $*"; FAILURES=$((FAILURES + 1)); }
 pass() { echo "  ok:   $*"; }
 
 # run_case NAME [VAR=value ...] -- runs quickstart.sh in a fresh directory
-# with a clean environment. Sets CASE_DIR, CASE_OUT, CASE_LOG and CASE_RC.
+# with a clean environment and an optional SCRIPT_ARG. Sets CASE_DIR, CASE_OUT,
+# CASE_LOG and CASE_RC.
 run_case() {
   local name="$1"; shift
   CASE_DIR="$WORK/$name"
@@ -141,7 +142,7 @@ run_case() {
   if [ -n "${PREPARE:-}" ]; then (cd "$CASE_DIR" && eval "$PREPARE"); fi
   set +e
   (cd "$CASE_DIR" && env -i PATH="$BIN:$PATH" HOME="$WORK" STUB_LOG="$CASE_LOG" STUB_KEY_MARKER="$KEY_MARKER" "$@" \
-    bash "$QUICKSTART" > "$CASE_OUT" 2>&1)
+    bash "$QUICKSTART" ${SCRIPT_ARG:+"$SCRIPT_ARG"} > "$CASE_OUT" 2>&1)
   CASE_RC=$?
   set -e
   echo "-- $name (exit $CASE_RC)"
@@ -154,6 +155,81 @@ expect_ran()      { if grep -q -F -- "$1" "$CASE_LOG"; then pass "ran: $1"; else
 expect_not_ran()  { if grep -q -F -- "$1" "$CASE_LOG"; then fail "ran: $1"; else pass "did not run: $1"; fi; }
 expect_no_path()  { if [ ! -e "$CASE_DIR/$1" ]; then pass "no $1 created"; else fail "$1 was created"; fi; }
 dump()            { [ "$CASE_RC" -eq "$1" ] || sed 's/^/    | /' "$CASE_OUT"; }
+
+echo "== quickstart.sh read-only prerequisite check =="
+
+# Restrict PATH to the prerequisite commands and bash so a missing executable
+# cannot be supplied by the host. Log any attempt to generate credentials.
+CHECK_BIN="$WORK/check-bin"
+mkdir "$CHECK_BIN"
+ln -s "$(command -v bash)" "$CHECK_BIN/bash"
+ln -s "$BIN/docker" "$CHECK_BIN/docker"
+ln -s "$BIN/curl" "$CHECK_BIN/curl"
+cat > "$CHECK_BIN/openssl" <<'STUB'
+#!/usr/bin/env bash
+printf 'openssl %s\n' "$*" >> "$STUB_LOG"
+exit 1
+STUB
+chmod +x "$CHECK_BIN/openssl"
+
+expect_check_read_only() {
+  expect_not_ran "curl"
+  expect_not_ran "openssl"
+  expect_not_ran "docker volume"
+  expect_not_ran "docker compose -f"
+  expect_no_out "AIM is running!"
+}
+
+PREPARE="" SCRIPT_ARG=--check run_case check-ready PATH="$CHECK_BIN"
+expect_rc 0
+expect_out "Prerequisite checks passed"
+if [ "$(cat "$CASE_LOG")" = $'docker info\ndocker compose version' ]; then pass "only probes engine and Compose"; else fail "unexpected check calls"; fi
+expect_no_path aim
+expect_check_read_only
+
+PREPARE="" SCRIPT_ARG=--check run_case check-daemon-down PATH="$CHECK_BIN" STUB_DOCKER_DOWN=yes
+expect_rc 1
+expect_out "Docker daemon is not running"
+expect_out "docker context ls"
+expect_not_ran "docker compose version"
+expect_no_path aim
+expect_check_read_only
+
+PREPARE="" SCRIPT_ARG=--check run_case check-compose-missing PATH="$CHECK_BIN" STUB_COMPOSE_MISSING=yes
+expect_rc 1
+expect_out "Docker Compose is unavailable"
+expect_out "docker compose version"
+expect_no_path aim
+expect_check_read_only
+
+for missing in docker openssl curl; do
+  missing_bin="$WORK/check-without-$missing"
+  mkdir "$missing_bin"
+  for required in bash docker openssl curl; do
+    [ "$required" = "$missing" ] || ln -s "$CHECK_BIN/$required" "$missing_bin/$required"
+  done
+  PREPARE="" SCRIPT_ARG=--check run_case "check-missing-$missing" PATH="$missing_bin"
+  expect_rc 1
+  expect_out "Required command not found: $missing"
+  expect_no_path aim
+  expect_not_ran "docker info"
+  expect_check_read_only
+done
+
+PREPARE="mkdir aim && printf 'services: {}\n' > aim/docker-compose.quickstart.yml && printf 'POSTGRES_PASSWORD=earlier\n' > aim/.env" \
+  SCRIPT_ARG=--check run_case check-existing PATH="$CHECK_BIN" STUB_VOLUMES=aim_postgres_data
+expect_rc 0
+expect_out "Prerequisite checks passed"
+if [ "$(cat "$CASE_DIR/aim/.env")" = "POSTGRES_PASSWORD=earlier" ]; then pass ".env unchanged"; else fail ".env was rewritten"; fi
+if [ "$(cat "$CASE_DIR/aim/docker-compose.quickstart.yml")" = "services: {}" ]; then pass "compose file unchanged"; else fail "compose file was rewritten"; fi
+expect_check_read_only
+
+PREPARE="" SCRIPT_ARG=--unknown run_case invalid-option PATH="$CHECK_BIN"
+expect_rc 1
+expect_out "Usage: bash quickstart.sh [--check]"
+expect_no_path aim
+expect_not_ran "docker info"
+expect_check_read_only
 
 echo "== quickstart.sh and a database volume left by an earlier install =="
 

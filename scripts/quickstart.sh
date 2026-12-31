@@ -5,6 +5,7 @@ set -euo pipefail
 #
 # Recommended (download, inspect, then run — no pipe to shell):
 #   curl -sSLO https://raw.githubusercontent.com/opena2a-org/agent-identity-management/main/scripts/quickstart.sh
+#   bash quickstart.sh --check  # optional prerequisite check
 #   bash quickstart.sh
 #
 # We deliberately do NOT recommend piping a network download straight
@@ -17,6 +18,13 @@ INSTALL_DIR="${AIM_DIR:-aim}"
 
 info()  { printf '\033[1;34m[AIM]\033[0m %s\n' "$*"; }
 error() { printf '\033[1;31m[AIM]\033[0m %s\n' "$*" >&2; exit 1; }
+
+check_only=no
+case "$#:${1:-}" in
+  0:) ;;
+  1:--check) check_only=yes ;;
+  *) error "Usage: bash quickstart.sh [--check]" ;;
+esac
 
 # Compose names each volume <project>_<volume>. The project is
 # COMPOSE_PROJECT_NAME when set, otherwise the install directory's base name,
@@ -46,11 +54,17 @@ esac
 
 # --- Pre-flight checks ---
 for cmd in docker openssl curl; do
-  command -v "$cmd" >/dev/null 2>&1 || error "Required command not found: $cmd"
+  command -v "$cmd" >/dev/null 2>&1 || error "Required command not found: $cmd. Install it and ensure it is on PATH."
 done
 
-docker info >/dev/null 2>&1 || error "Docker daemon is not running"
+docker info >/dev/null 2>&1 || error "Docker daemon is not running" \
+  "or is unreachable. Start your Docker engine, inspect the selected context with 'docker context ls', and retry 'docker info'. Check any DOCKER_HOST or DOCKER_CONTEXT overrides."
 docker compose version >/dev/null 2>&1 || error "Docker Compose is unavailable. Install or enable the Docker Compose plugin and verify with 'docker compose version'."
+
+if [ "$check_only" = yes ]; then
+  info "Prerequisite checks passed: Docker engine, Docker Compose, openssl and curl are available."
+  exit 0
+fi
 
 # --- Setup directory ---
 # first_install is yes only in a run that sets up the directory. It is set
