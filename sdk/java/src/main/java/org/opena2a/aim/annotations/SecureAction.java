@@ -42,7 +42,8 @@ import java.lang.annotation.Target;
  *
  * <h2>JIT (Just-In-Time) Access:</h2>
  * <pre>{@code
- * // Requires approval before execution
+ * // Asks AIM with the just-in-time flag. When AIM answers that the request
+ * // is pending, the method is held until an administrator decides.
  * @SecureAction(
  *     capability = "data:export",
  *     resource = "customer_pii",
@@ -53,6 +54,10 @@ import java.lang.annotation.Target;
  *     return dataExporter.export();
  * }
  * }</pre>
+ *
+ * <p>The method runs only after AIM answered with an approval. See
+ * {@link #jitAccess()} for when a person is asked and {@link #jitTimeout()}
+ * for how long the method waits.</p>
  *
  * <h2>Risk Auto-Detection Patterns:</h2>
  * <ul>
@@ -118,20 +123,45 @@ public @interface SecureAction {
     RiskLevel riskLevel() default RiskLevel.AUTO;
 
     /**
-     * Whether this action requires Just-In-Time (JIT) approval.
+     * Whether this action asks for Just-In-Time (JIT) approval.
      *
-     * <p>When enabled, the action will block until approval is received
-     * from an authorized approver. Useful for high-risk operations that
-     * need real-time human oversight.</p>
+     * <p>When enabled, the verification is sent with the just-in-time flag
+     * ({@code "jit_access": true} in its context). What follows is AIM's
+     * answer:</p>
+     * <ul>
+     *   <li>a call AIM allows, because the agent is granted the capability,
+     *       is approved at once and the method runs; nobody is asked;</li>
+     *   <li>in an organization in strict mode, a call AIM would deny becomes
+     *       a pending request, and the method is held until an administrator
+     *       approves it, for at most {@link #jitTimeout()} seconds;</li>
+     *   <li>in an organization in monitoring mode nothing waits for an
+     *       administrator, and the flag changes nothing.</li>
+     * </ul>
+     *
+     * <p>The method runs only after an approval. A denial, and a request
+     * that expired undecided, is an
+     * {@link org.opena2a.aim.exceptions.ActionDeniedException}; a request
+     * still undecided at the timeout is a
+     * {@link org.opena2a.aim.exceptions.JITAccessTimeoutException}; an
+     * answer that cannot be read, or none, is a
+     * {@link org.opena2a.aim.exceptions.VerificationException}. With no
+     * client set on {@link SecureActionAspect}, the call is a
+     * {@link org.opena2a.aim.exceptions.ConfigurationException}. In none of
+     * these cases is the method run.</p>
      */
     boolean jitAccess() default false;
 
     /**
      * Timeout in seconds for JIT approval.
      *
-     * <p>Only applicable if jitAccess is true. The action will fail
-     * with a timeout exception if approval is not received within
-     * this window.</p>
+     * <p>Only applicable if jitAccess is true, and only while the request
+     * is pending. When no decision was read within this window the call
+     * throws {@link org.opena2a.aim.exceptions.JITAccessTimeoutException}, a
+     * {@link org.opena2a.aim.exceptions.VerificationException} that holds
+     * the verification ID and this timeout, and the method is not run. The
+     * time is checked between reads of the decision, which are 2 to 10
+     * seconds apart, so the exception can come that much later than the
+     * timeout.</p>
      *
      * <p>Default: 60 seconds</p>
      */
