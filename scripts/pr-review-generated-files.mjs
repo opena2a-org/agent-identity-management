@@ -32,6 +32,18 @@
 //      conclusion on a red predicate comes from this record, never from the
 //      reviewer's reading of a text payload.
 //
+// One thing more is done in the composed diff, and nowhere else (#615): a
+// payload that follows `data:image/png;base64,` on a diff line is replaced by
+// a one-line record when it is one unbroken run of at least 4,096 strict
+// base64 characters and the bytes it decodes to have a PNG container. A text
+// file that embeds such a payload shows it whole in its diff, 1,018,104
+// characters twice for apps/web/public/opena2a-logo.svg, and the request was
+// refused at 1,790,666 input tokens against a budget of 180,000. The bytes
+// decide, never a file name or a word beside the payload; what is checked, and
+// what is not, is stated at that section below. A payload that fails any one
+// condition stays byte for byte, and so does every other byte of the diff. The
+// full-file context list is composed as before.
+//
 // Invoked with --plan-over-budget, and only after the review action refused
 // the full-file request as over its token budget, it plans the review sent
 // instead: the same request cut into batches on file boundaries, or one
@@ -594,6 +606,180 @@ function substituteNpmSection(section, treeDir, baseTreeDir) {
 }
 
 // ---------------------------------------------------------------------------
+// Data-URI payloads with a PNG container.
+// ---------------------------------------------------------------------------
+//
+// What is checked is a container, and no more: the bytes are decoded from
+// base64 and walked chunk by chunk. What a chunk holds is not read: the IDAT
+// data is not inflated (this script does not run a decompressor over a pull
+// request's bytes), and the width and height in a record are the figures the
+// IHDR chunk declares. The record and the script's line say exactly that.
+
+const DATA_URI_PNG = 'data:image/png;base64,';
+const DATA_URI_MEDIA_TYPE = 'image/png';
+const DATA_URI_MIN_CHARS = 4096;
+const BASE64_RUN = /[A-Za-z0-9+/=]*/y;
+const STRICT_BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+// The chunk types a container may carry: the four critical ones and seven
+// ancillary ones of fixed, small layout. A chunk of any other type (text,
+// metadata, a private type) leaves the payload in the diff.
+const PNG_CHUNK_TYPES = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'gAMA', 'cHRM', 'sRGB', 'sBIT', 'bKGD', 'pHYs']);
+
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n += 1) {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(buf, start, end) {
+  let c = 0xffffffff;
+  for (let i = start; i < end; i += 1) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+// Returns the width and height IHDR declares when `buf` has a PNG container,
+// or null. The container: the 8-byte signature; then chunks to the last byte,
+// each with a type on the list, a length that lies inside the data and a CRC
+// that is right for its type and data; IHDR first, of 13 bytes, declaring a
+// non-zero width and height; at least one IDAT; an empty IEND last, with
+// nothing after it. What a chunk holds is not read.
+function inspectPng(buf) {
+  if (buf.length < PNG_SIGNATURE.length || !buf.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) return null;
+  let at = PNG_SIGNATURE.length;
+  let declared = null;
+  let idat = 0;
+  for (;;) {
+    if (buf.length - at < 12) return null;
+    const length = buf.readUInt32BE(at);
+    if (length > buf.length - at - 12) return null;
+    const type = buf.toString('latin1', at + 4, at + 8);
+    if (!PNG_CHUNK_TYPES.has(type)) return null;
+    const dataEnd = at + 8 + length;
+    if (crc32(buf, at + 4, dataEnd) !== buf.readUInt32BE(dataEnd)) return null;
+    if (declared === null) {
+      if (type !== 'IHDR' || length !== 13) return null;
+      declared = { width: buf.readUInt32BE(at + 8), height: buf.readUInt32BE(at + 12) };
+      if (declared.width === 0 || declared.height === 0) return null;
+    }
+    if (type === 'IDAT') idat += 1;
+    at = dataEnd + 4;
+    if (type === 'IEND') {
+      if (length !== 0 || at !== buf.length || idat === 0) return null;
+      return declared;
+    }
+  }
+}
+
+// The figures of a run of characters that followed `data:image/png;base64,`
+// when it is long enough, strict base64 (the alphabet, padding at the end
+// only, a length that is a multiple of four, no unused bit set) and decodes to
+// bytes with a PNG container; null otherwise.
+function verifiedPngPayload(run) {
+  if (run.length < DATA_URI_MIN_CHARS || run.length % 4 !== 0 || !STRICT_BASE64.test(run)) return null;
+  const bytes = Buffer.from(run, 'base64');
+  if (bytes.toString('base64') !== run) return null;
+  const declared = inspectPng(bytes);
+  if (declared === null) return null;
+  return {
+    mediaType: DATA_URI_MEDIA_TYPE,
+    base64Chars: run.length,
+    decodedBytes: bytes.length,
+    sha256: sha256Hex(bytes),
+    declaredWidth: declared.width,
+    declaredHeight: declared.height,
+    verified: 'PNG container',
+  };
+}
+
+// The record written in place of a payload, between the bytes that stood
+// before and after it on the line.
+function renderDataUriRecord(r) {
+  return (
+    `[${PROG}: payload of a data URI of media type ${r.mediaType} replaced by this record: ` +
+    `${r.base64Chars} base64 characters decoding to ${r.decodedBytes} bytes, sha256 ${r.sha256}; ` +
+    `PNG container checked, chunk contents not read; IHDR declares ${r.declaredWidth} x ${r.declaredHeight}]`
+  );
+}
+
+// The line the script writes before a diff line on which it wrote records.
+// Inside a hunk every line of a pull request starts with a space, `+`, `-` or
+// `\`, so no text of a pull request starts a line with these words, and a
+// record the pull request spells itself has no such line before it, or is not
+// among the digests the line lists. The line travels with its file's section
+// into a batch or the diff-only request.
+const DATA_URI_ATTEST_START = `${PROG}: the script wrote this line`;
+function renderDataUriAttest(records) {
+  return (
+    `${DATA_URI_ATTEST_START} and, on the next line, ${records.length} record(s) in square brackets ` +
+    `(sha256 ${records.map((r) => r.sha256).join(', ')}), each in place of a payload that followed ${DATA_URI_PNG} there. ` +
+    'The bytes of each were decoded from base64 and found to have a PNG container. ' +
+    `Checked: the 8-byte signature; every chunk type one of ${[...PNG_CHUNK_TYPES].join(' ')}; ` +
+    'every chunk length inside the data; every chunk CRC; IHDR first, of 13 bytes, declaring a non-zero width and height; ' +
+    'at least one IDAT; an empty IEND last with nothing after it. What a chunk holds is not read. ' +
+    'A line of a pull request starts with a space, +, - or \\ in this diff, so it cannot start with these words: ' +
+    "a record on a line that no such line precedes, or with a sha256 not listed here, is the pull request's own text.\n"
+  );
+}
+
+// One diff line with every payload that qualifies replaced by its record.
+// Each `data:image/png;base64,` on the line is judged alone, by the run of
+// base64 characters that follows it; a run cannot hold the prefix itself.
+function replaceDataUriPayloads(line) {
+  const records = [];
+  let out = '';
+  let pos = 0;
+  for (;;) {
+    const found = line.indexOf(DATA_URI_PNG, pos);
+    if (found < 0) break;
+    const start = found + DATA_URI_PNG.length;
+    BASE64_RUN.lastIndex = start;
+    const run = BASE64_RUN.exec(line)[0];
+    const record = verifiedPngPayload(run);
+    if (record === null) {
+      out += line.slice(pos, start + run.length);
+    } else {
+      records.push(record);
+      out += line.slice(pos, start) + renderDataUriRecord(record);
+    }
+    pos = start + run.length;
+  }
+  return { text: out + line.slice(pos), records };
+}
+
+const DIFF_LINE_SIDES = { '+': 'added', '-': 'removed', ' ': 'context' };
+
+// A section with the payloads of its diff lines replaced: the lines after the
+// first `@@` line that start with `+`, `-` or a space. Returns the section's
+// own text when nothing qualifies.
+function replaceSectionDataUris(text, sectionPath) {
+  if (!text.includes(DATA_URI_PNG)) return { text, records: [] };
+  const out = [];
+  const records = [];
+  let inHunk = false;
+  for (const line of splitLines(text)) {
+    const side = inHunk ? DIFF_LINE_SIDES[line[0]] : undefined;
+    if (line.startsWith('@@')) inHunk = true;
+    if (side === undefined || !line.includes(DATA_URI_PNG)) {
+      out.push(line);
+      continue;
+    }
+    const replaced = replaceDataUriPayloads(line);
+    if (replaced.records.length > 0) out.push(renderDataUriAttest(replaced.records));
+    out.push(replaced.text);
+    for (const r of replaced.records) {
+      const { mediaType, ...figures } = r;
+      records.push({ path: fromLatin1(sectionPath), side, mediaType, ...figures });
+    }
+  }
+  return { text: out.join(''), records };
+}
+
+// ---------------------------------------------------------------------------
 // Compose mode.
 // ---------------------------------------------------------------------------
 
@@ -625,11 +811,19 @@ function compose(args) {
 
   // 2. The diff. Every section is preserved byte-identical and in its original
   //    order unless it is an npm-family lockfile section, which is replaced.
+  //    In a section of a file that is not generated, a data-URI payload with
+  //    a PNG container is replaced by its record; a retained or unclassified
+  //    section stays whole, as its report entry says. A gathered diff in
+  //    which a line already starts with the words of the script's own line
+  //    is not a pull request's diff, and nothing is replaced in it: a line
+  //    that starts so in the composed diff is then always the script's.
   const { preamble, sections } = splitSections(diff);
   const outParts = [preamble];
   const substituted = [];
   const retained = [];
   const unclassified = [];
+  const dataUriRecords = [];
+  const attestSpelled = diff.startsWith(DATA_URI_ATTEST_START) || diff.includes(`\n${DATA_URI_ATTEST_START}`);
   for (const text of sections) {
     const section = classifySection(text);
     if (section.kind === 'unclassified') {
@@ -656,8 +850,12 @@ function compose(args) {
         reason: 'no instrument for this kind',
       });
       outParts.push(text);
-    } else {
+    } else if (attestSpelled) {
       outParts.push(text);
+    } else {
+      const replaced = replaceSectionDataUris(text, section.path);
+      dataUriRecords.push(...replaced.records);
+      outParts.push(replaced.text);
     }
   }
 
@@ -672,6 +870,7 @@ function compose(args) {
     substituted,
     retained,
     unclassified,
+    dataUriRecords,
   };
 
   // 4. Only now, with every section composed, are the outputs written.
@@ -680,7 +879,8 @@ function compose(args) {
   fs.writeFileSync(args['out-report'], `${JSON.stringify(report, null, 2)}\n`);
   process.stdout.write(
     `${PROG}: ${generated.length} generated path(s) excluded from the full-file context, ` +
-      `${substituted.length} section(s) substituted, ${retained.length} retained, ${unclassified.length} unclassified\n`,
+      `${substituted.length} section(s) substituted, ${retained.length} retained, ${unclassified.length} unclassified` +
+      `${dataUriRecords.length > 0 ? `, ${dataUriRecords.length} data-URI payload(s) replaced by a record` : ''}\n`,
   );
   return 0;
 }
