@@ -11,6 +11,10 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Security: the TypeScript SDK, dashboard and root lockfiles resolve js-yaml 4.3.3
+
+- `sdk/typescript/package-lock.json`, `apps/web/package-lock.json` and the root `package-lock.json` resolve `js-yaml` 4.3.3, and the root `package.json` override names 4.3.3; each named 4.3.2, which GHSA-2xrw-5p2q-h55j (high, uncontrolled resource consumption) covers: its range is 4.0.0 up to but not including 4.3.3. `sdk/typescript/package.json` asks for `^4.3.1` as before, so an application that installs the SDK resolves `js-yaml` from its own lockfile and is to move it to 4.3.3 there. In the dashboard and root lockfiles `js-yaml` is a development dependency, required by `@eslint/eslintrc`. The TypeScript SDK releases under its own `sdk-ts-v<version>` tags.
+
 ### Added: an access request can carry the agent's declared purpose
 
 - `POST /api/v1/agents/:id/authorize` and `POST /api/v1/sdk-api/verifications` accept three optional body members: `declaredPurpose` (free text, 1 to 280 characters), `purposeRef` (at most 128 characters) and `atx` (a credential whose `declaredPurpose.statement`, when set, is the purpose; a `declaredPurpose` member that differs from it is refused). A purpose that breaks a rule is refused with `400` and a reason that names the rule. The purpose is the agent's own statement: the server does not verify it, no authorization step reads it, and the answer is the same with and without it.
