@@ -35,7 +35,7 @@ cat > "$BIN/docker" <<'STUB'
 #!/usr/bin/env bash
 printf 'docker %s\n' "$*" >> "$STUB_LOG"
 case "${1:-}" in
-  info) exit 0 ;;
+  info) [ "${STUB_DOCKER_DOWN:-no}" != yes ]; exit $? ;;
   volume)
     [ "${2:-}" = inspect ] || exit 1
     for v in ${STUB_VOLUMES:-}; do [ "$v" = "${3:-}" ] && exit 0; done
@@ -52,6 +52,7 @@ case "${1:-}" in
       echo "docker: unknown command: docker compose" >&2
       exit 1
     fi
+    [ "${2:-}" != version ] || exit 0
     printf 'compose started with AIM_PROJECT=%s AIM_BACKEND_PORT=%s AIM_FRONTEND_PORT=%s\n' \
       "${AIM_PROJECT:-}" "${AIM_BACKEND_PORT:-}" "${AIM_FRONTEND_PORT:-}" >> "$STUB_LOG"
     # The issuer read-back: aim-issuer-check's line on stdout and exit 0, its
@@ -159,16 +160,39 @@ echo "== quickstart.sh and a database volume left by an earlier install =="
 # A reachable engine can still lack the Compose plugin.
 PREPARE="" run_case missing-compose STUB_COMPOSE_MISSING=yes
 expect_rc 1
+expect_out "Docker Compose is unavailable"
 expect_out "docker compose version"
+expect_ran "docker info"
+expect_ran "docker compose version"
+if [ "$(head -n 2 "$CASE_LOG")" = $'docker info\ndocker compose version' ]; then pass "checks Compose immediately after the engine"; else fail "Compose check did not immediately follow the engine check"; fi
+expect_not_ran "docker volume inspect"
 expect_no_path aim
 expect_not_ran "curl"
 expect_not_ran "docker compose -f"
+
+# An existing installation also needs Compose, and its files must stay intact.
+PREPARE="mkdir aim && printf 'services: {}\n' > aim/docker-compose.quickstart.yml && printf 'POSTGRES_PASSWORD=earlier\n' > aim/.env" \
+  run_case existing-missing-compose STUB_COMPOSE_MISSING=yes
+expect_rc 1
+expect_out "docker compose version"
+expect_not_ran "docker compose -f"
+expect_not_ran "curl"
+if [ "$(cat "$CASE_DIR/aim/.env")" = "POSTGRES_PASSWORD=earlier" ]; then pass ".env unchanged"; else fail ".env was rewritten"; fi
+if [ "$(cat "$CASE_DIR/aim/docker-compose.quickstart.yml")" = "services: {}" ]; then pass "compose file unchanged"; else fail "compose file was rewritten"; fi
+
+# The daemon check still takes precedence over the Compose check.
+PREPARE="" run_case daemon-down STUB_DOCKER_DOWN=yes
+expect_rc 1
+expect_out "Docker daemon is not running"
+expect_not_ran "docker compose version"
+expect_no_path aim
+expect_not_ran "curl"
 
 # 1. Install directory deleted, both volumes remain.
 PREPARE="" run_case deleted-dir STUB_VOLUMES="aim_postgres_data aim_redis_data"
 expect_rc 1
 expect_no_path aim
-expect_not_ran "docker compose"
+expect_not_ran "docker compose -f"
 expect_not_ran "curl"
 expect_not_ran "docker volume rm"
 expect_out "aim_postgres_data"
@@ -180,6 +204,7 @@ expect_no_out "docker rm -f"
 # 2. Control: no earlier volume, so a first run proceeds.
 PREPARE="" run_case fresh STUB_VOLUMES=""
 expect_rc 0; dump 0
+expect_ran "docker compose version"
 expect_ran "docker volume inspect aim_postgres_data"
 expect_ran "docker compose -f docker-compose.quickstart.yml up -d"
 if [ -f "$CASE_DIR/aim/.env" ]; then pass ".env written"; else fail ".env not written"; fi
@@ -197,7 +222,7 @@ PREPARE="mkdir aim && printf 'POSTGRES_PASSWORD=earlier\n' > aim/.env" \
 expect_rc 1
 if [ "$(cat "$CASE_DIR/aim/.env")" = "POSTGRES_PASSWORD=earlier" ]; then pass ".env unchanged"; else fail ".env was rewritten"; fi
 expect_no_path aim/docker-compose.quickstart.yml
-expect_not_ran "docker compose"
+expect_not_ran "docker compose -f"
 
 # 5. The probed name follows Compose's default project name for AIM_DIR.
 PREPARE="" run_case custom-dir AIM_DIR="Lab/My.AIM" STUB_VOLUMES="myaim_postgres_data"
