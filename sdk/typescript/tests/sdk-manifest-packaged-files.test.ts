@@ -12,7 +12,8 @@ import { join, resolve } from 'path';
  * reads the tree (no build, no pack, no network).
  *
  *   1. sdk/typescript/package.json "files": each entry matches a path in the
- *      tree, or is the output folder tsup.config.ts / tsconfig.json writes to.
+ *      tree, or is the output folder tsup.config.ts / tsconfig.json writes to,
+ *      or is the file the `prepack` script writes (scripts/generate-sbom.mjs).
  *   2. sdk/python: MANIFEST.in, setup.py (readme, licence, VERSION files it
  *      reads, package_data, license_file(s)), pyproject.toml and setup.cfg
  *      where present.
@@ -114,6 +115,26 @@ function tsBuildOutputs(): Set<string> {
       outs.add(o[1].replace(/^\.\//, '').replace(/\/+$/, ''));
     }
   }
+  for (const out of tsPrepackOutputs()) outs.add(out);
+  return outs;
+}
+
+/**
+ * Files the `prepack` script of the TypeScript SDK writes before npm builds
+ * the archive. scripts/generate-sbom.mjs writes the file its SBOM_FILE names;
+ * that file is git-ignored, so a clean checkout does not have it.
+ */
+function tsPrepackOutputs(): Set<string> {
+  const outs = new Set<string>();
+  const scripts = JSON.parse(readFileSync(join(TS, 'package.json'), 'utf8')).scripts ?? {};
+  const steps = String(scripts.prepack ?? '')
+    .split('&&')
+    .map((step) => step.trim().split(/\s+/).join(' '));
+  const generator = join(TS, 'scripts', 'generate-sbom.mjs');
+  if (steps.includes('node scripts/generate-sbom.mjs') && existsSync(generator)) {
+    const m = readFileSync(generator, 'utf8').match(/^export const SBOM_FILE = '([^']+)';$/m);
+    if (m) outs.add(m[1]);
+  }
   return outs;
 }
 
@@ -212,6 +233,10 @@ describe('files the SDKs\' manifests list for packaging', () => {
 
   it('dist is a build output of the TypeScript build configuration', () => {
     expect(tsBuildOutputs().has('dist')).toBe(true);
+  });
+
+  it('sbom.cdx.json is what the prepack script writes', () => {
+    expect([...tsPrepackOutputs()]).toEqual(['sbom.cdx.json']);
   });
 
   it('every listed entry matches a file in the tree or is a build output', () => {

@@ -37,7 +37,7 @@
     "picomatch@^2": "^2.3.2",
     "picomatch@^4": "^4.0.4",
     "sharp": "0.35.5",
-    "js-yaml": "4.3.2",
+    "js-yaml": "4.3.3",
     "postcss": "^8.5.18"
   }
 }

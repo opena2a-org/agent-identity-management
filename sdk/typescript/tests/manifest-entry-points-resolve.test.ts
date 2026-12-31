@@ -14,7 +14,8 @@ import { dirname, join, relative, resolve } from 'path';
  *      condition of exports. A target under the tsconfig outDir is mapped to
  *      its source under rootDir (x.js, x.mjs, x.cjs, x.d.ts -> x.ts or x.tsx)
  *      and that must exist; any other target must exist as written. Plain
- *      paths of `files` that are not build output must exist.
+ *      paths of `files` that are not build output must exist; the file the
+ *      `prepack` script writes (sbom.cdx.json) resolves to its generator.
  *   2. sdk/python: each console script / entry point `module:function` names a
  *      module file under sdk/python that defines the name at top level.
  *   3. sdk/java/pom.xml: each main class a plugin configuration names exists
@@ -40,7 +41,7 @@ interface Gap {
 const KNOWN_GAPS: Gap[] = [];
 
 const EXPECTED_COUNTS = {
-  'sdk/typescript/package.json': 23,
+  'sdk/typescript/package.json': 24,
   'sdk/python': 1,
   'sdk/java/pom.xml': 0,
   'package.json': 0,
@@ -108,11 +109,23 @@ function tsDecls(): Decl[] {
   };
   walk('exports', pkg.exports);
 
+  // The file scripts/generate-sbom.mjs writes on `prepack` is git-ignored, so
+  // a clean checkout does not have it. Like a target under outDir, it resolves
+  // to its source: the generator, which the prepack script has to run.
+  const generator = join(TS, 'scripts', 'generate-sbom.mjs');
+  const prepackSteps = String(pkg.scripts?.prepack ?? '')
+    .split('&&')
+    .map((step: string) => step.trim().split(/\s+/).join(' '));
+  const written =
+    prepackSteps.includes('node scripts/generate-sbom.mjs') && existsSync(generator)
+      ? readFileSync(generator, 'utf8').match(/^export const SBOM_FILE = '([^']+)';$/m)?.[1]
+      : undefined;
+
   for (const f of pkg.files ?? []) {
     const p = stripDot(f);
     if (/[*?!{}]/.test(p)) continue;
     if (p === outDir || p.startsWith(outDir + '/')) continue;
-    out.push({ manifest, field: 'files', target: f, ok: existsSync(join(TS, p)) });
+    out.push({ manifest, field: 'files', target: f, ok: p === written || existsSync(join(TS, p)) });
   }
   return out;
 }
