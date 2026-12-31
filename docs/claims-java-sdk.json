@@ -1,0 +1,2407 @@
+{
+  "schemaVersion": 1,
+  "pages": [
+    {
+      "path": "sdk/java/README.md",
+      "statements": [
+        "list",
+        "table",
+        "prose"
+      ]
+    }
+  ],
+  "retiredIds": [],
+  "suites": [
+    {
+      "path": "sdk/typescript",
+      "command": "npx vitest run --reporter=default --reporter=json --outputFile=/tmp/vitest-report.json"
+    },
+    {
+      "path": "apps/backend",
+      "command": "go test -race -coverprofile=coverage.out -covermode=atomic ./..."
+    },
+    {
+      "path": "apps/web",
+      "command": "npm run test -- --run"
+    }
+  ],
+  "claims": [
+    {
+      "id": "AIM-JAVA-README-001",
+      "page": "sdk/java/README.md",
+      "kind": "does",
+      "text": "`secure()` generates an Ed25519 keypair, registers the agent, and stores credentials at `~/.aim/`.",
+      "proof": null
+    },
+    {
+      "id": "AIM-JAVA-README-002",
+      "page": "sdk/java/README.md",
+      "kind": "records",
+      "text": "`performAction()` signs every invocation, has the server check it against the capabilities granted to the agent and the organization's security policies, and records the outcome in the audit log.",
+      "proof": null
+    },
+    {
+      "id": "AIM-JAVA-README-003",
+      "page": "sdk/java/README.md",
+      "kind": "does",
+      "text": "That check is step 1 of the server's 5-step Fine-Grained Authorization engine, which then runs the attribute, context and chain checks of the agent's FGA policy for the capability, or of the default policy when it has none, and hands HIGH and MEDIUM risk calls to the intent check.",
+      "proof": null
+    },
+    {
+      "id": "AIM-JAVA-README-004",
+      "page": "sdk/java/README.md",
+      "kind": "does",
+      "text": "The SDK reads credentials from environment variables first, then `~/.aim/sdk_credentials.json`.",
+      "proof": null
+    },
+    {
+      "id": "AIM-JAVA-README-005",
+      "page": "sdk/java/README.md",
+      "kind": "does",
+      "text": "The SDK signs in with the refresh token.",
+      "proof": {
+        "path": "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientSharedCredentialsRefreshTest.java",
+        "class": "AIMClientSharedCredentialsRefreshTest",
+        "name": "aRefreshAfterAnotherProcessRotatedPresentsTheNewToken",
+        "holds": "The SDK signs in with the refresh token.",
+        "asserts": [
+          "assertEquals(List.of(\"not-a-real-refresh-5\"), refreshes.presented(),",
+          "assertTrue(results.get(0).startsWith(\"token \"), () -> \"results: \" + results);"
+        ]
+      }
+    },
+    {
+      "id": "AIM-JAVA-README-006",
+      "page": "sdk/java/README.md",
+      "kind": "blocks",
+      "text": "Without one, a client ID and secret (`AIM_CLIENT_ID` and `AIM_CLIENT_SECRET`, or `clientId` and `clientSecret`) are refused with `AuthenticationException` before any request is sent: AIM's token route does not accept them.",
+      "proof": null
+    },
+    {
+      "id": "AIM-JAVA-README-007",
+      "page": "sdk/java/README.md",
+      "kind": "integrates",
+      "text": "To download pre-configured credentials: log in to the AIM dashboard, open Developers → SDK & docs (`/dashboard/sdk`) and click \"Download Java SDK\".",
+      "proof": null
+    },
+    {
+      "id": "AIM-JAVA-README-008",
+      "page": "sdk/java/README.md",
+      "kind": "integrates",
+      "text": "The downloaded `aim-sdk-java-v<version>.zip` unpacks into an `aim-sdk-java` folder; copy its `.aim/sdk_credentials.json` to `~/.aim/sdk_credentials.json`:",
+      "proof": null
+    },
+    {
+      "id": "AIM-JAVA-README-009",
+      "page": "sdk/java/README.md",
+      "kind": "does",
+      "text": "To state what a call is for, pass a declared purpose as the last argument of the longest `verifyCapability` overload (in the source of this repository, built from `sdk/java`):",
+      "proof": {
+        "path": "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientServerContractTest.java",
+        "class": "AIMClientServerContractTest",
+        "name": "verifyCapabilitySendsTheDeclaredPurpose",
+        "holds": "To state what a call is for, pass a declared purpose as the last argument of the longest `verifyCapability` overload (in the source of this repository, built from `sdk/java`):",
+        "asserts": [
+          "client.verifyCapability(\"db:read\", \"users\", RiskLevel.LOW, null, false, 300, purpose);",
+          "assertEquals(purpose, bodies.get(2).get(\"declaredPurpose\").asText());"
+        ]
+      }
+    },
+    {
+      "id": "AIM-JAVA-README-010",
+      "page": "sdk/java/README.md",
+      "kind": "blocks",
+      "text": "The purpose is the agent's own statement, free text of at most 280 characters.",
+      "proof": {
+        "path": "apps/backend/internal/interfaces/http/handlers/declared_purpose_test.go",
+        "name": "TestCreateVerification_RefusesADeclaredPurposeItCannotKeep",
+        "holds": "of at most 280 characters",
+        "asserts": [
+          "strings.Repeat(\"a\", domain.MaxAccessPurposeLength+1)",
+          "want: \"Invalid declared purpose: declaredPurpose is longer than 280 characters\",",
+          "assert.Equal(t, tc.want, decoded[\"error\"])"
+        ]
+      },
+      "furtherProofs": [
+        {
+          "path": "apps/backend/internal/interfaces/http/handlers/declared_purpose_test.go",
+          "name": "TestCreateVerification_WithTheSettingOnADeclaredPurposeIsStoredUnchanged",
+          "holds": "The purpose is the agent's own statement, free text",
+          "asserts": [
+            "\"declaredPurpose\": plantedPurpose,",
+            "assert.Equal(t, plantedPurpose, entry.Metadata[domain.AccessPurposeMetadataKey], \"kept byte for byte\")"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-011",
+      "page": "sdk/java/README.md",
+      "kind": "does",
+      "text": "AIM does not verify it and makes no decision from it.",
+      "proof": {
+        "path": "apps/backend/internal/interfaces/http/handlers/declared_purpose_test.go",
+        "name": "TestCreateVerification_WithTheSettingOnADeclaredPurposeIsStoredUnchanged",
+        "holds": "AIM does not verify it and makes no decision from it",
+        "asserts": [
+          "assert.Equal(t, plantedPurpose, entry.Metadata[domain.AccessPurposeMetadataKey], \"kept byte for byte\")",
+          "assert.Equal(t, answerMembers(t, rawWithout), answerMembers(t, raw), \"the answer is the one a request without a purpose gets\")"
+        ]
+      },
+      "furtherProofs": [
+        {
+          "path": "apps/backend/internal/interfaces/http/handlers/declared_purpose_test.go",
+          "name": "TestCreateVerification_WithTheSettingAtItsDefaultADeclaredPurposeIsDropped",
+          "holds": "makes no decision from it",
+          "asserts": [
+            "assert.Equal(t, answerMembers(t, rawWithout), answerMembers(t, rawWith), \"the answer is the one a request without a purpose gets\")"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-012",
+      "page": "sdk/java/README.md",
+      "kind": "records",
+      "text": "The server drops it unless the deployment stores declared purposes (`AIM_STORE_DECLARED_PURPOSE=true`).",
+      "proof": {
+        "path": "apps/backend/internal/interfaces/http/handlers/declared_purpose_test.go",
+        "name": "TestCreateVerification_WithTheSettingAtItsDefaultADeclaredPurposeIsDropped",
+        "holds": "The server drops it",
+        "asserts": [
+          "with := newFGAVerificationApp(t, agent, purposeVerificationCase(false, expectAttestationWithoutPurpose))",
+          "assert.NotContains(t, with.decisionAudit(t).Metadata, key)",
+          "assert.NotContains(t, with.events[0].Metadata, key)"
+        ]
+      },
+      "furtherProofs": [
+        {
+          "path": "apps/backend/internal/interfaces/http/handlers/declared_purpose_test.go",
+          "name": "TestCreateVerification_WithTheSettingOnADeclaredPurposeIsStoredUnchanged",
+          "holds": "unless the deployment stores declared purposes",
+          "asserts": [
+            "fa := newFGAVerificationApp(t, agent, purposeVerificationCase(true,",
+            "assert.Equal(t, plantedPurpose, entry.Metadata[domain.AccessPurposeMetadataKey], \"kept byte for byte\")"
+          ]
+        },
+        {
+          "path": "apps/backend/internal/config/environment_table_test.go",
+          "name": "TestEnvironmentTable_ResolvesEveryVariableAsRecorded",
+          "holds": "(`AIM_STORE_DECLARED_PURPOSE=true`)",
+          "asserts": [
+            "setting, ok := renderSetting(cfg, row.Variable)",
+            "t.Errorf(\"%s %s: setting = %s, want %s\", row.Variable, row.Input, got, row.Setting)"
+          ],
+          "searched": [
+            {
+              "of": "\"variable\": \"AIM_STORE_DECLARED_PURPOSE\"",
+              "under": "apps/backend/internal/config/testdata/environment_table.json",
+              "in": {
+                "apps/backend/internal/config/testdata/environment_table.json": 6
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-013",
+      "page": "sdk/java/README.md",
+      "kind": "does",
+      "text": "`null`, and every other overload, sends the request the SDK always sent.",
+      "proof": null
+    },
+    {
+      "id": "AIM-JAVA-README-014",
+      "page": "sdk/java/README.md",
+      "kind": "does",
+      "text": "| `LOW` | None | Read operations, safe actions |",
+      "proof": null
+    },
+    {
+      "id": "AIM-JAVA-README-015",
+      "page": "sdk/java/README.md",
+      "kind": "does",
+      "text": "| `MEDIUM` | None | Write operations, data modification |",
+      "proof": null
+    },
+    {
+      "id": "AIM-JAVA-README-016",
+      "page": "sdk/java/README.md",
+      "kind": "does",
+      "text": "| `HIGH` | None unless `jitAccess` | Sensitive operations |",
+      "proof": null
+    },
+    {
+      "id": "AIM-JAVA-README-017",
+      "page": "sdk/java/README.md",
+      "kind": "does",
+      "text": "| `CRITICAL` | `jitAccess = true` | Destructive operations |",
+      "proof": null
+    },
+    {
+      "id": "AIM-JAVA-README-018",
+      "page": "sdk/java/README.md",
+      "kind": "blocks",
+      "text": "`jitAccess = true` pauses execution and creates an approval request in the AIM dashboard.",
+      "proof": null
+    },
+    {
+      "id": "AIM-JAVA-README-019",
+      "page": "sdk/java/README.md",
+      "kind": "blocks",
+      "text": "The method returns only after a human approves, or throws `JITAccessTimeoutException` after `jitTimeout` seconds.",
+      "proof": null
+    },
+    {
+      "id": "AIM-JAVA-README-020",
+      "page": "sdk/java/README.md",
+      "kind": "blocks",
+      "text": "An administrator can approve or deny the request on the dashboard's JIT Access Requests page for one hour after it is created; after that the request has expired, the page shows it as expired with no Approve or Deny button, and the agent must ask again.",
+      "proof": {
+        "path": "apps/backend/cmd/server/verification_expiry_sweep_test.go",
+        "name": "TestExpireOldVerifications_ExpiresAPendingEventByStatusAndWindow",
+        "holds": "for one hour after it is created; after that the request has expired",
+        "asserts": [
+          "if domain.PendingVerificationWindow != time.Hour {",
+          "t.Errorf(\"the %s bound is %s, want %s before the time of the run\", name, bound.got, bound.age)"
+        ]
+      },
+      "furtherProofs": [
+        {
+          "path": "apps/backend/internal/infrastructure/repository/verification_event_decide_pending_test.go",
+          "name": "TestVerificationEventDecidePending_WritesOnlyAPendingRowOfTheOrganization",
+          "holds": "approve or deny the request",
+          "asserts": [
+            "\"approval\": {domain.VerificationResultVerified, \"success\", nil},",
+            "\"denial\": {domain.VerificationResultDenied, \"failed\", &reason},",
+            "WithArgs(string(tc.result), tc.status, tc.reason, jsonObject{\"decidedBy\": \"admin\"}, id, orgID, pendingWindowSeconds).",
+            "require.NoError(t, err)"
+          ]
+        },
+        {
+          "path": "apps/backend/internal/infrastructure/repository/verification_event_decide_pending_test.go",
+          "name": "TestVerificationEventDecidePending_APendingRowPastItsWindowIsExpired",
+          "holds": "for one hour after it is created; after that the request has expired",
+          "asserts": [
+            "require.Equal(t, pendingWindowSeconds, domain.PendingVerificationWindow.Seconds())",
+            "require.ErrorIs(t, err, domain.ErrVerificationEventExpired)"
+          ]
+        },
+        {
+          "path": "apps/web/app/dashboard/admin/jit-requests/page.test.tsx",
+          "name": "renders both buttons on a pending row",
+          "holds": "An administrator can approve or deny the request on the dashboard's JIT Access Requests page",
+          "asserts": [
+            "expect(within(card).getByRole(\"button\", { name: \"Approve\" })).toBeTruthy();",
+            "expect(within(card).getByRole(\"button\", { name: \"Deny\" })).toBeTruthy();"
+          ],
+          "searched": [
+            {
+              "of": "JIT Access Requests",
+              "under": "apps/web/app/dashboard/admin/jit-requests",
+              "in": {
+                "apps/web/app/dashboard/admin/jit-requests/page.tsx": 1
+              }
+            }
+          ]
+        },
+        {
+          "path": "apps/web/app/dashboard/admin/jit-requests/page.test.tsx",
+          "name": "renders no button on a row that is %s, and says who decided it",
+          "holds": "the page shows it as expired with no Approve or Deny button, and the agent must ask again",
+          "asserts": [
+            "row(\"expired-1\", \"expired\", { displayStatus: \"pending\" }),",
+            "\"Expired before it was decided. The agent must ask again.\",",
+            "expect(within(card).queryByRole(\"button\", { name: \"Approve\" })).toBeNull();",
+            "expect(within(card).queryByRole(\"button\", { name: \"Deny\" })).toBeNull();",
+            "expect(within(card).getByTestId(`decision-state-${verification.id}`).textContent).toContain(state);"
+          ]
+        },
+        {
+          "path": "apps/web/app/dashboard/admin/jit-requests/page.test.tsx",
+          "name": "offers the buttons per row in a list of several states",
+          "holds": "with no Approve or Deny button",
+          "asserts": [
+            "row(\"expired-1\", \"expired\"),",
+            "expect(screen.getAllByRole(\"button\", { name: \"Approve\" })).toHaveLength(1);",
+            "expect(screen.getAllByRole(\"button\", { name: \"Deny\" })).toHaveLength(1);"
+          ]
+        },
+        {
+          "path": "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientServerContractTest.java",
+          "class": "AIMClientServerContractTest",
+          "name": "expiredApprovalEndsTheWait",
+          "holds": "the agent must ask again",
+          "asserts": [
+            "expired = assertThrows(ActionDeniedException.class, () -> client.waitForApproval(VERIFICATION_ID, 6));",
+            "assertEquals(1, drain().size(), \"the client polled again after the verification expired\");"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-021",
+      "page": "sdk/java/README.md",
+      "kind": "blocks",
+      "text": "A decision is final.",
+      "proof": {
+        "path": "apps/backend/internal/infrastructure/repository/verification_event_decide_pending_test.go",
+        "name": "TestVerificationEventDecidePending_ARowAlreadyDecidedIsNotPending",
+        "holds": "A decision is final.",
+        "asserts": [
+          "err := repo.DecidePending(id, orgID, domain.VerificationResultDenied, &reason, nil)",
+          "require.ErrorIs(t, err, domain.ErrVerificationEventNotPending)"
+        ]
+      }
+    },
+    {
+      "id": "AIM-JAVA-README-022",
+      "page": "sdk/java/README.md",
+      "kind": "does",
+      "text": "Environment variables (`AIM_URL`, `AIM_REFRESH_TOKEN`, `AIM_SDK_TOKEN_ID`)",
+      "proof": null
+    },
+    {
+      "id": "AIM-JAVA-README-023",
+      "page": "sdk/java/README.md",
+      "kind": "does",
+      "text": "`~/.aim/sdk_credentials.json`",
+      "proof": null
+    },
+    {
+      "id": "AIM-JAVA-README-024",
+      "page": "sdk/java/README.md",
+      "kind": "does",
+      "text": "`./.aim/credentials.json` (project-local)",
+      "proof": null
+    },
+    {
+      "id": "AIM-JAVA-README-025",
+      "page": "sdk/java/README.md",
+      "kind": "does",
+      "text": "`./sdk_credentials.json` (current directory)",
+      "proof": null
+    },
+    {
+      "id": "AIM-JAVA-README-026",
+      "page": "sdk/java/README.md",
+      "kind": "records",
+      "text": "Credential files are written with mode 0600.",
+      "proof": null
+    },
+    {
+      "id": "AIM-JAVA-README-027",
+      "page": "sdk/java/README.md",
+      "kind": "records",
+      "text": "Agent private keys are returned **once** at registration; the SDK saves them to `~/.aim/agents/<id>.json`.",
+      "proof": null
+    },
+    {
+      "id": "AIM-JAVA-README-028",
+      "page": "sdk/java/README.md",
+      "kind": "does",
+      "text": "Java 17 or higher",
+      "proof": {
+        "path": "sdk/typescript/tests/docs-runtime-versions.test.ts",
+        "name": "every statement that differs from its manifest is in KNOWN_GAPS",
+        "holds": "Java 17 or higher",
+        "asserts": [
+          "expect(found.gaps.filter((g) => !known.has(g))).toEqual([]);"
+        ],
+        "searched": [
+          {
+            "of": "'sdk/java/README.md",
+            "under": "sdk/typescript/tests/docs-runtime-versions.test.ts",
+            "in": {}
+          },
+          {
+            "of": "for (const dir of ['docs', 'sdk', 'examples', 'infrastructure']) {",
+            "under": "sdk/typescript/tests/docs-runtime-versions.test.ts",
+            "in": {
+              "sdk/typescript/tests/docs-runtime-versions.test.ts": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AIM-JAVA-README-029",
+      "page": "sdk/java/README.md",
+      "kind": "does",
+      "text": "Current: 2.0.0.",
+      "proof": null
+    },
+    {
+      "id": "AIM-JAVA-README-030",
+      "page": "sdk/java/README.md",
+      "kind": "does",
+      "text": "Every server route this SDK requests is one the server of platform 2.0.0 registers: two tests of this repository read each request path in the SDK's source and the server's route table, and neither lists an exception for Java.",
+      "proof": {
+        "path": "sdk/typescript/tests/sdk-api-routes-registered.test.ts",
+        "name": "every route an SDK requests is registered, apart from the listed gaps",
+        "holds": "Every server route this SDK requests is one the server of platform 2.0.0 registers: two tests of this repository read each request path in the SDK's source and the server's route table, and neither lists an exception for Java.",
+        "asserts": [
+          "expect(checkGaps(found, table.routes, KNOWN_GAPS).unlisted).toEqual([]);"
+        ],
+        "searched": [
+          {
+            "of": "file: 'sdk/java",
+            "under": "sdk/typescript/tests/sdk-api-routes-registered.test.ts",
+            "in": {}
+          },
+          {
+            "of": "dir: 'sdk/java/src/main'",
+            "under": "sdk/typescript/tests/sdk-api-routes-registered.test.ts",
+            "in": {
+              "sdk/typescript/tests/sdk-api-routes-registered.test.ts": 1
+            }
+          }
+        ]
+      },
+      "furtherProofs": [
+        {
+          "path": "apps/backend/cmd/server/sdk_paths_parity_test.go",
+          "name": "TestSdkPathsParity_EveryClientPathIsARegisteredRoute",
+          "holds": "Every server route this SDK requests is one the server of platform 2.0.0 registers: two tests of this repository read each request path in the SDK's source and the server's route table, and neither lists an exception for Java.",
+          "asserts": [
+            "assert.True(t, served, \"%s:%d sends %s, which the server does not register (method read from %s)\","
+          ],
+          "searched": [
+            {
+              "of": "{language: \"java\", dir: \"sdk/java/src/main\"",
+              "under": "apps/backend/cmd/server/sdk_paths_parity_test.go",
+              "in": {
+                "apps/backend/cmd/server/sdk_paths_parity_test.go": 1
+              }
+            },
+            {
+              "of": "const sdkPathsUnregisteredCeiling = 1",
+              "under": "apps/backend/cmd/server/sdk_paths_parity_test.go",
+              "in": {
+                "apps/backend/cmd/server/sdk_paths_parity_test.go": 1
+              }
+            },
+            {
+              "of": "{\"GET\", \"/api/v1/agents/:param/policies\",",
+              "under": "apps/backend/cmd/server/sdk_paths_parity_test.go",
+              "in": {
+                "apps/backend/cmd/server/sdk_paths_parity_test.go": 1
+              }
+            },
+            {
+              "of": "/policies\"",
+              "under": "sdk/java/src/main",
+              "in": {}
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "knownGaps": [
+    {
+      "id": "AIM-JAVA-README-001",
+      "missing": "of the classes that call AIMClient.secure(), AIMClientIntegrationTest, LiveBackendTest, RealWorldIntegrationTest and HelpersAgainstBackendIntegrationTest are tests that pass over the call without a live server to sign in to, so none is a proof, and SDKTestRunner is a program with a main method; the CI command for sdk/java selects only AIMClientIntegrationTest of them, and none reads the key pair or a file under ~/.aim after the call; docs-java-quick-start.test.ts holds that AIMClient.java declares the secure() the quick start calls, and nothing of what the call does; LiveAimTest.everyTestThatSignsInWithTheStoredCredentialAsksCanSignIn reads the sources of the other tests for the call and calls nothing, and AIMClientTest names secure() in a comment only; on a live server the register helper of HelpersAgainstBackendIntegrationTest (HelpersAgainstBackendIntegrationTest.java:204) asserts that the client secure() returns has an agent id, with the credentials its set-up wrote under ~/.aim, which shows the registration there and nothing of the key pair or of what the call stores",
+      "uses": [
+        {
+          "of": "AIMClient.secure(",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/RealWorldIntegrationTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/SDKTestRunner.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientIntegrationTest.java": 6,
+            "sdk/java/src/test/java/org/opena2a/aim/client/LiveBackendTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/integration/HelpersAgainstBackendIntegrationTest.java": 1
+          },
+          "ciRuns": [
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientIntegrationTest.java"
+          ]
+        }
+      ],
+      "tests": [
+        {
+          "test": "LiveAimTest.everyTestThatSignsInWithTheStoredCredentialAsksCanSignIn",
+          "lines": [
+            "return source.contains(\"AIMClient.secure(\")",
+            "assertEquals(List.of(), unguarded);"
+          ]
+        }
+      ],
+      "searched": [
+        {
+          "of": "secure(",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/LiveAim.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/LiveAimTest.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/RealWorldIntegrationTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/SDKTestRunner.java": 3,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientIntegrationTest.java": 7,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/client/LiveBackendTest.java": 4,
+            "sdk/java/src/test/java/org/opena2a/aim/integration/HelpersAgainstBackendIntegrationTest.java": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-002",
+      "missing": "the server's side is tested and the Java side is not: TestVerificationRoute_ACallOutsideTheGrantsIsDeniedOnceStrictModeIsOn (capability_restriction_routes_test.go) drives POST /api/v1/sdk-api/verifications, signed with the agent's key, over the real AgentService and SecurityPolicyService and asserts that a call outside the grants is denied, that one violation is recorded and that each decision writes one audit entry, and TestAgentService_VerifyCapability_NeverAllowedAgent_BlockedViolation_Suspends has the capability-violation policy refuse AgentService.VerifyCapability; of the other test files under handlers that build a SecurityPolicyService, security_policy_cross_tenant_test.go and security_policy_rules_validation_test.go drive the policy routes, and action_request_round_trip_integration_test.go, declared_purpose_integration_test.go and quickstart_enforcement_round_trip_integration_test.go carry the integration build tag and need a database, so the check and the command of the suite do not build them and the CI job for Go integration tests runs them: there TestQuickstartRefusalRoundTrip asserts that the audit log records the denial of a call with its reason, TestActionRequestRoundTrip_AcceptedOnOneMountAndRefusedOnTheOther that a granted call is approved and writes one verification event, and TestDeclaredPurpose_CrossTenantRoundTrip that a declared purpose is stored byte for byte; on the Java side AIMClientServerContractTest.performActionSendsNoResultReport and AIMClientServerContractTest.performActionDoesNotRunADeniedCall assert the path of the request performAction sends and that a denied call does not run, AIMClientTest.performAction_executesWhenVerified, named for it, calls a supplier of its own and not performAction, AIMClientIntegrationTest.performAction and LiveBackendTest.performAction skip themselves without a live server and catch the SDK's errors, RealWorldIntegrationTest calls it on a live server and SDKTestRunner is a program; docs-java-quick-start.test.ts holds that AIMClient.java declares the performAction the quick start calls, and nothing of what the call does; AIMClientRequestSigningTest reads the X-Signature header of requests to the MCP server routes and PQCOperationsTest names the X-Signature-Ed25519 and X-Signature-MLDSA headers, and no test reads the signature member of the request performAction sends (AIMClient.java:1326)",
+      "tests": [
+        {
+          "test": "TestVerificationRoute_ACallOutsideTheGrantsIsDeniedOnceStrictModeIsOn",
+          "lines": [
+            "require.Equal(t, fiber.StatusForbidden, code, body)",
+            "assert.Equal(t, \"denied\", body[\"status\"])",
+            "require.Len(t, r.store.violations, 1)",
+            "require.Len(t, r.audits, 2, \"each decision writes one audit entry\")"
+          ]
+        },
+        {
+          "test": "TestAgentService_VerifyCapability_NeverAllowedAgent_BlockedViolation_Suspends",
+          "lines": [
+            "assert.False(t, allowed)"
+          ]
+        },
+        {
+          "test": "AIMClientServerContractTest.performActionSendsNoResultReport",
+          "lines": [
+            "assertEquals(Arrays.asList(\"POST \" + VERIFICATIONS_PATH, \"POST \" + VERIFICATIONS_PATH), paths(drain()));"
+          ]
+        },
+        {
+          "test": "AIMClientServerContractTest.performActionDoesNotRunADeniedCall",
+          "lines": [
+            "assertEquals(Collections.emptyList(), ran, \"the denied call ran\");",
+            "assertEquals(Collections.singletonList(\"POST \" + VERIFICATIONS_PATH), paths(drain()));"
+          ]
+        },
+        {
+          "test": "AIMClientTest.performAction_executesWhenVerified",
+          "lines": [
+            "String result = action.get();",
+            "assertTrue(executed[0]);"
+          ]
+        },
+        {
+          "test": "AIMClientIntegrationTest.performAction",
+          "lines": [
+            "Assumptions.assumeTrue(backendAvailable && credentialsAvailable, \"Prerequisites not met\");",
+            "} catch (AIMException e) {"
+          ]
+        },
+        {
+          "test": "LiveBackendTest.performAction",
+          "lines": [
+            "Assumptions.assumeTrue(testAgent != null, \"Agent not registered\");",
+            "} catch (AIMException e) {"
+          ]
+        },
+        {
+          "test": "TestQuickstartRefusalRoundTrip",
+          "lines": [
+            "assert.Equal(t, quickstartRefusalReason, auditedReason)"
+          ]
+        },
+        {
+          "test": "TestActionRequestRoundTrip_AcceptedOnOneMountAndRefusedOnTheOther",
+          "lines": [
+            "assert.Contains(t, []string{\"approved\", \"auto-approved\"}, resp.Status, \"a granted capability\")",
+            "assert.Equal(t, before.events+1, afterFirst.events)"
+          ]
+        },
+        {
+          "test": "TestDeclaredPurpose_CrossTenantRoundTrip",
+          "lines": [
+            "assert.Equal(t, sql.NullString{String: plantedPurpose, Valid: true}, row.text, \"byte for byte\")"
+          ]
+        }
+      ],
+      "searched": [
+        {
+          "of": "X-Signature",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientRequestSigningTest.java": 4,
+            "sdk/java/src/test/java/org/opena2a/aim/crypto/pqc/PQCOperationsTest.java": 4
+          }
+        },
+        {
+          "of": "performAction(",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/RealWorldIntegrationTest.java": 4,
+            "sdk/java/src/test/java/org/opena2a/aim/SDKTestRunner.java": 3,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientIntegrationTest.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientServerContractTest.java": 3,
+            "sdk/java/src/test/java/org/opena2a/aim/client/LiveBackendTest.java": 2
+          }
+        },
+        {
+          "of": "NewSecurityPolicyService(",
+          "under": "apps/backend/internal/interfaces/http/handlers",
+          "in": {
+            "apps/backend/internal/interfaces/http/handlers/action_request_round_trip_integration_test.go": 1,
+            "apps/backend/internal/interfaces/http/handlers/capability_restriction_routes_test.go": 1,
+            "apps/backend/internal/interfaces/http/handlers/declared_purpose_integration_test.go": 1,
+            "apps/backend/internal/interfaces/http/handlers/quickstart_enforcement_round_trip_integration_test.go": 1,
+            "apps/backend/internal/interfaces/http/handlers/security_policy_cross_tenant_test.go": 1,
+            "apps/backend/internal/interfaces/http/handlers/security_policy_rules_validation_test.go": 1
+          }
+        },
+        {
+          "of": "//go:build integration",
+          "under": "apps/backend/internal/interfaces/http/handlers/action_request_round_trip_integration_test.go",
+          "in": {
+            "apps/backend/internal/interfaces/http/handlers/action_request_round_trip_integration_test.go": 1
+          }
+        },
+        {
+          "of": "//go:build integration",
+          "under": "apps/backend/internal/interfaces/http/handlers/declared_purpose_integration_test.go",
+          "in": {
+            "apps/backend/internal/interfaces/http/handlers/declared_purpose_integration_test.go": 1
+          }
+        },
+        {
+          "of": "//go:build integration",
+          "under": "apps/backend/internal/interfaces/http/handlers/quickstart_enforcement_round_trip_integration_test.go",
+          "in": {
+            "apps/backend/internal/interfaces/http/handlers/quickstart_enforcement_round_trip_integration_test.go": 1
+          }
+        },
+        {
+          "of": "-tags=integration",
+          "under": ".github/workflows/ci.yml",
+          "in": {
+            ".github/workflows/ci.yml": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-003",
+      "missing": "TestCreateVerification_IsDecidedByTheFiveFGASteps asserts that the check is step 1 on the verification route, that a critical capability runs all five steps and a low one four, and that an agent without a policy is decided under the default one, TestCreateVerification_AStoredPolicyDeniesTheCallInStrictMode the attribute check of an agent's stored policy, TestAIM08AuthorizeContextCheckResult its context check, and TestAuthorize_NoStoredPolicyRunsEveryStepUnderTheDefaultPolicy the intent check for HIGH and MEDIUM risk; no test has a chain rule of a stored policy decide a call (TestCheckChain_EmptyRules of fga_engine_test.go gives the check no rule, fga_engine_default_policy_test.go asserts that the default policy has none, and verification_fga_engine_test.go and fga_engine_context_unavailable_test.go name chain_rules only as a column of the policy row)",
+      "tests": [
+        {
+          "test": "TestCreateVerification_IsDecidedByTheFiveFGASteps",
+          "lines": [
+            "assert.Equal(t, 1, fa.verified, \"VerifyCapability is step 1, run once\")",
+            "assert.Equal(t, \"default\", attrs[\"fga.policy\"].AsString(), \"an agent without a policy row is decided under the default policy\")",
+            "assert.Equal(t, tc.wantSteps, attrs[\"fga.steps_triggered\"].AsStringSlice())"
+          ]
+        },
+        {
+          "test": "TestCreateVerification_AStoredPolicyDeniesTheCallInStrictMode",
+          "lines": [
+            "assert.Equal(t, \"stored\", attrs[\"fga.policy\"].AsString())",
+            "assert.Equal(t, \"attribute_check\", attrs[\"fga.denied_by\"].AsString())"
+          ]
+        },
+        {
+          "test": "TestAIM08AuthorizeContextCheckResult",
+          "lines": [
+            "assert.Equal(t, \"context_check\", result.DeniedBy)"
+          ]
+        },
+        {
+          "test": "TestAuthorize_NoStoredPolicyRunsEveryStepUnderTheDefaultPolicy",
+          "lines": [
+            "{name: \"a high capability dispatches the intent check\", capability: \"db:delete\", wantSteps: fiveFGASteps},",
+            "{name: \"a medium capability dispatches the intent check\", capability: \"db:write\", wantSteps: fiveFGASteps},",
+            "assert.Equal(t, tc.wantSteps, result.StepsTriggered)"
+          ]
+        },
+        {
+          "test": "TestCheckChain_EmptyRules",
+          "lines": [
+            "assert.False(t, denied)"
+          ]
+        }
+      ],
+      "searched": [
+        {
+          "of": "ChainRules",
+          "under": "apps/backend/internal",
+          "in": {
+            "apps/backend/internal/application/fga_engine.go": 5,
+            "apps/backend/internal/application/fga_engine_default_policy_test.go": 1,
+            "apps/backend/internal/application/fga_engine_test.go": 1
+          }
+        },
+        {
+          "of": "chain_rules",
+          "under": "apps/backend/internal",
+          "in": {
+            "apps/backend/internal/application/fga_engine.go": 1,
+            "apps/backend/internal/application/fga_engine_context_unavailable_test.go": 1,
+            "apps/backend/internal/interfaces/http/handlers/verification_fga_engine_test.go": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-004",
+      "missing": "CredentialManagerTest calls loadSdkCredentials twice and asserts only that the answer is not null, and the other callers (AIMClientIntegrationTest, LiveBackendTest, RealWorldIntegrationTest and the program SDKTestRunner) read whatever credentials the machine has; no test loads credentials with both the variables and the file present, and none names AIM_REFRESH_TOKEN, so the order is untested; AIMClientSharedCredentialsRefreshTest and CredentialManagerSdkCredentialsLockTest write sdk_credentials.json under a home folder of their own and read it back with readSdkCredentialsFile (AIMClientSharedCredentialsRefreshTest.aRefreshAfterAnotherProcessRotatedPresentsTheNewToken asserts that a client presents the refresh token the file holds at that moment, and CredentialManagerSdkCredentialsLockTest.readSdkCredentialsFileReadsTheFileAsItIsNow that the file is read as it is now), and the set-up of HelpersAgainstBackendIntegrationTest writes a downloaded file to .aim/sdk_credentials.json under the home folder of its run for clients that register against a live server; these show that the file under ~/.aim is read and none asserts which place is read first: AIMClientSharedCredentialsRefreshTest and CredentialManagerSdkCredentialsLockTest set no variable, fill no other place and do not call loadSdkCredentials, and HelpersAgainstBackendIntegrationTest, whose clients come from AIMClient.secure() with AIM_URL set and the file in place, skips itself without a live server and asserts nothing of where the credentials came from; the Go tests that name the file read other things than what the Java SDK loads: auth_refresh_sdk_family_test.go an archive asked for with sdk=python, sdk_install_guides_docs_test.go the copy command of the guides, security_guides_token_docs_test.go the Python SDK's source and the security guide, and readme_quick_start_pypi_release_integration_test.go the root README's quick start; markdown-home-dir-files.test.ts holds only that the name of the file under ~/.aim is one the source of some SDK names",
+      "searched": [
+        {
+          "of": "loadSdkCredentials(",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/RealWorldIntegrationTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/SDKTestRunner.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientIntegrationTest.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/client/LiveBackendTest.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/credentials/CredentialManagerTest.java": 2
+          }
+        },
+        {
+          "of": "AIM_REFRESH_TOKEN",
+          "under": "sdk/java/src/test/java",
+          "in": {}
+        },
+        {
+          "of": "sdk_credentials.json",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientIntegrationTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientSharedCredentialsRefreshTest.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/client/LiveBackendTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/credentials/CredentialManagerSdkCredentialsLockTest.java": 5,
+            "sdk/java/src/test/java/org/opena2a/aim/credentials/CredentialManagerTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/integration/HelpersAgainstBackendIntegrationTest.java": 1
+          }
+        }
+      ],
+      "tests": [
+        {
+          "test": "AIMClientSharedCredentialsRefreshTest.aRefreshAfterAnotherProcessRotatedPresentsTheNewToken",
+          "lines": [
+            "storeRefreshToken(\"not-a-real-refresh-5\");",
+            "assertEquals(List.of(\"not-a-real-refresh-5\"), refreshes.presented(),"
+          ]
+        },
+        {
+          "test": "CredentialManagerSdkCredentialsLockTest.readSdkCredentialsFileReadsTheFileAsItIsNow",
+          "lines": [
+            "assertEquals(\"not-a-real-token-1\", CredentialManager.readSdkCredentialsFile(path).get(\"refreshToken\"));"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-006",
+      "missing": "AIMClientServerContractTest.clientSecretSignInSendsNothing asserts that a client built with clientId and clientSecret is refused with AuthenticationException with no request sent, and that the token route takes only the jwt-bearer grant; the other test classes that name clientId and clientSecret assert no refusal: AIMClientTest builds such a client, reads back its name and URL, and imports AuthenticationException without asserting it, AIMClientIntegrationTest.authenticationFailure and AIMClientIntegrationTest.networkErrorHandling build one and assert only that it is not null, LiveAimTest.aCredentialWhoseServerAnswersHealthCanSignIn asserts that the helper LiveAim counts a client ID and secret as something to sign in with, LiveBackendTest and AIMClientIntegrationTest read them from the credentials of the machine to decide whether to run, and CredentialManagerTest writes and reads them as members of a credentials file; no test gives AIMClient.secure() the variables AIM_CLIENT_ID and AIM_CLIENT_SECRET, which it refuses in a place of its own (AIMClient.java:418)",
+      "tests": [
+        {
+          "test": "AIMClientServerContractTest.clientSecretSignInSendsNothing",
+          "lines": [
+            "refused = assertThrows(AuthenticationException.class, client::getAccessToken);",
+            "assertEquals(0, server.getRequestCount());"
+          ]
+        },
+        {
+          "test": "AIMClientIntegrationTest.authenticationFailure",
+          "lines": [
+            ".clientSecret(\"invalid-secret\")",
+            "assertNotNull(client);"
+          ]
+        },
+        {
+          "test": "AIMClientIntegrationTest.networkErrorHandling",
+          "lines": [
+            ".clientSecret(\"test-secret\")",
+            "assertNotNull(client);"
+          ]
+        },
+        {
+          "test": "LiveAimTest.aCredentialWhoseServerAnswersHealthCanSignIn",
+          "lines": [
+            "assertTrue(LiveAim.canSignIn(Map.of(",
+            "\"aimUrl\", serverUrl(), \"clientId\", \"not-a-real-id\", \"clientSecret\", \"not-a-real-secret\")));"
+          ]
+        }
+      ],
+      "searched": [
+        {
+          "of": "AIM_CLIENT_ID",
+          "under": "sdk/java/src/test",
+          "in": {}
+        },
+        {
+          "of": "AIM_CLIENT_SECRET",
+          "under": "sdk/java/src/test",
+          "in": {}
+        },
+        {
+          "of": "AuthenticationException.class",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientServerContractTest.java": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-007",
+      "missing": "examples-md-dashboard-pages.test.ts holds that /dashboard/sdk is a page of the dashboard and examples-md-dashboard-menu-names.test.ts that Developers leads to SDK & docs; the \"Download Java SDK\" button is held only by TestSDKInstallGuidesNameTheDashboardPageButtonAndArchive of sdk_install_guides_docs_test.go, which skips itself outside this repository and so is no proof by the rule of docs/claims.json; AIMClientSdkRecoverRouteTest.banner_citesTheServersMaximumAgeAndTheDashboardsTabs asserts that the dashboard's Developers tabs list SDK & docs at /dashboard/sdk, which agrees with the way the README gives, and the class asserts that the banner the SDK prints for a refused token says to go to Developers, then SDK & docs; neither names the button, and moving_from_platform_v1_0_0_test.go reads another path, /dashboard/sdk-tokens, in a document",
+      "tests": [
+        {
+          "test": "TestSDKInstallGuidesNameTheDashboardPageButtonAndArchive",
+          "lines": [
+            "require.NotEmpty(t, buttons[sdk], \"the SDK page has no %s download button\", sdk)"
+          ]
+        },
+        {
+          "test": "AIMClientSdkRecoverRouteTest.banner_citesTheServersMaximumAgeAndTheDashboardsTabs",
+          "lines": [
+            "assertTrue(DEVELOPERS_TABS.matcher(source(HUB_TABS)).find(),"
+          ]
+        }
+      ],
+      "searched": [
+        {
+          "of": "Download Java SDK",
+          "under": "apps/web/app",
+          "in": {
+            "apps/web/app/dashboard/sdk/page.tsx": 1
+          }
+        },
+        {
+          "of": "Download Java SDK",
+          "under": "sdk/typescript/tests",
+          "in": {}
+        },
+        {
+          "of": "Download Java SDK",
+          "under": "apps/backend/internal/interfaces/http/handlers",
+          "in": {}
+        },
+        {
+          "of": "SDK & docs",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientSdkRecoverRouteTest.java": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-008",
+      "missing": "TestSDKDownload_AnswersForTheLanguageInTheQuery of sdk_archive_contents_test.go holds the archive's name and the aim-sdk-java folder its entries are under, TestSDKArchive_LeavesOutTheSDKsTestsAndTooling that the archive asked for with sdk=java carries pom.xml and README.md under that folder and nothing of src/test, and TestSDKHandler_createSDKZip_JavaQuickstartNamesTheVersionFileVersion of sdk_handler_test.go that it carries aim-sdk-java/QUICKSTART.md; the set-up of HelpersAgainstBackendIntegrationTest (HelpersAgainstBackendIntegrationTest.java:106) downloads the sdk=java archive from a live server, looks for an entry whose name ends in /.aim/sdk_credentials.json, asserts that the entry is there and writes it to .aim/sdk_credentials.json under the home folder of its run, which is the copy the README gives, and the tests of the class then register agents with it; that class skips itself when AIM_URL is unset and the CI command for sdk/java does not select it (scripts/test-sdk-java-helpers-integration.sh starts a server for it), so it shows the entry and the copy on a live server and is no proof by the rule of docs/claims.json; what is missing is a test the check runs, or a Java test that needs no live server, that finds .aim/sdk_credentials.json in the Java archive: of the tests the check runs, auth_refresh_sdk_family_test.go finds the entry in the archive it asks for with sdk=python and security_guides_token_docs_test.go reads the file's name in the Python SDK's source and in the security guide; the words of the copy in this README are held only by TestSDKInstallGuidesNameTheDashboardPageButtonAndArchive of sdk_install_guides_docs_test.go, which skips itself outside this repository and so is no proof by the rule of docs/claims.json, and readme_quick_start_pypi_release_integration_test.go, which carries the integration build tag, reads the copy command of the root README's quick start for the Python SDK; the other Java tests that name the file download nothing: AIMClientSharedCredentialsRefreshTest, CredentialManagerSdkCredentialsLockTest and CredentialManagerTest write and read it under a folder of their own, and AIMClientIntegrationTest and LiveBackendTest name it in a comment; markdown-home-dir-files.test.ts holds only that the name of the file under ~/.aim is one the source of some SDK names",
+      "tests": [
+        {
+          "test": "TestSDKDownload_AnswersForTheLanguageInTheQuery",
+          "lines": [
+            "assert.Contains(t, header.Get(\"Content-Disposition\"), \"filename=aim-sdk-\"+tc.served+\"-v\")",
+            "require.True(t, strings.HasPrefix(name, \"aim-sdk-\"+tc.served+\"/\"), \"%s is in the %s SDK's archive\", name, tc.served)"
+          ]
+        },
+        {
+          "test": "TestSDKInstallGuidesNameTheDashboardPageButtonAndArchive",
+          "lines": [
+            "require.NotEmpty(t, buttons[sdk], \"the SDK page has no %s download button\", sdk)"
+          ]
+        },
+        {
+          "test": "TestSDKArchive_LeavesOutTheSDKsTestsAndTooling",
+          "lines": [
+            "excluded: []string{\"src/test/\"},",
+            "kept:     []string{\"pom.xml\", \"README.md\"},",
+            "assert.True(t, names[p], \"%s%s is part of the SDK and ships\", prefix, p)"
+          ]
+        },
+        {
+          "test": "TestSDKHandler_createSDKZip_JavaQuickstartNamesTheVersionFileVersion",
+          "lines": [
+            "require.NotEmpty(t, quickstart, \"the zip carries aim-sdk-java/QUICKSTART.md\")"
+          ]
+        }
+      ],
+      "searched": [
+        {
+          "of": "sdk_credentials.json",
+          "under": "apps/backend/internal/interfaces/http/handlers",
+          "in": {
+            "apps/backend/internal/interfaces/http/handlers/auth_refresh_sdk_family_test.go": 1,
+            "apps/backend/internal/interfaces/http/handlers/sdk_handler.go": 7,
+            "apps/backend/internal/interfaces/http/handlers/sdk_install_guides_docs_test.go": 4,
+            "apps/backend/internal/interfaces/http/handlers/security_guides_token_docs_test.go": 3
+          }
+        },
+        {
+          "of": "sdk_credentials.json",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientIntegrationTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientSharedCredentialsRefreshTest.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/client/LiveBackendTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/credentials/CredentialManagerSdkCredentialsLockTest.java": 5,
+            "sdk/java/src/test/java/org/opena2a/aim/credentials/CredentialManagerTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/integration/HelpersAgainstBackendIntegrationTest.java": 1
+          }
+        },
+        {
+          "of": "sdk=java",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/integration/HelpersAgainstBackendIntegrationTest.java": 2
+          }
+        },
+        {
+          "of": "sdk_credentials.json",
+          "under": "apps/backend/cmd/server",
+          "in": {
+            "apps/backend/cmd/server/readme_quick_start_pypi_release_integration_test.go": 5
+          }
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-013",
+      "missing": "AIMClientServerContractTest.verifyCapabilitySendsTheDeclaredPurpose holds that null and the six-argument overload send the same members, none of them declaredPurpose; no test reads the request of the two-, four- and five-argument overloads, which call the six-argument one (AIMClient.java:1207, 1221 and 1241); AIMClientTest.verifyCapability_buildsCorrectPayload, named for the payload, sends no request and asserts only that a URL is not null; the other callers of verifyCapability under the tests (AIMClientIntegrationTest, LiveBackendTest, RealWorldIntegrationTest, HelpersAgainstBackendIntegrationTest and the program SDKTestRunner) call a server and read no request",
+      "tests": [
+        {
+          "test": "AIMClientServerContractTest.verifyCapabilitySendsTheDeclaredPurpose",
+          "lines": [
+            "client.verifyCapability(\"db:read\", \"users\", RiskLevel.LOW, null, false, 300);",
+            "assertFalse(members.get(0).contains(\"declaredPurpose\"));",
+            "assertEquals(members.get(0), members.get(1), \"null sends what the shorter overload sends\");"
+          ]
+        },
+        {
+          "test": "AIMClientTest.verifyCapability_buildsCorrectPayload",
+          "lines": [
+            "assertNotNull(baseUrl);"
+          ]
+        }
+      ],
+      "searched": [
+        {
+          "of": "verifyCapability(",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/RealWorldIntegrationTest.java": 5,
+            "sdk/java/src/test/java/org/opena2a/aim/SDKTestRunner.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientIntegrationTest.java": 5,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientServerContractTest.java": 3,
+            "sdk/java/src/test/java/org/opena2a/aim/client/LiveBackendTest.java": 5,
+            "sdk/java/src/test/java/org/opena2a/aim/integration/HelpersAgainstBackendIntegrationTest.java": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-014",
+      "missing": "AIMClientTest.riskLevel_hasCorrectValues asserts only the level's wire value; the tests that speak to this row are of org.opena2a.aim.security.RiskLevel and RiskDetector, not of the org.opena2a.aim.client.RiskLevel the README imports: SecurityFeaturesTest.testRiskLevelRequiresApproval asserts that MEDIUM, HIGH and CRITICAL require approval and LOW does not, which agrees with the None of this row, SecurityFeaturesTest.testRiskDetectorLowUnknown asserts that an unknown capability is LOW, and SecurityFeaturesTest.testRiskDetectorMediumRead and AIMToolExecutorTest.testRiskDetection assert that db:read is MEDIUM, which disagrees with the read operations this row puts at LOW, as RealWorldIntegrationTest.testRiskDetector does; on the server TestDefaultPolicyRiskLevel asserts that db:read is detected as LOW, which agrees, as do the rows \"db:read is low\" and \"file:read is low\" of TestDetectRiskLevel_SpecificCapabilityMap and \"custom:read is low\" of TestDetectRiskLevel_ActionPatterns in risk_detector_test.go, which the check runs, and TestAuthorize_NoStoredPolicyRunsEveryStepUnderTheDefaultPolicy of fga_engine_default_policy_test.go, which has db:read as its low capability; TestDefaultExecutionModeForRiskLevel of capability_test.go asserts that the default execution mode of a capability at low is auto, which agrees with the None of this row, and TestCreateVerification_NamingAHigherLevelStoresTheHigherLevel and TestCreateVerification_StatementNamingALowerLevelStoresTheDetectedLevel of verification_risk_level_test.go assert that the server stores the higher of the level it detects for the capability and the level the request names, so the LOW a client sends stands only for a capability the server itself detects as low; AIMClientIntegrationTest.verifyCapabilityWithRiskLevel and LiveBackendTest.verifyWithRiskLevels call verifyCapability at LOW, skip themselves without a live server and assert nothing of the answer, AIMClientServerContractTest.verifyCapabilitySendsTheDeclaredPurpose calls it at LOW against an answer of its own and asserts the members of the request, SDKTestRunner is a program, and A2ATest names another enum, A2APeerTrust.TrustLevel; the server's tests of what the jit_access flag does to its answer, TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason and TestJITFlag_AnAllowedRequestIsApprovedWithOrWithoutTheFlag, name no risk level, and TestListPendingVerifications_RiskLevelIsTheStoredServerLevel asserts that a request waiting for approval is listed with the level the server stored, whatever the level, and not which levels wait; no test asserts what approval the server asks of a call the client sends at this level, and none reads getApprovalRequirement",
+      "tests": [
+        {
+          "test": "AIMClientTest.riskLevel_hasCorrectValues",
+          "lines": [
+            "assertEquals(\"low\", RiskLevel.LOW.getValue());",
+            "assertEquals(\"medium\", RiskLevel.MEDIUM.getValue());",
+            "assertEquals(\"high\", RiskLevel.HIGH.getValue());",
+            "assertEquals(\"critical\", RiskLevel.CRITICAL.getValue());"
+          ]
+        },
+        {
+          "test": "SecurityFeaturesTest.testRiskLevelRequiresApproval",
+          "lines": [
+            "assertTrue(RiskLevel.CRITICAL.requiresApproval());",
+            "assertTrue(RiskLevel.HIGH.requiresApproval());",
+            "assertTrue(RiskLevel.MEDIUM.requiresApproval());",
+            "assertFalse(RiskLevel.LOW.requiresApproval());"
+          ]
+        },
+        {
+          "test": "SecurityFeaturesTest.testRiskDetectorLowUnknown",
+          "lines": [
+            "RiskLevel level = detector.detectRisk(\"unknown:capability\");",
+            "assertEquals(RiskLevel.LOW, level);"
+          ]
+        },
+        {
+          "test": "SecurityFeaturesTest.testRiskDetectorMediumRead",
+          "lines": [
+            "RiskLevel level = detector.detectRisk(\"db:read\");",
+            "assertEquals(RiskLevel.MEDIUM, level);"
+          ]
+        },
+        {
+          "test": "AIMToolExecutorTest.testRiskDetection",
+          "lines": [
+            "assertEquals(\"MEDIUM\", readInfo.get(\"riskLevel\"));",
+            "assertEquals(\"HIGH\", deleteInfo.get(\"riskLevel\"));",
+            "assertEquals(\"HIGH\", paymentInfo.get(\"riskLevel\"));",
+            "assertEquals(\"CRITICAL\", adminInfo.get(\"riskLevel\"));"
+          ]
+        },
+        {
+          "test": "RealWorldIntegrationTest.testRiskDetector",
+          "lines": [
+            "testCases.put(\"db:read\", org.opena2a.aim.security.RiskLevel.MEDIUM);",
+            "testCases.put(\"db:write\", org.opena2a.aim.security.RiskLevel.MEDIUM);",
+            "testCases.put(\"db:delete\", org.opena2a.aim.security.RiskLevel.HIGH);",
+            "testCases.put(\"payment:process\", org.opena2a.aim.security.RiskLevel.HIGH);",
+            "assertEquals(entry.getValue(), detected, \"Risk level mismatch for: \" + entry.getKey());"
+          ]
+        },
+        {
+          "test": "TestDefaultPolicyRiskLevel",
+          "lines": [
+            "for detected, want := range map[string]string{\"critical\": \"HIGH\", \"high\": \"HIGH\", \"medium\": \"MEDIUM\", \"low\": \"LOW\"} {",
+            "{\"db:read\", \"\", \"LOW\"},",
+            "assert.Equal(t, tc.want, policy.RiskLevel, \"%s with risk level %q\", tc.capability, tc.riskLevel)"
+          ]
+        },
+        {
+          "test": "AIMClientIntegrationTest.verifyCapabilityWithRiskLevel",
+          "lines": [
+            "Assumptions.assumeTrue(backendAvailable && credentialsAvailable, \"Prerequisites not met\");",
+            "VerificationResult lowRisk = agent.verifyCapability(\"db:read\", \"logs\", RiskLevel.LOW, null);",
+            "VerificationResult mediumRisk = agent.verifyCapability(\"db:write\", \"users\", RiskLevel.MEDIUM, null);",
+            "VerificationResult highRisk = agent.verifyCapability(\"db:delete\", \"records\", RiskLevel.HIGH, null);"
+          ]
+        },
+        {
+          "test": "LiveBackendTest.verifyWithRiskLevels",
+          "lines": [
+            "Assumptions.assumeTrue(testAgent != null, \"Agent not registered\");",
+            "VerificationResult lowRisk = testAgent.verifyCapability(\"db:read\", \"logs\", RiskLevel.LOW, null);",
+            "VerificationResult mediumRisk = testAgent.verifyCapability(\"db:write\", \"users\", RiskLevel.MEDIUM, null);",
+            "VerificationResult highRisk = testAgent.verifyCapability(\"api:call\", \"external-api\", RiskLevel.HIGH, null);"
+          ]
+        },
+        {
+          "test": "AIMClientServerContractTest.verifyCapabilitySendsTheDeclaredPurpose",
+          "lines": [
+            "client.verifyCapability(\"db:read\", \"users\", RiskLevel.LOW, null, false, 300);",
+            "assertFalse(members.get(0).contains(\"declaredPurpose\"));",
+            "assertEquals(members.get(0), members.get(1), \"null sends what the shorter overload sends\");"
+          ]
+        },
+        {
+          "test": "TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason",
+          "lines": [
+            "f := newJITFixture(t, jitOrganization(domain.EnforcementModeStrict, nil), jitDecision(false, jitStrictReason, nil))",
+            "requirePending(t, a, jitStrictReason)"
+          ]
+        },
+        {
+          "test": "TestJITFlag_AnAllowedRequestIsApprovedWithOrWithoutTheFlag",
+          "lines": [
+            "for _, contextJSON := range []string{jitFlagSet, jitNoFlag} {",
+            "assert.Equal(t, tc.status, a.body.Status)"
+          ]
+        },
+        {
+          "test": "TestListPendingVerifications_RiskLevelIsTheStoredServerLevel",
+          "lines": [
+            "assert.Equal(t, []string{\"critical\", \"medium\", \"medium\", \"medium\", \"medium\", \"low\", \"high\"}, levels)"
+          ]
+        },
+        {
+          "test": "TestDetectRiskLevel_SpecificCapabilityMap",
+          "lines": [
+            "{\"db:read is low\", \"db:read\", RiskLevelLow},",
+            "{\"file:read is low\", \"file:read\", RiskLevelLow},",
+            "t.Errorf(\"DetectRiskLevel(%q, \\\"\\\") = %q, want %q\", tt.capability, result, tt.expected)"
+          ]
+        },
+        {
+          "test": "TestDetectRiskLevel_ActionPatterns",
+          "lines": [
+            "{\"custom:read is low\", \"custom:read\", RiskLevelLow},",
+            "t.Errorf(\"DetectRiskLevel(%q, \\\"\\\") = %q, want %q\", tt.capability, result, tt.expected)"
+          ]
+        },
+        {
+          "test": "TestAuthorize_NoStoredPolicyRunsEveryStepUnderTheDefaultPolicy",
+          "lines": [
+            "{name: \"a low capability skips the intent check\", capability: \"db:read\", wantSteps: fourFGASteps},"
+          ]
+        },
+        {
+          "test": "TestDefaultExecutionModeForRiskLevel",
+          "lines": [
+            "assert.Equal(t, ExecutionModeAuto, DefaultExecutionModeForRiskLevel(RiskLevelLow))"
+          ]
+        },
+        {
+          "test": "TestCreateVerification_NamingAHigherLevelStoresTheHigherLevel",
+          "lines": [
+            "require.Equal(t, domain.RiskLevelLow, domain.DetectRiskLevelWithoutOverride(\"weather:fetch\"))",
+            "requireStoredLevel(t, rec, domain.RiskLevelCritical, false)"
+          ]
+        },
+        {
+          "test": "TestCreateVerification_StatementNamingALowerLevelStoresTheDetectedLevel",
+          "lines": [
+            "require.Equal(t, domain.RiskLevelCritical, domain.DetectRiskLevelWithoutOverride(\"payment:process\"))",
+            "requireStoredLevel(t, rec, domain.RiskLevelCritical, true)"
+          ]
+        }
+      ],
+      "searched": [
+        {
+          "of": "requiresApproval(",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/security/SecurityFeaturesTest.java": 4
+          }
+        },
+        {
+          "of": "getApprovalRequirement",
+          "under": "sdk/java/src/test/java",
+          "in": {}
+        },
+        {
+          "of": "detectRisk(",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/RealWorldIntegrationTest.java": 4,
+            "sdk/java/src/test/java/org/opena2a/aim/SDKTestRunner.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/security/SecurityFeaturesTest.java": 6
+          }
+        },
+        {
+          "of": "RiskLevel.LOW",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/RealWorldIntegrationTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/SDKTestRunner.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientIntegrationTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientServerContractTest.java": 3,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/client/LiveBackendTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/security/SecurityFeaturesTest.java": 4
+          }
+        },
+        {
+          "of": "risk",
+          "under": "apps/backend/internal/interfaces/http/handlers/verification_jit_flag_test.go",
+          "in": {}
+        },
+        {
+          "of": "Risk",
+          "under": "apps/backend/internal/interfaces/http/handlers/verification_jit_flag_test.go",
+          "in": {}
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-015",
+      "missing": "AIMClientTest.riskLevel_hasCorrectValues asserts only the level's wire value; the tests that speak to this row are of org.opena2a.aim.security.RiskLevel and RiskDetector, not of the org.opena2a.aim.client.RiskLevel the README imports: SecurityFeaturesTest.testRiskLevelRequiresApproval asserts that MEDIUM, HIGH and CRITICAL require approval and LOW does not, which disagrees with the None of this row, SecurityFeaturesTest.testRiskDetectorMediumWrite asserts that db:write is MEDIUM, which agrees with the write operations of this row, and SecurityFeaturesTest.testRiskDetectorMediumRead and AIMToolExecutorTest.testRiskDetection assert that db:read is MEDIUM too, a read operation, which the README puts at LOW, as RealWorldIntegrationTest.testRiskDetector does of both; the other tests of AIMToolExecutorTest that name the level are of the threshold at which the LangChain4j executor itself blocks a tool and of the exception it throws then; on the server TestDefaultPolicyRiskLevel_NamedLevelRaisesNeverLowers asserts that db:write is detected as MEDIUM, which agrees, as do the rows \"db:write is medium\" and \"file:write is medium\" of TestDetectRiskLevel_SpecificCapabilityMap and \"custom:write is medium\" of TestDetectRiskLevel_ActionPatterns in risk_detector_test.go, which the check runs, and TestAuthorize_NoStoredPolicyRunsEveryStepUnderTheDefaultPolicy of fga_engine_default_policy_test.go, which has db:write as its medium capability; TestDefaultExecutionModeForRiskLevel of capability_test.go asserts that the default execution mode of a capability at medium is auto, which agrees with the None of this row, and TestCreateVerification_NamingAHigherLevelStoresTheHigherLevel and TestCreateVerification_StatementNamingALowerLevelStoresTheDetectedLevel of verification_risk_level_test.go assert that the server stores the higher of the level it detects for the capability and the level the request names; AIMClientIntegrationTest.verifyCapabilityWithRiskLevel and LiveBackendTest.verifyWithRiskLevels call verifyCapability at MEDIUM, skip themselves without a live server and assert nothing of the answer, SDKTestRunner is a program, and A2ATest names another enum, A2APeerTrust.TrustLevel; the server's tests of what the jit_access flag does to its answer, TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason and TestJITFlag_AnAllowedRequestIsApprovedWithOrWithoutTheFlag, name no risk level, and TestListPendingVerifications_RiskLevelIsTheStoredServerLevel asserts that a request waiting for approval is listed with the level the server stored, whatever the level, and not which levels wait; no test asserts what approval the server asks of a call the client sends at this level, and none reads getApprovalRequirement",
+      "tests": [
+        {
+          "test": "AIMClientTest.riskLevel_hasCorrectValues",
+          "lines": [
+            "assertEquals(\"low\", RiskLevel.LOW.getValue());",
+            "assertEquals(\"medium\", RiskLevel.MEDIUM.getValue());",
+            "assertEquals(\"high\", RiskLevel.HIGH.getValue());",
+            "assertEquals(\"critical\", RiskLevel.CRITICAL.getValue());"
+          ]
+        },
+        {
+          "test": "SecurityFeaturesTest.testRiskLevelRequiresApproval",
+          "lines": [
+            "assertTrue(RiskLevel.CRITICAL.requiresApproval());",
+            "assertTrue(RiskLevel.HIGH.requiresApproval());",
+            "assertTrue(RiskLevel.MEDIUM.requiresApproval());",
+            "assertFalse(RiskLevel.LOW.requiresApproval());"
+          ]
+        },
+        {
+          "test": "SecurityFeaturesTest.testRiskDetectorMediumWrite",
+          "lines": [
+            "RiskLevel level = detector.detectRisk(\"db:write\");",
+            "assertEquals(RiskLevel.MEDIUM, level);"
+          ]
+        },
+        {
+          "test": "SecurityFeaturesTest.testRiskDetectorMediumRead",
+          "lines": [
+            "RiskLevel level = detector.detectRisk(\"db:read\");",
+            "assertEquals(RiskLevel.MEDIUM, level);"
+          ]
+        },
+        {
+          "test": "AIMToolExecutorTest.testRiskDetection",
+          "lines": [
+            "assertEquals(\"MEDIUM\", readInfo.get(\"riskLevel\"));",
+            "assertEquals(\"HIGH\", deleteInfo.get(\"riskLevel\"));",
+            "assertEquals(\"HIGH\", paymentInfo.get(\"riskLevel\"));",
+            "assertEquals(\"CRITICAL\", adminInfo.get(\"riskLevel\"));"
+          ]
+        },
+        {
+          "test": "RealWorldIntegrationTest.testRiskDetector",
+          "lines": [
+            "testCases.put(\"db:read\", org.opena2a.aim.security.RiskLevel.MEDIUM);",
+            "testCases.put(\"db:write\", org.opena2a.aim.security.RiskLevel.MEDIUM);",
+            "testCases.put(\"db:delete\", org.opena2a.aim.security.RiskLevel.HIGH);",
+            "testCases.put(\"payment:process\", org.opena2a.aim.security.RiskLevel.HIGH);",
+            "assertEquals(entry.getValue(), detected, \"Risk level mismatch for: \" + entry.getKey());"
+          ]
+        },
+        {
+          "test": "TestDefaultPolicyRiskLevel_NamedLevelRaisesNeverLowers",
+          "lines": [
+            "{\"db:write\", \"low\", \"MEDIUM\"},",
+            "assert.Equal(t, tc.want, policy.RiskLevel, \"%s with risk level %q\", tc.capability, tc.riskLevel)"
+          ]
+        },
+        {
+          "test": "AIMClientIntegrationTest.verifyCapabilityWithRiskLevel",
+          "lines": [
+            "Assumptions.assumeTrue(backendAvailable && credentialsAvailable, \"Prerequisites not met\");",
+            "VerificationResult lowRisk = agent.verifyCapability(\"db:read\", \"logs\", RiskLevel.LOW, null);",
+            "VerificationResult mediumRisk = agent.verifyCapability(\"db:write\", \"users\", RiskLevel.MEDIUM, null);",
+            "VerificationResult highRisk = agent.verifyCapability(\"db:delete\", \"records\", RiskLevel.HIGH, null);"
+          ]
+        },
+        {
+          "test": "LiveBackendTest.verifyWithRiskLevels",
+          "lines": [
+            "Assumptions.assumeTrue(testAgent != null, \"Agent not registered\");",
+            "VerificationResult lowRisk = testAgent.verifyCapability(\"db:read\", \"logs\", RiskLevel.LOW, null);",
+            "VerificationResult mediumRisk = testAgent.verifyCapability(\"db:write\", \"users\", RiskLevel.MEDIUM, null);",
+            "VerificationResult highRisk = testAgent.verifyCapability(\"api:call\", \"external-api\", RiskLevel.HIGH, null);"
+          ]
+        },
+        {
+          "test": "TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason",
+          "lines": [
+            "f := newJITFixture(t, jitOrganization(domain.EnforcementModeStrict, nil), jitDecision(false, jitStrictReason, nil))",
+            "requirePending(t, a, jitStrictReason)"
+          ]
+        },
+        {
+          "test": "TestJITFlag_AnAllowedRequestIsApprovedWithOrWithoutTheFlag",
+          "lines": [
+            "for _, contextJSON := range []string{jitFlagSet, jitNoFlag} {",
+            "assert.Equal(t, tc.status, a.body.Status)"
+          ]
+        },
+        {
+          "test": "TestListPendingVerifications_RiskLevelIsTheStoredServerLevel",
+          "lines": [
+            "assert.Equal(t, []string{\"critical\", \"medium\", \"medium\", \"medium\", \"medium\", \"low\", \"high\"}, levels)"
+          ]
+        },
+        {
+          "test": "TestDetectRiskLevel_SpecificCapabilityMap",
+          "lines": [
+            "{\"db:write is medium\", \"db:write\", RiskLevelMedium},",
+            "{\"file:write is medium\", \"file:write\", RiskLevelMedium},",
+            "t.Errorf(\"DetectRiskLevel(%q, \\\"\\\") = %q, want %q\", tt.capability, result, tt.expected)"
+          ]
+        },
+        {
+          "test": "TestDetectRiskLevel_ActionPatterns",
+          "lines": [
+            "{\"custom:write is medium\", \"custom:write\", RiskLevelMedium},",
+            "t.Errorf(\"DetectRiskLevel(%q, \\\"\\\") = %q, want %q\", tt.capability, result, tt.expected)"
+          ]
+        },
+        {
+          "test": "TestAuthorize_NoStoredPolicyRunsEveryStepUnderTheDefaultPolicy",
+          "lines": [
+            "{name: \"a medium capability dispatches the intent check\", capability: \"db:write\", wantSteps: fiveFGASteps},"
+          ]
+        },
+        {
+          "test": "TestDefaultExecutionModeForRiskLevel",
+          "lines": [
+            "assert.Equal(t, ExecutionModeAuto, DefaultExecutionModeForRiskLevel(RiskLevelMedium))"
+          ]
+        },
+        {
+          "test": "TestCreateVerification_NamingAHigherLevelStoresTheHigherLevel",
+          "lines": [
+            "require.Equal(t, domain.RiskLevelLow, domain.DetectRiskLevelWithoutOverride(\"weather:fetch\"))",
+            "requireStoredLevel(t, rec, domain.RiskLevelCritical, false)"
+          ]
+        },
+        {
+          "test": "TestCreateVerification_StatementNamingALowerLevelStoresTheDetectedLevel",
+          "lines": [
+            "require.Equal(t, domain.RiskLevelCritical, domain.DetectRiskLevelWithoutOverride(\"payment:process\"))",
+            "requireStoredLevel(t, rec, domain.RiskLevelCritical, true)"
+          ]
+        }
+      ],
+      "searched": [
+        {
+          "of": "requiresApproval(",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/security/SecurityFeaturesTest.java": 4
+          }
+        },
+        {
+          "of": "getApprovalRequirement",
+          "under": "sdk/java/src/test/java",
+          "in": {}
+        },
+        {
+          "of": "detectRisk(",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/RealWorldIntegrationTest.java": 4,
+            "sdk/java/src/test/java/org/opena2a/aim/SDKTestRunner.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/security/SecurityFeaturesTest.java": 6
+          }
+        },
+        {
+          "of": "RiskLevel.MEDIUM",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/RealWorldIntegrationTest.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/SDKTestRunner.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientIntegrationTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/client/LiveBackendTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/integration/langchain4j/AIMToolExecutorTest.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/security/SecurityFeaturesTest.java": 6
+          }
+        },
+        {
+          "of": "risk",
+          "under": "apps/backend/internal/interfaces/http/handlers/verification_jit_flag_test.go",
+          "in": {}
+        },
+        {
+          "of": "Risk",
+          "under": "apps/backend/internal/interfaces/http/handlers/verification_jit_flag_test.go",
+          "in": {}
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-016",
+      "missing": "contradicted: sdk/java/src/main/java/org/opena2a/aim/annotations/SecureActionAspect.java:133 calls verifyCapability without the jitAccess of the annotation, so jitAccess on @SecureAction changes nothing at this level, and on the server TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason asserts that a call strict mode would deny is held for approval when it is sent with the flag and TestJITFlag_AnAllowedRequestIsApprovedWithOrWithoutTheFlag that an allowed call is approved with or without the flag, neither naming a risk level; AIMClientTest.riskLevel_hasCorrectValues asserts only the level's wire value; the other tests that speak to this row are of org.opena2a.aim.security.RiskLevel and RiskDetector, not of the org.opena2a.aim.client.RiskLevel the README imports: SecurityFeaturesTest.testRiskLevelRequiresApproval asserts that MEDIUM, HIGH and CRITICAL require approval and LOW does not, which disagrees with the None of this row, SecurityFeaturesTest.testRiskDetectorHighPayment asserts that payment:process is HIGH, which agrees with the sensitive operations of this row, and SecurityFeaturesTest.testRiskDetectorHighDelete and AIMToolExecutorTest.testRiskDetection assert that db:delete is HIGH, a destructive operation, which the README puts at CRITICAL, as RealWorldIntegrationTest.testRiskDetector does of both; the other tests of AIMToolExecutorTest that name the level are of the threshold at which the LangChain4j executor itself blocks a tool and of the exception it throws then; on the server TestDefaultPolicyRiskLevel asserts that the default policy's tier for a detected high or critical level is HIGH; risk_detector_test.go, which the check runs, asserts that the server detects a delete as HIGH, in the rows \"db:delete is high\" and \"file:delete is high\" of TestDetectRiskLevel_SpecificCapabilityMap and \"custom:delete is high\" of TestDetectRiskLevel_ActionPatterns, and TestAuthorize_NoStoredPolicyRunsEveryStepUnderTheDefaultPolicy of fga_engine_default_policy_test.go has db:delete as its high capability, so the backend's tests agree with the Java detector and differ from the README's table, whose CRITICAL row has the destructive operations; TestCapabilityService_GetViolationsByOrganization_Success of capability_service_test.go names db:delete as the capability of a violation it lists and asserts no level; TestCreateVerification_StatementNamingALowerLevelStoresTheDetectedLevel of verification_risk_level_test.go requires that the server detects payment:process as critical, where the Java detector has it at HIGH, and asserts with TestCreateVerification_NamingAHigherLevelStoresTheHigherLevel that the server stores the higher of the level it detects for the capability and the level the request names; TestDefaultExecutionModeForRiskLevel of capability_test.go asserts that the default execution mode of a capability at high is notify, which is neither the None of this row nor an approval; AIMClientIntegrationTest.verifyCapabilityWithRiskLevel and LiveBackendTest.verifyWithRiskLevels call verifyCapability at HIGH, skip themselves without a live server and assert nothing of the answer, RealWorldIntegrationTest.testAIMClientLive calls it at the HIGH of the client without jitAccess and asserts that the answer is verified, which agrees with the None of this row, and RealWorldIntegrationTest.testEndToEndScenario calls it at HIGH and asserts nothing of the answer, both skipping themselves without a live server in a class the CI command for sdk/java does not select, so neither is a proof, SDKTestRunner is a program, and A2ATest names another enum, A2APeerTrust.TrustLevel; AIMClientServerContractTest.performActionDoesNotRunADeniedCall names db:delete in a denial it gives the client itself and asserts no level, and HelpersAgainstBackendIntegrationTest.functionCallingAdvisorRecordsNoVerificationOnTheBackend, which skips itself when AIM_URL is unset, has the Spring advisor refuse a function at the level it was told to require approval for, a threshold of that helper and not of the client, and asserts that a payment:process call of the client records one verification; beside the two tests of verification_jit_flag_test.go, TestToolCallDecision_TheVerificationRoute of tool_call_decision_event_test.go asserts the same pending answer for a call strict mode refuses that is sent with jit_access true, verification_fga_engine_test.go sends jit_access false in a test of how the context of a request is read, and moving_from_platform_v1_0_0_test.go reads the words in a document; TestDefaultMinTrustScoreForRiskLevel of capability_test.go and the tests of agent_service_capability_trust_threshold_test.go are of the trust score a capability of a level asks of an agent, which the README's table does not speak of; TestListPendingVerifications_RiskLevelIsTheStoredServerLevel asserts that a request waiting for approval is listed with the level the server stored, whatever the level, and not which levels wait; no other test asserts what approval the server asks of a call the client sends at this level, and none reads getApprovalRequirement",
+      "tests": [
+        {
+          "test": "TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason",
+          "lines": [
+            "f := newJITFixture(t, jitOrganization(domain.EnforcementModeStrict, nil), jitDecision(false, jitStrictReason, nil))",
+            "requirePending(t, a, jitStrictReason)"
+          ]
+        },
+        {
+          "test": "TestJITFlag_AnAllowedRequestIsApprovedWithOrWithoutTheFlag",
+          "lines": [
+            "for _, contextJSON := range []string{jitFlagSet, jitNoFlag} {",
+            "assert.Equal(t, tc.status, a.body.Status)"
+          ]
+        },
+        {
+          "test": "AIMClientTest.riskLevel_hasCorrectValues",
+          "lines": [
+            "assertEquals(\"low\", RiskLevel.LOW.getValue());",
+            "assertEquals(\"medium\", RiskLevel.MEDIUM.getValue());",
+            "assertEquals(\"high\", RiskLevel.HIGH.getValue());",
+            "assertEquals(\"critical\", RiskLevel.CRITICAL.getValue());"
+          ]
+        },
+        {
+          "test": "SecurityFeaturesTest.testRiskLevelRequiresApproval",
+          "lines": [
+            "assertTrue(RiskLevel.CRITICAL.requiresApproval());",
+            "assertTrue(RiskLevel.HIGH.requiresApproval());",
+            "assertTrue(RiskLevel.MEDIUM.requiresApproval());",
+            "assertFalse(RiskLevel.LOW.requiresApproval());"
+          ]
+        },
+        {
+          "test": "SecurityFeaturesTest.testRiskDetectorHighPayment",
+          "lines": [
+            "RiskLevel level = detector.detectRisk(\"payment:process\");",
+            "assertEquals(RiskLevel.HIGH, level);"
+          ]
+        },
+        {
+          "test": "SecurityFeaturesTest.testRiskDetectorHighDelete",
+          "lines": [
+            "RiskLevel level = detector.detectRisk(\"db:delete\");",
+            "assertEquals(RiskLevel.HIGH, level);"
+          ]
+        },
+        {
+          "test": "AIMToolExecutorTest.testRiskDetection",
+          "lines": [
+            "assertEquals(\"MEDIUM\", readInfo.get(\"riskLevel\"));",
+            "assertEquals(\"HIGH\", deleteInfo.get(\"riskLevel\"));",
+            "assertEquals(\"HIGH\", paymentInfo.get(\"riskLevel\"));",
+            "assertEquals(\"CRITICAL\", adminInfo.get(\"riskLevel\"));"
+          ]
+        },
+        {
+          "test": "RealWorldIntegrationTest.testRiskDetector",
+          "lines": [
+            "testCases.put(\"db:read\", org.opena2a.aim.security.RiskLevel.MEDIUM);",
+            "testCases.put(\"db:write\", org.opena2a.aim.security.RiskLevel.MEDIUM);",
+            "testCases.put(\"db:delete\", org.opena2a.aim.security.RiskLevel.HIGH);",
+            "testCases.put(\"payment:process\", org.opena2a.aim.security.RiskLevel.HIGH);",
+            "assertEquals(entry.getValue(), detected, \"Risk level mismatch for: \" + entry.getKey());"
+          ]
+        },
+        {
+          "test": "TestDefaultPolicyRiskLevel",
+          "lines": [
+            "for detected, want := range map[string]string{\"critical\": \"HIGH\", \"high\": \"HIGH\", \"medium\": \"MEDIUM\", \"low\": \"LOW\"} {",
+            "{\"db:read\", \"\", \"LOW\"},",
+            "assert.Equal(t, tc.want, policy.RiskLevel, \"%s with risk level %q\", tc.capability, tc.riskLevel)"
+          ]
+        },
+        {
+          "test": "AIMClientIntegrationTest.verifyCapabilityWithRiskLevel",
+          "lines": [
+            "Assumptions.assumeTrue(backendAvailable && credentialsAvailable, \"Prerequisites not met\");",
+            "VerificationResult lowRisk = agent.verifyCapability(\"db:read\", \"logs\", RiskLevel.LOW, null);",
+            "VerificationResult mediumRisk = agent.verifyCapability(\"db:write\", \"users\", RiskLevel.MEDIUM, null);",
+            "VerificationResult highRisk = agent.verifyCapability(\"db:delete\", \"records\", RiskLevel.HIGH, null);"
+          ]
+        },
+        {
+          "test": "LiveBackendTest.verifyWithRiskLevels",
+          "lines": [
+            "Assumptions.assumeTrue(testAgent != null, \"Agent not registered\");",
+            "VerificationResult lowRisk = testAgent.verifyCapability(\"db:read\", \"logs\", RiskLevel.LOW, null);",
+            "VerificationResult mediumRisk = testAgent.verifyCapability(\"db:write\", \"users\", RiskLevel.MEDIUM, null);",
+            "VerificationResult highRisk = testAgent.verifyCapability(\"api:call\", \"external-api\", RiskLevel.HIGH, null);"
+          ]
+        },
+        {
+          "test": "RealWorldIntegrationTest.testAIMClientLive",
+          "lines": [
+            "Assumptions.assumeTrue(backendAvailable, \"Backend not available\");",
+            "VerificationResult highRisk = agent.verifyCapability(\"payment:process\", \"refund-123\",",
+            "org.opena2a.aim.client.RiskLevel.HIGH, null);",
+            "assertTrue(highRisk.isVerified());"
+          ]
+        },
+        {
+          "test": "RealWorldIntegrationTest.testEndToEndScenario",
+          "lines": [
+            "Assumptions.assumeTrue(backendAvailable, \"Backend not available\");",
+            "VerificationResult paymentVerify = agent.verifyCapability(\"payment:process\", \"payout\",",
+            "if (paymentVerify.isVerified()) {"
+          ]
+        },
+        {
+          "test": "TestListPendingVerifications_RiskLevelIsTheStoredServerLevel",
+          "lines": [
+            "assert.Equal(t, []string{\"critical\", \"medium\", \"medium\", \"medium\", \"medium\", \"low\", \"high\"}, levels)"
+          ]
+        },
+        {
+          "test": "TestDetectRiskLevel_SpecificCapabilityMap",
+          "lines": [
+            "{\"db:delete is high\", \"db:delete\", RiskLevelHigh},",
+            "{\"file:delete is high\", \"file:delete\", RiskLevelHigh},",
+            "t.Errorf(\"DetectRiskLevel(%q, \\\"\\\") = %q, want %q\", tt.capability, result, tt.expected)"
+          ]
+        },
+        {
+          "test": "TestDetectRiskLevel_ActionPatterns",
+          "lines": [
+            "{\"custom:delete is high\", \"custom:delete\", RiskLevelHigh},",
+            "t.Errorf(\"DetectRiskLevel(%q, \\\"\\\") = %q, want %q\", tt.capability, result, tt.expected)"
+          ]
+        },
+        {
+          "test": "TestAuthorize_NoStoredPolicyRunsEveryStepUnderTheDefaultPolicy",
+          "lines": [
+            "{name: \"a high capability dispatches the intent check\", capability: \"db:delete\", wantSteps: fiveFGASteps},"
+          ]
+        },
+        {
+          "test": "TestCapabilityService_GetViolationsByOrganization_Success",
+          "lines": [
+            "{ID: uuid.New(), AttemptedCapability: \"db:delete\"},"
+          ]
+        },
+        {
+          "test": "TestDefaultExecutionModeForRiskLevel",
+          "lines": [
+            "assert.Equal(t, ExecutionModeNotify, DefaultExecutionModeForRiskLevel(RiskLevelHigh))"
+          ]
+        },
+        {
+          "test": "TestCreateVerification_NamingAHigherLevelStoresTheHigherLevel",
+          "lines": [
+            "require.Equal(t, domain.RiskLevelLow, domain.DetectRiskLevelWithoutOverride(\"weather:fetch\"))",
+            "requireStoredLevel(t, rec, domain.RiskLevelCritical, false)"
+          ]
+        },
+        {
+          "test": "TestCreateVerification_StatementNamingALowerLevelStoresTheDetectedLevel",
+          "lines": [
+            "require.Equal(t, domain.RiskLevelCritical, domain.DetectRiskLevelWithoutOverride(\"payment:process\"))",
+            "requireStoredLevel(t, rec, domain.RiskLevelCritical, true)"
+          ]
+        },
+        {
+          "test": "AIMClientServerContractTest.performActionDoesNotRunADeniedCall",
+          "lines": [
+            "assertEquals(Collections.emptyList(), ran, \"the denied call ran\");",
+            "assertEquals(Collections.singletonList(\"POST \" + VERIFICATIONS_PATH), paths(drain()));",
+            "() -> client.performAction(\"db:delete\", \"users\", () -> {"
+          ]
+        },
+        {
+          "test": "HelpersAgainstBackendIntegrationTest.functionCallingAdvisorRecordsNoVerificationOnTheBackend",
+          "lines": [
+            "advisor.requireApprovalFor(advisor.getRiskLevel(\"deleteUser\"));",
+            "assertThrows(AIMFunctionCallingAdvisor.ApprovalRequiredException.class,",
+            "assertClientRecordsOneVerification(client, before, \"payment:process\");"
+          ]
+        },
+        {
+          "test": "TestToolCallDecision_TheVerificationRoute",
+          "lines": [
+            "jit := map[string]interface{}{\"jit_access\": true, \"argument\": toolCallMarker}",
+            "{name: \"an admin is asked\", app: fgaVerificationCase{mode: domain.EnforcementModeStrict, reason: refusal},",
+            "context: jit, answer: \"pending\", decision: names.Pending, rule: telemetry.RuleCapabilityCheck},"
+          ]
+        },
+        {
+          "test": "TestDefaultMinTrustScoreForRiskLevel",
+          "lines": [
+            "assert.Equal(t, 0.5, DefaultMinTrustScoreForRiskLevel(RiskLevelHigh))"
+          ]
+        }
+      ],
+      "searched": [
+        {
+          "of": "requiresApproval(",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/security/SecurityFeaturesTest.java": 4
+          }
+        },
+        {
+          "of": "getApprovalRequirement",
+          "under": "sdk/java/src/test/java",
+          "in": {}
+        },
+        {
+          "of": "detectRisk(",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/RealWorldIntegrationTest.java": 4,
+            "sdk/java/src/test/java/org/opena2a/aim/SDKTestRunner.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/security/SecurityFeaturesTest.java": 6
+          }
+        },
+        {
+          "of": "RiskLevel.HIGH",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/RealWorldIntegrationTest.java": 9,
+            "sdk/java/src/test/java/org/opena2a/aim/SDKTestRunner.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientIntegrationTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/client/LiveBackendTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/integration/langchain4j/AIMToolExecutorTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/security/SecurityFeaturesTest.java": 6
+          }
+        },
+        {
+          "of": "risk",
+          "under": "apps/backend/internal/interfaces/http/handlers/verification_jit_flag_test.go",
+          "in": {}
+        },
+        {
+          "of": "Risk",
+          "under": "apps/backend/internal/interfaces/http/handlers/verification_jit_flag_test.go",
+          "in": {}
+        },
+        {
+          "of": "db:delete",
+          "under": "apps/backend/internal/domain",
+          "in": {
+            "apps/backend/internal/domain/risk_detector.go": 1,
+            "apps/backend/internal/domain/risk_detector_test.go": 3
+          }
+        },
+        {
+          "of": "db:delete",
+          "under": "apps/backend/internal/application",
+          "in": {
+            "apps/backend/internal/application/capability_service_test.go": 1,
+            "apps/backend/internal/application/fga_engine_default_policy_test.go": 1
+          }
+        },
+        {
+          "of": "db:delete",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/RealWorldIntegrationTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientIntegrationTest.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientServerContractTest.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/integration/langchain4j/AIMToolExecutorTest.java": 4,
+            "sdk/java/src/test/java/org/opena2a/aim/security/SecurityFeaturesTest.java": 2
+          }
+        },
+        {
+          "of": "payment:process",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/RealWorldIntegrationTest.java": 11,
+            "sdk/java/src/test/java/org/opena2a/aim/SDKTestRunner.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/integration/HelpersAgainstBackendIntegrationTest.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/integration/langchain4j/AIMToolExecutorTest.java": 3,
+            "sdk/java/src/test/java/org/opena2a/aim/security/SecurityFeaturesTest.java": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-017",
+      "missing": "contradicted: sdk/java/src/main/java/org/opena2a/aim/annotations/SecureActionAspect.java:133 calls verifyCapability without the jitAccess of the annotation, so @SecureAction(jitAccess = true) asks for no approval at this level, and on the server TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason asserts that a call strict mode would deny is held for approval when it is sent with the flag and TestJITFlag_AnAllowedRequestIsApprovedWithOrWithoutTheFlag that an allowed call is approved with or without the flag, neither naming a risk level; AIMClientTest.riskLevel_hasCorrectValues asserts only the level's wire value, and no test calls the client at CRITICAL; the other tests that speak to this row are of org.opena2a.aim.security.RiskLevel and RiskDetector, not of the org.opena2a.aim.client.RiskLevel the README imports: SecurityFeaturesTest.testRiskLevelRequiresApproval asserts that MEDIUM, HIGH and CRITICAL require approval and LOW does not, which agrees that CRITICAL needs approval and says nothing of jitAccess, SecurityFeaturesTest.testRiskDetectorCriticalAdmin asserts that admin:delete_user is CRITICAL, and SecurityFeaturesTest.testRiskDetectorHighDelete and AIMToolExecutorTest.testRiskDetection assert that db:delete is HIGH, which disagrees with the destructive operations this row puts at CRITICAL, as RealWorldIntegrationTest.testRiskDetector does; the other tests of AIMToolExecutorTest that name the level are of the threshold at which the LangChain4j executor itself blocks a tool and of the exception it throws then; on the server TestDefaultPolicyRiskLevel asserts that the default policy's tier for a detected high or critical level is HIGH; risk_detector_test.go, which the check runs, asserts HIGH where this row of the README says CRITICAL: the row \"db:delete is high\" of TestDetectRiskLevel_SpecificCapabilityMap, with \"file:delete is high\" beside it, and the row \"custom:delete is high\" of TestDetectRiskLevel_ActionPatterns assert that the server detects a delete as HIGH, and TestAuthorize_NoStoredPolicyRunsEveryStepUnderTheDefaultPolicy of fga_engine_default_policy_test.go has db:delete as its high capability, so the README's row and the backend's tests differ on the level of a destructive operation, and this entry does not settle which is right; the same two tests of risk_detector_test.go assert that db:drop, custom:destroy, custom:purge and custom:wipe are detected as critical, which agrees with the row for those; TestCapabilityService_GetViolationsByOrganization_Success of capability_service_test.go names db:delete as the capability of a violation it lists and asserts no level; TestDefaultExecutionModeForRiskLevel of capability_test.go asserts that the default execution mode of a capability at critical is review, which agrees that a critical call waits for a person and says nothing of jitAccess; TestCreateVerification_NamingAHigherLevelStoresTheHigherLevel and TestCreateVerification_StatementNamingALowerLevelStoresTheDetectedLevel of verification_risk_level_test.go assert that the server stores the higher of the level it detects for the capability and the level the request names, the second for payment:process, which the server detects as critical; SDKTestRunner is a program that calls detectRisk and prints the answer, and SecurityLoggerHecFormatTest names another enum, EventSeverity; AIMClientIntegrationTest.verifyCapabilityWithRiskLevel calls verifyCapability for db:delete at the HIGH of the client and not at CRITICAL, skips itself without a live server and asserts nothing of the answer, AIMClientServerContractTest.performActionDoesNotRunADeniedCall names db:delete in a denial it gives the client itself and asserts no level, and HelpersAgainstBackendIntegrationTest.functionCallingAdvisorRecordsNoVerificationOnTheBackend, which skips itself when AIM_URL is unset, has the Spring advisor refuse a function at the level it was told to require approval for, a threshold of that helper and not of the client, and asserts that a payment:process call of the client records one verification; beside the two tests of verification_jit_flag_test.go, TestToolCallDecision_TheVerificationRoute of tool_call_decision_event_test.go asserts the same pending answer for a call strict mode refuses that is sent with jit_access true, verification_fga_engine_test.go sends jit_access false in a test of how the context of a request is read, and moving_from_platform_v1_0_0_test.go reads the words in a document; TestDefaultMinTrustScoreForRiskLevel of capability_test.go and the tests of agent_service_capability_trust_threshold_test.go are of the trust score a capability of a level asks of an agent, which the README's table does not speak of; TestListPendingVerifications_RiskLevelIsTheStoredServerLevel asserts that a request waiting for approval is listed with the level the server stored, whatever the level, and not which levels wait; no test asserts what approval the server asks of a call the client sends at this level, and none reads getApprovalRequirement",
+      "tests": [
+        {
+          "test": "TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason",
+          "lines": [
+            "f := newJITFixture(t, jitOrganization(domain.EnforcementModeStrict, nil), jitDecision(false, jitStrictReason, nil))",
+            "requirePending(t, a, jitStrictReason)"
+          ]
+        },
+        {
+          "test": "TestJITFlag_AnAllowedRequestIsApprovedWithOrWithoutTheFlag",
+          "lines": [
+            "for _, contextJSON := range []string{jitFlagSet, jitNoFlag} {",
+            "assert.Equal(t, tc.status, a.body.Status)"
+          ]
+        },
+        {
+          "test": "AIMClientTest.riskLevel_hasCorrectValues",
+          "lines": [
+            "assertEquals(\"low\", RiskLevel.LOW.getValue());",
+            "assertEquals(\"medium\", RiskLevel.MEDIUM.getValue());",
+            "assertEquals(\"high\", RiskLevel.HIGH.getValue());",
+            "assertEquals(\"critical\", RiskLevel.CRITICAL.getValue());"
+          ]
+        },
+        {
+          "test": "SecurityFeaturesTest.testRiskLevelRequiresApproval",
+          "lines": [
+            "assertTrue(RiskLevel.CRITICAL.requiresApproval());",
+            "assertTrue(RiskLevel.HIGH.requiresApproval());",
+            "assertTrue(RiskLevel.MEDIUM.requiresApproval());",
+            "assertFalse(RiskLevel.LOW.requiresApproval());"
+          ]
+        },
+        {
+          "test": "SecurityFeaturesTest.testRiskDetectorCriticalAdmin",
+          "lines": [
+            "RiskLevel level = detector.detectRisk(\"admin:delete_user\");",
+            "assertEquals(RiskLevel.CRITICAL, level);"
+          ]
+        },
+        {
+          "test": "SecurityFeaturesTest.testRiskDetectorHighDelete",
+          "lines": [
+            "RiskLevel level = detector.detectRisk(\"db:delete\");",
+            "assertEquals(RiskLevel.HIGH, level);"
+          ]
+        },
+        {
+          "test": "AIMToolExecutorTest.testRiskDetection",
+          "lines": [
+            "assertEquals(\"MEDIUM\", readInfo.get(\"riskLevel\"));",
+            "assertEquals(\"HIGH\", deleteInfo.get(\"riskLevel\"));",
+            "assertEquals(\"HIGH\", paymentInfo.get(\"riskLevel\"));",
+            "assertEquals(\"CRITICAL\", adminInfo.get(\"riskLevel\"));"
+          ]
+        },
+        {
+          "test": "RealWorldIntegrationTest.testRiskDetector",
+          "lines": [
+            "testCases.put(\"db:read\", org.opena2a.aim.security.RiskLevel.MEDIUM);",
+            "testCases.put(\"db:write\", org.opena2a.aim.security.RiskLevel.MEDIUM);",
+            "testCases.put(\"db:delete\", org.opena2a.aim.security.RiskLevel.HIGH);",
+            "testCases.put(\"payment:process\", org.opena2a.aim.security.RiskLevel.HIGH);",
+            "assertEquals(entry.getValue(), detected, \"Risk level mismatch for: \" + entry.getKey());"
+          ]
+        },
+        {
+          "test": "TestDefaultPolicyRiskLevel",
+          "lines": [
+            "for detected, want := range map[string]string{\"critical\": \"HIGH\", \"high\": \"HIGH\", \"medium\": \"MEDIUM\", \"low\": \"LOW\"} {",
+            "{\"db:read\", \"\", \"LOW\"},",
+            "assert.Equal(t, tc.want, policy.RiskLevel, \"%s with risk level %q\", tc.capability, tc.riskLevel)"
+          ]
+        },
+        {
+          "test": "TestListPendingVerifications_RiskLevelIsTheStoredServerLevel",
+          "lines": [
+            "assert.Equal(t, []string{\"critical\", \"medium\", \"medium\", \"medium\", \"medium\", \"low\", \"high\"}, levels)"
+          ]
+        },
+        {
+          "test": "TestDetectRiskLevel_SpecificCapabilityMap",
+          "lines": [
+            "{\"db:delete is high\", \"db:delete\", RiskLevelHigh},",
+            "{\"file:delete is high\", \"file:delete\", RiskLevelHigh},",
+            "{\"db:drop is critical\", \"db:drop\", RiskLevelCritical},",
+            "t.Errorf(\"DetectRiskLevel(%q, \\\"\\\") = %q, want %q\", tt.capability, result, tt.expected)"
+          ]
+        },
+        {
+          "test": "TestDetectRiskLevel_ActionPatterns",
+          "lines": [
+            "{\"custom:delete is high\", \"custom:delete\", RiskLevelHigh},",
+            "{\"custom:destroy is critical\", \"custom:destroy\", RiskLevelCritical},",
+            "{\"custom:purge is critical\", \"custom:purge\", RiskLevelCritical},",
+            "{\"custom:wipe is critical\", \"custom:wipe\", RiskLevelCritical},",
+            "t.Errorf(\"DetectRiskLevel(%q, \\\"\\\") = %q, want %q\", tt.capability, result, tt.expected)"
+          ]
+        },
+        {
+          "test": "TestAuthorize_NoStoredPolicyRunsEveryStepUnderTheDefaultPolicy",
+          "lines": [
+            "{name: \"a high capability dispatches the intent check\", capability: \"db:delete\", wantSteps: fiveFGASteps},"
+          ]
+        },
+        {
+          "test": "TestCapabilityService_GetViolationsByOrganization_Success",
+          "lines": [
+            "{ID: uuid.New(), AttemptedCapability: \"db:delete\"},"
+          ]
+        },
+        {
+          "test": "TestDefaultExecutionModeForRiskLevel",
+          "lines": [
+            "assert.Equal(t, ExecutionModeReview, DefaultExecutionModeForRiskLevel(RiskLevelCritical))"
+          ]
+        },
+        {
+          "test": "TestCreateVerification_NamingAHigherLevelStoresTheHigherLevel",
+          "lines": [
+            "require.Equal(t, domain.RiskLevelLow, domain.DetectRiskLevelWithoutOverride(\"weather:fetch\"))",
+            "requireStoredLevel(t, rec, domain.RiskLevelCritical, false)"
+          ]
+        },
+        {
+          "test": "TestCreateVerification_StatementNamingALowerLevelStoresTheDetectedLevel",
+          "lines": [
+            "require.Equal(t, domain.RiskLevelCritical, domain.DetectRiskLevelWithoutOverride(\"payment:process\"))",
+            "requireStoredLevel(t, rec, domain.RiskLevelCritical, true)"
+          ]
+        },
+        {
+          "test": "AIMClientServerContractTest.performActionDoesNotRunADeniedCall",
+          "lines": [
+            "assertEquals(Collections.emptyList(), ran, \"the denied call ran\");",
+            "assertEquals(Collections.singletonList(\"POST \" + VERIFICATIONS_PATH), paths(drain()));",
+            "() -> client.performAction(\"db:delete\", \"users\", () -> {"
+          ]
+        },
+        {
+          "test": "HelpersAgainstBackendIntegrationTest.functionCallingAdvisorRecordsNoVerificationOnTheBackend",
+          "lines": [
+            "advisor.requireApprovalFor(advisor.getRiskLevel(\"deleteUser\"));",
+            "assertThrows(AIMFunctionCallingAdvisor.ApprovalRequiredException.class,",
+            "assertClientRecordsOneVerification(client, before, \"payment:process\");"
+          ]
+        },
+        {
+          "test": "AIMClientIntegrationTest.verifyCapabilityWithRiskLevel",
+          "lines": [
+            "Assumptions.assumeTrue(backendAvailable && credentialsAvailable, \"Prerequisites not met\");",
+            "VerificationResult lowRisk = agent.verifyCapability(\"db:read\", \"logs\", RiskLevel.LOW, null);",
+            "VerificationResult mediumRisk = agent.verifyCapability(\"db:write\", \"users\", RiskLevel.MEDIUM, null);",
+            "VerificationResult highRisk = agent.verifyCapability(\"db:delete\", \"records\", RiskLevel.HIGH, null);",
+            "VerificationResult highRisk = agent.verifyCapability(\"db:delete\", \"records\", RiskLevel.HIGH, null);"
+          ]
+        },
+        {
+          "test": "TestToolCallDecision_TheVerificationRoute",
+          "lines": [
+            "jit := map[string]interface{}{\"jit_access\": true, \"argument\": toolCallMarker}",
+            "{name: \"an admin is asked\", app: fgaVerificationCase{mode: domain.EnforcementModeStrict, reason: refusal},",
+            "context: jit, answer: \"pending\", decision: names.Pending, rule: telemetry.RuleCapabilityCheck},"
+          ]
+        },
+        {
+          "test": "TestDefaultMinTrustScoreForRiskLevel",
+          "lines": [
+            "assert.Equal(t, 0.7, DefaultMinTrustScoreForRiskLevel(RiskLevelCritical))"
+          ]
+        }
+      ],
+      "searched": [
+        {
+          "of": "requiresApproval(",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/security/SecurityFeaturesTest.java": 4
+          }
+        },
+        {
+          "of": "getApprovalRequirement",
+          "under": "sdk/java/src/test/java",
+          "in": {}
+        },
+        {
+          "of": "detectRisk(",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/RealWorldIntegrationTest.java": 4,
+            "sdk/java/src/test/java/org/opena2a/aim/SDKTestRunner.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/security/SecurityFeaturesTest.java": 6
+          }
+        },
+        {
+          "of": "RiskLevel.CRITICAL",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/RealWorldIntegrationTest.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/integration/langchain4j/AIMToolExecutorTest.java": 3,
+            "sdk/java/src/test/java/org/opena2a/aim/security/SecurityFeaturesTest.java": 4
+          }
+        },
+        {
+          "of": "risk",
+          "under": "apps/backend/internal/interfaces/http/handlers/verification_jit_flag_test.go",
+          "in": {}
+        },
+        {
+          "of": "Risk",
+          "under": "apps/backend/internal/interfaces/http/handlers/verification_jit_flag_test.go",
+          "in": {}
+        },
+        {
+          "of": "db:delete",
+          "under": "apps/backend/internal/domain",
+          "in": {
+            "apps/backend/internal/domain/risk_detector.go": 1,
+            "apps/backend/internal/domain/risk_detector_test.go": 3
+          }
+        },
+        {
+          "of": "db:delete",
+          "under": "apps/backend/internal/application",
+          "in": {
+            "apps/backend/internal/application/capability_service_test.go": 1,
+            "apps/backend/internal/application/fga_engine_default_policy_test.go": 1
+          }
+        },
+        {
+          "of": "db:delete",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/RealWorldIntegrationTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientIntegrationTest.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientServerContractTest.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/integration/langchain4j/AIMToolExecutorTest.java": 4,
+            "sdk/java/src/test/java/org/opena2a/aim/security/SecurityFeaturesTest.java": 2
+          }
+        },
+        {
+          "of": "custom:delete",
+          "under": "apps/backend/internal/domain",
+          "in": {
+            "apps/backend/internal/domain/risk_detector_test.go": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-018",
+      "missing": "contradicted: sdk/java/src/main/java/org/opena2a/aim/annotations/SecureActionAspect.java:133 calls verifyCapability without the jitAccess of the annotation, so @SecureAction(jitAccess = true) asks for no approval; a verifyCapability or performAction call given jitAccess true sends jit_access, and on the server TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason asserts that a call strict mode would deny is held for approval when it is sent with the flag and TestJITFlag_AnAllowedRequestIsApprovedWithOrWithoutTheFlag that an allowed call is approved with or without the flag, neither naming a risk level; beside those two tests of verification_jit_flag_test.go, TestToolCallDecision_TheVerificationRoute of tool_call_decision_event_test.go asserts the same pending answer for a call strict mode refuses that is sent with jit_access true, verification_fga_engine_test.go sends jit_access false in a test of how the context of a request is read, and moving_from_platform_v1_0_0_test.go reads the words in a document; no test under sdk/java names jitAccess or jit_access",
+      "tests": [
+        {
+          "test": "TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason",
+          "lines": [
+            "f := newJITFixture(t, jitOrganization(domain.EnforcementModeStrict, nil), jitDecision(false, jitStrictReason, nil))",
+            "requirePending(t, a, jitStrictReason)"
+          ]
+        },
+        {
+          "test": "TestJITFlag_AnAllowedRequestIsApprovedWithOrWithoutTheFlag",
+          "lines": [
+            "for _, contextJSON := range []string{jitFlagSet, jitNoFlag} {",
+            "assert.Equal(t, tc.status, a.body.Status)"
+          ]
+        },
+        {
+          "test": "TestToolCallDecision_TheVerificationRoute",
+          "lines": [
+            "jit := map[string]interface{}{\"jit_access\": true, \"argument\": toolCallMarker}",
+            "{name: \"an admin is asked\", app: fgaVerificationCase{mode: domain.EnforcementModeStrict, reason: refusal},",
+            "context: jit, answer: \"pending\", decision: names.Pending, rule: telemetry.RuleCapabilityCheck},"
+          ]
+        }
+      ],
+      "searched": [
+        {
+          "of": "jitAccess",
+          "under": "sdk/java/src/test",
+          "in": {}
+        },
+        {
+          "of": "jit_access",
+          "under": "sdk/java/src/test",
+          "in": {}
+        },
+        {
+          "of": "jit_access",
+          "under": "apps/backend",
+          "in": {
+            "apps/backend/cmd/server/moving_from_platform_v1_0_0_test.go": 2,
+            "apps/backend/internal/interfaces/http/handlers/tool_call_decision_event_test.go": 1,
+            "apps/backend/internal/interfaces/http/handlers/verification_fga_engine_test.go": 1,
+            "apps/backend/internal/interfaces/http/handlers/verification_handler.go": 2,
+            "apps/backend/internal/interfaces/http/handlers/verification_jit_flag_test.go": 7
+          }
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-019",
+      "missing": "contradicted: sdk/java/src/main/java/org/opena2a/aim/client/AIMClient.java:2347 throws VerificationException when the wait ends, and the SDK has no class JITAccessTimeoutException; AIMClientRequestSigningTest.approvalPollSignsVerificationRead asserts that waitForApproval returns a verified result once the request is approved, AIMClientServerContractTest.deniedApprovalCarriesTheDenialReason and AIMClientServerContractTest.expiredApprovalEndsTheWait assert that it throws ActionDeniedException when the request is denied and when it has expired, AIMClientRequestSigningTest.approvalPollRefusesWithoutSigningKey and AIMClientRequestSigningTest.approvalPollRefusesShortenedVerificationId assert that it throws VerificationException for a missing signing key and a malformed ID, and no test lets the wait run out",
+      "tests": [
+        {
+          "test": "AIMClientRequestSigningTest.approvalPollSignsVerificationRead",
+          "lines": [
+            "VerificationResult result = client.waitForApproval(VERIFICATION_ID.toUpperCase(), 5);",
+            "assertTrue(result.isVerified());"
+          ]
+        },
+        {
+          "test": "AIMClientServerContractTest.deniedApprovalCarriesTheDenialReason",
+          "lines": [
+            "denied = assertThrows(ActionDeniedException.class, () -> client.waitForApproval(VERIFICATION_ID, 5));"
+          ]
+        },
+        {
+          "test": "AIMClientServerContractTest.expiredApprovalEndsTheWait",
+          "lines": [
+            "expired = assertThrows(ActionDeniedException.class, () -> client.waitForApproval(VERIFICATION_ID, 6));"
+          ]
+        },
+        {
+          "test": "AIMClientRequestSigningTest.approvalPollRefusesWithoutSigningKey",
+          "lines": [
+            "VerificationException error = assertThrows(VerificationException.class,",
+            "() -> client.waitForApproval(VERIFICATION_ID, 1));"
+          ]
+        },
+        {
+          "test": "AIMClientRequestSigningTest.approvalPollRefusesShortenedVerificationId",
+          "lines": [
+            "VerificationException error = assertThrows(VerificationException.class,",
+            "() -> client.waitForApproval(\"1-2-3-4-5\", 1));"
+          ]
+        }
+      ],
+      "searched": [
+        {
+          "of": "waitForApproval(",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientRequestSigningTest.java": 3,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientServerContractTest.java": 2
+          }
+        },
+        {
+          "of": "JITAccessTimeoutException",
+          "under": "sdk/java/src",
+          "in": {}
+        },
+        {
+          "of": "jitTimeout",
+          "under": "sdk/java/src/test",
+          "in": {}
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-022",
+      "missing": "of the tests that call loadSdkCredentials, CredentialManagerTest asserts only that the answer is not null and AIMClientIntegrationTest, LiveBackendTest, RealWorldIntegrationTest and the program SDKTestRunner read whatever credentials the machine has; no test loads credentials with more than one of these places filled, so its turn in the order is untested; HelpersAgainstBackendIntegrationTest reads AIM_URL itself to find a live server and skips itself without one, AIMClientIntegrationTest and LiveBackendTest give the name AIM_URL to a constant of their own, and no test under sdk/java names AIM_REFRESH_TOKEN or AIM_SDK_TOKEN_ID; LiveAimTest.everyTestThatSignsInWithTheStoredCredentialAsksCanSignIn names AIM_URL as text it looks for in the sources of the other tests and loads no credentials",
+      "searched": [
+        {
+          "of": "loadSdkCredentials(",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/RealWorldIntegrationTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/SDKTestRunner.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientIntegrationTest.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/client/LiveBackendTest.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/credentials/CredentialManagerTest.java": 2
+          }
+        },
+        {
+          "of": "\"AIM_URL\"",
+          "under": "sdk/java/src/test",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/integration/HelpersAgainstBackendIntegrationTest.java": 1
+          }
+        },
+        {
+          "of": "AIM_REFRESH_TOKEN",
+          "under": "sdk/java/src/test",
+          "in": {}
+        },
+        {
+          "of": "AIM_SDK_TOKEN_ID",
+          "under": "sdk/java/src/test",
+          "in": {}
+        },
+        {
+          "of": "AIM_URL",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/LiveAim.java": 3,
+            "sdk/java/src/test/java/org/opena2a/aim/LiveAimTest.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientIntegrationTest.java": 4,
+            "sdk/java/src/test/java/org/opena2a/aim/client/LiveBackendTest.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/integration/HelpersAgainstBackendIntegrationTest.java": 6
+          }
+        }
+      ],
+      "tests": [
+        {
+          "test": "LiveAimTest.everyTestThatSignsInWithTheStoredCredentialAsksCanSignIn",
+          "lines": [
+            "&& !source.contains(\"System.getenv(\\\"AIM_URL\\\")\")",
+            "assertEquals(List.of(), unguarded);"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-023",
+      "missing": "of the tests that call loadSdkCredentials, CredentialManagerTest asserts only that the answer is not null and AIMClientIntegrationTest, LiveBackendTest, RealWorldIntegrationTest and the program SDKTestRunner read whatever credentials the machine has; no test loads credentials with more than one of these places filled, so its turn in the order is untested; AIMClientSharedCredentialsRefreshTest and CredentialManagerSdkCredentialsLockTest write sdk_credentials.json under a home folder of their own and read it back with readSdkCredentialsFile (AIMClientSharedCredentialsRefreshTest.aRefreshAfterAnotherProcessRotatedPresentsTheNewToken asserts that a client presents the refresh token the file holds at that moment, and CredentialManagerSdkCredentialsLockTest.readSdkCredentialsFileReadsTheFileAsItIsNow that the file is read as it is now), and the set-up of HelpersAgainstBackendIntegrationTest writes a downloaded file to .aim/sdk_credentials.json under the home folder of its run for clients that register against a live server; these show that the file under ~/.aim is read and none asserts which place is read first: AIMClientSharedCredentialsRefreshTest and CredentialManagerSdkCredentialsLockTest set no variable, fill no other place and do not call loadSdkCredentials, and HelpersAgainstBackendIntegrationTest, whose clients come from AIMClient.secure() with AIM_URL set and the file in place, skips itself without a live server and asserts nothing of where the credentials came from; the Go tests that name the file read other things than what the Java SDK loads: auth_refresh_sdk_family_test.go an archive asked for with sdk=python, sdk_install_guides_docs_test.go the copy command of the guides, security_guides_token_docs_test.go the Python SDK's source and the security guide, and readme_quick_start_pypi_release_integration_test.go the root README's quick start; markdown-home-dir-files.test.ts holds only that the name of the file under ~/.aim is one the source of some SDK names",
+      "searched": [
+        {
+          "of": "loadSdkCredentials(",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/RealWorldIntegrationTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/SDKTestRunner.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientIntegrationTest.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/client/LiveBackendTest.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/credentials/CredentialManagerTest.java": 2
+          }
+        },
+        {
+          "of": "sdk_credentials.json",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientIntegrationTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientSharedCredentialsRefreshTest.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/client/LiveBackendTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/credentials/CredentialManagerSdkCredentialsLockTest.java": 5,
+            "sdk/java/src/test/java/org/opena2a/aim/credentials/CredentialManagerTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/integration/HelpersAgainstBackendIntegrationTest.java": 1
+          }
+        }
+      ],
+      "tests": [
+        {
+          "test": "AIMClientSharedCredentialsRefreshTest.aRefreshAfterAnotherProcessRotatedPresentsTheNewToken",
+          "lines": [
+            "storeRefreshToken(\"not-a-real-refresh-5\");",
+            "assertEquals(List.of(\"not-a-real-refresh-5\"), refreshes.presented(),"
+          ]
+        },
+        {
+          "test": "CredentialManagerSdkCredentialsLockTest.readSdkCredentialsFileReadsTheFileAsItIsNow",
+          "lines": [
+            "assertEquals(\"not-a-real-token-1\", CredentialManager.readSdkCredentialsFile(path).get(\"refreshToken\"));"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-024",
+      "missing": "of the tests that call loadSdkCredentials, CredentialManagerTest asserts only that the answer is not null and AIMClientIntegrationTest, LiveBackendTest, RealWorldIntegrationTest and the program SDKTestRunner read whatever credentials the machine has; no test loads credentials with more than one of these places filled, so its turn in the order is untested; the source reads two places the list does not name before it, ~/.aim/credentials.json and ./.aim/sdk_credentials.json (CredentialManager.java:219 and 272)",
+      "searched": [
+        {
+          "of": "loadSdkCredentials(",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/RealWorldIntegrationTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/SDKTestRunner.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientIntegrationTest.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/client/LiveBackendTest.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/credentials/CredentialManagerTest.java": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-025",
+      "missing": "of the tests that call loadSdkCredentials, CredentialManagerTest asserts only that the answer is not null and AIMClientIntegrationTest, LiveBackendTest, RealWorldIntegrationTest and the program SDKTestRunner read whatever credentials the machine has; no test loads credentials with more than one of these places filled, so its turn in the order is untested",
+      "searched": [
+        {
+          "of": "loadSdkCredentials(",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/RealWorldIntegrationTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/SDKTestRunner.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientIntegrationTest.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/client/LiveBackendTest.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/credentials/CredentialManagerTest.java": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-026",
+      "missing": "CredentialManagerSdkCredentialsLockTest.theCredentialsFileAndItsLockFileAreOwnerOnly holds the mode of the SDK credentials file that saveSdkCredentials writes; no test reads the mode of the file CredentialManager.saveAgentCredentials writes under ~/.aim/agents (CredentialManagerTest.saveAgentCredentials_createsAgentFile does not call it); HelpersAgainstBackendIntegrationTest sets the mode itself on the credentials file it writes for its run",
+      "tests": [
+        {
+          "test": "CredentialManagerSdkCredentialsLockTest.theCredentialsFileAndItsLockFileAreOwnerOnly",
+          "lines": [
+            "assertEquals(ownerOnly, Files.getPosixFilePermissions(path));"
+          ]
+        },
+        {
+          "test": "CredentialManagerTest.saveAgentCredentials_createsAgentFile",
+          "lines": [
+            "credentials.put(\"agentId\", \"test-agent-id\");",
+            "assertNotNull(credentials.get(\"agentId\"));"
+          ]
+        }
+      ],
+      "searched": [
+        {
+          "of": "getPosixFilePermissions",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/credentials/CredentialManagerSdkCredentialsLockTest.java": 2
+          }
+        },
+        {
+          "of": "saveAgentCredentials(",
+          "under": "sdk/java/src/test/java",
+          "in": {}
+        },
+        {
+          "of": "rw-------",
+          "under": "sdk/java/src/test",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/integration/HelpersAgainstBackendIntegrationTest.java": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-027",
+      "missing": "contradicted: sdk/java/src/main/java/org/opena2a/aim/client/AIMClient.java:1192 keeps the key pair that registration generates in memory, and no code of the SDK saves it: CredentialManager.saveAgentCredentials is declared (CredentialManager.java:783) and has no caller, the one save AIMClient makes is of the SDK credentials file, and the file saveAgentCredentials would write is named after the agent's name (CredentialManager.java:759), not its id; CredentialManagerTest.saveAgentCredentials_createsAgentFile, named for the save, does not call it and asserts only that a map it built has an agentId; markdown-home-dir-files.test.ts holds only that the fixed parts of the path, agents and .json, are names the source of some SDK names",
+      "tests": [
+        {
+          "test": "CredentialManagerTest.saveAgentCredentials_createsAgentFile",
+          "lines": [
+            "credentials.put(\"agentId\", \"test-agent-id\");",
+            "assertNotNull(credentials.get(\"agentId\"));"
+          ]
+        }
+      ],
+      "uses": [
+        {
+          "of": "saveAgentCredentials(",
+          "under": "sdk/java/src",
+          "in": {
+            "sdk/java/src/main/java/org/opena2a/aim/credentials/CredentialManager.java": 1
+          }
+        },
+        {
+          "of": "CredentialManager.save",
+          "under": "sdk/java/src/main/java",
+          "in": {
+            "sdk/java/src/main/java/org/opena2a/aim/client/AIMClient.java": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-029",
+      "missing": "the line is held to the version in pom.xml only by TestJavaSDKVersionStatementsAgreeWithThePom of java_sdk_version_statements_test.go, which skips itself outside this repository and so is no proof by the rule of docs/claims.json; DocumentedDependencyVersionsTest holds the versions this README gives of the SDK's libraries to the pom and reads no version of the SDK itself, and docs-install-coordinates.test.ts holds the version in the README's Maven coordinates to the pom and not this line, TestSDKTestPlanVersionsAndPassRatesHold of docs_figures_test.go holds the Java version the SDK test plan names to the pom and does not read this README, and sdk_archive_contents_test.go and sdk_handler_test.go name the pom as a file of the SDK's folder and of its download",
+      "tests": [
+        {
+          "test": "TestJavaSDKVersionStatementsAgreeWithThePom",
+          "lines": [
+            "assert.NotEmpty(t, fromSources, \"no file under sdk/java/src/main/java states the SDK version in a form this test \"+"
+          ]
+        },
+        {
+          "test": "TestSDKTestPlanVersionsAndPassRatesHold",
+          "lines": [
+            "pom := javaSDKPom.FindStringSubmatch(aim03ReadRepoFile(t, \"sdk/java/pom.xml\"))",
+            "const plan = \"docs/SDK_TEST_PLAN.md\""
+          ]
+        }
+      ],
+      "searched": [
+        {
+          "of": "Current:",
+          "under": "sdk/typescript/tests",
+          "in": {}
+        },
+        {
+          "of": "Current:",
+          "under": "apps/backend/cmd/server",
+          "in": {
+            "apps/backend/cmd/server/java_sdk_version_statements_test.go": 1
+          }
+        },
+        {
+          "of": "Current:",
+          "under": "apps/backend/internal/interfaces/http/handlers",
+          "in": {}
+        },
+        {
+          "of": "pom.xml",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/DocumentedDependencyVersionsTest.java": 2
+          }
+        }
+      ]
+    }
+  ],
+  "otherStatements": [
+    {
+      "text": "Cryptographic identity, capability authorization, and audit trails for Java AI agents.",
+      "why": "what the package is, not what a call does"
+    },
+    {
+      "text": "Apache 2.0.",
+      "why": "the licence"
+    },
+    {
+      "text": "[![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](../../LICENSE)",
+      "why": "the licence badge"
+    },
+    {
+      "text": "Part of [Agent Identity Management (AIM)](../../README.md).",
+      "why": "pointer to the main README"
+    },
+    {
+      "text": "Managed hosting at [aim.opena2a.org/get-started](https://aim.opena2a.org/get-started); self-host via the [main README](../../README.md#install-aim-self-hosted).",
+      "why": "pointer to managed hosting and to the self-host instructions"
+    },
+    {
+      "text": "Add [`org.opena2a:aim-sdk`](#maven) to your build, then register an agent and protect a call:",
+      "why": "lead-in to the example after it"
+    },
+    {
+      "text": "For declarative security, use `@SecureAction` with AspectJ:",
+      "why": "lead-in to the example after it"
+    },
+    {
+      "text": "Add the dependency to your `pom.xml`:",
+      "why": "lead-in to the example after it"
+    },
+    {
+      "text": "The `sdk-java-v2.0.0` release tag of this repository publishes 2.0.0 to Maven Central, and no earlier version is there.",
+      "why": "about where the package is published, not what the SDK does"
+    },
+    {
+      "text": "When Maven does not find 2.0.0, that tag is not published yet: build the SDK from source instead.",
+      "why": "advice to the reader"
+    },
+    {
+      "text": "From the repository root, `mvn install` compiles the SDK, runs its tests and places `org.opena2a:aim-sdk:2.0.0` in your local Maven repository:",
+      "why": "about building the SDK from source, not what it does"
+    },
+    {
+      "text": "Or place a credentials file at `~/.aim/sdk_credentials.json` (mode 0600):",
+      "why": "lead-in to the file after it; what the SDK reads is in the statement before"
+    },
+    {
+      "text": "Wire the aspect once at startup:",
+      "why": "lead-in to the example after it"
+    },
+    {
+      "text": "Then annotate methods:",
+      "why": "lead-in to the example after it"
+    },
+    {
+      "text": "For Spring Boot:",
+      "why": "lead-in to the example after it"
+    },
+    {
+      "text": "For full control over configuration:",
+      "why": "lead-in to the example after it"
+    },
+    {
+      "text": "The SDK loads credentials in this order:",
+      "why": "lead-in to the list after it"
+    },
+    {
+      "text": "Programmatic access:",
+      "why": "lead-in to the example after it"
+    },
+    {
+      "text": "The version of each library is pinned in [`pom.xml`](pom.xml).",
+      "why": "says where the versions are written, not what the SDK does"
+    },
+    {
+      "text": "| OkHttp | HTTP client |",
+      "why": "names a library the SDK is built with, not what a call does"
+    },
+    {
+      "text": "| Jackson | JSON processing |",
+      "why": "names a library the SDK is built with, not what a call does"
+    },
+    {
+      "text": "| BouncyCastle | Ed25519 cryptography |",
+      "why": "names a library the SDK is built with, not what a call does"
+    },
+    {
+      "text": "| AspectJ | AOP for `@SecureAction` |",
+      "why": "names a library the SDK is built with, not what a call does"
+    },
+    {
+      "text": "| SLF4J | Logging |",
+      "why": "names a library the SDK is built with, not what a call does"
+    },
+    {
+      "text": "Maven 3.6+ to build the SDK",
+      "why": "about building the SDK from source, not what it does"
+    },
+    {
+      "text": "[Semantic Versioning 2.0.0](https://semver.org/).",
+      "why": "names the versioning scheme"
+    },
+    {
+      "text": "No test runs this SDK against a platform 1.x server.",
+      "why": "says what no test does, not what the SDK does"
+    },
+    {
+      "text": "[Python SDK](../python/README.md): same API shape, decorator-based",
+      "why": "pointer to the Python SDK"
+    },
+    {
+      "text": "[TypeScript SDK](../typescript/README.md): local-or-server mode",
+      "why": "pointer to the TypeScript SDK"
+    },
+    {
+      "text": "[opena2a CLI](https://github.com/opena2a-org/opena2a): codebase auditing, credential migration, runtime monitoring",
+      "why": "pointer to another product"
+    },
+    {
+      "text": "[AIM backend](../../README.md): server, dashboard, deployment",
+      "why": "pointer to the main README"
+    },
+    {
+      "text": "Apache-2.0.",
+      "why": "the licence"
+    },
+    {
+      "text": "See [LICENSE](../../LICENSE).",
+      "why": "pointer to the licence"
+    }
+  ]
+}
