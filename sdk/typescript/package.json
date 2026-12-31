@@ -38,7 +38,8 @@
     "fastify",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "sbom.cdx.json"
   ],
   "scripts": {
     "build": "tsup",
@@ -50,7 +51,8 @@
     "lint": "eslint . --ext .ts",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "smoke:local": "npm run build && node tests/local-verify-consumer.cjs && node tests/local-verify-consumer.mjs",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "prepack": "node scripts/generate-sbom.mjs"
   },
   "keywords": [
     "aim",

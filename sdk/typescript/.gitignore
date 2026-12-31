@@ -8,6 +8,9 @@ dist/
 # tests/engines-node-require-esm.test.ts does the same
 .engines-build-*/
 
+# scripts/generate-sbom.mjs writes it on prepack; package.json "files" names it so the archive still holds it
+sbom.cdx.json
+
 # IDE
 .idea/
 .vscode/
