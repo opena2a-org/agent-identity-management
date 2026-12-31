@@ -89,6 +89,20 @@ class SecureActionJitTest {
             return "deleted";
         }
 
+        @SecureAction(capability = "db:delete", resource = "users_table",
+                riskLevel = RiskLevel.CRITICAL, jitAccess = true, jitTimeout = 3)
+        public String deleteUserWithinThreeSeconds() {
+            runs.incrementAndGet();
+            return "deleted";
+        }
+
+        /** No jitTimeout: the annotation's own default applies. */
+        @SecureAction(capability = "data:export", resource = "customer_pii", jitAccess = true)
+        public String exportCustomers() {
+            runs.incrementAndGet();
+            return "exported";
+        }
+
         @SecureAction(capability = "db:read", resource = "users_table", riskLevel = RiskLevel.LOW)
         public String readUser() {
             runs.incrementAndGet();
@@ -102,6 +116,8 @@ class SecureActionJitTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final List<Received> received = new CopyOnWriteArrayList<>();
+    /** When each read of the decision arrived, by System.nanoTime(). */
+    private final List<Long> readAt = new CopyOnWriteArrayList<>();
     private final Actions actions = new Actions();
 
     /** Whether the agent is granted the capability it asks for. */
@@ -132,6 +148,7 @@ class SecureActionJitTest {
                     return createOverride != null ? createOverride : created(body);
                 }
                 if (line.equals(READ)) {
+                    readAt.add(System.nanoTime());
                     return readOverride != null ? readOverride : verification(decision);
                 }
                 return json(404, "{\"error\":\"Cannot " + line + "\"}");
@@ -171,6 +188,21 @@ class SecureActionJitTest {
         assertEquals(1, actions.runs.get(), "the method ran " + actions.runs.get() + " times");
     }
 
+    @Test
+    @DisplayName("a call the agent is granted is approved at once: nobody is asked and the method runs once")
+    void aGrantedCallIsApprovedAtOnceAndNobodyIsAsked() throws Throwable {
+        granted = true;
+
+        Object returned = invoke("deleteUser");
+
+        JsonNode context = createBody().get("context");
+        assertTrue(context.path("jit_access").isBoolean() && context.path("jit_access").asBoolean(),
+                "the verification's context holds no jit_access true: " + context);
+        assertEquals(List.of(CREATE), lines(), "the method waited for a decision nobody was asked for");
+        assertEquals("deleted", returned);
+        assertEquals(1, actions.runs.get(), "the method ran " + actions.runs.get() + " times");
+    }
+
     // ------------------------------------------------------------------------
     // (b) the approval stays pending past jitTimeout
     // ------------------------------------------------------------------------
@@ -187,6 +219,41 @@ class SecureActionJitTest {
         assertEquals(1, timeout.getTimeoutSeconds());
         assertInstanceOf(VerificationException.class, timeout);
         assertTrue(lines().contains(READ), "the decision was never read: " + lines());
+        assertEquals(0, actions.runs.get(), "the method ran without an approval");
+    }
+
+    @Test
+    @DisplayName("jitTimeout is 60 seconds unless the annotation sets it")
+    void jitTimeoutIsSixtySecondsUnlessTheAnnotationSetsIt() throws Exception {
+        SecureAction unset = Actions.class.getMethod("exportCustomers").getAnnotation(SecureAction.class);
+        SecureAction set = Actions.class.getMethod("deleteUser").getAnnotation(SecureAction.class);
+
+        assertTrue(unset.jitAccess());
+        assertEquals(60, unset.jitTimeout(), "the timeout of a method that sets none");
+        assertEquals(60, SecureAction.class.getMethod("jitTimeout").getDefaultValue());
+        assertEquals(30, set.jitTimeout(), "the timeout of a method that sets one");
+    }
+
+    @Test
+    @DisplayName("the timeout is checked between reads of the decision, 2 to 10 seconds apart, so it can come that much later")
+    void theTimeoutIsCheckedBetweenReadsOfTheDecision() {
+        decision = "pending";
+
+        long calledAt = System.nanoTime();
+        JITAccessTimeoutException timeout = assertThrows(JITAccessTimeoutException.class,
+                () -> invoke("deleteUserWithinThreeSeconds"));
+        long waitedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - calledAt);
+
+        assertEquals(3, timeout.getTimeoutSeconds());
+        // A read as the wait begins and one two seconds later; the third would
+        // come three seconds after that, past the timeout, and is not sent.
+        assertEquals(2, readAt.size(), "reads of the decision: " + lines());
+        long apartMs = TimeUnit.NANOSECONDS.toMillis(readAt.get(1) - readAt.get(0));
+        // 50 ms of grace below the two seconds: the reads are timed where they arrive.
+        assertTrue(apartMs >= 1_950 && apartMs <= 10_000, "the reads were " + apartMs + " ms apart");
+        // The timeout is three seconds; the exception comes when the pause after
+        // the second read is over, and no more than one pause of 10 seconds late.
+        assertTrue(waitedMs >= 3_000 && waitedMs <= 13_000, "the exception came after " + waitedMs + " ms");
         assertEquals(0, actions.runs.get(), "the method ran without an approval");
     }
 

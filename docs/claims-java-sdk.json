@@ -242,16 +242,385 @@
     {
       "id": "AIM-JAVA-README-018",
       "page": "sdk/java/README.md",
+      "kind": "does",
+      "text": "`jitAccess = true` sends the verification with the just-in-time flag (`\"jit_access\": true` in its context).",
+      "proof": {
+        "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
+        "class": "SecureActionJitTest",
+        "name": "jitAccessSendsTheFlagAndRunsOnceAfterApproval",
+        "holds": "`jitAccess = true` sends the verification with the just-in-time flag (`\"jit_access\": true` in its context).",
+        "asserts": [
+          "JsonNode context = createBody().get(\"context\");",
+          "assertTrue(context.path(\"jit_access\").isBoolean() && context.path(\"jit_access\").asBoolean(),"
+        ]
+      }
+    },
+    {
+      "id": "AIM-JAVA-README-031",
+      "page": "sdk/java/README.md",
       "kind": "blocks",
-      "text": "`jitAccess = true` pauses execution and creates an approval request in the AIM dashboard.",
-      "proof": null
+      "text": "In an organization in strict mode, a call AIM would deny becomes an approval request in the AIM dashboard, and the method is held until an administrator decides.",
+      "proof": {
+        "path": "apps/backend/internal/interfaces/http/handlers/verification_jit_flag_test.go",
+        "name": "TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason",
+        "holds": "In an organization in strict mode, a call AIM would deny becomes an approval request",
+        "asserts": [
+          "f := newJITFixture(t, jitOrganization(domain.EnforcementModeStrict, nil), jitDecision(false, jitStrictReason, nil))",
+          "requirePending(t, a, jitStrictReason)",
+          "assert.NotContains(t, a.raw, \"denialReason\", \"the answer of a pending request is as before\")"
+        ]
+      },
+      "furtherProofs": [
+        {
+          "path": "apps/backend/internal/interfaces/http/handlers/verification_jit_flag_test.go",
+          "name": "TestListPendingVerifications_APendingItemCarriesTheServersReason",
+          "holds": "becomes an approval request in the AIM dashboard",
+          "asserts": [
+            "item, _ := listedVerification(t, app, event.ID)",
+            "assert.Equal(t, \"pending\", item.Status)"
+          ]
+        },
+        {
+          "path": "apps/web/app/dashboard/admin/jit-requests/page.test.tsx",
+          "name": "renders both buttons on a pending row",
+          "holds": "an approval request in the AIM dashboard",
+          "asserts": [
+            "expect(within(card).getByRole(\"button\", { name: \"Approve\" })).toBeTruthy();",
+            "expect(within(card).getByRole(\"button\", { name: \"Deny\" })).toBeTruthy();"
+          ],
+          "searched": [
+            {
+              "of": "JIT Access Requests",
+              "under": "apps/web/app/dashboard/admin/jit-requests",
+              "in": {
+                "apps/web/app/dashboard/admin/jit-requests/page.tsx": 1
+              }
+            }
+          ]
+        },
+        {
+          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
+          "class": "SecureActionJitTest",
+          "name": "pendingPastJitTimeoutIsATimeoutAndTheMethodIsNotRun",
+          "holds": "and the method is held until an administrator decides",
+          "asserts": [
+            "decision = \"pending\";",
+            "assertEquals(0, actions.runs.get(), \"the method ran without an approval\");"
+          ]
+        },
+        {
+          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
+          "class": "SecureActionJitTest",
+          "name": "jitAccessSendsTheFlagAndRunsOnceAfterApproval",
+          "holds": "and the method is held until an administrator decides",
+          "asserts": [
+            "decision = \"approved\";",
+            "assertEquals(List.of(CREATE, READ), lines(), \"the method did not wait for the decision\");",
+            "assertEquals(1, actions.runs.get(), \"the method ran \" + actions.runs.get() + \" times\");"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-032",
+      "page": "sdk/java/README.md",
+      "kind": "does",
+      "text": "A call AIM allows, because the agent is granted the capability, is approved at once and nobody is asked.",
+      "proof": {
+        "path": "apps/backend/internal/interfaces/http/handlers/verification_jit_flag_test.go",
+        "name": "TestJITFlag_AnAllowedRequestIsApprovedWithOrWithoutTheFlag",
+        "holds": "A call AIM allows",
+        "asserts": [
+          "f := newJITFixture(t, jitOrganization(tc.mode, nil), jitDecision(true, \"allowed\", nil))",
+          "assert.Equal(t, tc.status, a.body.Status)",
+          "assert.Equal(t, true, a.audit.Metadata[\"autoApproved\"])"
+        ]
+      },
+      "furtherProofs": [
+        {
+          "path": "apps/backend/internal/interfaces/http/handlers/capability_restriction_routes_test.go",
+          "name": "TestVerificationRoute_ACallOutsideTheGrantsIsDeniedOnceStrictModeIsOn",
+          "holds": "A call AIM allows, because the agent is granted the capability, is approved at once",
+          "asserts": [
+            "r.grant(t, granted)",
+            "assert.Equal(t, \"approved\", body[\"status\"])"
+          ]
+        },
+        {
+          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
+          "class": "SecureActionJitTest",
+          "name": "aGrantedCallIsApprovedAtOnceAndNobodyIsAsked",
+          "holds": "is approved at once and nobody is asked",
+          "asserts": [
+            "granted = true;",
+            "assertTrue(context.path(\"jit_access\").isBoolean() && context.path(\"jit_access\").asBoolean(),",
+            "assertEquals(List.of(CREATE), lines(), \"the method waited for a decision nobody was asked for\");",
+            "assertEquals(1, actions.runs.get(), \"the method ran \" + actions.runs.get() + \" times\");"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-033",
+      "page": "sdk/java/README.md",
+      "kind": "does",
+      "text": "In an organization in monitoring mode nothing waits for an administrator, and the flag changes nothing.",
+      "proof": {
+        "path": "apps/backend/internal/interfaces/http/handlers/verification_jit_flag_test.go",
+        "name": "TestJITFlag_MonitoringModeDenialStaysDeniedWhateverItsReason",
+        "holds": "In an organization in monitoring mode nothing waits for an administrator, and the flag changes nothing",
+        "asserts": [
+          "f := newJITFixture(t, jitOrganization(domain.EnforcementModeMonitoring, nil), jitDecision(false, reason, nil))",
+          "requireDenied(t, withFlag, reason)",
+          "assert.Equal(t, decisionOf(withoutFlag), decisionOf(withFlag))"
+        ]
+      },
+      "furtherProofs": [
+        {
+          "path": "apps/backend/internal/interfaces/http/handlers/verification_jit_flag_test.go",
+          "name": "TestJITFlag_MonitoringModeDenialOfACompromisedAgentStaysDenied",
+          "holds": "the flag changes nothing",
+          "asserts": [
+            "assert.Equal(t, decisionOf(withoutFlag), decisionOf(withFlag), \"the flag changes nothing in monitoring mode\")"
+          ]
+        },
+        {
+          "path": "apps/backend/internal/interfaces/http/handlers/verification_jit_flag_test.go",
+          "name": "TestJITFlag_AnAllowedRequestIsApprovedWithOrWithoutTheFlag",
+          "holds": "In an organization in monitoring mode nothing waits for an administrator, and the flag changes nothing",
+          "asserts": [
+            "{domain.EnforcementModeMonitoring, \"auto-approved\", \"monitoring-mode\"},",
+            "for _, contextJSON := range []string{jitFlagSet, jitNoFlag} {",
+            "assert.Equal(t, tc.status, a.body.Status)"
+          ]
+        },
+        {
+          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
+          "class": "SecureActionJitTest",
+          "name": "deniedAtTheFirstAnswerIsADenialAndTheMethodIsNotRun",
+          "holds": "In an organization in monitoring mode nothing waits for an administrator",
+          "asserts": [
+            "strictMode = false;",
+            "assertThrows(ActionDeniedException.class, () -> invoke(\"deleteUser\"));",
+            "assertEquals(List.of(CREATE), lines());"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-034",
+      "page": "sdk/java/README.md",
+      "kind": "blocks",
+      "text": "While the request is pending, the method runs only after an administrator approves.",
+      "proof": {
+        "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
+        "class": "SecureActionJitTest",
+        "name": "jitAccessSendsTheFlagAndRunsOnceAfterApproval",
+        "holds": "While the request is pending, the method runs only after an administrator approves",
+        "asserts": [
+          "decision = \"approved\";",
+          "assertEquals(List.of(CREATE, READ), lines(), \"the method did not wait for the decision\");",
+          "assertEquals(1, actions.runs.get(), \"the method ran \" + actions.runs.get() + \" times\");"
+        ]
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
+          "class": "SecureActionJitTest",
+          "name": "pendingPastJitTimeoutIsATimeoutAndTheMethodIsNotRun",
+          "holds": "While the request is pending",
+          "asserts": [
+            "decision = \"pending\";",
+            "assertEquals(0, actions.runs.get(), \"the method ran without an approval\");"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-035",
+      "page": "sdk/java/README.md",
+      "kind": "blocks",
+      "text": "A denial throws `ActionDeniedException`.",
+      "proof": {
+        "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
+        "class": "SecureActionJitTest",
+        "name": "deniedByAnAdministratorIsADenialAndTheMethodIsNotRun",
+        "holds": "A denial throws `ActionDeniedException`.",
+        "asserts": [
+          "decision = \"denied\";",
+          "ActionDeniedException denied = assertThrows(ActionDeniedException.class, () -> invoke(\"deleteUser\"));"
+        ]
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
+          "class": "SecureActionJitTest",
+          "name": "deniedAtTheFirstAnswerIsADenialAndTheMethodIsNotRun",
+          "holds": "A denial throws `ActionDeniedException`.",
+          "asserts": [
+            "assertThrows(ActionDeniedException.class, () -> invoke(\"deleteUser\"));"
+          ]
+        }
+      ]
     },
     {
       "id": "AIM-JAVA-README-019",
       "page": "sdk/java/README.md",
       "kind": "blocks",
-      "text": "The method returns only after a human approves, or throws `JITAccessTimeoutException` after `jitTimeout` seconds.",
-      "proof": null
+      "text": "A request still undecided after `jitTimeout` seconds (60 unless the annotation sets it) throws `JITAccessTimeoutException`, a `VerificationException` that holds the verification ID and the timeout; the time is checked between reads of the decision, which are 2 to 10 seconds apart, so the exception can come that much later.",
+      "proof": {
+        "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
+        "class": "SecureActionJitTest",
+        "name": "pendingPastJitTimeoutIsATimeoutAndTheMethodIsNotRun",
+        "holds": "A request still undecided after `jitTimeout` seconds",
+        "asserts": [
+          "decision = \"pending\";",
+          "JITAccessTimeoutException timeout = assertThrows(JITAccessTimeoutException.class,",
+          "() -> invoke(\"deleteUserWithinOneSecond\"));"
+        ]
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
+          "class": "SecureActionJitTest",
+          "name": "jitTimeoutIsSixtySecondsUnlessTheAnnotationSetsIt",
+          "holds": "60 unless the annotation sets it",
+          "asserts": [
+            "assertEquals(60, unset.jitTimeout(), \"the timeout of a method that sets none\");",
+            "assertEquals(60, SecureAction.class.getMethod(\"jitTimeout\").getDefaultValue());",
+            "assertEquals(30, set.jitTimeout(), \"the timeout of a method that sets one\");"
+          ]
+        },
+        {
+          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
+          "class": "SecureActionJitTest",
+          "name": "pendingPastJitTimeoutIsATimeoutAndTheMethodIsNotRun",
+          "holds": "throws `JITAccessTimeoutException`, a `VerificationException` that holds the verification ID and the timeout",
+          "asserts": [
+            "assertEquals(VERIFICATION_ID, timeout.getVerificationId());",
+            "assertEquals(1, timeout.getTimeoutSeconds());",
+            "assertInstanceOf(VerificationException.class, timeout);"
+          ]
+        },
+        {
+          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
+          "class": "SecureActionJitTest",
+          "name": "theTimeoutIsCheckedBetweenReadsOfTheDecision",
+          "holds": "the time is checked between reads of the decision, which are 2 to 10 seconds apart, so the exception can come that much later",
+          "asserts": [
+            "assertEquals(2, readAt.size(), \"reads of the decision: \" + lines());",
+            "assertTrue(apartMs >= 1_950 && apartMs <= 10_000, \"the reads were \" + apartMs + \" ms apart\");",
+            "assertTrue(waitedMs >= 3_000 && waitedMs <= 13_000, \"the exception came after \" + waitedMs + \" ms\");"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-036",
+      "page": "sdk/java/README.md",
+      "kind": "blocks",
+      "text": "When AIM cannot be reached or its answer cannot be read, the call throws `VerificationException`.",
+      "proof": {
+        "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
+        "class": "SecureActionJitTest",
+        "name": "aNetworkErrorLeavesTheMethodNotRun",
+        "holds": "When AIM cannot be reached",
+        "asserts": [
+          "createOverride = new MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST);",
+          "assertInstanceOf(IOException.class, failed.getCause(), \"not a network error: \" + failed);"
+        ]
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
+          "class": "SecureActionJitTest",
+          "name": "anUnreadableAnswerLeavesTheMethodNotRun",
+          "holds": "its answer cannot be read, the call throws `VerificationException`",
+          "asserts": [
+            ".setHeader(\"Content-Type\", \"text/html\").setBody(\"<html>gateway</html>\");",
+            "assertThrows(VerificationException.class, () -> invoke(\"deleteUser\"));"
+          ]
+        },
+        {
+          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
+          "class": "SecureActionJitTest",
+          "name": "aNetworkErrorLeavesTheMethodNotRun",
+          "holds": "the call throws `VerificationException`",
+          "asserts": [
+            "VerificationException failed = assertThrows(VerificationException.class, () -> invoke(\"deleteUser\"));"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-037",
+      "page": "sdk/java/README.md",
+      "kind": "blocks",
+      "text": "With no client set by `SecureActionAspect.setClient`, a method with `jitAccess = true` throws `ConfigurationException`.",
+      "proof": {
+        "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
+        "class": "SecureActionJitTest",
+        "name": "jitAccessWithoutAClientIsRefused",
+        "holds": "With no client set by `SecureActionAspect.setClient`, a method with `jitAccess = true` throws `ConfigurationException`.",
+        "asserts": [
+          "SecureActionAspect.setClient(null);",
+          "ConfigurationException refused = assertThrows(ConfigurationException.class, () -> invoke(\"deleteUser\"));",
+          "assertEquals(List.of(), lines());"
+        ]
+      }
+    },
+    {
+      "id": "AIM-JAVA-README-038",
+      "page": "sdk/java/README.md",
+      "kind": "blocks",
+      "text": "In none of these cases is the method run.",
+      "proof": {
+        "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
+        "class": "SecureActionJitTest",
+        "name": "pendingPastJitTimeoutIsATimeoutAndTheMethodIsNotRun",
+        "holds": "In none of these cases is the method run.",
+        "asserts": [
+          "assertEquals(0, actions.runs.get(), \"the method ran without an approval\");"
+        ]
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
+          "class": "SecureActionJitTest",
+          "name": "deniedByAnAdministratorIsADenialAndTheMethodIsNotRun",
+          "holds": "In none of these cases is the method run.",
+          "asserts": [
+            "assertEquals(0, actions.runs.get(), \"the method ran after a denial\");"
+          ]
+        },
+        {
+          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
+          "class": "SecureActionJitTest",
+          "name": "aNetworkErrorLeavesTheMethodNotRun",
+          "holds": "In none of these cases is the method run.",
+          "asserts": [
+            "assertEquals(0, actions.runs.get(), \"the method ran without an answer\");"
+          ]
+        },
+        {
+          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
+          "class": "SecureActionJitTest",
+          "name": "anUnreadableAnswerLeavesTheMethodNotRun",
+          "holds": "In none of these cases is the method run.",
+          "asserts": [
+            "assertEquals(0, actions.runs.get(), \"the method ran on an answer that cannot be read\");"
+          ]
+        },
+        {
+          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
+          "class": "SecureActionJitTest",
+          "name": "jitAccessWithoutAClientIsRefused",
+          "holds": "In none of these cases is the method run.",
+          "asserts": [
+            "assertEquals(0, actions.runs.get(), \"the method ran with nobody asked for approval\");"
+          ]
+        }
+      ]
     },
     {
       "id": "AIM-JAVA-README-020",
@@ -995,7 +1364,7 @@
     },
     {
       "id": "AIM-JAVA-README-014",
-      "missing": "AIMClientTest.riskLevel_hasCorrectValues asserts only the level's wire value; the tests that speak to this row are of org.opena2a.aim.security.RiskLevel and RiskDetector, not of the org.opena2a.aim.client.RiskLevel the README imports: SecurityFeaturesTest.testRiskLevelRequiresApproval asserts that MEDIUM, HIGH and CRITICAL require approval and LOW does not, which agrees with the None of this row, SecurityFeaturesTest.testRiskDetectorLowUnknown asserts that an unknown capability is LOW, and SecurityFeaturesTest.testRiskDetectorMediumRead and AIMToolExecutorTest.testRiskDetection assert that db:read is MEDIUM, which disagrees with the read operations this row puts at LOW, as RealWorldIntegrationTest.testRiskDetector does; on the server TestDefaultPolicyRiskLevel asserts that db:read is detected as LOW, which agrees, as do the rows \"db:read is low\" and \"file:read is low\" of TestDetectRiskLevel_SpecificCapabilityMap and \"custom:read is low\" of TestDetectRiskLevel_ActionPatterns in risk_detector_test.go, which the check runs, and TestAuthorize_NoStoredPolicyRunsEveryStepUnderTheDefaultPolicy of fga_engine_default_policy_test.go, which has db:read as its low capability; TestDefaultExecutionModeForRiskLevel of capability_test.go asserts that the default execution mode of a capability at low is auto, which agrees with the None of this row, and TestCreateVerification_NamingAHigherLevelStoresTheHigherLevel and TestCreateVerification_StatementNamingALowerLevelStoresTheDetectedLevel of verification_risk_level_test.go assert that the server stores the higher of the level it detects for the capability and the level the request names, so the LOW a client sends stands only for a capability the server itself detects as low; AIMClientIntegrationTest.verifyCapabilityWithRiskLevel and LiveBackendTest.verifyWithRiskLevels call verifyCapability at LOW, skip themselves without a live server and assert nothing of the answer, AIMClientServerContractTest.verifyCapabilitySendsTheDeclaredPurpose calls it at LOW against an answer of its own and asserts the members of the request, SDKTestRunner is a program, and A2ATest names another enum, A2APeerTrust.TrustLevel; the server's tests of what the jit_access flag does to its answer, TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason and TestJITFlag_AnAllowedRequestIsApprovedWithOrWithoutTheFlag, name no risk level, and TestListPendingVerifications_RiskLevelIsTheStoredServerLevel asserts that a request waiting for approval is listed with the level the server stored, whatever the level, and not which levels wait; no test asserts what approval the server asks of a call the client sends at this level, and none reads getApprovalRequirement",
+      "missing": "AIMClientTest.riskLevel_hasCorrectValues asserts only the level's wire value; the tests that speak to this row are of org.opena2a.aim.security.RiskLevel and RiskDetector, not of the org.opena2a.aim.client.RiskLevel the README imports: SecurityFeaturesTest.testRiskLevelRequiresApproval asserts that MEDIUM, HIGH and CRITICAL require approval and LOW does not, which agrees with the None of this row, SecurityFeaturesTest.testRiskDetectorLowUnknown asserts that an unknown capability is LOW, and SecurityFeaturesTest.testRiskDetectorMediumRead and AIMToolExecutorTest.testRiskDetection assert that db:read is MEDIUM, which disagrees with the read operations this row puts at LOW, as RealWorldIntegrationTest.testRiskDetector does; on the server TestDefaultPolicyRiskLevel asserts that db:read is detected as LOW, which agrees, as do the rows \"db:read is low\" and \"file:read is low\" of TestDetectRiskLevel_SpecificCapabilityMap and \"custom:read is low\" of TestDetectRiskLevel_ActionPatterns in risk_detector_test.go, which the check runs, and TestAuthorize_NoStoredPolicyRunsEveryStepUnderTheDefaultPolicy of fga_engine_default_policy_test.go, which has db:read as its low capability; TestDefaultExecutionModeForRiskLevel of capability_test.go asserts that the default execution mode of a capability at low is auto, which agrees with the None of this row, and TestCreateVerification_NamingAHigherLevelStoresTheHigherLevel and TestCreateVerification_StatementNamingALowerLevelStoresTheDetectedLevel of verification_risk_level_test.go assert that the server stores the higher of the level it detects for the capability and the level the request names, so the LOW a client sends stands only for a capability the server itself detects as low; AIMClientIntegrationTest.verifyCapabilityWithRiskLevel and LiveBackendTest.verifyWithRiskLevels call verifyCapability at LOW, skip themselves without a live server and assert nothing of the answer, AIMClientServerContractTest.verifyCapabilitySendsTheDeclaredPurpose calls it at LOW against an answer of its own and asserts the members of the request, SecureActionJitTest.withoutJitAccessTheRequestHoldsNoFlag has the aspect call it at LOW for a method without jitAccess, against a server of its own that approves the call, and asserts that the request holds no jit_access, that no decision is waited for and that the method runs once, which agrees with the None of this row for a call the agent is granted and says nothing of one it is not, SDKTestRunner is a program, and A2ATest names another enum, A2APeerTrust.TrustLevel; the server's tests of what the jit_access flag does to its answer, TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason and TestJITFlag_AnAllowedRequestIsApprovedWithOrWithoutTheFlag, name no risk level, and TestListPendingVerifications_RiskLevelIsTheStoredServerLevel asserts that a request waiting for approval is listed with the level the server stored, whatever the level, and not which levels wait; no test asserts what approval the server asks of a call the client sends at this level, and none reads getApprovalRequirement",
       "tests": [
         {
           "test": "AIMClientTest.riskLevel_hasCorrectValues",
@@ -1142,6 +1511,15 @@
             "require.Equal(t, domain.RiskLevelCritical, domain.DetectRiskLevelWithoutOverride(\"payment:process\"))",
             "requireStoredLevel(t, rec, domain.RiskLevelCritical, true)"
           ]
+        },
+        {
+          "test": "SecureActionJitTest.withoutJitAccessTheRequestHoldsNoFlag",
+          "lines": [
+            "Object returned = invoke(\"readUser\");",
+            "assertFalse(body.get(\"context\").has(\"jit_access\"), \"context: \" + body.get(\"context\"));",
+            "assertEquals(List.of(CREATE), lines());",
+            "assertEquals(1, actions.runs.get());"
+          ]
         }
       ],
       "searched": [
@@ -1172,6 +1550,7 @@
           "in": {
             "sdk/java/src/test/java/org/opena2a/aim/RealWorldIntegrationTest.java": 1,
             "sdk/java/src/test/java/org/opena2a/aim/SDKTestRunner.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java": 1,
             "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientIntegrationTest.java": 1,
             "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientServerContractTest.java": 3,
             "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientTest.java": 1,
@@ -1382,8 +1761,25 @@
     },
     {
       "id": "AIM-JAVA-README-016",
-      "missing": "contradicted: sdk/java/src/main/java/org/opena2a/aim/annotations/SecureActionAspect.java:133 calls verifyCapability without the jitAccess of the annotation, so jitAccess on @SecureAction changes nothing at this level, and on the server TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason asserts that a call strict mode would deny is held for approval when it is sent with the flag and TestJITFlag_AnAllowedRequestIsApprovedWithOrWithoutTheFlag that an allowed call is approved with or without the flag, neither naming a risk level; AIMClientTest.riskLevel_hasCorrectValues asserts only the level's wire value; the other tests that speak to this row are of org.opena2a.aim.security.RiskLevel and RiskDetector, not of the org.opena2a.aim.client.RiskLevel the README imports: SecurityFeaturesTest.testRiskLevelRequiresApproval asserts that MEDIUM, HIGH and CRITICAL require approval and LOW does not, which disagrees with the None of this row, SecurityFeaturesTest.testRiskDetectorHighPayment asserts that payment:process is HIGH, which agrees with the sensitive operations of this row, and SecurityFeaturesTest.testRiskDetectorHighDelete and AIMToolExecutorTest.testRiskDetection assert that db:delete is HIGH, a destructive operation, which the README puts at CRITICAL, as RealWorldIntegrationTest.testRiskDetector does of both; the other tests of AIMToolExecutorTest that name the level are of the threshold at which the LangChain4j executor itself blocks a tool and of the exception it throws then; on the server TestDefaultPolicyRiskLevel asserts that the default policy's tier for a detected high or critical level is HIGH; risk_detector_test.go, which the check runs, asserts that the server detects a delete as HIGH, in the rows \"db:delete is high\" and \"file:delete is high\" of TestDetectRiskLevel_SpecificCapabilityMap and \"custom:delete is high\" of TestDetectRiskLevel_ActionPatterns, and TestAuthorize_NoStoredPolicyRunsEveryStepUnderTheDefaultPolicy of fga_engine_default_policy_test.go has db:delete as its high capability, so the backend's tests agree with the Java detector and differ from the README's table, whose CRITICAL row has the destructive operations; TestCapabilityService_GetViolationsByOrganization_Success of capability_service_test.go names db:delete as the capability of a violation it lists and asserts no level; TestCreateVerification_StatementNamingALowerLevelStoresTheDetectedLevel of verification_risk_level_test.go requires that the server detects payment:process as critical, where the Java detector has it at HIGH, and asserts with TestCreateVerification_NamingAHigherLevelStoresTheHigherLevel that the server stores the higher of the level it detects for the capability and the level the request names; TestDefaultExecutionModeForRiskLevel of capability_test.go asserts that the default execution mode of a capability at high is notify, which is neither the None of this row nor an approval; AIMClientIntegrationTest.verifyCapabilityWithRiskLevel and LiveBackendTest.verifyWithRiskLevels call verifyCapability at HIGH, skip themselves without a live server and assert nothing of the answer, RealWorldIntegrationTest.testAIMClientLive calls it at the HIGH of the client without jitAccess and asserts that the answer is verified, which agrees with the None of this row, and RealWorldIntegrationTest.testEndToEndScenario calls it at HIGH and asserts nothing of the answer, both skipping themselves without a live server in a class the CI command for sdk/java does not select, so neither is a proof, SDKTestRunner is a program, and A2ATest names another enum, A2APeerTrust.TrustLevel; AIMClientServerContractTest.performActionDoesNotRunADeniedCall names db:delete in a denial it gives the client itself and asserts no level, and HelpersAgainstBackendIntegrationTest.functionCallingAdvisorRecordsNoVerificationOnTheBackend, which skips itself when AIM_URL is unset, has the Spring advisor refuse a function at the level it was told to require approval for, a threshold of that helper and not of the client, and asserts that a payment:process call of the client records one verification; beside the two tests of verification_jit_flag_test.go, TestToolCallDecision_TheVerificationRoute of tool_call_decision_event_test.go asserts the same pending answer for a call strict mode refuses that is sent with jit_access true, verification_fga_engine_test.go sends jit_access false in a test of how the context of a request is read, and moving_from_platform_v1_0_0_test.go reads the words in a document; TestDefaultMinTrustScoreForRiskLevel of capability_test.go and the tests of agent_service_capability_trust_threshold_test.go are of the trust score a capability of a level asks of an agent, which the README's table does not speak of; TestListPendingVerifications_RiskLevelIsTheStoredServerLevel asserts that a request waiting for approval is listed with the level the server stored, whatever the level, and not which levels wait; no other test asserts what approval the server asks of a call the client sends at this level, and none reads getApprovalRequirement",
+      "missing": "SecureActionAspect passes the jitAccess of the annotation to verifyCapability, and SecureActionJitTest.jitAccessSendsTheFlagAndRunsOnceAfterApproval asserts that a method with jitAccess = true sends jit_access true and runs once, after the approval, and SecureActionJitTest.aGrantedCallIsApprovedAtOnceAndNobodyIsAsked that a call the agent is granted runs with nobody asked, both for a method the annotation itself puts at CRITICAL and against a server of its own that holds a call by the flag and the agent's grants and not by its level, as on the server TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason asserts that a call strict mode would deny is held for approval when it is sent with the flag and TestJITFlag_AnAllowedRequestIsApprovedWithOrWithoutTheFlag that an allowed call is approved with or without the flag, neither naming a risk level, so the tests hold what jitAccess does and none holds what a call at HIGH waits for with it or without it; the methods of SecureActionJitTest name db:delete at that CRITICAL of the annotation, which no detector found; AIMClientTest.riskLevel_hasCorrectValues asserts only the level's wire value; the other tests that speak to this row are of org.opena2a.aim.security.RiskLevel and RiskDetector, not of the org.opena2a.aim.client.RiskLevel the README imports: SecurityFeaturesTest.testRiskLevelRequiresApproval asserts that MEDIUM, HIGH and CRITICAL require approval and LOW does not, which disagrees with the None of this row, SecurityFeaturesTest.testRiskDetectorHighPayment asserts that payment:process is HIGH, which agrees with the sensitive operations of this row, and SecurityFeaturesTest.testRiskDetectorHighDelete and AIMToolExecutorTest.testRiskDetection assert that db:delete is HIGH, a destructive operation, which the README puts at CRITICAL, as RealWorldIntegrationTest.testRiskDetector does of both; the other tests of AIMToolExecutorTest that name the level are of the threshold at which the LangChain4j executor itself blocks a tool and of the exception it throws then; on the server TestDefaultPolicyRiskLevel asserts that the default policy's tier for a detected high or critical level is HIGH; risk_detector_test.go, which the check runs, asserts that the server detects a delete as HIGH, in the rows \"db:delete is high\" and \"file:delete is high\" of TestDetectRiskLevel_SpecificCapabilityMap and \"custom:delete is high\" of TestDetectRiskLevel_ActionPatterns, and TestAuthorize_NoStoredPolicyRunsEveryStepUnderTheDefaultPolicy of fga_engine_default_policy_test.go has db:delete as its high capability, so the backend's tests agree with the Java detector and differ from the README's table, whose CRITICAL row has the destructive operations; TestCapabilityService_GetViolationsByOrganization_Success of capability_service_test.go names db:delete as the capability of a violation it lists and asserts no level; TestCreateVerification_StatementNamingALowerLevelStoresTheDetectedLevel of verification_risk_level_test.go requires that the server detects payment:process as critical, where the Java detector has it at HIGH, and asserts with TestCreateVerification_NamingAHigherLevelStoresTheHigherLevel that the server stores the higher of the level it detects for the capability and the level the request names; TestDefaultExecutionModeForRiskLevel of capability_test.go asserts that the default execution mode of a capability at high is notify, which is neither the None of this row nor an approval; AIMClientIntegrationTest.verifyCapabilityWithRiskLevel and LiveBackendTest.verifyWithRiskLevels call verifyCapability at HIGH, skip themselves without a live server and assert nothing of the answer, RealWorldIntegrationTest.testAIMClientLive calls it at the HIGH of the client without jitAccess and asserts that the answer is verified, which agrees with the None of this row, and RealWorldIntegrationTest.testEndToEndScenario calls it at HIGH and asserts nothing of the answer, both skipping themselves without a live server in a class the CI command for sdk/java does not select, so neither is a proof, SDKTestRunner is a program, and A2ATest names another enum, A2APeerTrust.TrustLevel; AIMClientServerContractTest.performActionDoesNotRunADeniedCall names db:delete in a denial it gives the client itself and asserts no level, and HelpersAgainstBackendIntegrationTest.functionCallingAdvisorRecordsNoVerificationOnTheBackend, which skips itself when AIM_URL is unset, has the Spring advisor refuse a function at the level it was told to require approval for, a threshold of that helper and not of the client, and asserts that a payment:process call of the client records one verification; beside the two tests of verification_jit_flag_test.go, TestToolCallDecision_TheVerificationRoute of tool_call_decision_event_test.go asserts the same pending answer for a call strict mode refuses that is sent with jit_access true, verification_fga_engine_test.go sends jit_access false in a test of how the context of a request is read, and moving_from_platform_v1_0_0_test.go reads the words in a document; TestDefaultMinTrustScoreForRiskLevel of capability_test.go and the tests of agent_service_capability_trust_threshold_test.go are of the trust score a capability of a level asks of an agent, which the README's table does not speak of; TestListPendingVerifications_RiskLevelIsTheStoredServerLevel asserts that a request waiting for approval is listed with the level the server stored, whatever the level, and not which levels wait; no other test asserts what approval the server asks of a call the client sends at this level, and none reads getApprovalRequirement",
       "tests": [
+        {
+          "test": "SecureActionJitTest.jitAccessSendsTheFlagAndRunsOnceAfterApproval",
+          "lines": [
+            "assertTrue(context.path(\"jit_access\").isBoolean() && context.path(\"jit_access\").asBoolean(),",
+            "assertEquals(\"critical\", context.path(\"risk_level\").asText(), \"context: \" + context);",
+            "assertEquals(List.of(CREATE, READ), lines(), \"the method did not wait for the decision\");",
+            "assertEquals(1, actions.runs.get(), \"the method ran \" + actions.runs.get() + \" times\");"
+          ]
+        },
+        {
+          "test": "SecureActionJitTest.aGrantedCallIsApprovedAtOnceAndNobodyIsAsked",
+          "lines": [
+            "granted = true;",
+            "assertEquals(List.of(CREATE), lines(), \"the method waited for a decision nobody was asked for\");",
+            "assertEquals(1, actions.runs.get(), \"the method ran \" + actions.runs.get() + \" times\");"
+          ]
+        },
         {
           "test": "TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason",
           "lines": [
@@ -1642,6 +2038,7 @@
           "under": "sdk/java/src/test/java",
           "in": {
             "sdk/java/src/test/java/org/opena2a/aim/RealWorldIntegrationTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java": 4,
             "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientIntegrationTest.java": 2,
             "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientServerContractTest.java": 2,
             "sdk/java/src/test/java/org/opena2a/aim/integration/langchain4j/AIMToolExecutorTest.java": 4,
@@ -1663,8 +2060,25 @@
     },
     {
       "id": "AIM-JAVA-README-017",
-      "missing": "contradicted: sdk/java/src/main/java/org/opena2a/aim/annotations/SecureActionAspect.java:133 calls verifyCapability without the jitAccess of the annotation, so @SecureAction(jitAccess = true) asks for no approval at this level, and on the server TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason asserts that a call strict mode would deny is held for approval when it is sent with the flag and TestJITFlag_AnAllowedRequestIsApprovedWithOrWithoutTheFlag that an allowed call is approved with or without the flag, neither naming a risk level; AIMClientTest.riskLevel_hasCorrectValues asserts only the level's wire value, and no test calls the client at CRITICAL; the other tests that speak to this row are of org.opena2a.aim.security.RiskLevel and RiskDetector, not of the org.opena2a.aim.client.RiskLevel the README imports: SecurityFeaturesTest.testRiskLevelRequiresApproval asserts that MEDIUM, HIGH and CRITICAL require approval and LOW does not, which agrees that CRITICAL needs approval and says nothing of jitAccess, SecurityFeaturesTest.testRiskDetectorCriticalAdmin asserts that admin:delete_user is CRITICAL, and SecurityFeaturesTest.testRiskDetectorHighDelete and AIMToolExecutorTest.testRiskDetection assert that db:delete is HIGH, which disagrees with the destructive operations this row puts at CRITICAL, as RealWorldIntegrationTest.testRiskDetector does; the other tests of AIMToolExecutorTest that name the level are of the threshold at which the LangChain4j executor itself blocks a tool and of the exception it throws then; on the server TestDefaultPolicyRiskLevel asserts that the default policy's tier for a detected high or critical level is HIGH; risk_detector_test.go, which the check runs, asserts HIGH where this row of the README says CRITICAL: the row \"db:delete is high\" of TestDetectRiskLevel_SpecificCapabilityMap, with \"file:delete is high\" beside it, and the row \"custom:delete is high\" of TestDetectRiskLevel_ActionPatterns assert that the server detects a delete as HIGH, and TestAuthorize_NoStoredPolicyRunsEveryStepUnderTheDefaultPolicy of fga_engine_default_policy_test.go has db:delete as its high capability, so the README's row and the backend's tests differ on the level of a destructive operation, and this entry does not settle which is right; the same two tests of risk_detector_test.go assert that db:drop, custom:destroy, custom:purge and custom:wipe are detected as critical, which agrees with the row for those; TestCapabilityService_GetViolationsByOrganization_Success of capability_service_test.go names db:delete as the capability of a violation it lists and asserts no level; TestDefaultExecutionModeForRiskLevel of capability_test.go asserts that the default execution mode of a capability at critical is review, which agrees that a critical call waits for a person and says nothing of jitAccess; TestCreateVerification_NamingAHigherLevelStoresTheHigherLevel and TestCreateVerification_StatementNamingALowerLevelStoresTheDetectedLevel of verification_risk_level_test.go assert that the server stores the higher of the level it detects for the capability and the level the request names, the second for payment:process, which the server detects as critical; SDKTestRunner is a program that calls detectRisk and prints the answer, and SecurityLoggerHecFormatTest names another enum, EventSeverity; AIMClientIntegrationTest.verifyCapabilityWithRiskLevel calls verifyCapability for db:delete at the HIGH of the client and not at CRITICAL, skips itself without a live server and asserts nothing of the answer, AIMClientServerContractTest.performActionDoesNotRunADeniedCall names db:delete in a denial it gives the client itself and asserts no level, and HelpersAgainstBackendIntegrationTest.functionCallingAdvisorRecordsNoVerificationOnTheBackend, which skips itself when AIM_URL is unset, has the Spring advisor refuse a function at the level it was told to require approval for, a threshold of that helper and not of the client, and asserts that a payment:process call of the client records one verification; beside the two tests of verification_jit_flag_test.go, TestToolCallDecision_TheVerificationRoute of tool_call_decision_event_test.go asserts the same pending answer for a call strict mode refuses that is sent with jit_access true, verification_fga_engine_test.go sends jit_access false in a test of how the context of a request is read, and moving_from_platform_v1_0_0_test.go reads the words in a document; TestDefaultMinTrustScoreForRiskLevel of capability_test.go and the tests of agent_service_capability_trust_threshold_test.go are of the trust score a capability of a level asks of an agent, which the README's table does not speak of; TestListPendingVerifications_RiskLevelIsTheStoredServerLevel asserts that a request waiting for approval is listed with the level the server stored, whatever the level, and not which levels wait; no test asserts what approval the server asks of a call the client sends at this level, and none reads getApprovalRequirement",
+      "missing": "SecureActionAspect passes the jitAccess of the annotation to verifyCapability, and SecureActionJitTest.jitAccessSendsTheFlagAndRunsOnceAfterApproval asserts that a method the annotation puts at CRITICAL with jitAccess = true sends jit_access true with the level critical and runs once, after the approval, and SecureActionJitTest.aGrantedCallIsApprovedAtOnceAndNobodyIsAsked that the same method runs with nobody asked when the agent is granted the call, both against a server of its own that holds a call by the flag and the agent's grants and not by its level, as on the server TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason asserts that a call strict mode would deny is held for approval when it is sent with the flag and TestJITFlag_AnAllowedRequestIsApprovedWithOrWithoutTheFlag that an allowed call is approved with or without the flag, neither naming a risk level, so the tests hold what jitAccess = true does and none holds that CRITICAL is the level that asks for it; the methods of SecureActionJitTest name db:delete at a CRITICAL the annotation sets itself, which no detector found; AIMClientTest.riskLevel_hasCorrectValues asserts only the level's wire value, and no test but those of SecureActionJitTest calls the client at CRITICAL; the other tests that speak to this row are of org.opena2a.aim.security.RiskLevel and RiskDetector, not of the org.opena2a.aim.client.RiskLevel the README imports: SecurityFeaturesTest.testRiskLevelRequiresApproval asserts that MEDIUM, HIGH and CRITICAL require approval and LOW does not, which agrees that CRITICAL needs approval and says nothing of jitAccess, SecurityFeaturesTest.testRiskDetectorCriticalAdmin asserts that admin:delete_user is CRITICAL, and SecurityFeaturesTest.testRiskDetectorHighDelete and AIMToolExecutorTest.testRiskDetection assert that db:delete is HIGH, which disagrees with the destructive operations this row puts at CRITICAL, as RealWorldIntegrationTest.testRiskDetector does; the other tests of AIMToolExecutorTest that name the level are of the threshold at which the LangChain4j executor itself blocks a tool and of the exception it throws then; on the server TestDefaultPolicyRiskLevel asserts that the default policy's tier for a detected high or critical level is HIGH; risk_detector_test.go, which the check runs, asserts HIGH where this row of the README says CRITICAL: the row \"db:delete is high\" of TestDetectRiskLevel_SpecificCapabilityMap, with \"file:delete is high\" beside it, and the row \"custom:delete is high\" of TestDetectRiskLevel_ActionPatterns assert that the server detects a delete as HIGH, and TestAuthorize_NoStoredPolicyRunsEveryStepUnderTheDefaultPolicy of fga_engine_default_policy_test.go has db:delete as its high capability, so the README's row and the backend's tests differ on the level of a destructive operation, and this entry does not settle which is right; the same two tests of risk_detector_test.go assert that db:drop, custom:destroy, custom:purge and custom:wipe are detected as critical, which agrees with the row for those; TestCapabilityService_GetViolationsByOrganization_Success of capability_service_test.go names db:delete as the capability of a violation it lists and asserts no level; TestDefaultExecutionModeForRiskLevel of capability_test.go asserts that the default execution mode of a capability at critical is review, which agrees that a critical call waits for a person and says nothing of jitAccess; TestCreateVerification_NamingAHigherLevelStoresTheHigherLevel and TestCreateVerification_StatementNamingALowerLevelStoresTheDetectedLevel of verification_risk_level_test.go assert that the server stores the higher of the level it detects for the capability and the level the request names, the second for payment:process, which the server detects as critical; SDKTestRunner is a program that calls detectRisk and prints the answer, and SecurityLoggerHecFormatTest names another enum, EventSeverity; AIMClientIntegrationTest.verifyCapabilityWithRiskLevel calls verifyCapability for db:delete at the HIGH of the client and not at CRITICAL, skips itself without a live server and asserts nothing of the answer, AIMClientServerContractTest.performActionDoesNotRunADeniedCall names db:delete in a denial it gives the client itself and asserts no level, and HelpersAgainstBackendIntegrationTest.functionCallingAdvisorRecordsNoVerificationOnTheBackend, which skips itself when AIM_URL is unset, has the Spring advisor refuse a function at the level it was told to require approval for, a threshold of that helper and not of the client, and asserts that a payment:process call of the client records one verification; beside the two tests of verification_jit_flag_test.go, TestToolCallDecision_TheVerificationRoute of tool_call_decision_event_test.go asserts the same pending answer for a call strict mode refuses that is sent with jit_access true, verification_fga_engine_test.go sends jit_access false in a test of how the context of a request is read, and moving_from_platform_v1_0_0_test.go reads the words in a document; TestDefaultMinTrustScoreForRiskLevel of capability_test.go and the tests of agent_service_capability_trust_threshold_test.go are of the trust score a capability of a level asks of an agent, which the README's table does not speak of; TestListPendingVerifications_RiskLevelIsTheStoredServerLevel asserts that a request waiting for approval is listed with the level the server stored, whatever the level, and not which levels wait; no test asserts what approval the server asks of a call the client sends at this level, and none reads getApprovalRequirement",
       "tests": [
+        {
+          "test": "SecureActionJitTest.jitAccessSendsTheFlagAndRunsOnceAfterApproval",
+          "lines": [
+            "assertTrue(context.path(\"jit_access\").isBoolean() && context.path(\"jit_access\").asBoolean(),",
+            "assertEquals(\"critical\", context.path(\"risk_level\").asText(), \"context: \" + context);",
+            "assertEquals(List.of(CREATE, READ), lines(), \"the method did not wait for the decision\");",
+            "assertEquals(1, actions.runs.get(), \"the method ran \" + actions.runs.get() + \" times\");"
+          ]
+        },
+        {
+          "test": "SecureActionJitTest.aGrantedCallIsApprovedAtOnceAndNobodyIsAsked",
+          "lines": [
+            "granted = true;",
+            "assertEquals(List.of(CREATE), lines(), \"the method waited for a decision nobody was asked for\");",
+            "assertEquals(1, actions.runs.get(), \"the method ran \" + actions.runs.get() + \" times\");"
+          ]
+        },
         {
           "test": "TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason",
           "lines": [
@@ -1863,6 +2277,7 @@
           "under": "sdk/java/src/test/java",
           "in": {
             "sdk/java/src/test/java/org/opena2a/aim/RealWorldIntegrationTest.java": 2,
+            "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java": 3,
             "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientTest.java": 1,
             "sdk/java/src/test/java/org/opena2a/aim/integration/langchain4j/AIMToolExecutorTest.java": 3,
             "sdk/java/src/test/java/org/opena2a/aim/security/SecurityFeaturesTest.java": 4
@@ -1899,6 +2314,7 @@
           "under": "sdk/java/src/test/java",
           "in": {
             "sdk/java/src/test/java/org/opena2a/aim/RealWorldIntegrationTest.java": 1,
+            "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java": 4,
             "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientIntegrationTest.java": 2,
             "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientServerContractTest.java": 2,
             "sdk/java/src/test/java/org/opena2a/aim/integration/langchain4j/AIMToolExecutorTest.java": 4,
@@ -1911,117 +2327,6 @@
           "in": {
             "apps/backend/internal/domain/risk_detector_test.go": 3
           }
-        }
-      ]
-    },
-    {
-      "id": "AIM-JAVA-README-018",
-      "missing": "contradicted: sdk/java/src/main/java/org/opena2a/aim/annotations/SecureActionAspect.java:133 calls verifyCapability without the jitAccess of the annotation, so @SecureAction(jitAccess = true) asks for no approval; a verifyCapability or performAction call given jitAccess true sends jit_access, and on the server TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason asserts that a call strict mode would deny is held for approval when it is sent with the flag and TestJITFlag_AnAllowedRequestIsApprovedWithOrWithoutTheFlag that an allowed call is approved with or without the flag, neither naming a risk level; beside those two tests of verification_jit_flag_test.go, TestToolCallDecision_TheVerificationRoute of tool_call_decision_event_test.go asserts the same pending answer for a call strict mode refuses that is sent with jit_access true, verification_fga_engine_test.go sends jit_access false in a test of how the context of a request is read, verification_jit_automatic_grant_test.go sends values of jit_access that do not set the flag in its tests of a call allowed by a grant that names no one, and moving_from_platform_v1_0_0_test.go reads the words in a document; no test under sdk/java names jitAccess or jit_access",
-      "tests": [
-        {
-          "test": "TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason",
-          "lines": [
-            "f := newJITFixture(t, jitOrganization(domain.EnforcementModeStrict, nil), jitDecision(false, jitStrictReason, nil))",
-            "requirePending(t, a, jitStrictReason)"
-          ]
-        },
-        {
-          "test": "TestJITFlag_AnAllowedRequestIsApprovedWithOrWithoutTheFlag",
-          "lines": [
-            "for _, contextJSON := range []string{jitFlagSet, jitNoFlag} {",
-            "assert.Equal(t, tc.status, a.body.Status)"
-          ]
-        },
-        {
-          "test": "TestToolCallDecision_TheVerificationRoute",
-          "lines": [
-            "jit := map[string]interface{}{\"jit_access\": true, \"argument\": toolCallMarker}",
-            "{name: \"an admin is asked\", app: fgaVerificationCase{mode: domain.EnforcementModeStrict, reason: refusal},",
-            "context: jit, answer: \"pending\", decision: names.Pending, rule: telemetry.RuleCapabilityCheck},"
-          ]
-        }
-      ],
-      "searched": [
-        {
-          "of": "jitAccess",
-          "under": "sdk/java/src/test",
-          "in": {}
-        },
-        {
-          "of": "jit_access",
-          "under": "sdk/java/src/test",
-          "in": {}
-        },
-        {
-          "of": "jit_access",
-          "under": "apps/backend",
-          "in": {
-            "apps/backend/cmd/server/moving_from_platform_v1_0_0_test.go": 2,
-            "apps/backend/internal/interfaces/http/handlers/tool_call_decision_event_test.go": 1,
-            "apps/backend/internal/interfaces/http/handlers/verification_fga_engine_test.go": 1,
-            "apps/backend/internal/interfaces/http/handlers/verification_handler.go": 2,
-            "apps/backend/internal/interfaces/http/handlers/verification_jit_automatic_grant_test.go": 4,
-            "apps/backend/internal/interfaces/http/handlers/verification_jit_flag_test.go": 7
-          }
-        }
-      ]
-    },
-    {
-      "id": "AIM-JAVA-README-019",
-      "missing": "contradicted: sdk/java/src/main/java/org/opena2a/aim/client/AIMClient.java:2347 throws VerificationException when the wait ends, and the SDK has no class JITAccessTimeoutException; AIMClientRequestSigningTest.approvalPollSignsVerificationRead asserts that waitForApproval returns a verified result once the request is approved, AIMClientServerContractTest.deniedApprovalCarriesTheDenialReason and AIMClientServerContractTest.expiredApprovalEndsTheWait assert that it throws ActionDeniedException when the request is denied and when it has expired, AIMClientRequestSigningTest.approvalPollRefusesWithoutSigningKey and AIMClientRequestSigningTest.approvalPollRefusesShortenedVerificationId assert that it throws VerificationException for a missing signing key and a malformed ID, and no test lets the wait run out",
-      "tests": [
-        {
-          "test": "AIMClientRequestSigningTest.approvalPollSignsVerificationRead",
-          "lines": [
-            "VerificationResult result = client.waitForApproval(VERIFICATION_ID.toUpperCase(), 5);",
-            "assertTrue(result.isVerified());"
-          ]
-        },
-        {
-          "test": "AIMClientServerContractTest.deniedApprovalCarriesTheDenialReason",
-          "lines": [
-            "denied = assertThrows(ActionDeniedException.class, () -> client.waitForApproval(VERIFICATION_ID, 5));"
-          ]
-        },
-        {
-          "test": "AIMClientServerContractTest.expiredApprovalEndsTheWait",
-          "lines": [
-            "expired = assertThrows(ActionDeniedException.class, () -> client.waitForApproval(VERIFICATION_ID, 6));"
-          ]
-        },
-        {
-          "test": "AIMClientRequestSigningTest.approvalPollRefusesWithoutSigningKey",
-          "lines": [
-            "VerificationException error = assertThrows(VerificationException.class,",
-            "() -> client.waitForApproval(VERIFICATION_ID, 1));"
-          ]
-        },
-        {
-          "test": "AIMClientRequestSigningTest.approvalPollRefusesShortenedVerificationId",
-          "lines": [
-            "VerificationException error = assertThrows(VerificationException.class,",
-            "() -> client.waitForApproval(\"1-2-3-4-5\", 1));"
-          ]
-        }
-      ],
-      "searched": [
-        {
-          "of": "waitForApproval(",
-          "under": "sdk/java/src/test/java",
-          "in": {
-            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientRequestSigningTest.java": 3,
-            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientServerContractTest.java": 2
-          }
-        },
-        {
-          "of": "JITAccessTimeoutException",
-          "under": "sdk/java/src",
-          "in": {}
-        },
-        {
-          "of": "jitTimeout",
-          "under": "sdk/java/src/test",
-          "in": {}
         }
       ]
     },

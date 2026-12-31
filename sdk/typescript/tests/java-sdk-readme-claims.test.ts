@@ -740,8 +740,19 @@ describe('the claims index of the Java SDK README', () => {
       risk(16, 'SecurityFeaturesTest.testRiskDetectorHighDelete'),
       risk(17, 'SecurityFeaturesTest.testRiskDetectorCriticalAdmin'),
       risk(17, 'SecurityFeaturesTest.testRiskDetectorHighDelete'),
-      ...[16, 17, 18].map((row) => risk(row, 'TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason')),
+      ...[16, 17].map((row) => risk(row, 'TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason')),
     ]));
+    // The third gap that named that test of the server, AIM-JAVA-README-018, is closed: the aspect passes
+    // jitAccess on, and the "JIT access" section's statements are proven. The test is now the first proof of
+    // the statement that a call strict mode would deny becomes an approval request, and no gap of that
+    // section is left.
+    const strict = index.claims.filter(({ proof, furtherProofs }) => [proof, ...(furtherProofs ?? [])]
+      .some((one) => one?.name === 'TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason'));
+    expect(strict.map(({ id }) => id)).toEqual(['AIM-JAVA-README-031']);
+    expect(strict[0].proof!.name).toBe('TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason');
+    const section = ['018', '019', '031', '032', '033', '034', '035', '036', '037', '038'].map((row) => `AIM-JAVA-README-${row}`);
+    for (const id of section) expect(index.claims.find((claim) => claim.id === id)?.proof, id).toBeTruthy();
+    expect(index.knownGaps.filter(({ id }) => section.includes(id))).toEqual([]);
     // No gap is left that names no test and has nothing a search would find.
     expect(new Set(rows.map((row) => row.split(': ')[0])).size).toBe(index.knownGaps.length);
   }, 60_000);
