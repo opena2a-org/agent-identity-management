@@ -1,0 +1,109 @@
+// Fixture: the handlers TestPlantedUnknownKeyIsReported reads. They are
+// parsed, never compiled.
+package handlers
+
+import (
+	"encoding/json"
+
+	"github.com/gofiber/fiber/v3"
+
+	"example.test/fixture/internal/model"
+	"example.test/fixture/internal/utils"
+)
+
+type WidgetHandler struct{}
+
+// Create binds into a type of another package of the module.
+func (h *WidgetHandler) Create(c fiber.Ctx) error {
+	var req model.CreateWidgetRequest
+	if err := c.Bind().JSON(&req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
+	}
+	return c.JSON(req)
+}
+
+func (h *WidgetHandler) List(c fiber.Ctx) error { return c.JSON(fiber.Map{}) }
+
+// Update binds into a struct written in the handler.
+func (h *WidgetHandler) Update(c fiber.Ctx) error {
+	var req struct {
+		Name   string `json:"name"`
+		Size   int    `json:"size,omitempty"`
+		Secret string `json:"-"`
+		Plain  string
+	}
+	if err := c.Bind().JSON(&req); err != nil {
+		return err
+	}
+	return c.JSON(req)
+}
+
+// Verify reads no body.
+func (h *WidgetHandler) Verify(c fiber.Ctx) error {
+	return c.JSON(fiber.Map{"verified": c.Params("id")})
+}
+
+// CreateFlexible decodes through the decoder that takes snake_case keys for
+// camelCase ones.
+func (h *WidgetHandler) CreateFlexible(c fiber.Ctx) error {
+	var req model.CreateWidgetRequest
+	if err := utils.UnmarshalFlexibleJSON(c.Body(), &req); err != nil {
+		return err
+	}
+	return c.JSON(req)
+}
+
+// CreateStrict hands the raw body and the address to a helper.
+func (h *WidgetHandler) CreateStrict(c fiber.Ctx) error {
+	return h.createFrom(c)
+}
+
+func (h *WidgetHandler) createFrom(c fiber.Ctx) error {
+	var req strictWidget
+	if reason := decodeStrict(c.Body(), &req); reason != "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": reason})
+	}
+	return c.JSON(req)
+}
+
+type strictWidget struct {
+	model.Named
+	Colour string `json:"colour"`
+}
+
+func decodeStrict(body []byte, into *strictWidget) string {
+	if err := json.Unmarshal(body, into); err != nil {
+		return "Invalid request body"
+	}
+	return ""
+}
+
+// Import keeps the body as bytes.
+func (h *WidgetHandler) Import(c fiber.Ctx) error {
+	raw := c.Body()
+	return c.Send(raw)
+}
+
+// ReplaceLabels reads the body into a map.
+func (h *WidgetHandler) ReplaceLabels(c fiber.Ctx) error {
+	var labels map[string]string
+	if err := c.Bind().JSON(&labels); err != nil {
+		return err
+	}
+	return c.JSON(labels)
+}
+
+type NoteHandler struct{}
+
+func (h *NoteHandler) Create(c fiber.Ctx) error {
+	var req noteRequest
+	if err := c.Bind().Body(&req); err != nil {
+		return err
+	}
+	return c.JSON(req)
+}
+
+type noteRequest struct {
+	Text string `json:"text"`
+	Link string `json:"link"`
+}

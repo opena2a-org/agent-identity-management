@@ -1,0 +1,120 @@
+# Cases
+
+Each fenced block below is one case of TestPlantedUnknownKeyIsReported. The
+heading is the case's name; the test finds a block's command by it.
+
+## continued over several lines
+
+```bash
+curl -sS -X PUT "http://localhost:8080/api/v1/widgets/$WIDGET_ID" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "name": "gear",
+    "size": 3,
+    "wieght": 12
+  }'
+```
+
+## body in single quotes
+
+```bash
+curl -X POST http://localhost:8080/api/v1/notes -d '{"text": "it'\''s here", "txet": "wrong"}'
+```
+
+## body in double quotes
+
+```bash
+NOTE_ID=$(curl -s https://aim.example.com/api/v1/notes \
+  --json "{\"text\": \"$NOTE_TEXT\", \"lnik\": \"wrong\"}" | jq -r '.id')
+```
+
+## slashes in a URL and a JSON string
+
+The `//` of the URL's scheme, the one in its query and the ones in the values
+are not comments: the path is read whole and the key after them is still read.
+
+```bash
+curl -d '{"link": "https://example.com//docs", "text": "a // b", "after": 1}' http://localhost:8080/api/v1/notes?next=https://example.com//back
+```
+
+## snake case through the flexible decoder
+
+```bash
+curl --request POST --url http://localhost:8080/api/v1/widgets/flexible \
+  --data-raw '{"display_name": "Gear", "home_page": "https://example.com"}'
+```
+
+## helper handed the raw body
+
+```bash
+curl -XPOST http://localhost:8080/api/v1/widgets/strict --data='{"name": "gear", "colour": "red", "color": "red"}'
+```
+
+## body read from a file
+
+```bash
+curl -X POST http://localhost:8080/api/v1/widgets --data-binary @widget.json
+```
+
+## body broken by a shell substitution
+
+```bash
+curl -X POST http://localhost:8080/api/v1/widgets -d '{"name": "gear", "size": '$SIZE'}'
+```
+
+## form data
+
+```bash
+curl -X POST http://localhost:8080/api/v1/widgets \
+  -d "name=gear" \
+  -d "size=3"
+```
+
+## body that is not JSON
+
+```bash
+curl -X POST http://localhost:8080/api/v1/widgets -d '{"name": "gear", ...}'
+```
+
+## handler reads a map
+
+```bash
+curl -X PUT http://localhost:8080/api/v1/widgets/WIDGET_ID/labels -d '{"team": "blue"}'
+```
+
+## handler reads raw bytes
+
+```bash
+curl -X POST http://localhost:8080/api/v1/import -d '{"rows": []}'
+```
+
+## handler reads no body
+
+```bash
+curl -X POST http://localhost:8080/api/v1/widgets/{id}/verify -d '{"force": true}'
+```
+
+## no such route
+
+```bash
+curl -X POST http://localhost:8080/api/v1/gadgets -d '{"name": "gear"}'
+```
+
+## not collected
+
+None of these is a curl command with a body to a path under /api/: a request
+with no body, a body sent elsewhere, a header that names /api/, a comment, and
+data sent as a query with -G.
+
+```bash
+curl -s http://localhost:8080/api/v1/widgets
+curl -X POST http://localhost:8080/health -d '{"name": "gear"}'
+curl -X POST http://localhost:8080/hook -H "Referer: http://localhost:8080/api/v1/widgets" -d '{"name": "gear"}'
+# curl -X POST http://localhost:8080/api/v1/widgets -d '{"nmae": "gear"}'
+curl -G http://localhost:8080/api/v1/widgets -d 'nmae=gear'
+```
+
+A command outside a code block is prose, not a command:
+
+curl -X POST http://localhost:8080/api/v1/widgets -d '{"nmae": "gear"}'

@@ -1,0 +1,29 @@
+// Fixture: the decoder that takes snake_case keys for camelCase ones.
+package utils
+
+import (
+	"encoding/json"
+	"strings"
+)
+
+func UnmarshalFlexibleJSON(data []byte, v interface{}) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	normalized := map[string]json.RawMessage{}
+	for key, value := range raw {
+		parts := strings.Split(key, "_")
+		for i := 1; i < len(parts); i++ {
+			if parts[i] != "" {
+				parts[i] = strings.ToUpper(parts[i][:1]) + parts[i][1:]
+			}
+		}
+		normalized[strings.Join(parts, "")] = value
+	}
+	out, err := json.Marshal(normalized)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(out, v)
+}

@@ -1,0 +1,13 @@
+// Fixture: request types of another package of the fixture module.
+package model
+
+type Named struct {
+	Name string `json:"name"`
+}
+
+type CreateWidgetRequest struct {
+	Name        string `json:"name"`
+	DisplayName string `json:"displayName"`
+	Homepage    string `json:"homepage,omitempty"`
+	Size        int    `json:"size"`
+}
