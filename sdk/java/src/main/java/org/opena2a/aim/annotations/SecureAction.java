@@ -55,9 +55,11 @@ import java.lang.annotation.Target;
  * }
  * }</pre>
  *
- * <p>The method runs only after AIM answered with an approval. See
- * {@link #jitAccess()} for when a person is asked and {@link #jitTimeout()}
- * for how long the method waits.</p>
+ * <p>A method with {@code jitAccess = true} runs only after AIM answered
+ * with an approval. See {@link #jitAccess()} for when a person is asked and
+ * {@link #jitTimeout()} for how long the method waits. A method without it
+ * is verified only when a client is set on {@link SecureActionAspect}: with
+ * no client it runs with no verification at all.</p>
  *
  * <h2>Risk Auto-Detection Patterns:</h2>
  * <ul>
@@ -138,8 +140,8 @@ public @interface SecureAction {
      *       administrator, and the flag changes nothing.</li>
      * </ul>
      *
-     * <p>The method runs only after an approval. A denial, and a request
-     * that expired undecided, is an
+     * <p>When enabled, the method runs only after an approval. A denial, and
+     * a request that expired undecided, is an
      * {@link org.opena2a.aim.exceptions.ActionDeniedException}; a request
      * still undecided at the timeout is a
      * {@link org.opena2a.aim.exceptions.JITAccessTimeoutException}; an

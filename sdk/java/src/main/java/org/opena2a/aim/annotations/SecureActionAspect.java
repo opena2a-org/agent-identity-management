@@ -40,9 +40,14 @@ import java.util.UUID;
  *       seconds have passed</li>
  * </ul>
  *
- * <p>The method runs only after AIM answered with an approval. A denial, a
- * timeout, a network error and an answer that cannot be read all end in an
- * exception, and the method is not run.</p>
+ * <p>With a client set, the method runs only after AIM answered with an
+ * approval. A denial, a timeout, a network error and an answer that cannot
+ * be read all end in an exception, and the method is not run.</p>
+ *
+ * <p>With no client set, nobody is asked. A method with
+ * {@code jitAccess = true} is refused with a {@link ConfigurationException}
+ * and is not run. A method without {@code jitAccess = true} is run with no
+ * verification at all, and the aspect only logs a warning.</p>
  *
  * <h2>Setup:</h2>
  * <ol>
@@ -94,6 +99,9 @@ public class SecureActionAspect {
 
     /**
      * Around advice for methods annotated with @SecureAction.
+     *
+     * <p>With no client set, a method without {@code jitAccess = true} is run
+     * with no verification, and none of these is thrown.</p>
      *
      * @throws ConfigurationException if the annotation has {@code jitAccess = true}
      *         and no client is set; the method is not run

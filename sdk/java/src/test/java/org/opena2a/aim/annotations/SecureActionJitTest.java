@@ -271,6 +271,23 @@ class SecureActionJitTest {
         assertEquals(0, actions.runs.get(), "the method ran with nobody asked for approval");
     }
 
+    /**
+     * The behaviour this change left as it was, and the one case the Javadoc
+     * of {@link SecureActionAspect} and {@link SecureAction} names as running
+     * with no verification. When this changes, that Javadoc changes with it.
+     */
+    @Test
+    @DisplayName("jitAccess = false with no client still runs the method with no verification, as the Javadoc says")
+    void withoutJitAccessAndWithoutAClientTheMethodRunsUnverified() throws Throwable {
+        SecureActionAspect.setClient(null);
+
+        Object returned = invoke("readUser");
+
+        assertEquals(List.of(), lines());
+        assertEquals("read", returned);
+        assertEquals(1, actions.runs.get());
+    }
+
     // ------------------------------------------------------------------------
     // Unknown is not a pass
     // ------------------------------------------------------------------------
