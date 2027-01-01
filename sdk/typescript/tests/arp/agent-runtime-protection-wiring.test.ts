@@ -1,4 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect } from 'vitest';
+import { existsSync, mkdtempSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { isAbsolute, join, relative } from 'path';
 import { AgentRuntimeProtection } from '../../src/arp';
 import { GuardAnomalyDetector } from '../../src/arp/intelligence/guard-anomaly';
 import type { ARPConfig } from '../../src/arp/types';
@@ -16,13 +19,25 @@ import type { ARPConfig } from '../../src/arp/types';
  *   - Guard anomaly honors the baseline and windowSize from config.
  *   - `intelligence.enabled === false` disables everything.
  *   - start() attaches the twin to the event engine exactly once.
+ *   - start() creates the data directory, and the constructor does not.
+ *
+ * Each test gets a folder of its own under os.tmpdir(), made before it and
+ * removed after it, and its data directory is a path inside that folder.
  */
+
+/** The folder of the running test. */
+let workDir = '';
+
+/** Every data directory a test of this file was given, to tell a reused one. */
+const dataDirsGiven = new Set<string>();
 
 function baseConfig(overrides: Partial<ARPConfig> = {}): ARPConfig {
   return {
     agentName: 'wiring-test-agent',
-    dataDir: '/tmp/arp-wiring-test',
-    // Disable all monitors so start() does not touch the real filesystem.
+    // start() creates this directory: it is not there until a test calls start().
+    dataDir: join(workDir, 'data'),
+    // All monitors are disabled, so creating the data directory is the only
+    // thing start() does to the filesystem.
     monitors: {
       process: { enabled: false },
       network: { enabled: false },
@@ -32,7 +47,29 @@ function baseConfig(overrides: Partial<ARPConfig> = {}): ARPConfig {
   };
 }
 
+function isInside(parent: string, child: string): boolean {
+  const rel = relative(parent, child);
+  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
+}
+
 describe('AgentRuntimeProtection session 30 wiring', () => {
+  beforeEach(() => {
+    workDir = mkdtempSync(join(tmpdir(), 'arp-wiring-test-'));
+  });
+
+  // These hold for every test of this file, so they are asserted after each one:
+  // the data directory lies under os.tmpdir(), no earlier test had it, and
+  // nothing of it is left behind.
+  afterEach(() => {
+    const dataDir = baseConfig().dataDir as string;
+    rmSync(workDir, { recursive: true, force: true });
+
+    expect(isInside(tmpdir(), dataDir), `${dataDir} is not under ${tmpdir()}`).toBe(true);
+    expect(dataDirsGiven.has(dataDir), `${dataDir} was an earlier test's data directory`).toBe(false);
+    dataDirsGiven.add(dataDir);
+    expect(existsSync(dataDir), `${dataDir} is still there after the test`).toBe(false);
+  });
+
   it('attaches a runtime twin and behavioral risk source by default', () => {
     const arp = new AgentRuntimeProtection(baseConfig());
     expect(arp.getRuntimeTwin()).not.toBeNull();
@@ -139,10 +176,15 @@ describe('AgentRuntimeProtection session 30 wiring', () => {
   });
 
   it('start() attaches the twin to the event engine and is idempotent', async () => {
-    const arp = new AgentRuntimeProtection(baseConfig());
-    // No pre-start attach; twin.attach() happens inside start().
+    const config = baseConfig();
+    const dataDir = config.dataDir as string;
+    const arp = new AgentRuntimeProtection(config);
+    // No pre-start attach; twin.attach() happens inside start(), and so does
+    // creating the data directory.
+    expect(existsSync(dataDir)).toBe(false);
     await arp.start();
     expect(arp.isRunning()).toBe(true);
+    expect(existsSync(dataDir)).toBe(true);
     // A second start() is a no-op (running guard) and must not
     // double-attach the twin.
     await arp.start();

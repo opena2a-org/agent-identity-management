@@ -14,9 +14,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { execFile, execFileSync } from 'child_process';
 import { promisify } from 'util';
-import { existsSync, rmSync } from 'fs';
+import { existsSync, mkdtempSync, rmSync } from 'fs';
 import { createServer, type Server } from 'http';
 import type { AddressInfo } from 'net';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { manualPurgeCurl, type PurgeResult, type PurgeProofBody } from './purge';
 import { manualEnrollCurl, type EnrollResult } from './enroll';
 
@@ -35,9 +37,9 @@ function hasCurl(): boolean {
   }
 }
 
-async function runShell(command: string): Promise<void> {
+async function runShell(command: string, cwd?: string): Promise<void> {
   try {
-    await execFileAsync('sh', ['-c', command], { timeout: 10_000 });
+    await execFileAsync('sh', ['-c', command], { timeout: 10_000, cwd });
   } catch {
     // curl's exit code is not the assertion; what the server received is.
   }
@@ -107,20 +109,30 @@ describe.skipIf(!hasCurl())('the manual retry curls deliver what they promise', 
 
   it('a single quote in the URL cannot break out of the command', async () => {
     received = [];
-    const marker = '/tmp/aim-arp-breakout';
-    rmSync(marker, { force: true });
-    const result: PurgeResult = {
-      ok: false,
-      error: 'x',
-      // A hostile registry URL: quote-breakout followed by a command. With
-      // naive interpolation this EXECUTES `touch`; with correct escaping it is
-      // just a (failing) URL fetch.
-      url: `${baseUrl}/x'; touch ${marker}; echo '`,
-      body: PROOF,
-    };
-    await runShell(manualPurgeCurl(result));
-    const escaped = !existsSync(marker);
-    rmSync(marker, { force: true });
-    expect(escaped).toBe(true);
+    // The commands run in a folder of this test's own under os.tmpdir(), and the
+    // marker is named relative to it: a breakout can always make the marker, so
+    // its absence says the URL was escaped and not that the place is read-only.
+    const dir = mkdtempSync(join(tmpdir(), 'aim-arp-breakout-'));
+    const marker = join(dir, 'breakout-marker');
+    try {
+      const result: PurgeResult = {
+        ok: false,
+        error: 'x',
+        // A hostile registry URL: quote-breakout followed by a command. With
+        // naive interpolation this EXECUTES `touch`; with correct escaping it is
+        // just a (failing) URL fetch.
+        url: `${baseUrl}/x'; touch breakout-marker; echo '`,
+        body: PROOF,
+      };
+      // The control: between bare quotes this URL does run `touch` here.
+      await runShell(`: '${result.url}'`, dir);
+      expect(existsSync(marker), 'the unescaped URL did not make the marker').toBe(true);
+      rmSync(marker);
+
+      await runShell(manualPurgeCurl(result), dir);
+      expect(existsSync(marker), 'the URL broke out of the command and ran touch').toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

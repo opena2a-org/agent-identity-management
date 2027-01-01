@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'child_process';
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { delimiter, join } from 'path';
 
 /**
  * No tracked file of the repository is a compiled executable, and the tests of
@@ -40,10 +41,47 @@ function gitEnv(): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(process.env).filter(([name]) => !local.has(name)));
 }
 
-function run(lint: Lint): { status: number | null; output: string } {
-  const result = spawnSync(lint.command, [lint.script], { cwd: REPO_ROOT, env: gitEnv(), encoding: 'utf-8' });
+function run(lint: Lint, env: NodeJS.ProcessEnv = gitEnv()): { status: number | null; output: string } {
+  const result = spawnSync(lint.command, [lint.script], { cwd: REPO_ROOT, env, encoding: 'utf-8' });
   if (result.error) throw result.error;
   return { status: result.status, output: `${result.stdout}${result.stderr}` };
+}
+
+/**
+ * A `diff` that exits 2 when an operand is not a regular file, and hands every
+ * other call to the real diff. It writes one line per call to <dir>/calls.
+ *
+ * The diff of macOS copies an operand that is a pipe to a file under /tmp
+ * before it reads it, whatever TMPDIR says, so `diff <(a) <(b)` fails where
+ * /tmp cannot be written. This stand-in refuses such an operand everywhere.
+ */
+function writeStrictDiff(dir: string): void {
+  const found = spawnSync('sh', ['-c', 'command -v diff'], { encoding: 'utf-8' });
+  const realDiff = found.stdout.trim();
+  expect(realDiff, 'no diff on the PATH').toMatch(/^\//);
+  const shim = join(dir, 'diff');
+  writeFileSync(
+    shim,
+    [
+      '#!/bin/sh',
+      'here="$(dirname "$0")"',
+      'for operand in "$@"; do',
+      '  case "$operand" in',
+      '    -?*) continue ;;',
+      '  esac',
+      '  if [ ! -f "$operand" ]; then',
+      '    echo "refused $operand" >> "$here/calls"',
+      '    echo "diff: $operand: not a regular file" >&2',
+      '    exit 2',
+      '  fi',
+      'done',
+      'echo "passed on $*" >> "$here/calls"',
+      `exec '${realDiff.replace(/'/g, `'\\''`)}' "$@"`,
+      '',
+    ].join('\n'),
+  );
+  chmodSync(shim, 0o755);
+  writeFileSync(join(dir, 'calls'), '');
 }
 
 describe('no compiled executable is tracked', () => {
@@ -59,6 +97,25 @@ describe('no compiled executable is tracked', () => {
     const { status, output } = run(BLOB_LINT_TESTS);
     expect(status, output).toBe(0);
     expect(output).toContain('test-lint-no-executable-blobs: all checks passed');
+  }, 120_000);
+
+  it('scripts/test-lint-no-executable-blobs.sh gives diff regular files only', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'strict-diff-'));
+    try {
+      writeStrictDiff(dir);
+      const env = gitEnv();
+      const { status, output } = run(BLOB_LINT_TESTS, { ...env, PATH: `${dir}${delimiter}${env.PATH ?? ''}` });
+      const calls = readFileSync(join(dir, 'calls'), 'utf-8').split('\n').filter(Boolean);
+
+      expect(calls.filter((call) => call.startsWith('refused ')), output).toEqual([]);
+      expect(status, output).toBe(0);
+      expect(output).toContain('test-lint-no-executable-blobs: all checks passed');
+      // The script did compare through this diff: without a call, the two
+      // expectations above say nothing about what diff was given.
+      expect(calls.length, 'the script never called the diff first on its PATH').toBeGreaterThan(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   }, 120_000);
 
   it('CONTRIBUTING.md names the lint and its tests among the scripts the TypeScript SDK suite runs', () => {

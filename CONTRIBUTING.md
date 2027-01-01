@@ -146,6 +146,17 @@ which asks `git` for the tree of `HEAD`, refuses to give a verdict, and its case
 also reads the untracked files that git does not ignore, so an untracked file with a link to the `opena2a`
 GitHub account fails that case until the link is changed or the file is removed or ignored.
 
+A test writes only under the temporary folder it is given, and a suite may be run where nothing else can be
+written, `/tmp` included. A test makes a folder of its own there and removes it when it ends: `fs.mkdtempSync`
+under `os.tmpdir()` in TypeScript, `tempfile` or pytest's `tmp_path` in Python, `t.TempDir()` in Go, `mktemp -d`
+in a shell script. It names no fixed path such as `/tmp/my-test`, which every run shares and no run removes.
+It does not prove that something was not done by a file that is absent from such a path either: where the path
+cannot be written the file is never made, and the test passes whatever the code does. A shell test gives `diff`
+two files, not two pipes as in `diff <(sort a) <(sort b)`: the `diff` of macOS copies a pipe to a file under
+`/tmp` before it reads it, whatever `TMPDIR` says. One exception stands: the path of a unix socket is capped
+near 104 bytes, so a test whose temporary folder is too long for a socket makes that socket's folder under
+`/tmp` instead.
+
 `docs/claims.json` lists each statement README.md makes under "What you can do" and each bulleted or numbered
 one in `docs/server-features.md`, with the test that proves it. When you add such a statement, write the next
 free id directly after it, as in `<!--claim:AIM-SERVER-029-->`, and add its entry; when you reword one, check
