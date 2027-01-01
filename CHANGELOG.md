@@ -11,6 +11,10 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Fixed: the quickstart script keeps its temporary files under `TMPDIR` on macOS
+
+- `scripts/quickstart.sh` makes its temporary files in the folder `TMPDIR` names, on macOS as on Linux, and in `/tmp` when `TMPDIR` is empty or unset.
+
 ### Changed: alert channel and webhook writes need manager or admin
 
 - Nine routes that change where an organization's alerts and events are sent, or send a message out through a

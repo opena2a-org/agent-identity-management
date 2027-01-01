@@ -58,6 +58,7 @@ func TestRestListSmokeRefusesAnUnsafeName(t *testing.T) {
 			cmd.Env = []string{
 				"PATH=" + stubs + ":/usr/bin:/bin",
 				"HOME=" + t.TempDir(),
+				"TMPDIR=" + t.TempDir(),
 				"STUB_CALLS=" + calls,
 				tc.name + "=" + tc.value,
 			}
