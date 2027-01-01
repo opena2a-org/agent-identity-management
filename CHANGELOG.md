@@ -74,6 +74,29 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
   `genai_attrs.go`, and the panel and the README to both keys.
 - Not run for this change: `smoke-backend.sh` itself, which needs Docker.
 
+### Changed: the automated review's diff carries a one-line record in place of a large PNG data-URI payload
+
+- Part of #615. A text file that embeds a payload after `data:image/png;base64,` showed it whole in the diff handed to
+  the Automated code review: for `apps/web/public/opena2a-logo.svg`, 1,018,104 base64 characters on the removed line
+  and again on the added one, a request of 1,790,666 input tokens against a budget of 180,000, and no verdict.
+  `scripts/pr-review-generated-files.mjs` now writes a one-line record in place of such a payload on an added, a
+  removed or a context line of the composed diff. The reviewer is handed the line with its markup byte for byte and,
+  where the payload stood, the media type, the count of base64 characters, the decoded byte count, the SHA-256 of the
+  decoded bytes and the width and height the IHDR chunk declares; a diff of the logo's line removed and added composes
+  to 3,881 bytes from 2,037,747.
+- How that is verified: a payload is replaced only when it is one unbroken run of at least 4,096 strict base64
+  characters and the bytes it decodes to have a PNG container: the signature; every chunk type one of IHDR, PLTE,
+  IDAT, IEND, tRNS, gAMA, cHRM, sRGB, sBIT, bKGD, pHYs; every chunk length inside the data and every chunk CRC right;
+  IHDR first, IEND last, nothing after it. The check is of the container only: what a chunk holds is not read, the
+  IDAT data is not inflated, and the record says so. The bytes decide, never a file name or the words around the
+  payload. A payload that fails one condition (another media type, a wrong CRC, bytes after IEND, a text or private
+  chunk, a broken or shorter run) stays in the diff byte for byte, as does every other byte of the diff.
+- The script writes a line of its own before each diff line it wrote a record on, listing the records by SHA-256. A
+  line of a pull request cannot start as that line does, so text of a pull request that spells a record is not taken
+  for one. Each replacement is in the JSON report under `dataUriRecords` (path, side of the diff, the figures above).
+  The full-file list is composed as before, so a source file that holds a payload keeps its full source in the
+  request; no workflow step changes, and the logo file is not touched.
+
 ## [2.0.0] - 2026-12-29
 
 ### Moving from 1.0.0
