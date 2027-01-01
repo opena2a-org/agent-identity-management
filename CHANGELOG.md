@@ -11,6 +11,15 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Changed: the remediation routes require sign-in (breaking)
+
+- `POST /api/v1/remediation/track`, `POST /api/v1/remediation/remediated`, `GET /api/v1/remediation/stats` and
+  `GET /api/v1/remediation/recent` require a user's access token or an organization's API key, and keep their rate
+  limit. No role is asked. This breaks a sender that has no credential: it is answered `401`, as on the other
+  signed-in routes, and is to send `Authorization: Bearer <access token or API key>` or `X-API-Key: <API key>`.
+- `POST /api/v1/remediation/track` answers a finding that is already open with the record's `id`, `findingId` and
+  `status` only. A newly created record is answered in full, as before.
+
 ### Fixed: the quickstart script keeps its temporary files under `TMPDIR` on macOS
 
 - `scripts/quickstart.sh` makes its temporary files in the folder `TMPDIR` names, on macOS as on Linux, and in `/tmp` when `TMPDIR` is empty or unset.

@@ -1,0 +1,62 @@
+package main
+
+// A made-up registration for TestDetectorReportsUnauthenticatedFixtureRoute.
+// It is Go source by content and is named .go.txt so that no tool walking the
+// tree for Go files takes these routes for the server's.
+
+const thingsBase = "/things"
+
+type reportDeps struct {
+	Authenticate fiber.Handler
+	Limit        fiber.Handler
+	Report       fiber.Handler
+}
+
+func main() {
+	app := fiber.New()
+	app.Get("/health", health)
+	mount(app, jwt, db)
+}
+
+func mount(app *fiber.App, jwt *auth.JWTService, db *sql.DB) {
+	v1 := app.Group("/api/v1")
+
+	// Outside any authenticated group.
+	v1.Get("/open/things", middleware.RateLimitMiddleware(), listThings)
+
+	// Registered on the group before the group's authentication is mounted.
+	things := v1.Group(thingsBase)
+	things.Get("/early", listThings)
+	things.Use(middleware.AuthMiddleware(jwt))
+	things.Use(middleware.RateLimitMiddleware())
+
+	// Inside the authenticated group.
+	things.Get("/", listThings)
+	things.Post("/", middleware.ManagerMiddleware(), createThing)
+
+	// A second group variable on the authenticated prefix, mounted later.
+	thingsAgain := v1.Group(thingsBase)
+	thingsAgain.Delete("/:id", deleteThing)
+
+	// Only middlewares that pass an unidentified caller on.
+	maybe := v1.Group("/maybe")
+	maybe.Use(middleware.OptionalAPIKeyMiddleware(db))
+	maybe.Use(middleware.PQCAgentMiddleware(agents))
+	maybe.Get("/things", listThings)
+	maybe.Get("/things/:id", middleware.AuthMiddlewareUnlessAgentSigned(jwt), getThing)
+
+	// Middleware handed in through a struct of dependencies.
+	mountReports(v1, reportDeps{
+		Authenticate: middleware.AuthMiddleware(jwt),
+		Limit:        middleware.RateLimitMiddleware(),
+		Report:       report,
+	})
+
+	// A prefix that only begins like the authenticated one.
+	v1.Get("/thingsmith", listThings)
+}
+
+func mountReports(r fiber.Router, d reportDeps) {
+	r.Post("/reports", d.Authenticate, d.Limit, d.Report)
+	r.Post("/reports/anonymous", d.Limit, d.Report)
+}

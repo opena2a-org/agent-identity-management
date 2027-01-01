@@ -17,8 +17,8 @@
 # Moving a route behind such a gate means deleting its line here.
 
 # Reached with no session: sign-in, registration, password reset, token
-# exchange and the intake routes that take no credential. The three other
-# methods on /a2a/verify answer 405 to every caller.
+# exchange, workload enrolment and the check of an A2A request's signature.
+# The three other methods on /a2a/verify answer 405 to every caller.
 DELETE /api/v1/a2a/verify public
 PATCH /api/v1/a2a/verify public
 POST /api/v1/a2a/verify public
@@ -38,8 +38,6 @@ POST /api/v1/public/login public
 POST /api/v1/public/register public
 POST /api/v1/public/request-access public
 POST /api/v1/public/reset-password public
-POST /api/v1/remediation/remediated public
-POST /api/v1/remediation/track public
 POST /api/v1/workload/enroll public
 
 # An agent's own signed report (AgentOnlyMiddleware refuses every user token),
@@ -67,7 +65,8 @@ POST /api/v1/users/me/sdk-tokens/revoke-all self
 
 # Unreviewed, and reached by every signed-in role, a viewer too. POST
 # /public/agents/register refuses a viewer and leaves a caller with no user
-# to its handler.
+# to its handler. The two remediation routes take a report from any signed-in
+# caller, a user or an API key, and ask for no role.
 POST /api/v1/a2a/delegations/verify unreviewed
 POST /api/v1/a2a/discovery/capable unreviewed
 POST /api/v1/a2a/discovery/route unreviewed
@@ -79,6 +78,8 @@ POST /api/v1/agents/:id/challenge/verify unreviewed
 POST /api/v1/agents/bulk-status unreviewed
 POST /api/v1/onboarding/events unreviewed
 POST /api/v1/public/agents/register unreviewed
+POST /api/v1/remediation/remediated unreviewed
+POST /api/v1/remediation/track unreviewed
 POST /api/v1/verifications/ unreviewed
 
 # Unreviewed, and held to member or above (MemberMiddleware,

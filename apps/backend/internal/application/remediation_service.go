@@ -18,16 +18,17 @@ func NewRemediationService(repo domain.RemediationRepository) *RemediationServic
 	return &RemediationService{repo: repo}
 }
 
-// RecordFinding creates a new remediation record when a finding is detected
-func (s *RemediationService) RecordFinding(ctx context.Context, req RecordFindingRequest) (*domain.RemediationRecord, error) {
+// RecordFinding creates a new remediation record when a finding is detected.
+// created is false when the finding is already open for the agent: the record
+// is then the one an earlier report stored, not what this caller sent.
+func (s *RemediationService) RecordFinding(ctx context.Context, req RecordFindingRequest) (record *domain.RemediationRecord, created bool, err error) {
 	// Check if we already have this finding for this agent
 	existing, _ := s.repo.GetByFindingAndAgent(req.FindingID, req.AgentIdentifier)
 	if existing != nil && existing.Status != domain.RemediationStatusRemediated {
-		// Update existing open record
-		return existing, nil
+		return existing, false, nil
 	}
 
-	record := &domain.RemediationRecord{
+	record = &domain.RemediationRecord{
 		ID:              uuid.New(),
 		FindingID:       req.FindingID,
 		Source:          req.Source,
@@ -42,10 +43,10 @@ func (s *RemediationService) RecordFinding(ctx context.Context, req RecordFindin
 	}
 
 	if err := s.repo.Create(record); err != nil {
-		return nil, fmt.Errorf("failed to create remediation record: %w", err)
+		return nil, false, fmt.Errorf("failed to create remediation record: %w", err)
 	}
 
-	return record, nil
+	return record, true, nil
 }
 
 // RecordRemediation updates a finding with rescan results showing improvement

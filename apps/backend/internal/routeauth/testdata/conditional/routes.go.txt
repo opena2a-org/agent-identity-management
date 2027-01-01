@@ -1,0 +1,104 @@
+package main
+
+// Authentication mounted under a condition. A route it covers only when the
+// condition holds is not authenticated.
+
+func main() {
+	app := fiber.New()
+	v1 := app.Group("/api/v1")
+
+	// Mounted only when the setting is on; the route is always registered.
+	sometimes := v1.Group("/sometimes")
+	if cfg.RequireAuth {
+		sometimes.Use(middleware.AuthMiddleware(jwt))
+	}
+	sometimes.Get("/things", listThings)
+
+	// Mounted in one arm and not in the other.
+	either := v1.Group("/either")
+	if cfg.RequireAuth {
+		either.Use(middleware.AuthMiddleware(jwt))
+	} else {
+		either.Use(middleware.RateLimitMiddleware())
+	}
+	either.Get("/things", listThings)
+
+	// Mounted in a case, in a loop and in a function kept for later.
+	cased := v1.Group("/cased")
+	switch cfg.Mode {
+	case "strict":
+		cased.Use(middleware.AuthMiddleware(jwt))
+	}
+	cased.Get("/things", listThings)
+
+	looped := v1.Group("/looped")
+	for range extra {
+		looped.Use(middleware.AuthMiddleware(jwt))
+	}
+	looped.Get("/things", listThings)
+
+	later := v1.Group("/later")
+	mountLater := func() {
+		later.Use(middleware.AuthMiddleware(jwt))
+	}
+	later.Get("/things", listThings)
+
+	// Mounted by a function that returns early when the setting is off.
+	guarded := v1.Group("/guarded")
+	guard(guarded)
+	guarded.Get("/things", listThings)
+
+	// Mounted and registered under the same condition: whenever the route
+	// is there, the authentication is before it.
+	if cfg.Feature {
+		feature := v1.Group("/feature")
+		feature.Use(middleware.AuthMiddleware(jwt))
+		feature.Get("/things", listThings)
+		if cfg.More {
+			feature.Get("/more", listThings)
+		}
+	}
+
+	// A function that returns early registers its own routes behind its own
+	// authentication.
+	whole(v1)
+
+	nested(v1)
+
+	// Mounted with no condition.
+	always := v1.Group("/always")
+	always.Use(middleware.AuthMiddleware(jwt))
+	if cfg.Feature {
+		always.Get("/things", listThings)
+	}
+}
+
+func guard(r fiber.Router) {
+	if !cfg.RequireAuth {
+		return
+	}
+	r.Use(middleware.AuthMiddleware(jwt))
+}
+
+func whole(v1 fiber.Router) {
+	if !cfg.Feature {
+		return
+	}
+	g := v1.Group("/whole")
+	g.Use(middleware.AuthMiddleware(jwt))
+	g.Get("/things", listThings)
+}
+
+func nested(v1 fiber.Router) {
+	if cfg.Feature {
+		g := v1.Group("/nested")
+		g.Use(middleware.AuthMiddleware(jwt))
+		if cfg.Half {
+			return
+		}
+		g.Get("/things", listThings)
+		v1.Use(middleware.AuthMiddleware(jwt))
+	}
+	late := v1.Group("/late")
+	late.Get("/things", listThings)
+}

@@ -449,8 +449,6 @@ var viewerReachable = map[string]string{
 	"POST /api/v1/oauth/device/token":                   "no sign-in: the device code in the body is the credential",
 	"POST /api/v1/onboarding/bootstrap-tokens/exchange": "no sign-in: the bootstrap token in the body, minted by a member, is the credential",
 	"POST /api/v1/workload/enroll":                      "no sign-in: the platform's signed token, checked against a stored enrolment rule, is the credential",
-	"POST /api/v1/remediation/track":                    "no sign-in: public report intake from the scanners, rate limited",
-	"POST /api/v1/remediation/remediated":               "no sign-in: public report intake from the scanners, rate limited",
 	"POST /api/v1/a2a/verify":                           "no sign-in: the receiver of an A2A request verifies its signature with no credentials of its own",
 	"PUT /api/v1/a2a/verify":                            "answers 405 to every caller: the path takes POST only",
 	"PATCH /api/v1/a2a/verify":                          "answers 405 to every caller: the path takes POST only",
@@ -481,6 +479,10 @@ var viewerReachable = map[string]string{
 	"POST /api/v1/verifications/":  "the handler verifies an agent's Ed25519 signature over the request against its registered key; the user's token only passes the group",
 	"POST /api/v1/mcp-servers/:id/attest": "the handler records an attestation only under the attesting agent's signature over the challenge; " +
 		"a user token passes AuthMiddlewareUnlessAgentSigned and no role is read",
+
+	// Report intake: a signed-in caller, a user or an API key, and no role.
+	"POST /api/v1/remediation/track":      "ungated: any signed-in caller reports a finding, rate limited; no role is asked",
+	"POST /api/v1/remediation/remediated": "ungated: any signed-in caller reports a finding fixed, rate limited; no role is asked",
 
 	// The key-possession exchange a relying party runs (public behaviour, left as it was found).
 	"POST /api/v1/agents/:id/challenge":        "ungated: any signed-in user of the organization asks for a five-minute challenge for one of its agents; it stores that one challenge and changes nothing on the agent",
