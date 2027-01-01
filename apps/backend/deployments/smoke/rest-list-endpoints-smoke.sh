@@ -240,7 +240,7 @@ echo "    list row carries the bulk-prefetched tag (1) and toolCount=${TOOLS_BAC
 
 echo
 echo "==> [6/6] Pending-verifications contract"
-PENDING_OUT="$(mktemp -t list-smoke-pending.XXXXXX)"
+PENDING_OUT="$(t=${TMPDIR:-/tmp}; mktemp "${t%/}/list-smoke-pending.XXXXXX")"
 PENDING_CODE=$(auth -o "$PENDING_OUT" -w '%{http_code}' "${API}/admin/verifications/pending")
 [ "$PENDING_CODE" = "200" ] || { echo "FAIL: pending verifications returned HTTP ${PENDING_CODE}"; cat "$PENDING_OUT"; rm -f "$PENDING_OUT"; exit 4; }
 if ! jq -e '(.verifications | type == "array") and (.pagination | type == "object")' "$PENDING_OUT" >/dev/null 2>&1; then

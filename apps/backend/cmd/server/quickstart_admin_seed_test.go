@@ -91,6 +91,10 @@ type quickstartHarness struct {
 	work   string // this test's temporary directory
 	bin    string // the stubs, first on PATH
 	runs   int
+
+	// tmpdirEnv, when not nil, gives the TMPDIR entries of run's environment
+	// from the folder run made for the script's temporary files.
+	tmpdirEnv func(folder string) []string
 }
 
 func newQuickstartHarness(t *testing.T) *quickstartHarness {
@@ -122,13 +126,16 @@ func (h *quickstartHarness) stub(t *testing.T, name, body string) {
 
 type quickstartRun struct {
 	dir    string // the directory the script ran in
+	tmp    string // the folder made for the script's temporary files
 	output string // what it printed, stdout and stderr
 	code   int    // its exit status
 }
 
-// run starts quickstart.sh in a new directory with only PATH, HOME and the
-// docker stub's log file in its environment. backendLog is what `docker
-// compose logs` prints; prepare, when not nil, sets the directory up first.
+// run starts quickstart.sh in a new directory with only PATH, HOME,
+// STUB_BACKEND_LOG (the docker stub's log file) and TMPDIR (a new folder under
+// h.work, unless h.tmpdirEnv says otherwise) in its environment. backendLog is
+// what `docker compose logs` prints; prepare, when not nil, sets the directory
+// up first.
 func (h *quickstartHarness) run(t *testing.T, backendLog string, prepare func(dir string)) quickstartRun {
 	t.Helper()
 	h.runs++
@@ -140,18 +147,26 @@ func (h *quickstartHarness) run(t *testing.T, backendLog string, prepare func(di
 	if err := os.WriteFile(logFile, []byte(backendLog), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	tmp := dir + ".tmp"
+	if err := os.Mkdir(tmp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tmpdirEnv := []string{"TMPDIR=" + tmp}
+	if h.tmpdirEnv != nil {
+		tmpdirEnv = h.tmpdirEnv(tmp)
+	}
 	if prepare != nil {
 		prepare(dir)
 	}
 	cmd := exec.Command("bash", h.script)
 	cmd.Dir = dir
-	cmd.Env = []string{
+	cmd.Env = append([]string{
 		"PATH=" + h.bin + string(os.PathListSeparator) + os.Getenv("PATH"),
 		"HOME=" + h.work,
 		"STUB_BACKEND_LOG=" + logFile,
-	}
+	}, tmpdirEnv...)
 	out, err := cmd.CombinedOutput()
-	run := quickstartRun{dir: dir, output: string(out)}
+	run := quickstartRun{dir: dir, tmp: tmp, output: string(out)}
 	if err != nil {
 		var exitErr *exec.ExitError
 		if !errors.As(err, &exitErr) {

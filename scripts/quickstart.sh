@@ -235,7 +235,7 @@ enrol_demo_agent() {
 
   # b. A key pair for this install: line 1 is the public key set, the rest is
   #    the private key.
-  demo_err=$(mktemp) || { demo_incomplete "no temporary file could be made" no; return 0; }
+  demo_err=$(t=${TMPDIR:-/tmp}; mktemp "${t%/}/aim-quickstart.XXXXXX") || { demo_incomplete "no temporary file could be made" no; return 0; }
   demo_keys=$(docker compose -f docker-compose.quickstart.yml exec -T backend ./aim-enroll-demo keys </dev/null 2>"$demo_err") || rc=$?
   demo_jwks=${demo_keys%%$'\n'*}
   demo_private=""
@@ -316,7 +316,7 @@ fi
 # own list client uses. The "Issuer ready" line printed at the end is that
 # program's line: it is printed only from this read-back.
 info "Reading back the issuer's discovery document and signed revocation list..."
-issuer_err=$(mktemp)
+issuer_err=$(t=${TMPDIR:-/tmp}; mktemp "${t%/}/aim-quickstart.XXXXXX")
 issuer_rc=0
 issuer_out=$(docker compose -f docker-compose.quickstart.yml exec -T backend ./aim-issuer-check "http://localhost:$issuer_port" 2>"$issuer_err") || issuer_rc=$?
 issuer_line=$(printf '%s\n' "$issuer_out" | grep -E '^Issuer ready at .* read back and consistent\.$' | tail -n 1) || true
