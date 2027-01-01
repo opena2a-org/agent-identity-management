@@ -2276,9 +2276,12 @@ func setupRoutes(v1 fiber.Router, h *Handlers, services *Services, jwtService *a
 	trust.Get("/agents/:id/history", h.TrustScore.GetTrustScoreHistory)
 	trust.Post("/agents/:id/feedback", middleware.MemberMiddleware(), h.TrustScore.SubmitUserFeedback) // Submit a 1-5 user rating (feeds the user feedback trust factor)
 
-	// Remediation tracking (public, rate-limited, no auth -- receives reports from agentpwn and HMA)
+	// Remediation tracking (API key or JWT, no role). The shared rate limiter is
+	// the group's first handler, so a request without credentials is counted too.
 	remediation := v1.Group("/remediation")
 	remediation.Use(middleware.RateLimitMiddleware())
+	remediation.Use(middleware.OptionalAPIKeyMiddleware(db))
+	remediation.Use(middleware.AuthMiddleware(jwtService))
 	remediation.Post("/track", h.Remediation.RecordFinding)
 	remediation.Post("/remediated", h.Remediation.RecordRemediation)
 	remediation.Get("/stats", h.Remediation.GetStats)

@@ -71,14 +71,4 @@ var unauthenticatedRoutes = []listedRoute{
 	{"GET /api/v1/sdk-api/verifications/:id", "public: registered above the SDK group by design (sdkAPIRoute.Bare); the handler verifies the agent's signed headers and that the event is the agent's"},
 	{"POST /api/v1/secrets/resolve", "public: only the ATC and agent signature middlewares stand before it, and both pass an unsigned request on; the handler answers 401 unless one of them set an agent"},
 	{"GET /api/v1/mcp-servers/:id/attestations", "public: the agent-side registration, behind PQCAgentMiddleware alone; the handler refuses a caller with no organization and a server of another"},
-
-	// The remediation group. The source registers it "public, rate-limited,
-	// no auth" to receive reports from agentpwn and HMA. That reason covers
-	// the route that takes a report and none of the other three, which read
-	// and change what was stored; the handler, the service and the
-	// repository check no caller on any of them.
-	{"POST /api/v1/remediation/track", "public: the source registers the group with no auth to take findings from agentpwn and HMA; stores the finding anyone sends"},
-	{"POST /api/v1/remediation/remediated", "gap: anyone marks any reporter's finding remediated, with a rescan score and scan ID of their choosing, by the finding ID and agent identifier that /remediation/recent hands out"},
-	{"GET /api/v1/remediation/stats", "gap: answers anyone the counts of every stored finding by status, source and severity, with the remediation rate"},
-	{"GET /api/v1/remediation/recent", "gap: answers anyone up to 100 full records of every reporter's findings: finding ID, agent identifier, severity, score and metadata"},
 }

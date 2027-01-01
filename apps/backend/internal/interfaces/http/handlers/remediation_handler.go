@@ -15,7 +15,9 @@ func NewRemediationHandler(service *application.RemediationService) *Remediation
 	return &RemediationHandler{service: service}
 }
 
-// RecordFinding records a new security finding for remediation tracking
+// RecordFinding records a new security finding for remediation tracking. For a
+// finding that is already open it answers the record's id, finding id and
+// status only: the rest is what an earlier report stored.
 func (h *RemediationHandler) RecordFinding(c fiber.Ctx) error {
 	var req application.RecordFindingRequest
 	if err := c.Bind().JSON(&req); err != nil {
@@ -30,10 +32,18 @@ func (h *RemediationHandler) RecordFinding(c fiber.Ctx) error {
 		})
 	}
 
-	record, err := h.service.RecordFinding(c.Context(), req)
+	record, created, err := h.service.RecordFinding(c.Context(), req)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to record finding",
+		})
+	}
+
+	if !created {
+		return c.Status(fiber.StatusCreated).JSON(fiber.Map{
+			"id":        record.ID,
+			"findingId": record.FindingID,
+			"status":    record.Status,
 		})
 	}
 
