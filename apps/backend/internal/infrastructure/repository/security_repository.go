@@ -58,7 +58,9 @@ func (r *SecurityRepository) GetThreats(orgID uuid.UUID, limit, offset int) ([]*
 			COALESCE(a.display_name, a.name, mcp.name) as target_name
 		FROM security_threats st
 		LEFT JOIN agents a ON st.target_type = 'agent' AND st.target_id = a.id
+			AND a.organization_id = $1
 		LEFT JOIN mcp_servers mcp ON st.target_type = 'mcp_server' AND st.target_id = mcp.id
+			AND mcp.organization_id = $1
 		WHERE st.organization_id = $1
 		ORDER BY st.created_at DESC
 		LIMIT $2 OFFSET $3
@@ -478,6 +480,7 @@ func (r *SecurityRepository) GetSecurityMetrics(orgID uuid.UUID) (*domain.Securi
 			(SELECT TO_CHAR(created_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
 			 FROM capability_violations
 			 WHERE is_blocked = true
+				AND agent_id IN (SELECT id FROM agents WHERE organization_id = $1)
 			 ORDER BY created_at DESC
 			 LIMIT 1)
 		FROM capability_violations
