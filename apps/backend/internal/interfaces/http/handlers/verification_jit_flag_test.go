@@ -31,7 +31,8 @@ import (
 // and that keeps the server's reason. In monitoring mode nothing waits for an
 // admin, so the flag changes nothing there: the request is denied with the
 // server's reason, as it is without the flag. A request the server allows is
-// approved with or without the flag.
+// approved with or without the flag; the one exception, a grant that names no
+// one, is in verification_jit_automatic_grant_test.go.
 //
 // The tests drive CreateVerification with both body forms: the original body
 // and the signed action-request statement.
@@ -47,9 +48,10 @@ const (
 // jitFixture is a verification handler on the SDK route with every audit
 // entry and verification event it writes captured.
 type jitFixture struct {
-	app    *fiber.App
-	agent  *domain.Agent
-	signer *statementSigner
+	app     *fiber.App
+	handler *VerificationHandler
+	agent   *domain.Agent
+	signer  *statementSigner
 
 	mu     sync.Mutex
 	audits []*domain.AuditLog
@@ -102,6 +104,7 @@ func newJITFixture(t *testing.T, orgs OrganizationRepositoryer, agents func(*dom
 		orgs,
 	).WithActionRequestNonces(newMemoryAdmitter())
 
+	f.handler = handler
 	f.app = fiber.New()
 	f.app.Post(sdkVerificationsPath, handler.CreateVerification)
 	return f

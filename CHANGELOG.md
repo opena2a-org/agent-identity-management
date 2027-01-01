@@ -11,6 +11,23 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Changed: alert channel and webhook writes need manager or admin
+
+- Nine routes that change where an organization's alerts and events are sent, or send a message out through a
+  destination, need the manager or admin role; they admitted a member. Webhooks: `POST /api/v1/webhooks`,
+  `PUT /api/v1/webhooks/:id`, `DELETE /api/v1/webhooks/:id`, `POST /api/v1/webhooks/:id/rotate-secret` and
+  `POST /api/v1/webhooks/:id/test`. Alert channels: `POST /api/v1/alert-channels`, `PUT /api/v1/alert-channels/:id`,
+  `DELETE /api/v1/alert-channels/:id` and `POST /api/v1/alert-channels/:id/test`.
+- A member is now answered `403` on them, as a viewer is, and still reads both lists: `GET /api/v1/webhooks`,
+  `GET /api/v1/webhooks/:id`, `GET /api/v1/alert-channels` and `GET /api/v1/alert-channels/:id` are unchanged. Each
+  write keeps its audit row with the caller's user id.
+- For an operator, one step: give the manager role to the people who keep alert destinations. See
+  [API](docs/API.md#alert-channels).
+### Changed: an approval-marked call asks when its grant was automatic
+
+- In strict mode, a verification whose context carries `jit_access: true` and that the decision allows is answered `approved` only when the grant that allowed it names who gave it (its `grantedBy` is set). When the grant names no one, which is how a capability an agent registers for itself is granted in monitoring mode, the request is stored and answered as `pending`, with a server reason that says the grant was automatic.
+- What an operator sees: such a request waits in the approvals list until an admin approves or denies it, and it writes no violation, no alert and no trust change. A call allowed by a grant a person gave is approved at once, as before. Without `jit_access`, and in monitoring mode with or without it, every answer is as before.
+
 ### Security: the TypeScript SDK, dashboard and root lockfiles resolve js-yaml 4.3.3
 
 - `sdk/typescript/package-lock.json`, `apps/web/package-lock.json` and the root `package-lock.json` resolve `js-yaml` 4.3.3, and the root `package.json` override names 4.3.3; each named 4.3.2, which GHSA-2xrw-5p2q-h55j (high, uncontrolled resource consumption) covers: its range is 4.0.0 up to but not including 4.3.3. `sdk/typescript/package.json` asks for `^4.3.1` as before, so an application that installs the SDK resolves `js-yaml` from its own lockfile and is to move it to 4.3.3 there. In the dashboard and root lockfiles `js-yaml` is a development dependency, required by `@eslint/eslintrc`. The TypeScript SDK releases under its own `sdk-ts-v<version>` tags.

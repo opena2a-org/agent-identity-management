@@ -1,15 +1,18 @@
 """
-One enforcement deadline over the whole verification call (Python).
+The enforcement deadline: how long the SDK waits for the server (Python).
 
 AC1  `enforcement_timeout` constructor option: resolution order is constructor
      argument, then AIM_ENFORCEMENT_TIMEOUT_MS (integer milliseconds), then the
      5.0s module default; an invalid environment value warns once per process
      and falls back to the default.
-AC2  The deadline bounds the WHOLE enforcement call -- the verifications POST,
-     the bounded 429 retry loop, and every approval-wait poll -- measured
-     against local listeners that accept and never answer. Expiry raises
-     VerificationUnavailableError (Outcome.UNKNOWN, UnknownSource.TRANSPORT)
-     and never touches the cached enforcement mode.
+AC2  The deadline bounds the wait for the server's answer -- the verifications
+     POST with the bounded 429 retry loop, and a run of approval-wait polls
+     that gets no answer -- measured against local listeners that accept and
+     never answer. Expiry raises VerificationUnavailableError (Outcome.UNKNOWN,
+     UnknownSource.TRANSPORT) and never touches the cached enforcement mode.
+AC3  The deadline is no limit on the person who approves: every answered poll
+     starts it again, and an approval wait the server keeps answering ends at
+     `timeout_seconds` (Outcome.UNKNOWN, UnknownSource.SERVER_ANSWER).
 AC4  Nothing else moved: `timeout` default 30, `timeout_seconds` default 300,
      the 300s mode TTL; no seconds-spelled environment variable exists, and an
      AIM_ENFORCEMENT_TIMEOUT_MS of 2000 is a 2s deadline, never 2000s.
@@ -234,7 +237,7 @@ def test_invalid_environment_value_warns_exactly_once_across_two_constructions(m
 
 
 # --------------------------------------------------------------------------- #
-# AC2 -- the deadline bounds the whole enforcement call.
+# AC2 -- the deadline bounds the wait for the server's answer.
 # --------------------------------------------------------------------------- #
 def test_default_deadline_bounds_a_stalled_verification_post(server_factory):
     # (a) Defaults, no enforcement option anywhere: the 5.0s module default
@@ -356,6 +359,87 @@ def test_a_timed_out_call_neither_refreshes_nor_evicts_the_cached_mode(server_fa
     verdict = evaluate(following.value.decision)
     assert verdict.effective_mode is EnforcementMode.STRICT
     assert verdict.mode_source is ModeSource.CACHE
+
+
+# --------------------------------------------------------------------------- #
+# AC3 -- while the server answers, the approval wait lasts timeout_seconds.
+# --------------------------------------------------------------------------- #
+VERIFICATION_ID = "9d2f66d1-8f6a-4f0e-9f30-3f4d0f6b6a01"
+PENDING = (200, {}, f'{{"id": "{VERIFICATION_ID}", "status": "pending"}}')
+APPROVED = (
+    200, {}, f'{{"id": "{VERIFICATION_ID}", "status": "approved", "approvedBy": "tester"}}'
+)
+
+
+def test_an_answered_approval_wait_ends_at_timeout_seconds(server_factory):
+    server = server_factory(lambda method, path: PENDING)
+    client = signing_client(server.url, enforcement_timeout=1.0)
+
+    start = time.monotonic()
+    with pytest.raises(VerificationUnavailableError) as excinfo:
+        client.verify_capability("db:read", timeout_seconds=4)
+    elapsed = time.monotonic() - start
+
+    assert 3.9 <= elapsed < 5.0, f"took {elapsed:.2f}s"
+    decision = excinfo.value.decision
+    assert decision.outcome is Outcome.UNKNOWN
+    assert decision.unknown_source is UnknownSource.SERVER_ANSWER
+    assert decision.reason == "Verification timeout after 4 seconds - no decision was made"
+
+
+def test_an_approval_later_than_the_deadline_is_returned(server_factory):
+    started = time.monotonic()
+
+    def handler(method, path):
+        return APPROVED if method == "GET" and time.monotonic() - started > 1.5 else PENDING
+
+    server = server_factory(handler)
+    client = signing_client(server.url, enforcement_timeout=1.0)
+
+    start = time.monotonic()
+    result = client.verify_capability("db:read", timeout_seconds=20)
+    elapsed = time.monotonic() - start
+
+    assert result["verified"] is True
+    assert result["approved_by"] == "tester"
+    assert 1.5 < elapsed < 20, f"took {elapsed:.2f}s"
+
+
+def test_polls_that_stop_being_answered_end_the_wait_at_the_deadline(server_factory):
+    # The POST and the first poll are answered; no later poll is.
+    polls = []
+
+    def handler(method, path):
+        if method == "GET":
+            polls.append(path)
+            if len(polls) > 1:
+                return None
+        return PENDING
+
+    server = server_factory(handler)
+    client = signing_client(server.url, enforcement_timeout=1.0)
+
+    start = time.monotonic()
+    with pytest.raises(VerificationUnavailableError) as excinfo:
+        client.verify_capability("db:read", timeout_seconds=20)
+    elapsed = time.monotonic() - start
+
+    # Two seconds between the polls, then one deadline for the second.
+    assert 2.9 <= elapsed < 5.0, f"took {elapsed:.2f}s"
+    assert len(polls) == 2
+    assert excinfo.value.decision.unknown_source is UnknownSource.TRANSPORT
+
+
+def test_the_first_poll_has_the_whole_deadline_after_a_slow_post(server_factory):
+    # Each answer takes less than the deadline and the two together take more.
+    def handler(method, path):
+        time.sleep(1.2)
+        return PENDING if method == "POST" else APPROVED
+
+    server = server_factory(handler)
+    client = signing_client(server.url, enforcement_timeout=2.0)
+
+    assert client.verify_capability("db:read", timeout_seconds=20)["verified"] is True
 
 
 # --------------------------------------------------------------------------- #

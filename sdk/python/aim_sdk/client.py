@@ -122,14 +122,17 @@ RESULT_REPORT_WITHDRAWN = (
     "request to the result route it posted to"
 )
 
-# The enforcement deadline. ONE deadline, started when the enforcement call
-# (`verify_capability`) begins, bounds the WHOLE remote verification: the
-# verifications POST, the bounded 429 retry loop, and every poll of the
-# approval wait. It is a deadline over the
-# call, not a per-attempt timeout: with defaults the per-request `timeout`
-# alone left a stalled verification holding the caller for 30s. No production
-# latency distribution for the verification routes has been measured, so the
-# value is a choice, not a finding. UNMEASURED DEFAULT.
+# The enforcement deadline: how long the SDK waits for the SERVER to answer. It
+# is no limit on how long a person may take to approve. One deadline, started
+# when the enforcement call (`verify_capability`) begins, bounds the
+# verifications POST together with its bounded 429 retry loop. In the approval
+# wait it starts again after every answer, so it ends a poll, or a run of polls,
+# that gets no answer for its length; while the server keeps answering
+# "pending", the wait lasts `timeout_seconds`. It is not a per-attempt timeout:
+# with defaults the per-request `timeout` alone left a stalled verification
+# holding the caller for 30s. No production latency distribution for the
+# verification routes has been measured, so the value is a choice, not a
+# finding. UNMEASURED DEFAULT.
 DEFAULT_ENFORCEMENT_TIMEOUT_SECONDS = 5.0
 
 # Environment override for the enforcement deadline, in integer MILLISECONDS.
@@ -663,10 +666,11 @@ class AIMClient:
         aim_url: Base URL of AIM server (e.g., https://aim.example.com). Must
             carry an http/https scheme and a host.
         timeout: HTTP request timeout in seconds; a positive number (default: 30)
-        enforcement_timeout: Deadline in seconds (float) over a WHOLE enforcement
-            call -- verify_capability from entry to return/raise, covering the
-            verification POST, its bounded 429 retries, and every approval-wait
-            poll. Resolution order: this argument, then the
+        enforcement_timeout: Longest time in seconds (float) an enforcement call
+            waits for the server to answer: one deadline over the verification
+            POST and its bounded 429 retries, started again in the approval
+            wait after every answer. How long a person may take to approve is
+            `timeout_seconds` of the call. Resolution order: this argument, then the
             AIM_ENFORCEMENT_TIMEOUT_MS environment variable (integer
             milliseconds), then 5.0s.
         auto_retry: Whether to automatically retry failed requests (default: True)
@@ -1570,12 +1574,14 @@ class AIMClient:
             # If pending, poll for result (thread the telemetry context through so
             # a JIT approval/denial is captured the same way).
             if status == "pending":
+                # The server has answered the POST, so the first poll gets the
+                # whole deadline and not what the POST left of it.
                 return self._wait_for_approval(
                     verification_id, timeout_seconds,
                     correlation_id=correlation_id, capability=capability,
                     resource=resource, telemetry=telemetry,
                     fallback_mode=mode, fallback_mode_source=mode_source,
-                    deadline=_deadline,
+                    deadline=time.monotonic() + self.enforcement_timeout,
                 )
 
             # A status we do not recognise is a server answer that carried no
@@ -1775,6 +1781,12 @@ class AIMClient:
         both produced the same falsy dict and the decorators treated the pair as
         "not permitted, but carry on".
 
+        Two limits apply. The client's ``enforcement_timeout`` (default 5.0s)
+        bounds how long the SDK waits for the server to answer: the verification
+        request with its 429 retries, and then, started again after every
+        answer, the polls of an approval wait. ``timeout_seconds`` bounds how
+        long a person may take to approve while the server answers "pending".
+
         Args:
             capability: Capability to verify (e.g., "db:read", "email:send", "file:write")
             resource: Resource being accessed (e.g., "users_table", "admin@example.com")
@@ -1815,9 +1827,9 @@ class AIMClient:
             VerificationError: If verification request fails
             AuthenticationError: If the agent's credentials were rejected
         """
-        # ONE deadline over the whole enforcement call, started on entry: it
-        # bounds the verification POST, the bounded 429 retries, and every
-        # approval-wait poll below `timeout_seconds`.
+        # ONE deadline over the verification POST and its bounded 429 retries,
+        # started on entry. An approval wait starts it again after every answer
+        # and is itself bounded by `timeout_seconds`.
         deadline = time.monotonic() + self.enforcement_timeout
         decision = self._decide_capability(
             capability=capability,
@@ -2048,12 +2060,13 @@ class AIMClient:
 
         Args:
             verification_id: ID of the verification request
-            timeout_seconds: Maximum time to wait
-            deadline: the enforcement deadline as a `time.monotonic()` instant,
-                threaded from the enforcement call that created this
-                verification. When it expires, no further poll or sleep is
-                started and the call returns UNKNOWN/TRANSPORT. None (a direct
-                caller) keeps the pre-deadline behaviour.
+            timeout_seconds: Maximum time to wait. While the server keeps
+                answering "pending", this alone ends the wait.
+            deadline: the `time.monotonic()` instant by which the server must
+                have answered a poll. Each answer to a poll starts it again,
+                `enforcement_timeout` long, for the next poll. When it expires,
+                no further poll or sleep is started and the call returns
+                UNKNOWN/TRANSPORT. None (a direct caller) sets no such limit.
             fallback_mode: enforcement mode from the request that created this
                 verification, used when a poll response does not carry one.
             fallback_mode_source: where that fallback came from.
@@ -2073,16 +2086,25 @@ class AIMClient:
         start_time = time.time()
         poll_interval = 2  # Start with 2 second polls
 
+        # Whether the server answered the latest poll, with any HTTP status.
+        answered = False
+
         def _deadline_remaining() -> Optional[float]:
             return None if deadline is None else deadline - time.monotonic()
 
-        def _sleep_within_deadline(seconds: float) -> None:
-            # A sleep never crosses the enforcement deadline: it is clamped to
-            # the time left, and the top-of-loop check expires the call on
-            # wake. No sleep is started once the deadline has passed.
+        def _wait_remaining() -> float:
+            return timeout_seconds - (time.time() - start_time)
+
+        def _sleep_between_polls(seconds: float) -> None:
+            # A sleep never crosses the end of the approval wait. After a poll
+            # that got no answer it does not cross the enforcement deadline
+            # either, and the top-of-loop check expires the call on wake. After
+            # an answered poll nothing is owed by the server, so the deadline
+            # does not run.
+            seconds = min(seconds, _wait_remaining())
             remaining = _deadline_remaining()
-            if remaining is not None:
-                seconds = min(seconds, max(remaining, 0.0))
+            if remaining is not None and not answered:
+                seconds = min(seconds, remaining)
             if seconds > 0:
                 time.sleep(seconds)
 
@@ -2115,7 +2137,11 @@ class AIMClient:
         except (ValueError, AttributeError):
             agent_id_norm = str(self.agent_id).lower()
 
-        while time.time() - start_time < timeout_seconds:
+        while _wait_remaining() > 0:
+            if answered and deadline is not None:
+                # The latest poll was answered: the deadline starts again.
+                deadline = time.monotonic() + self.enforcement_timeout
+            answered = False
             remaining = _deadline_remaining()
             if remaining is not None and remaining <= 0:
                 # No poll is started once the enforcement deadline has passed.
@@ -2156,16 +2182,20 @@ class AIMClient:
                 if self.sdk_token_id:
                     headers['X-SDK-Token'] = self.sdk_token_id
 
-                # Each poll's socket timeout is the smaller of the general
-                # per-request timeout and the time left on the deadline.
+                # Each poll's socket timeout is the smallest of the general
+                # per-request timeout, the time left of the approval wait and
+                # the time left on the deadline.
+                poll_timeout = min(self.timeout, _wait_remaining())
+                if remaining is not None:
+                    poll_timeout = min(poll_timeout, remaining)
                 response = self.session.request(
                     method="GET",
                     url=url,
                     headers=headers,
-                    timeout=self.timeout if remaining is None
-                    else min(self.timeout, max(remaining, 0.001))
+                    timeout=max(poll_timeout, 0.001)
                 )
-                
+                answered = True
+
                 # Handle authentication errors
                 if response.status_code == 401:
                     raise AuthenticationError("Authentication failed - invalid agent credentials")
@@ -2194,7 +2224,7 @@ class AIMClient:
                         error_msg = f"{error_msg}: {_sanitize_reason(response.text[:200])}"
                     # Continue polling on transient errors, but log the issue
                     console.warning(f"Error polling verification status: {error_msg}")
-                    _sleep_within_deadline(poll_interval)
+                    _sleep_between_polls(poll_interval)
                     poll_interval = min(poll_interval * 1.5, 10)
                     continue
 
@@ -2268,7 +2298,7 @@ class AIMClient:
                     )
 
                 # Still pending, wait and retry
-                _sleep_within_deadline(poll_interval)
+                _sleep_between_polls(poll_interval)
                 poll_interval = min(poll_interval * 1.5, 10)  # Exponential backoff up to 10s
 
             except (AuthenticationError, ActionDeniedError, VerificationError, VerificationUnavailableError):
@@ -2282,17 +2312,17 @@ class AIMClient:
                     f"Still waiting for approval; "
                     f"{_request_failure_message(e, self.aim_url)}"
                 )
-                _sleep_within_deadline(poll_interval)
+                _sleep_between_polls(poll_interval)
                 poll_interval = min(poll_interval * 1.5, 10)
             except json.JSONDecodeError as e:
                 # Handle JSON parsing errors - continue polling
                 console.warning(f"Invalid JSON response while polling: {str(e)}")
-                _sleep_within_deadline(poll_interval)
+                _sleep_between_polls(poll_interval)
                 poll_interval = min(poll_interval * 1.5, 10)
             except Exception as e:
                 # Continue polling on any other transient errors
                 console.warning(f"Unexpected error while polling: {type(e).__name__}: {str(e)}")
-                _sleep_within_deadline(poll_interval)
+                _sleep_between_polls(poll_interval)
                 poll_interval = min(poll_interval * 1.5, 10)
 
         if deadline_expired:

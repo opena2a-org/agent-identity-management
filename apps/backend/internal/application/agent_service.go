@@ -1519,6 +1519,10 @@ func (s *AgentService) verificationEnforcementMode(orgRepo domain.OrganizationRe
 // VerifyCapability verifies if an agent can use a capability
 // ✅ CRITICAL SECURITY FUNCTION - EchoLeak Prevention
 // This is the core defense mechanism that prevented CVE-2025-32711 (EchoLeak) attack
+//
+// Under a context made by WithGrantReport it also reports which kind of grant
+// matched the call (GrantKind): the verification route asks an admin about an
+// approval-marked call whose grant no person gave.
 func (s *AgentService) VerifyCapability(
 	ctx context.Context,
 	agentID uuid.UUID,
@@ -1661,13 +1665,21 @@ func (s *AgentService) VerifyCapability(
 	// Build list of granted capability types for error messages
 	capabilityTypes := []string{}
 	hasCapability := false
+	matchedGrants := make([]*domain.AgentCapability, 0)
 
 	for _, cap := range activeCapabilities {
 		capabilityTypes = append(capabilityTypes, cap.CapabilityType)
 		if s.matchesCapability(capability, resource, cap.CapabilityType) {
 			hasCapability = true
+			matchedGrants = append(matchedGrants, cap)
 		}
 	}
+
+	// Which kind of grant matched the call: one a person gave, or only grants
+	// that name no one. A caller that asked with WithGrantReport reads it; the
+	// decision below does not depend on it, and it writes no violation, no
+	// alert and no trust change.
+	ReportGrantKind(ctx, grantKindOf(matchedGrants))
 
 	// ⚠️  Check enforcement mode for agents with NO GRANTED capabilities
 	// In MONITORING mode: Allow actions but log violations

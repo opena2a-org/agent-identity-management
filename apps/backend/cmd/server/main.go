@@ -2498,26 +2498,26 @@ func setupRoutes(v1 fiber.Router, h *Handlers, services *Services, jwtService *a
 	webhooks := v1.Group("/webhooks")
 	webhooks.Use(middleware.AuthMiddleware(jwtService))
 	webhooks.Use(middleware.RateLimitMiddleware())
-	webhooks.Post("/", middleware.MemberMiddleware(), h.Webhook.CreateWebhook)
+	webhooks.Post("/", middleware.ManagerMiddleware(), h.Webhook.CreateWebhook)
 	webhooks.Get("/", h.Webhook.ListWebhooks)
 	webhooks.Get("/:id", h.Webhook.GetWebhook)
-	webhooks.Put("/:id", middleware.MemberMiddleware(), h.Webhook.UpdateWebhook) // Update webhook
-	webhooks.Delete("/:id", middleware.MemberMiddleware(), h.Webhook.DeleteWebhook)
-	webhooks.Post("/:id/rotate-secret", middleware.MemberMiddleware(), h.Webhook.RotateWebhookSecret)
-	webhooks.Post("/:id/test", middleware.MemberMiddleware(), h.Webhook.TestWebhook) // Test webhook endpoint; it sends a request out, so member or above
+	webhooks.Put("/:id", middleware.ManagerMiddleware(), h.Webhook.UpdateWebhook) // Update webhook
+	webhooks.Delete("/:id", middleware.ManagerMiddleware(), h.Webhook.DeleteWebhook)
+	webhooks.Post("/:id/rotate-secret", middleware.ManagerMiddleware(), h.Webhook.RotateWebhookSecret)
+	webhooks.Post("/:id/test", middleware.ManagerMiddleware(), h.Webhook.TestWebhook) // Test webhook endpoint; it sends a request out, so manager or admin
 
 	// Alert channels: an organization's alerts sent to Slack and PagerDuty.
-	// Any member of the organization reads them; changing one, or sending a
-	// test message out through it, needs member or above.
+	// Any user of the organization reads them; changing one, or sending a
+	// test message out through it, needs manager or admin.
 	alertChannels := v1.Group("/alert-channels")
 	alertChannels.Use(middleware.AuthMiddleware(jwtService))
 	alertChannels.Use(middleware.RateLimitMiddleware())
-	alertChannels.Post("/", middleware.MemberMiddleware(), h.AlertChannel.CreateAlertChannel)
+	alertChannels.Post("/", middleware.ManagerMiddleware(), h.AlertChannel.CreateAlertChannel)
 	alertChannels.Get("/", h.AlertChannel.ListAlertChannels)
 	alertChannels.Get("/:id", h.AlertChannel.GetAlertChannel)
-	alertChannels.Put("/:id", middleware.MemberMiddleware(), h.AlertChannel.UpdateAlertChannel)
-	alertChannels.Delete("/:id", middleware.MemberMiddleware(), h.AlertChannel.DeleteAlertChannel)
-	alertChannels.Post("/:id/test", middleware.MemberMiddleware(), h.AlertChannel.TestAlertChannel)
+	alertChannels.Put("/:id", middleware.ManagerMiddleware(), h.AlertChannel.UpdateAlertChannel)
+	alertChannels.Delete("/:id", middleware.ManagerMiddleware(), h.AlertChannel.DeleteAlertChannel)
+	alertChannels.Post("/:id/test", middleware.ManagerMiddleware(), h.AlertChannel.TestAlertChannel)
 
 	// Privileged access management: the capability tier registry, approval
 	// requests for SUPER_PRIVILEGED capabilities, break-glass declarations and

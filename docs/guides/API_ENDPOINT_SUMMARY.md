@@ -206,11 +206,11 @@ The audit log export is `GET /api/v1/admin/audit-logs/export`. The compliance ex
 
 | Method | Endpoint | Description | Authentication | Authorization |
 |--------|----------|-------------|----------------|---------------|
-| POST | `/api/v1/webhooks/` | Create webhook | JWT Required | Member+ |
+| POST | `/api/v1/webhooks/` | Create webhook | JWT Required | Manager+ |
 | GET | `/api/v1/webhooks/` | List webhooks | JWT Required | Any |
 | GET | `/api/v1/webhooks/:id` | Get webhook details | JWT Required | Any |
-| DELETE | `/api/v1/webhooks/:id` | Delete webhook | JWT Required | Member+ |
-| POST | `/api/v1/webhooks/:id/test` | Test webhook | JWT Required | Member+ |
+| DELETE | `/api/v1/webhooks/:id` | Delete webhook | JWT Required | Manager+ |
+| POST | `/api/v1/webhooks/:id/test` | Test webhook | JWT Required | Manager+ |
 
 **Implementation**: `apps/backend/internal/interfaces/http/handlers/webhook_handler.go`
 

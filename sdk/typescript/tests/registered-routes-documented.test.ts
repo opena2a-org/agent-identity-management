@@ -300,7 +300,6 @@ const KNOWN_GAPS: readonly Gap[] = [
   { method: 'GET', path: '/api/v1/verification-events/stats', reason: NOT_DOCUMENTED },
   { method: 'POST', path: '/api/v1/verifications', reason: NOT_DOCUMENTED },
   { method: 'GET', path: '/api/v1/verifications/:id', reason: NOT_DOCUMENTED },
-  { method: 'DELETE', path: '/api/v1/webhooks/:id', reason: NOT_DOCUMENTED },
   { method: 'GET', path: '/health', reason: 'internal: the liveness probe; docs/API.md names the path without a method' },
   { method: 'GET', path: '/health/ready', reason: 'internal: the readiness probe; docs/API.md names the path without a method' },
   { method: 'GET', path: '/metrics', reason: 'internal: the Prometheus scrape path, not part of the API' },
@@ -1056,7 +1055,7 @@ describe('registered routes and the API reference (docs/API.md, docs/api)', () =
   it('counts the routes registered, the routes documented and the gaps', () => {
     const counts = { registered: routes.length, documented: result.documented.length, gaps: KNOWN_GAPS.length };
     console.log(`API reference coverage: ${counts.registered} routes registered, ${counts.documented} documented, ${counts.gaps} gaps`);
-    expect(counts).toEqual({ registered: 335, documented: 121, gaps: 214 });
+    expect(counts).toEqual({ registered: 335, documented: 122, gaps: 213 });
     expect(result.undocumented.length).toBe(counts.gaps);
     expect(counts.documented + counts.gaps).toBe(counts.registered);
   });

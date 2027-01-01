@@ -50,6 +50,7 @@ for cmd in docker openssl curl; do
 done
 
 docker info >/dev/null 2>&1 || error "Docker daemon is not running"
+docker compose version >/dev/null 2>&1 || error "Docker Compose is unavailable. Install or enable the Docker Compose plugin and verify with 'docker compose version'."
 
 # --- Setup directory ---
 # first_install is yes only in a run that sets up the directory. It is set
