@@ -1,0 +1,14 @@
+package main
+
+// A registration the reader does not follow: the router is a field, so the
+// run never learns its prefix. The reader must say so.
+
+func main() {
+	app := fiber.New()
+	s := &server{router: app.Group("/api/v1")}
+	s.mount()
+}
+
+func (s *server) mount() {
+	s.router.Get("/hidden", listThings)
+}
