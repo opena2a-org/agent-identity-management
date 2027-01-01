@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
 import { headers } from "next/headers";
 import { Toaster } from "sonner";
 import { Toaster as ShadcnToaster } from "@/components/ui/toaster";
@@ -7,9 +6,10 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { CSP_HEADER } from "@/lib/content-security-policy";
 import { pageApiConfig, runtimeConfigScript } from "@/lib/runtime-config";
 import "./globals.css";
-
 // Inter is the fallback for platforms without SF Pro; see --font-sans in globals.css.
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
+// Its faces and --font-inter come from this stylesheet and the font files beside it,
+// so the build fetches nothing.
+import "./fonts/inter.css";
 
 export const metadata: Metadata = {
   title: "Agent Identity Management | OpenA2A",
@@ -40,7 +40,7 @@ export default async function RootLayout({
         <meta httpEquiv={CSP_HEADER} content={connectPolicy} />
         {apiUrl ? <script dangerouslySetInnerHTML={{ __html: runtimeConfigScript(apiUrl) }} /> : null}
       </head>
-      <body className={`${inter.variable} font-sans`}>
+      <body className="font-sans">
         <ThemeProvider>
           {children}
           <Toaster

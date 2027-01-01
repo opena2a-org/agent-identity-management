@@ -1,9 +1,9 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { renderToStaticMarkup } from "react-dom/server";
+import ts from "typescript";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
-// next build compiles next/font calls; here the call only has to return a class name.
-vi.mock("next/font/google", () => ({ Inter: () => ({ variable: "font-inter" }) }));
 
 // The Host header of the request the layout renders.
 const request = vi.hoisted(() => ({ host: "localhost:3001" as string | null }));
@@ -32,6 +32,21 @@ function runtimeConfig(page: Document): unknown {
   return window.__RUNTIME_CONFIG__;
 }
 
+// The modules layout.tsx imports, as it writes them.
+function layoutImports(): string[] {
+  const source = ts.createSourceFile(
+    "layout.tsx",
+    readFileSync(join(__dirname, "layout.tsx"), "utf8"),
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  return source.statements
+    .filter(ts.isImportDeclaration)
+    .map((statement) => statement.moduleSpecifier)
+    .filter(ts.isStringLiteral)
+    .map((specifier) => specifier.text);
+}
+
 afterEach(() => {
   vi.unstubAllEnvs();
   request.host = "localhost:3001";
@@ -57,5 +72,15 @@ describe("the root layout", () => {
     // With a Host that derives no backend: the API's default port on that host.
     request.host = "localhost:3001";
     expect(connectPolicy(await renderedPage())).toBe("connect-src 'self' localhost:8080");
+  });
+
+  it("takes Inter from the stylesheet beside the font files, and draws the body in the sans stack", async () => {
+    // fonts/inter.css declares the faces and --font-inter; no module fetches or compiles a font.
+    const imports = layoutImports();
+    expect(imports).toContain("./fonts/inter.css");
+    expect(imports.filter((name) => name.startsWith("next/font"))).toEqual([]);
+
+    // font-sans is font-family: var(--font-sans), which globals.css declares.
+    expect((await renderedPage()).body.className).toBe("font-sans");
   });
 });
