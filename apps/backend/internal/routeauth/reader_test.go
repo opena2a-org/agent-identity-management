@@ -73,6 +73,10 @@ type bound struct {
 type scope struct {
 	routers map[string]router
 	values  map[string]bound
+	// assigned counts, for each name, the places the function gives it a
+	// value. A name given one is read for what it was given only when it is
+	// given nothing else: see namesAssigned.
+	assigned map[string]int
 }
 
 func newScope() *scope {
@@ -96,12 +100,21 @@ type event struct {
 
 // reader runs the registration functions of one package read as source.
 type reader struct {
-	fset     *token.FileSet
-	funcs    map[string]*ast.FuncDecl // functions, and methods as "Receiver.Name"
-	ordered  []*ast.FuncDecl
-	consts   map[string]ast.Expr
-	events   []event
-	read     map[token.Pos]bool // registration calls the run reached
+	fset    *token.FileSet
+	funcs   map[string]*ast.FuncDecl // functions, and methods as "Receiver.Name"
+	ordered []*ast.FuncDecl
+	consts  map[string]ast.Expr
+	events  []event
+	// read are the registration calls the run reached, by the call and not
+	// by where it starts: v1.Use(x).Get(p, h) starts where v1.Use(x) does.
+	read map[*ast.CallExpr]bool
+	// dropped are the calls whose answer nothing takes: a statement of their
+	// own. Fiber's registering methods answer with the router, and a router
+	// taken from one under a name, as a receiver, an argument or a result is
+	// one the reader does not follow.
+	dropped map[*ast.CallExpr]bool
+	// late are the calls of a defer or a go statement.
+	late     map[*ast.CallExpr]bool
 	apps     int
 	running  map[string]bool
 	problems []string
@@ -201,7 +214,7 @@ var knownRegistrationCalls = map[string][]string{
 func readRegistrations(dir, ext string) (routes []registration, problems []string, err error) {
 	r := &reader{
 		fset: token.NewFileSet(), funcs: map[string]*ast.FuncDecl{}, consts: map[string]ast.Expr{},
-		read: map[token.Pos]bool{}, running: map[string]bool{},
+		read: map[*ast.CallExpr]bool{}, dropped: map[*ast.CallExpr]bool{}, late: map[*ast.CallExpr]bool{}, running: map[string]bool{},
 		accounted: map[token.Pos]bool{}, ran: map[string]bool{}, routerFields: map[string]bool{},
 	}
 	entries, err := os.ReadDir(dir)
@@ -381,6 +394,17 @@ func (r *reader) run(fn *ast.FuncDecl, sc *scope) {
 	defer delete(r.running, name)
 	r.ran[name] = true
 
+	sc.assigned = namesAssigned(fn.Body)
+	for _, param := range slices.Sorted(maps.Keys(sc.assigned)) {
+		// A parameter the function gives another value is not what the
+		// caller handed over.
+		delete(sc.values, param)
+		if _, isRouter := sc.routers[param]; isRouter {
+			delete(sc.routers, param)
+			r.problem(fn.Pos(), "the reader does not follow a router's name that is given more than one router: %s", param)
+		}
+	}
+
 	base := len(r.cond)
 	defer func() { r.cond = r.cond[:base] }()
 	blocks := conditionalBlocks(fn.Body)
@@ -417,12 +441,20 @@ func (r *reader) run(fn *ast.FuncDecl, sc *scope) {
 		entered = append(entered, kind)
 
 		switch n := n.(type) {
+		case *ast.ExprStmt:
+			if call, ok := n.X.(*ast.CallExpr); ok {
+				r.dropped[call] = true
+			}
+		case *ast.DeferStmt:
+			r.late[n.Call] = true
+		case *ast.GoStmt:
+			r.late[n.Call] = true
 		case *ast.KeyValueExpr:
 			// An app built into a field that holds a router: every
 			// registration on that field is one findUnread names.
 			key, isName := n.Key.(*ast.Ident)
 			if call, ok := n.Value.(*ast.CallExpr); ok && isName && r.routerFields[key.Name] {
-				r.read[call.Pos()] = true
+				r.read[call] = true
 			}
 		case *ast.ReturnStmt:
 			if answersRouter(fn) && !takesRouter(fn) && buildsApp(fn) {
@@ -490,15 +522,16 @@ func (r *reader) assign(n *ast.AssignStmt, sc *scope) {
 	rhs := n.Rhs[0]
 	// Another name for a router, or a wrapper of one, is that router.
 	if from, ok := r.routerOf(sc, rhs); ok {
-		sc.routers[lhs.Name] = from
-		r.accounted[lhs.Pos()] = true
+		r.bind(sc, lhs, from)
 		return
 	}
 	if unary, ok := rhs.(*ast.UnaryExpr); ok && unary.Op == token.AND {
 		rhs = unary.X
 	}
 	if _, ok := rhs.(*ast.CompositeLit); ok {
-		sc.values[lhs.Name] = bound{expr: rhs, in: sc}
+		if sc.assigned[lhs.Name] == 1 {
+			sc.values[lhs.Name] = bound{expr: rhs, in: sc}
+		}
 		return
 	}
 	call, ok := rhs.(*ast.CallExpr)
@@ -507,9 +540,8 @@ func (r *reader) assign(n *ast.AssignStmt, sc *scope) {
 	}
 	if isAppConstructor(call) {
 		r.apps++
-		r.read[call.Pos()] = true
-		sc.routers[lhs.Name] = router{app: r.apps}
-		r.accounted[lhs.Pos()] = true
+		r.read[call] = true
+		r.bind(sc, lhs, router{app: r.apps})
 		return
 	}
 	if built, ok := call.Fun.(*ast.Ident); ok {
@@ -517,9 +549,8 @@ func (r *reader) assign(n *ast.AssignStmt, sc *scope) {
 		// name is that app, which the run of the function has read.
 		if callee := r.funcs[built.Name]; callee != nil && buildsApp(callee) && answersRouter(callee) && !takesRouter(callee) {
 			r.apps++
-			r.read[call.Pos()] = true
-			sc.routers[lhs.Name] = router{app: r.apps}
-			r.accounted[lhs.Pos()] = true
+			r.read[call] = true
+			r.bind(sc, lhs, router{app: r.apps})
 		}
 		return
 	}
@@ -531,18 +562,110 @@ func (r *reader) assign(n *ast.AssignStmt, sc *scope) {
 	if !ok {
 		return
 	}
-	r.read[call.Pos()] = true
+	r.read[call] = true
 	part, ok := r.stringOf(call.Args[0], sc)
 	if !ok {
 		r.problem(call.Pos(), "the prefix of %s is not a string the reader can read", types.ExprString(call))
 		return
 	}
 	group := router{app: from.app, prefix: from.prefix + part}
-	sc.routers[lhs.Name] = group
-	r.accounted[lhs.Pos()] = true
+	r.bind(sc, lhs, group)
 	if len(call.Args) > 1 {
 		r.record(event{use: true, app: group.app, path: group.prefix,
 			chain: r.names(call.Args[1:], sc), where: r.where(call.Pos())})
+	}
+}
+
+// bind gives a name its router. A name the function gives a value more than
+// once is given none: which router it stands for where it is used depends on
+// the way the function ran, and the reader names it instead of choosing.
+func (r *reader) bind(sc *scope, name *ast.Ident, to router) {
+	r.accounted[name.Pos()] = true
+	if sc.assigned[name.Name] > 1 {
+		delete(sc.routers, name.Name)
+		r.problem(name.Pos(), "the reader does not follow a router's name that is given more than one router: %s", name.Name)
+		return
+	}
+	sc.routers[name.Name] = to
+}
+
+// namesAssigned counts, for each name, the places body gives it a value: an
+// assignment, a declaration, a range, an increment, a parameter of a
+// function literal. It counts by name over the whole body, so a name
+// declared again in a block within counts twice.
+func namesAssigned(body *ast.BlockStmt) map[string]int {
+	counts := map[string]int{}
+	count := func(e ast.Expr) {
+		// A field or an element given a value changes what its name holds.
+		for {
+			switch x := e.(type) {
+			case *ast.SelectorExpr:
+				e = x.X
+				continue
+			case *ast.IndexExpr:
+				e = x.X
+				continue
+			case *ast.StarExpr:
+				e = x.X
+				continue
+			case *ast.ParenExpr:
+				e = x.X
+				continue
+			}
+			break
+		}
+		if id, ok := e.(*ast.Ident); ok && id.Name != "_" {
+			counts[id.Name]++
+		}
+	}
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			for _, lhs := range n.Lhs {
+				count(lhs)
+			}
+		case *ast.ValueSpec:
+			for _, name := range n.Names {
+				count(name)
+			}
+		case *ast.RangeStmt:
+			if n.Key != nil {
+				count(n.Key)
+			}
+			if n.Value != nil {
+				count(n.Value)
+			}
+		case *ast.IncDecStmt:
+			count(n.X)
+		case *ast.FuncLit:
+			for _, field := range n.Type.Params.List {
+				for _, name := range field.Names {
+					count(name)
+				}
+			}
+		}
+		return true
+	})
+	return counts
+}
+
+// chainRoot returns what a receiver was first called on, when the receiver
+// is what a call answers with: v1 for the receiver of Get in
+// v1.Use(x).Get(p, h). It looks through brackets, and through no method
+// that answers with something other than a router.
+func chainRoot(e ast.Expr) (root ast.Expr, chained bool) {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+			continue
+		case *ast.CallExpr:
+			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && !quietMethods[sel.Sel.Name] {
+				e, chained = sel.X, true
+				continue
+			}
+		}
+		return e, chained
 	}
 }
 
@@ -550,6 +673,8 @@ func (r *reader) assign(n *ast.AssignStmt, sc *scope) {
 // knows for one, or a wrapper's call handed one. It accounts for the name.
 func (r *reader) routerOf(sc *scope, e ast.Expr) (router, bool) {
 	switch e := e.(type) {
+	case *ast.ParenExpr:
+		return r.routerOf(sc, e.X)
 	case *ast.Ident:
 		found, ok := sc.routers[e.Name]
 		if ok {
@@ -567,7 +692,7 @@ func (r *reader) routerOf(sc *scope, e ast.Expr) (router, bool) {
 
 func (r *reader) call(n *ast.CallExpr, sc *scope) {
 	if isAppConstructor(n) {
-		if !r.read[n.Pos()] {
+		if !r.read[n] {
 			r.problem(n.Pos(), "the reader does not follow an app that is not given a name where it is built")
 		}
 		return
@@ -596,7 +721,7 @@ func (r *reader) call(n *ast.CallExpr, sc *scope) {
 	case callee == nil:
 	case routerWrappers[fun.Name] != "":
 		// Read as the router it wraps, by routerOf.
-	case answersRouter(callee) && !r.read[n.Pos()]:
+	case answersRouter(callee) && !r.read[n]:
 		r.problem(n.Pos(), "the reader does not follow the router %s answers with", fun.Name)
 	case fun.Name == sdkTableMount:
 		inner := r.hand(n, callee, sc)
@@ -617,22 +742,41 @@ func (r *reader) call(n *ast.CallExpr, sc *scope) {
 	}
 	on, ok := r.routerOf(sc, sel.X)
 	if !ok {
+		// A call on what a call on a router answered with: Fiber's methods
+		// answer with the router, so this registers on it too.
+		if root, chained := chainRoot(sel.X); chained {
+			_, onRouter := r.routerOf(sc, root)
+			if field, isField := root.(*ast.SelectorExpr); isField && r.routerFields[field.Sel.Name] {
+				onRouter = true
+			}
+			if inner, isCall := ast.Unparen(sel.X).(*ast.CallExpr); isCall && onRouter {
+				// Named here, once, and not again as an answer taken.
+				r.dropped[inner] = true
+			}
+			if onRouter {
+				r.read[n] = true
+				r.problem(n.Pos(), "the reader does not follow a registration made on what another call answers with: %s", types.ExprString(n))
+			}
+		}
 		return
 	}
 	verb := sel.Sel.Name
+	switch registers := verb == "Use" || verb == "Group" || routeVerbs[verb] != ""; {
+	case registers && r.late[n]:
+		// It runs when the function ends or beside it, and not where it
+		// stands among the other registrations.
+		r.problem(n.Pos(), "the reader does not follow a registration that is deferred or run beside the function: %s", types.ExprString(n))
+		r.read[n] = true
+		return
+	case registers && verb != "Group" && !r.dropped[n]:
+		r.problem(n.Pos(), "the reader does not follow the router %s answers with", types.ExprString(n))
+	}
 	switch {
 	case verb == "Use":
-		r.read[n.Pos()] = true
-		prefix, handlers := on.prefix, n.Args
-		if len(handlers) > 0 {
-			if part, ok := r.stringOf(handlers[0], sc); ok {
-				prefix, handlers = prefix+part, handlers[1:]
-			}
-		}
-		r.record(event{use: true, app: on.app, path: prefix,
-			chain: r.names(handlers, sc), where: r.where(n.Pos())})
+		r.read[n] = true
+		r.use(n, on, sc)
 	case routeVerbs[verb] != "":
-		r.read[n.Pos()] = true
+		r.read[n] = true
 		if len(n.Args) < 2 {
 			r.problem(n.Pos(), "%s names no handler", types.ExprString(n))
 			return
@@ -645,14 +789,81 @@ func (r *reader) call(n *ast.CallExpr, sc *scope) {
 		r.record(event{app: on.app, method: routeVerbs[verb], path: on.prefix + part,
 			chain: r.names(n.Args[1:len(n.Args)-1], sc), where: r.where(n.Pos())})
 	case verb == "Group":
-		if !r.read[n.Pos()] {
-			r.read[n.Pos()] = true
+		if !r.read[n] {
+			r.read[n] = true
 			r.problem(n.Pos(), "the reader does not follow a group that is not given a name of its own: %s", types.ExprString(n))
 		}
 	case !quietMethods[verb]:
-		r.read[n.Pos()] = true
+		r.read[n] = true
 		r.problem(n.Pos(), "the reader does not know what %s registers", types.ExprString(n))
 	}
+}
+
+// use records the middlewares a Use mounts and the paths it mounts them on.
+// Fiber takes a string among Use's arguments, wherever it stands, for the
+// path, a []string for several paths, and anything else for a middleware.
+// The reader has no types, so when the Use mounts an authentication
+// middleware every other argument must be a path it can read: one it cannot
+// read may be a path, and the middleware would then stand before that path
+// only. Such a Use is named and mounts nothing.
+func (r *reader) use(n *ast.CallExpr, on router, sc *scope) {
+	var paths, chain []string
+	var unread []ast.Expr
+	nPaths := 0
+	for _, arg := range n.Args {
+		if part, ok := r.stringOf(arg, sc); ok {
+			paths, nPaths = []string{part}, nPaths+1
+			continue
+		}
+		if several, ok := r.stringsOf(arg, sc); ok {
+			paths, nPaths = several, nPaths+1
+			continue
+		}
+		names := r.name(arg, sc, 0)
+		chain = append(chain, names...)
+		// Only an authentication middleware is known for a middleware, and
+		// a list spread over the arguments may hold a path.
+		if len(names) == 0 || slices.ContainsFunc(names, authenticatesNot) || n.Ellipsis.IsValid() {
+			unread = append(unread, arg)
+		}
+	}
+	switch {
+	case nPaths > 1:
+		r.problem(n.Pos(), "a Use names two paths: %s", types.ExprString(n))
+		return
+	case authenticates(chain) && len(unread) > 0:
+		for _, arg := range unread {
+			r.problem(n.Pos(), "the reader cannot tell a path from a middleware in a Use that authenticates: %s in %s",
+				types.ExprString(arg), types.ExprString(n))
+		}
+		return
+	}
+	if len(paths) == 0 {
+		paths = []string{""}
+	}
+	for _, path := range paths {
+		r.record(event{use: true, app: on.app, path: on.prefix + path, chain: chain, where: r.where(n.Pos())})
+	}
+}
+
+func authenticatesNot(name string) bool { return !authenticationMiddleware[name] }
+
+// stringsOf returns the values of a []string literal whose every element is
+// a string the reader can read.
+func (r *reader) stringsOf(e ast.Expr, sc *scope) ([]string, bool) {
+	lit, ok := e.(*ast.CompositeLit)
+	if !ok || lit.Type == nil || types.ExprString(lit.Type) != "[]string" || len(lit.Elts) == 0 {
+		return nil, false
+	}
+	var out []string
+	for _, elt := range lit.Elts {
+		value, ok := r.stringOf(elt, sc)
+		if !ok {
+			return nil, false
+		}
+		out = append(out, value)
+	}
+	return out, true
 }
 
 // hand gives the callee's parameters what the call's arguments are.
@@ -814,7 +1025,9 @@ func literalOf(sc *scope, name string) (*ast.CompositeLit, *scope) {
 }
 
 // stringOf returns the value of a string literal, a string constant of the
-// package, a parameter given one, or a sum of those.
+// package, a parameter given one, or a sum of those. A name the function
+// gives a value itself is not read: it may hide the constant or replace
+// what the caller handed over, and it may be given another value later.
 func (r *reader) stringOf(e ast.Expr, sc *scope) (string, bool) {
 	switch e := e.(type) {
 	case *ast.BasicLit:
@@ -825,6 +1038,9 @@ func (r *reader) stringOf(e ast.Expr, sc *scope) (string, bool) {
 		return v, err == nil
 	case *ast.Ident:
 		if sc != nil {
+			if sc.assigned[e.Name] > 0 {
+				return "", false
+			}
 			if given, ok := sc.values[e.Name]; ok && given.expr != ast.Expr(e) {
 				return r.stringOf(given.expr, given.in)
 			}
@@ -884,6 +1100,12 @@ func (r *reader) registrationCalls(fn *ast.FuncDecl) []*ast.CallExpr {
 			if isAppConstructor(call) || fun.Sel.Name == "Group" {
 				routers[lhs.Name] = true
 			}
+			// What a call on a router answers with is a router.
+			if root, _ := chainRoot(call); root != ast.Expr(call) {
+				if id, ok := root.(*ast.Ident); ok && routers[id.Name] {
+					routers[lhs.Name] = true
+				}
+			}
 		case *ast.Ident:
 			if callee := r.funcs[fun.Name]; callee != nil && answersRouter(callee) {
 				routers[lhs.Name] = true
@@ -909,7 +1131,8 @@ func (r *reader) registrationCalls(fn *ast.FuncDecl) []*ast.CallExpr {
 			return true
 		}
 		onRouter := false
-		if id, ok := sel.X.(*ast.Ident); ok && routers[id.Name] {
+		root, _ := chainRoot(sel.X)
+		if id, ok := root.(*ast.Ident); ok && routers[id.Name] {
 			onRouter = true
 		}
 		hasPath := false
@@ -921,7 +1144,7 @@ func (r *reader) registrationCalls(fn *ast.FuncDecl) []*ast.CallExpr {
 				hasPath = true
 			}
 		}
-		if field, ok := sel.X.(*ast.SelectorExpr); ok && r.routerFields[field.Sel.Name] {
+		if field, ok := root.(*ast.SelectorExpr); ok && r.routerFields[field.Sel.Name] {
 			onRouter = true
 		}
 		if onRouter || (hasPath && !otherRegistering[verb]) {
@@ -1001,7 +1224,7 @@ func (r *reader) findUnread() {
 			r.problem(fn.Pos(), "the reader did not reach a function that takes a router: %s", name)
 		}
 		for _, call := range r.registrationCalls(fn) {
-			if !r.read[call.Pos()] {
+			if !r.read[call] {
 				r.problem(call.Pos(), "the reader did not reach %s", types.ExprString(call))
 			}
 		}

@@ -32,8 +32,8 @@ func main() {
 	cased.Get("/things", listThings)
 
 	looped := v1.Group("/looped")
-	for _, mw := range extra {
-		looped.Use(middleware.AuthMiddleware(jwt), mw)
+	for range extra {
+		looped.Use(middleware.AuthMiddleware(jwt))
 	}
 	looped.Get("/things", listThings)
 

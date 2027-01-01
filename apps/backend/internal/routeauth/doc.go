@@ -32,12 +32,31 @@
 // condition: mounted only sometimes, it authenticates nothing that is always
 // there.
 //
-// A registration the reader cannot follow fails the test by file and line;
-// it is never passed over. The reader accounts for every use of a router's
-// name: a router handed to a method, to another package's function or to a
-// function kept in a variable, kept in a struct or a field, built without a
-// name, or used by a method the reader does not know, is named as a
-// problem, and so is a function that takes a router and was never reached.
+// A registration the reader cannot follow fails the test by file and line.
+// The reader accounts for every use of a router's name: a router handed to
+// a method, to another package's function or to a function kept in a
+// variable, kept in a struct or a field, built without a name, or used by a
+// method the reader does not know, is named as a problem, and so is a
+// function that takes a router and was never reached.
+//
+// It reads a registration only where it is a statement of its own. Fiber's
+// registering methods answer with the router, so a call made on what
+// another answers with (v1.Use(x).Get(p, h)) registers too, and so does one
+// on a name taken from such an answer: each is named, and so is a
+// registration that is deferred or run with go, which does not happen where
+// it stands.
+//
+// Use takes a string among its arguments, wherever it stands, for the path
+// it mounts on, and a []string for several. The reader has no types, so in
+// a Use that mounts an authentication middleware every other argument must
+// be a path it can read; one it cannot read is named, and that Use counts
+// for nothing. A second middleware goes in a Use of its own.
+//
+// A name is read for one value. A path behind a name the function itself
+// gives a value is not read, whether the name hides a constant or replaces
+// what the caller handed over; a struct of middlewares given a value twice,
+// or changed by a field, authenticates nothing; a router's name given a
+// second router is named as a problem.
 // The two registrations made out of a table, and the wrappers of
 // agent_bound_routes.go, are read for what they do and held to the calls
 // and returns they had when the reader was written.
