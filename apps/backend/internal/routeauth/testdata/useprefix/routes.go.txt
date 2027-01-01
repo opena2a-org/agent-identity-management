@@ -1,0 +1,41 @@
+package main
+
+// Middlewares mounted with Use on a path. Fiber takes a string among Use's
+// arguments, wherever it stands, for the path, and a []string for several.
+
+const adminBase = "/admin"
+
+func main() {
+	app := fiber.New()
+	v1 := app.Group("/api/v1")
+
+	// Paths the reader reads.
+	v1.Use("/lit", middleware.AuthMiddleware(jwt))
+	v1.Use(adminBase+"/sub", middleware.AuthMiddleware(jwt))
+	v1.Use(middleware.AuthMiddleware(jwt), "/after")
+	v1.Use([]string{"/one", "/two"}, middleware.AuthMiddleware(jwt))
+
+	// Arguments it cannot read. Each is named, and none is taken for a
+	// middleware mounted on the whole of /api/v1.
+	base := "/local"
+	v1.Use(base, middleware.AuthMiddleware(jwt))
+	v1.Use(paths.Admin, middleware.AuthMiddleware(jwt))
+	v1.Use(prefixOf("x"), middleware.AuthMiddleware(jwt))
+	v1.Use([]string{"/three", base}, middleware.AuthMiddleware(jwt))
+	mounted := []any{"/spread", middleware.AuthMiddleware(jwt)}
+	v1.Use(mounted...)
+	v1.Use("/x", "/y", middleware.AuthMiddleware(jwt))
+
+	// With no authentication among them, the path changes nothing.
+	v1.Use(base, middleware.RateLimitMiddleware())
+
+	v1.Get("/lit/things", listThings)
+	v1.Get("/admin/sub/things", listThings)
+	v1.Get("/admin/things", listThings)
+	v1.Get("/after/things", listThings)
+	v1.Get("/one/things", listThings)
+	v1.Get("/two/things", listThings)
+	v1.Get("/local/things", listThings)
+	v1.Get("/spread/things", listThings)
+	v1.Get("/open/things", listThings)
+}

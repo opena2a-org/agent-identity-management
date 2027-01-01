@@ -1,0 +1,29 @@
+package main
+
+// Registrations made on what another registration answers with. Fiber's
+// methods answer with the router they were called on, so each of these
+// registers a route. The reader follows none of them and must name each.
+
+func main() {
+	app := fiber.New()
+	v1 := app.Group("/api/v1")
+
+	v1.Get("/a", listThings).Get("/secret", listThings)
+	v1.Use(middleware.RateLimitMiddleware()).Get("/quiet", listThings)
+	v1.Use(limit).Post(where(), makeThing)
+
+	again := v1
+	again.Use(limit).Delete(where(), dropThing)
+	(v1.Get("/b", listThings)).Get("/paren", listThings)
+	v1.Get("/c", listThings).Get("/d", listThings).Get("/third", listThings)
+
+	// The same router under a name taken from what a registration answers.
+	g := v1.Use(limit)
+	g.Get(where(), listThings)
+
+	// A registration that runs when the function ends stands before nothing
+	// registered in it.
+	defer v1.Use(middleware.AuthMiddleware(jwt))
+	v1.Get("/deferred", listThings)
+	return v1.Use(limit)
+}

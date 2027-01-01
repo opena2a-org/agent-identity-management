@@ -97,3 +97,106 @@ func TestAuthenticationUnderAConditionDoesNotCount(t *testing.T) {
 		"GET /api/v1/always/things":    true,  // mounted with no condition
 	}, authenticated)
 }
+
+// TestReaderNamesARegistrationChainedOnAnother holds that a registration
+// made on what another registration answers with is named: Fiber answers
+// with the router, so the second call registers a route too.
+func TestReaderNamesARegistrationChainedOnAnother(t *testing.T) {
+	routes, problems, err := readRegistrations("testdata/chained", ".go.txt")
+	require.NoError(t, err)
+	joined := strings.Join(problems, "\n")
+	const chained = "the reader does not follow a registration made on what another call answers with: "
+	for _, want := range []string{
+		"routes.go.txt:11: " + chained + "v1.Get(\"/a\", listThings).Get(\"/secret\", listThings)",
+		"routes.go.txt:12: " + chained + "v1.Use(middleware.RateLimitMiddleware()).Get(\"/quiet\", listThings)",
+		"routes.go.txt:13: " + chained + "v1.Use(limit).Post(where(), makeThing)",
+		"routes.go.txt:16: " + chained + "again.Use(limit).Delete(where(), dropThing)",
+		"routes.go.txt:17: " + chained + "(v1.Get(\"/b\", listThings)).Get(\"/paren\", listThings)",
+		"routes.go.txt:18: " + chained + "v1.Get(\"/c\", listThings).Get(\"/d\", listThings)\n",
+		"routes.go.txt:18: " + chained + "v1.Get(\"/c\", listThings).Get(\"/d\", listThings).Get(\"/third\", listThings)",
+		"routes.go.txt:21: the reader does not follow the router v1.Use(limit) answers with",
+		"routes.go.txt:22: the reader did not reach g.Get(where(), listThings)",
+		"routes.go.txt:26: the reader does not follow a registration that is deferred or run beside the function: v1.Use(middleware.AuthMiddleware(jwt))",
+		"routes.go.txt:28: the reader does not follow the router v1.Use(limit) answers with",
+	} {
+		assert.Contains(t, joined+"\n", want)
+	}
+	assert.Len(t, problems, 11, "each is named once:\n%s", joined)
+
+	// The first call of each chain is on a name, and is read.
+	var names []string
+	for _, route := range routes {
+		names = append(names, route.Name())
+	}
+	assert.Equal(t, []string{"GET /api/v1/a", "GET /api/v1/b", "GET /api/v1/c", "GET /api/v1/deferred"}, names)
+	for _, route := range routes {
+		assert.False(t, route.Authenticated, "%s stands behind nothing the reader read", route.Name())
+	}
+}
+
+// TestUseOnAPathTheReaderCannotReadIsNamed holds that an authentication
+// middleware mounted with Use stands before the routes under the path it
+// was mounted on and no other, and that a Use whose path the reader cannot
+// read is named and authenticates nothing.
+func TestUseOnAPathTheReaderCannotReadIsNamed(t *testing.T) {
+	routes, problems, err := readRegistrations("testdata/useprefix", ".go.txt")
+	require.NoError(t, err)
+	joined := strings.Join(problems, "\n")
+	const unread = "the reader cannot tell a path from a middleware in a Use that authenticates: "
+	for _, want := range []string{
+		"routes.go.txt:21: " + unread + "base in ",
+		"routes.go.txt:22: " + unread + "paths.Admin in ",
+		"routes.go.txt:23: " + unread + "prefixOf(\"x\") in ",
+		"routes.go.txt:24: " + unread + "[]string{…} in ",
+		"routes.go.txt:26: " + unread + "mounted in ",
+		"routes.go.txt:27: a Use names two paths: ",
+	} {
+		assert.Contains(t, joined, want)
+	}
+	assert.Len(t, problems, 6, "each is named once:\n%s", joined)
+
+	authenticated := map[string]bool{}
+	for _, route := range routes {
+		authenticated[route.Name()] = route.Authenticated
+	}
+	assert.Equal(t, map[string]bool{
+		"GET /api/v1/lit/things":       true,  // a literal path
+		"GET /api/v1/admin/sub/things": true,  // a constant and a literal
+		"GET /api/v1/admin/things":     false, // beside that path, not under it
+		"GET /api/v1/after/things":     true,  // the path after the middleware
+		"GET /api/v1/one/things":       true,  // one of several paths
+		"GET /api/v1/two/things":       true,
+		"GET /api/v1/local/things":     false, // a path the reader cannot read
+		"GET /api/v1/spread/things":    false,
+		"GET /api/v1/open/things":      false, // under no path that was mounted on
+	}, authenticated)
+}
+
+// TestANameGivenTwoValuesIsReadForNeither holds that a path, a struct of
+// middlewares or a router behind a name the function gives a second value
+// is not read for either value.
+func TestANameGivenTwoValuesIsReadForNeither(t *testing.T) {
+	routes, problems, err := readRegistrations("testdata/rebound", ".go.txt")
+	require.NoError(t, err)
+	joined := strings.Join(problems, "\n")
+	for _, want := range []string{
+		"routes.go.txt:23: the path of v1.Get(adminBase + \"/things\", listThings) is not a string the reader can read",
+		"routes.go.txt:27: the path of v1.Get(base + \"/more\", listThings) is not a string the reader can read",
+		"routes.go.txt:48: the reader does not follow a router's name that is given more than one router: g",
+		"routes.go.txt:50: the reader does not follow a router's name that is given more than one router: g",
+		"routes.go.txt:52: the reader did not reach g.Get(\"/either\", listThings)",
+	} {
+		assert.Contains(t, joined, want)
+	}
+	assert.Len(t, problems, 5, "each is named once:\n%s", joined)
+
+	authenticated := map[string]bool{}
+	for _, route := range routes {
+		authenticated[route.Name()] = route.Authenticated
+	}
+	assert.Equal(t, map[string]bool{
+		"POST /api/v1/reports": false, // the struct is sometimes empty
+		"POST /api/v1/local":   false, // and sometimes not
+		"POST /api/v1/emptied": false, // a field emptied after it was set
+	}, authenticated)
+}

@@ -1,0 +1,53 @@
+package main
+
+// Names given a second value. The reader reads a name for one value only,
+// so it must not read any of these for the first or the last it was given.
+
+const adminBase = "/admin"
+
+type reportDeps struct {
+	Authenticate fiber.Handler
+}
+
+func main() {
+	app := fiber.New()
+	v1 := app.Group("/api/v1")
+	admin := v1.Group(adminBase)
+	admin.Use(middleware.AuthMiddleware(jwt))
+	mount(v1, "/admin", reportDeps{Authenticate: middleware.AuthMiddleware(jwt)})
+}
+
+func mount(v1 fiber.Router, base string, deps reportDeps) {
+	// A local name that hides the constant.
+	adminBase := "/public"
+	v1.Get(adminBase+"/things", listThings)
+
+	// A parameter given another value.
+	base = "/elsewhere"
+	v1.Get(base+"/more", listThings)
+
+	// Dependencies that are sometimes empty.
+	if quiet {
+		deps = reportDeps{}
+	}
+	v1.Post("/reports", deps.Authenticate, report)
+
+	// A local struct set twice, the second time with authentication.
+	local := reportDeps{}
+	if loud {
+		local = reportDeps{Authenticate: middleware.AuthMiddleware(jwt)}
+	}
+	v1.Post("/local", local.Authenticate, report)
+
+	// A struct whose field is emptied after it was set.
+	emptied := reportDeps{Authenticate: middleware.AuthMiddleware(jwt)}
+	emptied.Authenticate = nil
+	v1.Post("/emptied", emptied.Authenticate, report)
+
+	// A router's name given another router.
+	g := v1.Group("/open")
+	if other {
+		g = v1.Group("/admin")
+	}
+	g.Get("/either", listThings)
+}
