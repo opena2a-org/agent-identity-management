@@ -1,0 +1,146 @@
+# The places of the backend's SQL that TestNestedSelectsScopedToOrganization
+# does not pass by itself, each with the reason it is right as it is.
+#
+# One entry to a line, in four parts separated by " | ":
+#
+#   file | function or variable | table | reason
+#
+# The file is a path from apps/backend. A method is written Type.Method. The
+# table is the organization-scoped one that a nested select reads with no
+# predicate on its organization_id, or "(not readable)" for SQL built at run
+# time, which the scanner cannot read whole.
+#
+# One entry stands for one place. A function with two such places on the same
+# table has two entries, in the order they stand in the file.
+#
+# A reason begins with "unscoped:" when there is no sound one: the nested select
+# can read the rows of another organization, and its query is to be mended.
+
+internal/application/alert_service.go | AlertService.checkUnusualResourceAccess | verification_events | agent_id = $1 is the key the outer query filters by too, and DetectUnusualAccessPatterns gets that agent with its own organization from VerificationHandler, which verified its signature
+
+internal/infrastructure/database/census.go | censusConn.Prepare | (not readable) | hands on the query the repository gave the connection, unchanged; that text is read where it is written
+internal/infrastructure/database/census.go | censusConn.PrepareContext | (not readable) | hands on the query the repository gave the connection, unchanged; that text is read where it is written
+internal/infrastructure/database/census.go | censusConn.PrepareContext | (not readable) | hands on the query the repository gave the connection, unchanged; that text is read where it is written
+internal/infrastructure/database/census.go | censusConn.Exec | (not readable) | hands on the query the repository gave the connection, unchanged; that text is read where it is written
+internal/infrastructure/database/census.go | censusConn.ExecContext | (not readable) | hands on the query the repository gave the connection, unchanged; that text is read where it is written
+internal/infrastructure/database/census.go | censusConn.Query | (not readable) | hands on the query the repository gave the connection, unchanged; that text is read where it is written
+internal/infrastructure/database/census.go | censusConn.QueryContext | (not readable) | hands on the query the repository gave the connection, unchanged; that text is read where it is written
+internal/infrastructure/database/census.go | censusStmt.Exec | (not readable) | hands on the arguments of a statement that is already prepared; it is given no SQL text
+internal/infrastructure/database/census.go | censusStmt.Query | (not readable) | hands on the arguments of a statement that is already prepared; it is given no SQL text
+internal/infrastructure/database/census.go | censusStmt.ExecContext | (not readable) | hands on the arguments of a statement that is already prepared; it is given no SQL text
+internal/infrastructure/database/census.go | censusStmt.ExecContext | (not readable) | hands on the arguments of a statement that is already prepared; it is given no SQL text
+internal/infrastructure/database/census.go | censusStmt.QueryContext | (not readable) | hands on the arguments of a statement that is already prepared; it is given no SQL text
+internal/infrastructure/database/census.go | censusStmt.QueryContext | (not readable) | hands on the arguments of a statement that is already prepared; it is given no SQL text
+
+internal/infrastructure/database/pool.go | setRole | (not readable) | SET ROLE and a quoted role name; no table is read
+
+internal/infrastructure/repository/a2a_repository.go | A2ATaskRepository.ListTasks | (not readable) | adds the two EXISTS on agents; only the numbers of the bind parameters are filled in, and the scanner reads both as scoped by a.organization_id
+internal/infrastructure/repository/a2a_repository.go | A2ATaskRepository.ListTasks | (not readable) | adds a condition on client_agent_id and remote_agent_id with no nested select
+internal/infrastructure/repository/a2a_repository.go | A2ATaskRepository.ListTasks | (not readable) | adds a condition on state with no nested select
+internal/infrastructure/repository/a2a_repository.go | A2ATaskRepository.ListTasks | (not readable) | SELECT COUNT(*) before baseQuery, whose parts are the three entries above and a fixed FROM a2a_tasks WHERE 1=1
+internal/infrastructure/repository/a2a_repository.go | A2ATaskRepository.ListTasks | (not readable) | a column list before the same baseQuery, and a LIMIT and OFFSET after it
+internal/infrastructure/repository/a2a_repository.go | A2AAgentAttestationRepository.GetByAttestedAgent | (not readable) | adds the fixed text AND skill_id = $2; no nested select
+internal/infrastructure/repository/a2a_repository.go | A2AAgentAttestationRepository.GetByAttestedAgent | (not readable) | adds a fixed ORDER BY; no nested select
+internal/infrastructure/repository/a2a_repository.go | A2AAgentAttestationRepository.CountUniqueAttesters | (not readable) | adds the fixed text AND att.skill_id = $3; no nested select
+internal/infrastructure/repository/a2a_repository.go | A2AAgentAttestationRepository.CountUniqueOwners | (not readable) | adds the fixed text AND att.skill_id = $3; no nested select
+
+internal/infrastructure/repository/agent_repository.go | AgentRepository.GetByOrganizationFiltered | (not readable) | adds AND status = a bind parameter to a condition that begins organization_id = $1; no nested select
+internal/infrastructure/repository/agent_repository.go | AgentRepository.GetByOrganizationFiltered | (not readable) | adds AND agent_type = a bind parameter to the same condition; no nested select
+internal/infrastructure/repository/agent_repository.go | AgentRepository.GetByOrganizationFiltered | (not readable) | adds AND external_issuer = a bind parameter to the same condition; no nested select
+internal/infrastructure/repository/agent_repository.go | AgentRepository.GetByOrganizationFiltered | (not readable) | adds AND external_subject = a bind parameter to the same condition; no nested select
+internal/infrastructure/repository/agent_repository.go | AgentRepository.GetByOrganizationFiltered | (not readable) | LIMIT and OFFSET with the numbers of their bind parameters; no nested select
+internal/infrastructure/repository/agent_repository.go | AgentRepository.GetByOrganizationFiltered | (not readable) | the page: one SELECT from agents with the condition and the LIMIT above; no nested select
+internal/infrastructure/repository/agent_repository.go | AgentRepository.GetByOrganizationFiltered | (not readable) | the count: one SELECT from agents with the same condition; no nested select
+internal/infrastructure/repository/agent_repository.go | AgentRepository.ListRevokedIDs | agents | the public revocation list (GET /api/v1/revocations) names the revoked agents of all organizations by design; this UNION arm returns ids and times only
+internal/infrastructure/repository/agent_repository.go | AgentRepository.ListRevokedIDs | agents | correlated by key to an entry of deleted_agent_revocations in the same public list, which is of all organizations by design
+internal/infrastructure/repository/agent_repository.go | AgentRepository.GetByIDs | (not readable) | a list of $n placeholders and the number of the organization parameter are filled in; one SELECT with organization_id, no nested select
+
+internal/infrastructure/repository/agent_request_nonce_repository.go | admissionStatement | (not readable) | the part added is the signed time, and the one caller outside tests (admitActionRequestNonceSQL) passes $4::timestamptz; the WITH bodies read no table, only each other
+internal/infrastructure/repository/agent_request_nonce_repository.go | AgentRequestNonceRepository.admit | (not readable) | SET LOCAL statement_timeout with a number of milliseconds; no table is read
+
+internal/infrastructure/repository/agent_transition_statements.go | deleteAgentListedQuery | agents | deletes the one row whose primary key is $1; AgentHandler.DeleteAgent loads that agent with LoadOwned, which refuses one of another organization, before it calls
+
+internal/infrastructure/repository/alert_repository.go | AlertRepository.GetByOrganizationFiltered | (not readable) | a fixed WHERE organization_id = $1 AND is_acknowledged = true after baseSelect, a fixed SELECT from alerts; no nested select
+internal/infrastructure/repository/alert_repository.go | AlertRepository.GetByOrganizationFiltered | (not readable) | a fixed WHERE organization_id = $1 AND is_acknowledged = false after the same baseSelect; no nested select
+internal/infrastructure/repository/alert_repository.go | AlertRepository.GetByOrganizationFiltered | (not readable) | a fixed WHERE organization_id = $1 after the same baseSelect; no nested select
+
+internal/infrastructure/repository/audit_log_repository.go | AuditLogRepository.CreateBatch | (not readable) | an INSERT INTO audit_logs whose rows are written as $n placeholders; it reads no table
+
+internal/infrastructure/repository/capability_repository.go | CapabilityRepositoryPostgres.GetCapabilitiesByAgentIDs | (not readable) | the one part filled in is a list of $n placeholders, one for each id; the text has no nested select
+internal/infrastructure/repository/capability_repository.go | CapabilityRepositoryPostgres.GetCapabilitiesByAgentIDs | (not readable) | adds the fixed text AND revoked_at IS NULL; no nested select
+internal/infrastructure/repository/capability_repository.go | CapabilityRepositoryPostgres.GetCapabilitiesByAgentIDs | (not readable) | adds a fixed ORDER BY; no nested select
+
+internal/infrastructure/repository/capability_request_repository.go | capabilityRequestRepository.List | (not readable) | adds AND a.organization_id = a bind parameter; no nested select
+internal/infrastructure/repository/capability_request_repository.go | capabilityRequestRepository.List | (not readable) | adds AND cr.status = a bind parameter; no nested select
+internal/infrastructure/repository/capability_request_repository.go | capabilityRequestRepository.List | (not readable) | adds AND cr.agent_id = a bind parameter; no nested select
+internal/infrastructure/repository/capability_request_repository.go | capabilityRequestRepository.List | (not readable) | adds a fixed ORDER BY; no nested select
+internal/infrastructure/repository/capability_request_repository.go | capabilityRequestRepository.List | (not readable) | adds LIMIT and a bind parameter; no nested select
+internal/infrastructure/repository/capability_request_repository.go | capabilityRequestRepository.List | (not readable) | adds OFFSET and a bind parameter; no nested select
+
+internal/infrastructure/repository/issuer_revocation_list_repository.go | liveRevokedQuery | agents | the issuer's signed revocation list names the revoked agents of all organizations by design; this UNION arm returns ids and times only
+internal/infrastructure/repository/issuer_revocation_list_repository.go | liveRevokedQuery | agents | correlated by key to an entry of deleted_agent_revocations in the same signed list, which is of all organizations by design
+
+internal/infrastructure/repository/mcp_capability_repository.go | MCPServerCapabilityRepository.GetByServerIDs | (not readable) | the one part filled in is a list of $n placeholders, one for each id; the text has no nested select
+
+internal/infrastructure/repository/oauth_repository.go | OAuthRepositoryPostgres.GetRegistrationRequestInScope | (not readable) | the part added is registrationReviewScopeCondition with two parameter numbers, a condition on organization_id; no nested select
+internal/infrastructure/repository/oauth_repository.go | OAuthRepositoryPostgres.ListPendingRegistrationRequests | (not readable) | the count: the part added is registrationReviewScopeCondition with two parameter numbers; no nested select
+internal/infrastructure/repository/oauth_repository.go | OAuthRepositoryPostgres.ListPendingRegistrationRequests | (not readable) | the page: the part added is the same condition; no nested select
+internal/infrastructure/repository/oauth_repository.go | OAuthRepositoryPostgres.DecideRegistrationRequestInScope | (not readable) | the part added is registrationReviewScopeCondition with two parameter numbers; no nested select
+
+internal/infrastructure/repository/sdk_token_repository.go | sdkTokenRepository.GetByUserID | (not readable) | adds the fixed text AND revoked_at IS NULL; no nested select
+internal/infrastructure/repository/sdk_token_repository.go | sdkTokenRepository.GetByUserID | (not readable) | adds a fixed ORDER BY; no nested select
+internal/infrastructure/repository/sdk_token_repository.go | sdkTokenRepository.GetByOrganizationID | (not readable) | adds the fixed text AND revoked_at IS NULL; no nested select
+internal/infrastructure/repository/sdk_token_repository.go | sdkTokenRepository.GetByOrganizationID | (not readable) | adds a fixed ORDER BY; no nested select
+
+internal/infrastructure/repository/security_repository.go | SecurityRepository.GetSecurityMetrics | verification_events | actions_by_date keeps the events whose agent_id is IN (SELECT id FROM agents WHERE organization_id = $1)
+
+internal/infrastructure/repository/tag_repository.go | TagRepository.GetAgentTagsByAgentIDs | (not readable) | the one part filled in is a list of $n placeholders, one for each id; the text has no nested select
+internal/infrastructure/repository/tag_repository.go | TagRepository.GetMCPServerTagsByServerIDs | (not readable) | the one part filled in is a list of $n placeholders, one for each id; the text has no nested select
+
+internal/infrastructure/repository/user_deletion_request.go | deleteDueAccounts | users | the account deletion purge is a background job that takes the due accounts of all organizations by design
+internal/infrastructure/repository/user_deletion_request.go | deleteOrganizationLeftWithNoUser | users | u.organization_id = o.id is the predicate: o is the organizations row with id $1, whose own id is the organization
+
+internal/infrastructure/repository/user_repository.go | UserRepository.EmailInUseOutsideOrganization | users | asks by design whether another organization holds the email (organization_id <> $2), and returns one boolean
+
+internal/infrastructure/repository/verification_event_repository.go | observedVerificationEventPredicate | (not readable) | only the number of a bind parameter is filled in; the nested select reads verification_event_source_cutover, a table with no organization
+internal/infrastructure/repository/verification_event_repository.go | VerificationEventRepositorySimple.SearchAdminVerifications | (not readable) | a filter on the risk level with the number of its bind parameter; no nested select
+internal/infrastructure/repository/verification_event_repository.go | VerificationEventRepositorySimple.SearchAdminVerifications | (not readable) | a filter on agent_name with the number of its bind parameter; no nested select
+internal/infrastructure/repository/verification_event_repository.go | VerificationEventRepositorySimple.SearchAdminVerifications | (not readable) | a filter on action with the number of its bind parameter; no nested select
+internal/infrastructure/repository/verification_event_repository.go | VerificationEventRepositorySimple.SearchAdminVerifications | (not readable) | a filter on resource_type with the number of its bind parameter; no nested select
+internal/infrastructure/repository/verification_event_repository.go | VerificationEventRepositorySimple.SearchAdminVerifications | (not readable) | a filter on the three names with the numbers of their bind parameters; no nested select
+internal/infrastructure/repository/verification_event_repository.go | VerificationEventRepositorySimple.SearchAdminVerifications | (not readable) | joins with AND the filters, each fixed text or an entry above, of which the first is organization_id = $1
+internal/infrastructure/repository/verification_event_repository.go | VerificationEventRepositorySimple.SearchAdminVerifications | (not readable) | the count: one SELECT from verification_events with the joined filters; no nested select
+internal/infrastructure/repository/verification_event_repository.go | VerificationEventRepositorySimple.SearchAdminVerifications | (not readable) | the page: one SELECT from verification_events with the same filters; no nested select
+internal/infrastructure/repository/verification_event_repository.go | VerificationEventRepositorySimple.GetAgentStatistics | (not readable) | the part added is observedVerificationEventPredicate(4), which has an entry of its own
+
+internal/infrastructure/repository/workload_enrollment_rule_repository.go | workloadEnrollmentRuleHeldByOtherOrganization | workload_enrollment_rules | asks by design whether another organization holds the same issuer and tenant (organization_id <> $1), and returns one boolean
+
+internal/interfaces/http/handlers/analytics_handler.go | AnalyticsHandler.GetAgentActivity | agents | joined by primary key to ve.agent_id of an arm with ve.organization_id = $1; VerificationEventService refuses an event whose agent is of another organization
+internal/interfaces/http/handlers/analytics_handler.go | AnalyticsHandler.GetAgentActivity | mcp_servers | joined by primary key to ve.mcp_server_id of an arm with ve.organization_id = $1; MCPService writes the event with the server's own organization
+
+internal/record/store/debt.go | insertDebtQuery | (not readable) | an INSERT; the parts added are a column list and placeholders made from debtColumns in the same file
+internal/record/store/debt.go | takeDebtQuery | (not readable) | the part added is the RETURNING column list made from debtColumns; the scanner reads the nested select on record_debts as scoped
+
+internal/record/store/start.go | genesisWrittenQuery | record_chains | asks by design whether any organization has started a chain, when the server starts, and returns one boolean
+
+internal/record/transition/state.go | readState | (not readable) | adds the fixed text FOR UPDATE to agentStateQuery, which has no nested select
+
+cmd/migrate/main.go | applyConsolidatedSchema | (not readable) | runs the consolidated schema file under migrations, which is not Go source; it is run by the operator, for no organization
+cmd/migrate/main.go | applyMigration | (not readable) | runs a migration file, which is not Go source; it is run by the operator, for no organization
+
+cmd/server/auto_init.go | seedAdmin | users | asks by design whether any organization has an administrator, when the server starts, before it seeds the first one, and returns one boolean
+
+cmd/server/extensions.go | extensionQueries.ExecContext | (not readable) | hands on the query of an extension, unchanged; an extension's source is outside internal and cmd
+cmd/server/extensions.go | extensionQueries.QueryContext | (not readable) | hands on the query of an extension, unchanged; an extension's source is outside internal and cmd
+cmd/server/extensions.go | extensionQueries.QueryRowContext | (not readable) | hands on the query of an extension, unchanged; an extension's source is outside internal and cmd
+
+cmd/server/main.go | runMigrations | (not readable) | runs a migration file, which is not Go source; it is run when the server starts, for no organization
+
+cmd/server/migrate_command.go | provisionAppRole | (not readable) | ALTER ROLE or CREATE ROLE with a quoted role name and password; no table is read
+cmd/server/migrate_command.go | provisionAppRole | (not readable) | REVOKE CREATE ON SCHEMA with a quoted role name; no table is read
+cmd/server/migrate_command.go | provisionAppRole | (not readable) | GRANT USAGE ON SCHEMA with a quoted role name; no table is read
+cmd/server/migrate_command.go | provisionAppRole | (not readable) | ALTER DEFAULT PRIVILEGES on tables with a quoted role name; no table is read
+cmd/server/migrate_command.go | provisionAppRole | (not readable) | ALTER DEFAULT PRIVILEGES on sequences with a quoted role name; no table is read
+cmd/server/migrate_command.go | provisionAppRole | (not readable) | GRANT on the tables that exist with a quoted role name; no table is read
+cmd/server/migrate_command.go | provisionAppRole | (not readable) | GRANT on the sequences that exist with a quoted role name; no table is read
+cmd/server/migrate_command.go | provisionAppRole | (not readable) | the words that name the first statement in an error, without the password; they are not run
