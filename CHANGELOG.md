@@ -23,6 +23,10 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
   write keeps its audit row with the caller's user id.
 - For an operator, one step: give the manager role to the people who keep alert destinations. See
   [API](docs/API.md#alert-channels).
+### Changed: an approval-marked call asks when its grant was automatic
+
+- In strict mode, a verification whose context carries `jit_access: true` and that the decision allows is answered `approved` only when the grant that allowed it names who gave it (its `grantedBy` is set). When the grant names no one, which is how a capability an agent registers for itself is granted in monitoring mode, the request is stored and answered as `pending`, with a server reason that says the grant was automatic.
+- What an operator sees: such a request waits in the approvals list until an admin approves or denies it, and it writes no violation, no alert and no trust change. A call allowed by a grant a person gave is approved at once, as before. Without `jit_access`, and in monitoring mode with or without it, every answer is as before.
 
 ### Security: the TypeScript SDK, dashboard and root lockfiles resolve js-yaml 4.3.3
 

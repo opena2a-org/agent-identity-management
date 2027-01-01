@@ -325,7 +325,7 @@ Automatically verify and track function calls. Capabilities are auto-registered 
 | `resource` | `None` | Resource being accessed |
 | `context` | `None` | Additional context dict |
 | `timeout_seconds` | `300` | Longest wait for an approval |
-| `jit_access` | `False` | In an organization in strict mode, a call the server would deny becomes a pending request that an admin approves or denies. A call the agent is already granted is approved at once. In monitoring mode nothing waits for an admin |
+| `jit_access` | `False` | In an organization in strict mode, a call the server would deny becomes a pending request that an admin approves or denies. A call the agent is already granted is approved at once when a person gave the grant; when the grant was automatic (the agent registered the capability itself while the organization was in monitoring mode), the call becomes a pending request too. In monitoring mode nothing waits for an admin |
 | `risk_level` | `None` | `low`, `medium`, `high` or `critical`. Used for the capability registered on first use and sent in the request's `context`. The level the server records for the call is the one it detects from the capability; a level a request names to the server can raise that level and cannot lower it |
 | `auto_register` | `True` | Register the capability on first use |
 | `grant` | `None` | Check the call against this grant |

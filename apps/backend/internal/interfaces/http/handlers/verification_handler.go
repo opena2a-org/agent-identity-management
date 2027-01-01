@@ -473,6 +473,10 @@ const (
 	// fail, and gave no reason. A pending request stores it, so the reason an
 	// admin reads is never empty.
 	noReasonGivenReason = "Action denied: the decision gave no reason"
+	// automaticGrantReason: the decision allowed the request, and the grant
+	// that allowed it names no one. In strict mode, with the just-in-time
+	// flag, the request is pending and stores this reason.
+	automaticGrantReason = "Approval needed: the agent's grant for this capability was automatic (it names no one who gave it, as a capability the agent registers in monitoring mode is granted), so an admin decides this call"
 )
 
 // pendingServerReasonKey is the member of a pending request's audit entry and
@@ -517,6 +521,9 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 	// just-in-time flag and a failed read change it below. So this route, not
 	// the engine, emits the tool call decision event, once the status is set.
 	decisionCtx, toolCall := telemetry.BeginToolCall(c.Context())
+	// Step 1 reports which kind of grant matched the call: one a person gave,
+	// or only grants that name no one.
+	decisionCtx, grantReport := application.WithGrantReport(decisionCtx)
 	auditIDFromVerify := uuid.New()
 	var (
 		allowed      bool
@@ -552,7 +559,8 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 	// The request's context may carry the just-in-time flag, jit_access. Only
 	// the JSON boolean true sets it; a string, a number, null or no member
 	// leaves it unset. In strict mode it turns a denial into a pending request
-	// that an admin decides. It never turns a denial into an approval.
+	// that an admin decides, and so it does an allowed call whose grant no
+	// person gave. It never turns a denial into an approval.
 	isJITRequest := false
 	if jitAccess, ok := in.context["jit_access"].(bool); ok && jitAccess {
 		isJITRequest = true
@@ -582,6 +590,7 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 
 	// SECURITY: Debug logging removed to prevent information leakage
 	var status string
+	automaticGrantPending := false
 	if err != nil {
 		// Error during verification - deny by default for security
 		log.Printf("verification decision failed for agent %s: %v", agentID, err)
@@ -589,6 +598,17 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 		if denialReason == "" {
 			denialReason = verificationErrorReason
 		}
+	} else if allowed && isJITRequest && !isMonitoringMode && grantReport.Kind() == application.GrantKindAutomatic {
+		// Allowed, with the just-in-time flag, in strict mode, by a grant that
+		// names no one: the grant RegisterCapability makes in monitoring mode,
+		// which stays when the organization moves to strict mode. No person
+		// decided it, so the call the agent marked as needing approval is a
+		// pending request, stored and answered as one that was not allowed is.
+		// A grant that names who gave it is approved below, whichever path
+		// set the name.
+		status = "pending"
+		automaticGrantPending = true
+		telemetry.NoteToolCallDenied(decisionCtx, telemetry.RuleCapabilityGrant)
 	} else if allowed {
 		// Distinguish between manual approval and auto-approval in monitoring mode
 		if isMonitoringMode {
@@ -626,7 +646,9 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 
 	// A pending request keeps the reason the server did not allow it.
 	serverReason := ""
-	if status == "pending" {
+	if automaticGrantPending {
+		serverReason = automaticGrantReason
+	} else if status == "pending" {
 		serverReason = denialReason
 		if serverReason == "" {
 			serverReason = noReasonGivenReason
