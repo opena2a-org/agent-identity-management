@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed: an approval wait lasts `timeout_seconds` while the server answers
+
+- A call that waits for a person's approval ends at its `timeout_seconds` (300 by default, 3600 for
+  `require_approval`) as long as the server answers its polls. Before, the enforcement deadline
+  (`enforcement_timeout`, 5 seconds by default) ended that wait too.
+- The enforcement deadline bounds how long the SDK waits for the server to answer. It starts again after every answer
+  in the approval wait, and ends a wait whose polls get no answer for its length. The verification request and its 429
+  retries stay under one deadline. No default changes.
+- Tests: `tests/test_enforcement_deadline.py`.
+
 ### Added: `verify_capability` and `@perform_action` can state what the call is for
 
 - `declared_purpose=` sends the agent's own statement of the task the call serves (free text of at most 280

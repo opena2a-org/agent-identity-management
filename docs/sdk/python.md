@@ -565,12 +565,14 @@ result = secured_crew.kickoff(inputs={"topic": "AI in Healthcare"})
 
 The SDK has no configuration file. Pass settings to `secure()`, or construct an
 `AIMClient` with `timeout` (seconds per request, default 30), `auto_retry`
-(default `True`), `max_retries` (default 3) and `enforcement_timeout` (seconds).
+(default `True`), `max_retries` (default 3) and `enforcement_timeout` (seconds,
+default 5). `enforcement_timeout` bounds how long the SDK waits for the server to
+answer, not how long a person may take to approve, which is `timeout_seconds`.
 
 ### Environment Variables
 
 ```bash
-# Deadline for one enforcement call, in integer milliseconds
+# enforcement_timeout, in integer milliseconds
 export AIM_ENFORCEMENT_TIMEOUT_MS="5000"
 
 # Agent ID and Ed25519 keypair, for code that passes them to AIMClient
