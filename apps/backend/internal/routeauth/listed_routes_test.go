@@ -28,7 +28,7 @@ var unauthenticatedRoutes = []listedRoute{
 	{"GET /metrics", "public: Prometheus scrape; held by the METRICS_AUTH_TOKEN bearer check, which names no caller, and served without it only by a loopback metrics listener"},
 
 	// Published documents and keys.
-	{"GET /.well-known/agent.json", "public: A2A discovery card, which the protocol serves at the root"},
+	{"GET /.well-known/agent.json", "public: A2A discovery card, which the protocol serves at the root with no auth; answers an agent's name, skills, public key, trust score and capability grants by its ID"},
 	{"GET /.well-known/jwks.json", "public: published signing keys"},
 	{"GET /.well-known/atp", "public: issuer discovery document"},
 	{"GET /.well-known/atp/revocations", "public: the issuer's signed revocation list"},
@@ -39,7 +39,7 @@ var unauthenticatedRoutes = []listedRoute{
 
 	// Registration and password sign-in.
 	{"POST /api/v1/public/register", "public: user self-registration"},
-	{"GET /api/v1/public/register/:requestId/status", "public: status of a registration request, read before the account exists"},
+	{"GET /api/v1/public/register/:requestId/status", "public: status and email of a registration request by its random ID, read by the applicant before the account exists"},
 	{"POST /api/v1/public/request-access", "public: request for platform access"},
 	{"POST /api/v1/public/login", "public: sign-in"},
 	{"POST /api/v1/public/change-password", "public: forced password change at sign-in; the body carries the current password"},
@@ -72,11 +72,13 @@ var unauthenticatedRoutes = []listedRoute{
 	{"POST /api/v1/secrets/resolve", "public: only the ATC and agent signature middlewares stand before it, and both pass an unsigned request on; the handler answers 401 unless one of them set an agent"},
 	{"GET /api/v1/mcp-servers/:id/attestations", "public: the agent-side registration, behind PQCAgentMiddleware alone; the handler refuses a caller with no organization and a server of another"},
 
-	// The remediation group, which the source registers as "public,
-	// rate-limited, no auth": it takes reports from agentpwn and HMA. Its
-	// records carry no organization.
-	{"POST /api/v1/remediation/track", "public: the source registers the group with no auth, to take findings from agentpwn and HMA; stores a finding record"},
-	{"POST /api/v1/remediation/remediated", "public: same group; marks a finding, named by its ID, remediated"},
-	{"GET /api/v1/remediation/stats", "public: same group; answers counts over every stored finding"},
-	{"GET /api/v1/remediation/recent", "public: same group; answers the latest stored findings of every reporter"},
+	// The remediation group. The source registers it "public, rate-limited,
+	// no auth" to receive reports from agentpwn and HMA. That reason covers
+	// the route that takes a report and none of the other three, which read
+	// and change what was stored; the handler, the service and the
+	// repository check no caller on any of them.
+	{"POST /api/v1/remediation/track", "public: the source registers the group with no auth to take findings from agentpwn and HMA; stores the finding anyone sends"},
+	{"POST /api/v1/remediation/remediated", "gap: anyone marks any reporter's finding remediated, with a rescan score and scan ID of their choosing, by the finding ID and agent identifier that /remediation/recent hands out"},
+	{"GET /api/v1/remediation/stats", "gap: answers anyone the counts of every stored finding by status, source and severity, with the remediation rate"},
+	{"GET /api/v1/remediation/recent", "gap: answers anyone up to 100 full records of every reporter's findings: finding ID, agent identifier, severity, score and metadata"},
 }

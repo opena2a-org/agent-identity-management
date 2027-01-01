@@ -1,0 +1,39 @@
+package main
+
+// Routers that leave the reader's sight. Each must be named as a problem:
+// a route registered where the reader does not follow is held by nothing.
+
+func main() {
+	app := fiber.New()
+	v1 := app.Group("/api/v1")
+
+	// Handed to a method, and to another package's function.
+	h.Things.Register(v1)
+	things.RegisterRoutes(v1, jwt)
+
+	// Handed to a function kept in a variable.
+	mount := mountLater
+	mount(v1)
+
+	// Kept in a struct, in a field, and behind another name.
+	s := &server{router: v1}
+	s.router = v1
+	var kept fiber.Router = v1
+	s.mount(kept)
+
+	// Registered by a method the reader does not know.
+	v1.Mount("/sub", sub)
+	v1.Route("/nested", nest)
+
+	// Another name for the same router is still that router.
+	again := v1
+	again.Get("/again", listThings)
+}
+
+func mountLater(r fiber.Router) {
+	r.Get(hiddenPath(), listThings)
+}
+
+func answer(app *fiber.App) fiber.Router {
+	return app
+}

@@ -201,6 +201,6 @@ func TestDetectorReportsUnauthenticatedFixtureRoute(t *testing.T) {
 		require.Len(t, problems, 2)
 		joined := strings.Join(problems, "\n")
 		assert.Contains(t, joined, "routes.go.txt:13: the reader did not reach s.router.Get(\"/hidden\", listThings)")
-		assert.Contains(t, joined, "routes.go.txt:8: the reader did not reach app.Group(\"/api/v1\")")
+		assert.Contains(t, joined, "routes.go.txt:8: the reader does not follow a group that is not given a name of its own: app.Group(\"/api/v1\")")
 	})
 }
