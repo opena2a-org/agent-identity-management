@@ -136,10 +136,11 @@ func memberGatedRoutes() []roleGatedRoute {
 		{fiber.MethodPost, "/api/v1/sdk-api/agents/:id/mcp-servers", "/api/v1/sdk-api/agents/" + id + "/mcp-servers", `{"name": `, memberRefusal, bad},
 		{fiber.MethodPost, "/api/v1/sdk-api/verifications/:id/execution-status", "/api/v1/sdk-api/verifications/not-a-uuid/execution-status", `{}`, memberRefusal, fiber.StatusNotFound},
 		{fiber.MethodPost, "/api/v1/detection/agents/:id/capabilities/report", "/api/v1/detection/agents/not-a-uuid/capabilities/report", `{}`, memberRefusal, bad},
-		// The three routes whose neighbours were gated and they were not.
+		// Two routes whose neighbours were gated and they were not. The third,
+		// POST /api/v1/webhooks/:id/test, has since moved to manager or admin:
+		// TestAlertChannelAndWebhookWritesRefuseAMember.
 		{fiber.MethodPost, "/api/v1/mcp-servers/:id/verify-capability", "/api/v1/mcp-servers/not-a-uuid/verify-capability", `{}`, memberRefusal, bad},
 		{fiber.MethodPost, "/api/v1/trust-score/agents/:id/feedback", "/api/v1/trust-score/agents/not-a-uuid/feedback", `{}`, memberRefusal, bad},
-		{fiber.MethodPost, "/api/v1/webhooks/:id/test", "/api/v1/webhooks/not-a-uuid/test", `{}`, memberRefusal, bad},
 	}
 }
 

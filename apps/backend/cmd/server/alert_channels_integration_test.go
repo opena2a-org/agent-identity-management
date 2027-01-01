@@ -213,8 +213,8 @@ func dialByHost(routes map[string]string, certs ...*x509.Certificate) func(time.
 }
 
 // alertChannelsRig is a migrated database seeded with two organizations, a
-// manager and a viewer in the first and a manager in the second, and one
-// agent of the first, served through the real route table with the alert
+// manager, a member and a viewer in the first and a manager in the second, and
+// one agent of the first, served through the real route table with the alert
 // channel service the server builds. Its cleanup removes every seeded row.
 type alertChannelsRig struct {
 	t   *testing.T
@@ -223,9 +223,9 @@ type alertChannelsRig struct {
 
 	name                      string
 	org, otherOrg             uuid.UUID
-	manager, viewer           uuid.UUID
+	manager, member, viewer   uuid.UUID
 	managerToken, viewerToken string
-	otherToken                string
+	memberToken, otherToken   string
 	agentID                   uuid.UUID
 	agentDisplay              string
 	agentPub                  ed25519.PublicKey
@@ -253,7 +253,7 @@ func newAlertChannelsRig(t *testing.T, frontendURL string, emailService domain.E
 
 	ctx := context.Background()
 	org, otherOrg := uuid.New(), uuid.New()
-	manager, viewer, otherManager := uuid.New(), uuid.New(), uuid.New()
+	manager, member, viewer, otherManager := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	name := "alert-channels-" + uuid.NewString()[:8]
 
 	// Monitoring mode: an agent with no granted capability is allowed and
@@ -285,6 +285,7 @@ func newAlertChannelsRig(t *testing.T, frontendURL string, emailService domain.E
 		return email
 	}
 	managerEmail := seedUser(manager, org, domain.RoleManager)
+	memberEmail := seedUser(member, org, domain.RoleMember)
 	viewerEmail := seedUser(viewer, org, domain.RoleViewer)
 	otherEmail := seedUser(otherManager, otherOrg, domain.RoleManager)
 
@@ -357,8 +358,10 @@ func newAlertChannelsRig(t *testing.T, frontendURL string, emailService domain.E
 		org:          org,
 		otherOrg:     otherOrg,
 		manager:      manager,
+		member:       member,
 		viewer:       viewer,
 		managerToken: token(manager, org, managerEmail, domain.RoleManager),
+		memberToken:  token(member, org, memberEmail, domain.RoleMember),
 		viewerToken:  token(viewer, org, viewerEmail, domain.RoleViewer),
 		otherToken:   token(otherManager, otherOrg, otherEmail, domain.RoleManager),
 		agentID:      agentID,
@@ -469,7 +472,9 @@ func (r *alertChannelsRig) raiseWarningAlert() (uuid.UUID, string) {
 // Slack A and PagerDuty, which answers 500 once and accepts the retry, and
 // does not reach Slack B. No answer carries a webhook URL or routing key;
 // a test message, the role and organization checks and the request checks
-// are driven through the same routes.
+// are driven through the same routes. A member of the organization reads the
+// channels and is answered 403 on create, update, delete and test, which
+// change nothing and send nothing; every audit row is the manager's.
 //
 //	TEST_DATABASE_URL=postgres://... go test -tags=integration \
 //	  -run TestAlertChannelsRoundTrip ./cmd/server/
@@ -477,7 +482,7 @@ func TestAlertChannelsRoundTrip(t *testing.T) {
 	const frontendURL = "https://aim.example.test"
 	r := newAlertChannelsRig(t, frontendURL, nil)
 	db, ctx, org, manager := r.db, r.ctx, r.org, r.manager
-	managerToken, viewerToken, otherToken := r.managerToken, r.viewerToken, r.otherToken
+	managerToken, memberToken, viewerToken, otherToken := r.managerToken, r.memberToken, r.viewerToken, r.otherToken
 	agentID, agentDisplay := r.agentID, r.agentDisplay
 	do, get := r.do, r.get
 	var err error
@@ -504,11 +509,16 @@ func TestAlertChannelsRoundTrip(t *testing.T) {
 		return r.create(channelName, kind, config, floor)
 	}
 
-	// A viewer cannot create a channel.
+	// A viewer cannot create a channel, and neither can a member.
 	status, body := do(fiber.MethodPost, "/api/v1/alert-channels", viewerToken, map[string]interface{}{
 		"name": "viewer", "kind": "slack", "config": map[string]string{"webhookUrl": slackURLA}, "minSeverity": "info",
 	})
 	assert.Equal(t, fiber.StatusForbidden, status, body)
+	status, body = do(fiber.MethodPost, "/api/v1/alert-channels", memberToken, map[string]interface{}{
+		"name": "member", "kind": "slack", "config": map[string]string{"webhookUrl": slackURLA}, "minSeverity": "info",
+	})
+	assert.Equal(t, fiber.StatusForbidden, status, body)
+	assert.Contains(t, body, "Manager or admin access required")
 
 	slackA := create("slack-a", "slack", map[string]string{"webhookUrl": slackURLA}, "warning")
 	slackB := create("slack-b", "slack", map[string]string{"webhookUrl": slackURLB}, "high")
@@ -603,6 +613,34 @@ func TestAlertChannelsRoundTrip(t *testing.T) {
 	}
 	assert.Contains(t, listBody, `"****`+routingKey[len(routingKey)-4:]+`"`)
 
+	// A member reads the list and a channel, and changes and sends nothing:
+	// update, test and delete are answered 403, Slack A keeps its floor and
+	// gets no message.
+	status, body = do(fiber.MethodGet, "/api/v1/alert-channels", memberToken, nil)
+	require.Equal(t, fiber.StatusOK, status, body)
+	for _, id := range []uuid.UUID{slackA.ID, slackB.ID, pd.ID} {
+		assert.Contains(t, body, id.String(), "the member's list carries each channel")
+	}
+	assert.NotContains(t, body, `"name":"member"`, "the member's create made no channel")
+	status, body = do(fiber.MethodGet, "/api/v1/alert-channels/"+slackA.ID.String(), memberToken, nil)
+	require.Equal(t, fiber.StatusOK, status, body)
+	for _, refused := range []struct {
+		method, path string
+		body         interface{}
+	}{
+		{fiber.MethodPut, "/api/v1/alert-channels/" + slackA.ID.String(), map[string]interface{}{"minSeverity": "critical"}},
+		{fiber.MethodPost, "/api/v1/alert-channels/" + slackA.ID.String() + "/test", nil},
+		{fiber.MethodDelete, "/api/v1/alert-channels/" + slackA.ID.String(), nil},
+	} {
+		status, body := do(refused.method, refused.path, memberToken, refused.body)
+		assert.Equal(t, fiber.StatusForbidden, status, "%s %s: %s", refused.method, refused.path, body)
+		assert.Contains(t, body, "Manager or admin access required", "%s %s", refused.method, refused.path)
+	}
+	status, body, afterMember := get(slackA.ID)
+	require.Equal(t, fiber.StatusOK, status, body)
+	assert.Equal(t, "warning", afterMember.MinSeverity, "the member's update changed nothing")
+	assert.Len(t, slack.bodies(slackPathA), 1, "the member's test sent nothing")
+
 	// A test message through Slack A.
 	status, body = do(fiber.MethodPost, "/api/v1/alert-channels/"+slackA.ID.String()+"/test", managerToken, nil)
 	require.Equal(t, fiber.StatusOK, status, body)
@@ -661,7 +699,8 @@ func TestAlertChannelsRoundTrip(t *testing.T) {
 	assert.Equal(t, fiber.StatusNotFound, status, body)
 
 	// One audit row for each create, update and delete, carrying the kind and
-	// floor only.
+	// floor only, each with the manager's user id: a write the member was
+	// refused left none.
 	rows, err := db.QueryContext(ctx, `SELECT action, resource_id, user_id, metadata::text FROM audit_logs
 		WHERE organization_id = $1 AND resource_type = 'alert_channel' ORDER BY timestamp`, org)
 	require.NoError(t, err)

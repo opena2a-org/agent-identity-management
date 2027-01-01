@@ -1879,6 +1879,19 @@ A refused request answers 429 with a `Retry-After` header (seconds) and this bod
 
 Subscribe to events via webhooks:
 
+| Route | Who |
+|-------|-----|
+| `POST /api/v1/webhooks` | Admin or manager |
+| `GET /api/v1/webhooks` | Any user of the organization |
+| `GET /api/v1/webhooks/:id` | Any user of the organization |
+| `PUT /api/v1/webhooks/:id` | Admin or manager |
+| `DELETE /api/v1/webhooks/:id` | Admin or manager |
+| `POST /api/v1/webhooks/:id/rotate-secret` | Admin or manager |
+| `POST /api/v1/webhooks/:id/test` | Admin or manager |
+
+A member or a viewer is answered `403` on the five routes that change a webhook or send a request out
+through one.
+
 ### POST /api/v1/webhooks
 
 Create a webhook.
@@ -2109,14 +2122,14 @@ on an open alert is not sent again.
 
 | Route | Who |
 |-------|-----|
-| `POST /api/v1/alert-channels` | Admin, manager or member |
+| `POST /api/v1/alert-channels` | Admin or manager |
 | `GET /api/v1/alert-channels` | Any user of the organization |
 | `GET /api/v1/alert-channels/:id` | Any user of the organization |
-| `PUT /api/v1/alert-channels/:id` | Admin, manager or member |
-| `DELETE /api/v1/alert-channels/:id` | Admin, manager or member |
-| `POST /api/v1/alert-channels/:id/test` | Admin, manager or member |
+| `PUT /api/v1/alert-channels/:id` | Admin or manager |
+| `DELETE /api/v1/alert-channels/:id` | Admin or manager |
+| `POST /api/v1/alert-channels/:id/test` | Admin or manager |
 
-A viewer is answered `403` on the routes that change a channel or send a message. Every route that
+A member or a viewer is answered `403` on the routes that change a channel or send a message. Every route that
 names a channel looks it up in the caller's organization: a channel of another organization is answered
 `404 {"error":"not found"}`, the same as one that does not exist.
 
