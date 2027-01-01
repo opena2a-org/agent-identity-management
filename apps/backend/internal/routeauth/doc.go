@@ -26,8 +26,24 @@
 // identifies its caller with no middleware before it is in the list, with
 // that for its reason.
 //
+// A middleware mounted under a condition (an arm of an if or a switch, a
+// loop's body, a function literal, or what follows an early return) stands
+// before a route only when the route is registered under that same
+// condition: mounted only sometimes, it authenticates nothing that is always
+// there.
+//
 // A registration the reader cannot follow fails the test by file and line;
-// it is never passed over. The two registrations made out of a table are
-// read for what they do and held to the calls they had when the reader was
-// written.
+// it is never passed over. The reader accounts for every use of a router's
+// name: a router handed to a method, to another package's function or to a
+// function kept in a variable, kept in a struct or a field, built without a
+// name, or used by a method the reader does not know, is named as a
+// problem, and so is a function that takes a router and was never reached.
+// The two registrations made out of a table, and the wrappers of
+// agent_bound_routes.go, are read for what they do and held to the calls
+// and returns they had when the reader was written.
+//
+// A route read as open and found, by reading its handler, to serve or
+// change stored data with no reason in the source is listed with a reason
+// that starts with gap, and audit_cases_test.go holds it to that word for
+// as long as it stays open.
 package routeauth

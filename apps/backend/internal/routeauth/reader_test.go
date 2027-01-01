@@ -4,10 +4,13 @@ import (
 	"fmt"
 	"go/ast"
 	"go/parser"
+	"go/printer"
 	"go/token"
 	"go/types"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -85,6 +88,10 @@ type event struct {
 	path   string // of a use: the prefix
 	chain  []string
 	where  string
+	// cond is the conditions the event happens under, outermost first: one
+	// number for each entry into an arm of an if or a switch, a loop's body
+	// or a function literal, and one for what follows an early return.
+	cond []int
 }
 
 // reader runs the registration functions of one package read as source.
@@ -98,6 +105,62 @@ type reader struct {
 	apps     int
 	running  map[string]bool
 	problems []string
+	// cond is the conditions the run stands under now; conds counts them.
+	cond  []int
+	conds int
+	// accounted are the places a router's name is used in a way the reader
+	// follows; ran are the functions the run entered.
+	accounted map[token.Pos]bool
+	ran       map[string]bool
+	// routerFields are the fields of the package's structs that hold a router.
+	routerFields map[string]bool
+}
+
+// routerWrappers are the functions that answer with a wrapper of the group
+// they are handed, and what each returns. The reader reads the wrapper as
+// the group and does not walk them; it holds each to these returns.
+var routerWrappers = map[string]string{
+	"bindAgentRoutes": `newAgentRouter("bindAgentRoutes", group, false)`,
+	"holdAgentRoutes": `newAgentRouter("holdAgentRoutes", group, true)`,
+	"newAgentRouter":  `agentBoundRouter{helper: helper, group: group, prefix: g.Prefix, hold: hold}`,
+}
+
+// quietMethods are the methods of a Fiber app that register nothing.
+var quietMethods = map[string]bool{
+	"Listen": true, "Listener": true, "Shutdown": true, "ShutdownWithContext": true, "ShutdownWithTimeout": true,
+	"Test": true, "Hooks": true, "Config": true, "Stack": true, "GetRoutes": true, "HandlersCount": true,
+	"Server": true, "Handler": true,
+}
+
+// isRouterType reports whether a declared type is a router's.
+func isRouterType(e ast.Expr) bool {
+	if e == nil {
+		return false
+	}
+	typ := types.ExprString(e)
+	return strings.Contains(typ, "fiber.Router") || strings.Contains(typ, "fiber.App") ||
+		strings.Contains(typ, "fiber.Group") || strings.Contains(typ, "agentBoundRouter")
+}
+
+func takesRouter(fn *ast.FuncDecl) bool {
+	for _, field := range fn.Type.Params.List {
+		if isRouterType(field.Type) {
+			return true
+		}
+	}
+	return false
+}
+
+func answersRouter(fn *ast.FuncDecl) bool {
+	if fn.Type.Results == nil {
+		return false
+	}
+	for _, field := range fn.Type.Results.List {
+		if isRouterType(field.Type) {
+			return true
+		}
+	}
+	return false
 }
 
 // The two places the server registers routes out of a table and not by one
@@ -139,6 +202,7 @@ func readRegistrations(dir, ext string) (routes []registration, problems []strin
 	r := &reader{
 		fset: token.NewFileSet(), funcs: map[string]*ast.FuncDecl{}, consts: map[string]ast.Expr{},
 		read: map[token.Pos]bool{}, running: map[string]bool{},
+		accounted: map[token.Pos]bool{}, ran: map[string]bool{}, routerFields: map[string]bool{},
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -164,9 +228,10 @@ func readRegistrations(dir, ext string) (routes []registration, problems []strin
 		}
 	}
 	r.holdKnownCalls()
+	r.holdWrappers()
 	r.findUnread()
 	sort.Strings(r.problems)
-	return r.routes(), r.problems, nil
+	return r.routes(), slices.Compact(r.problems), nil
 }
 
 func (r *reader) declare(f *ast.File) {
@@ -180,6 +245,7 @@ func (r *reader) declare(f *ast.File) {
 			r.funcs[name] = d
 			r.ordered = append(r.ordered, d)
 		case *ast.GenDecl:
+			r.declareRouters(d)
 			if d.Tok != token.CONST {
 				continue
 			}
@@ -193,6 +259,45 @@ func (r *reader) declare(f *ast.File) {
 						r.consts[id.Name] = vs.Values[i]
 					}
 				}
+			}
+		}
+	}
+}
+
+// declareRouters notes the struct fields that hold a router, and names a
+// router kept in a variable of the package: the run follows a router from
+// the function that builds it and no other way.
+func (r *reader) declareRouters(d *ast.GenDecl) {
+	for _, spec := range d.Specs {
+		switch spec := spec.(type) {
+		case *ast.TypeSpec:
+			st, ok := spec.Type.(*ast.StructType)
+			if !ok {
+				continue
+			}
+			for _, field := range st.Fields.List {
+				if isRouterType(field.Type) {
+					for _, name := range field.Names {
+						r.routerFields[name.Name] = true
+					}
+				}
+			}
+		case *ast.ValueSpec:
+			builds := isRouterType(spec.Type)
+			for _, value := range spec.Values {
+				ast.Inspect(value, func(n ast.Node) bool {
+					call, ok := n.(*ast.CallExpr)
+					if !ok {
+						return true
+					}
+					if sel, ok := call.Fun.(*ast.SelectorExpr); ok && (isAppConstructor(call) || sel.Sel.Name == "Group") {
+						builds = true
+					}
+					return true
+				})
+			}
+			if builds && d.Tok == token.VAR {
+				r.problem(spec.Pos(), "the reader does not follow a router kept in a variable of the package: %s", spec.Names[0].Name)
 			}
 		}
 	}
@@ -236,10 +341,37 @@ func (r *reader) problem(pos token.Pos, format string, args ...any) {
 	r.problems = append(r.problems, r.where(pos)+": "+fmt.Sprintf(format, args...))
 }
 
+// conditionalBlocks returns the parts of body that run only when something
+// holds: each arm of an if, each case, a loop's body, a function literal.
+func conditionalBlocks(body *ast.BlockStmt) map[ast.Node]bool {
+	blocks := map[ast.Node]bool{}
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.IfStmt:
+			blocks[n.Body] = true
+			if n.Else != nil {
+				blocks[n.Else] = true
+			}
+		case *ast.ForStmt:
+			blocks[n.Body] = true
+		case *ast.RangeStmt:
+			blocks[n.Body] = true
+		case *ast.CaseClause, *ast.CommClause, *ast.FuncLit:
+			blocks[n] = true
+		}
+		return true
+	})
+	return blocks
+}
+
 // run walks fn's body in source order with what sc knows. Both arms of a
 // condition are walked: a route registered with an authentication middleware
 // in one arm and without in the other is registered twice, and is
-// authenticated only when both are.
+// authenticated only when both are. Each event is recorded with the
+// conditions it happens under, and what follows a return made under a
+// condition is under one too: a middleware mounted only sometimes stands
+// before a route only where the route is registered under the same
+// condition.
 func (r *reader) run(fn *ast.FuncDecl, sc *scope) {
 	name := fn.Name.Name
 	if fn.Body == nil || r.running[name] {
@@ -247,9 +379,69 @@ func (r *reader) run(fn *ast.FuncDecl, sc *scope) {
 	}
 	r.running[name] = true
 	defer delete(r.running, name)
+	r.ran[name] = true
+
+	base := len(r.cond)
+	defer func() { r.cond = r.cond[:base] }()
+	blocks := conditionalBlocks(fn.Body)
+	const plain, block, literal = 0, 1, 2
+	var entered []int
+	literals, returned, after := 0, false, 0
 
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		if n == nil {
+			last := entered[len(entered)-1]
+			entered = entered[:len(entered)-1]
+			if top := len(r.cond) - 1; last != plain && returned && r.cond[top] == after && top > base {
+				// A block that was open at the return closes: what follows
+				// it is still after the return.
+				r.cond = append(r.cond[:top-1], after)
+			} else if last != plain {
+				r.cond = r.cond[:top]
+			}
+			if last == literal {
+				literals--
+			}
+			return true
+		}
+		kind := plain
+		if blocks[n] {
+			kind = block
+			if _, ok := n.(*ast.FuncLit); ok {
+				kind = literal
+				literals++
+			}
+			r.conds++
+			r.cond = append(r.cond, r.conds)
+		}
+		entered = append(entered, kind)
+
 		switch n := n.(type) {
+		case *ast.KeyValueExpr:
+			// An app built into a field that holds a router: every
+			// registration on that field is one findUnread names.
+			key, isName := n.Key.(*ast.Ident)
+			if call, ok := n.Value.(*ast.CallExpr); ok && isName && r.routerFields[key.Name] {
+				r.read[call.Pos()] = true
+			}
+		case *ast.ReturnStmt:
+			if answersRouter(fn) && !takesRouter(fn) && buildsApp(fn) {
+				// The app a function built is answered with; assign and
+				// the rule above take it from there.
+				for _, result := range n.Results {
+					r.routerOf(sc, result)
+				}
+			}
+			depth := len(r.cond) - base
+			if depth > 0 && literals == 0 && !returned {
+				// The rest of the function runs only when this return is
+				// not taken: one more condition, within the blocks open
+				// now and around every block opened later.
+				returned = true
+				r.conds++
+				after = r.conds
+				r.cond = append(r.cond, after)
+			}
 		case *ast.AssignStmt:
 			r.assign(n, sc)
 		case *ast.CallExpr:
@@ -257,6 +449,34 @@ func (r *reader) run(fn *ast.FuncDecl, sc *scope) {
 		}
 		return true
 	})
+	r.findLostRouters(fn, sc)
+}
+
+// findLostRouters names every use of a router's name in fn that the run did
+// not follow: a router kept in a struct or a field, returned, or used in any
+// way the reader does not know is out of its sight, and a route registered
+// on it there would be held by nothing.
+func (r *reader) findLostRouters(fn *ast.FuncDecl, sc *scope) {
+	skip := map[token.Pos]bool{}
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.SelectorExpr:
+			skip[n.Sel.Pos()] = true
+		case *ast.KeyValueExpr:
+			skip[n.Key.Pos()] = true
+		case *ast.Ident:
+			if _, isRouter := sc.routers[n.Name]; isRouter && !skip[n.Pos()] && !r.accounted[n.Pos()] {
+				r.problem(n.Pos(), "the reader does not follow the router %s where it is used here", n.Name)
+			}
+		}
+		return true
+	})
+}
+
+// record records an event with the conditions the run stands under.
+func (r *reader) record(ev event) {
+	ev.cond = slices.Clone(r.cond)
+	r.events = append(r.events, ev)
 }
 
 func (r *reader) assign(n *ast.AssignStmt, sc *scope) {
@@ -268,6 +488,12 @@ func (r *reader) assign(n *ast.AssignStmt, sc *scope) {
 		return
 	}
 	rhs := n.Rhs[0]
+	// Another name for a router, or a wrapper of one, is that router.
+	if from, ok := r.routerOf(sc, rhs); ok {
+		sc.routers[lhs.Name] = from
+		r.accounted[lhs.Pos()] = true
+		return
+	}
 	if unary, ok := rhs.(*ast.UnaryExpr); ok && unary.Op == token.AND {
 		rhs = unary.X
 	}
@@ -281,113 +507,171 @@ func (r *reader) assign(n *ast.AssignStmt, sc *scope) {
 	}
 	if isAppConstructor(call) {
 		r.apps++
+		r.read[call.Pos()] = true
 		sc.routers[lhs.Name] = router{app: r.apps}
+		r.accounted[lhs.Pos()] = true
 		return
 	}
-	switch fun := call.Fun.(type) {
-	case *ast.SelectorExpr:
-		from, ok := routerOf(sc, fun.X)
-		if !ok || fun.Sel.Name != "Group" || len(call.Args) == 0 {
-			return
+	if built, ok := call.Fun.(*ast.Ident); ok {
+		// A function that builds an app of its own and answers with it: the
+		// name is that app, which the run of the function has read.
+		if callee := r.funcs[built.Name]; callee != nil && buildsApp(callee) && answersRouter(callee) && !takesRouter(callee) {
+			r.apps++
+			r.read[call.Pos()] = true
+			sc.routers[lhs.Name] = router{app: r.apps}
+			r.accounted[lhs.Pos()] = true
 		}
-		r.read[call.Pos()] = true
-		part, ok := r.stringOf(call.Args[0], sc)
-		if !ok {
-			r.problem(call.Pos(), "the prefix of %s is not a string the reader can read", types.ExprString(call))
-			return
-		}
-		group := router{app: from.app, prefix: from.prefix + part}
-		sc.routers[lhs.Name] = group
-		if len(call.Args) > 1 {
-			r.events = append(r.events, event{use: true, app: group.app, path: group.prefix,
-				chain: r.names(call.Args[1:], sc), where: r.where(call.Pos())})
-		}
-	case *ast.Ident:
-		// A function of the package handed a router answers with that
-		// router: the wrappers of agent_bound_routes.go.
-		if r.funcs[fun.Name] == nil {
-			return
-		}
-		for _, arg := range call.Args {
-			if from, ok := routerOf(sc, arg); ok {
-				sc.routers[lhs.Name] = from
-				return
-			}
-		}
+		return
+	}
+	fun, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || fun.Sel.Name != "Group" || len(call.Args) == 0 {
+		return
+	}
+	from, ok := r.routerOf(sc, fun.X)
+	if !ok {
+		return
+	}
+	r.read[call.Pos()] = true
+	part, ok := r.stringOf(call.Args[0], sc)
+	if !ok {
+		r.problem(call.Pos(), "the prefix of %s is not a string the reader can read", types.ExprString(call))
+		return
+	}
+	group := router{app: from.app, prefix: from.prefix + part}
+	sc.routers[lhs.Name] = group
+	r.accounted[lhs.Pos()] = true
+	if len(call.Args) > 1 {
+		r.record(event{use: true, app: group.app, path: group.prefix,
+			chain: r.names(call.Args[1:], sc), where: r.where(call.Pos())})
 	}
 }
 
-func routerOf(sc *scope, e ast.Expr) (router, bool) {
-	id, ok := e.(*ast.Ident)
-	if !ok {
-		return router{}, false
+// routerOf returns the router an expression stands for: a name the scope
+// knows for one, or a wrapper's call handed one. It accounts for the name.
+func (r *reader) routerOf(sc *scope, e ast.Expr) (router, bool) {
+	switch e := e.(type) {
+	case *ast.Ident:
+		found, ok := sc.routers[e.Name]
+		if ok {
+			r.accounted[e.Pos()] = true
+		}
+		return found, ok
+	case *ast.CallExpr:
+		fun, ok := e.Fun.(*ast.Ident)
+		if ok && routerWrappers[fun.Name] != "" && r.funcs[fun.Name] != nil && len(e.Args) == 1 {
+			return r.routerOf(sc, e.Args[0])
+		}
 	}
-	found, ok := sc.routers[id.Name]
-	return found, ok
+	return router{}, false
 }
 
 func (r *reader) call(n *ast.CallExpr, sc *scope) {
-	switch fun := n.Fun.(type) {
-	case *ast.Ident:
-		callee := r.funcs[fun.Name]
-		if callee == nil {
-			return
+	if isAppConstructor(n) {
+		if !r.read[n.Pos()] {
+			r.problem(n.Pos(), "the reader does not follow an app that is not given a name where it is built")
 		}
-		inner := newScope()
-		handsRouter := false
-		i := 0
-		for _, field := range callee.Type.Params.List {
-			for _, param := range field.Names {
-				if i < len(n.Args) {
-					if from, ok := routerOf(sc, n.Args[i]); ok {
-						inner.routers[param.Name] = from
-						handsRouter = true
-					} else {
-						inner.values[param.Name] = bound{expr: n.Args[i], in: sc}
-					}
-				}
-				i++
-			}
-		}
-		switch {
-		case !handsRouter:
-		case fun.Name == sdkTableMount:
-			r.readSDKTable(n, inner)
-		default:
-			r.run(callee, inner)
-		}
-	case *ast.SelectorExpr:
-		on, ok := routerOf(sc, fun.X)
-		if !ok {
-			return
-		}
-		verb := fun.Sel.Name
-		switch {
-		case verb == "Use":
-			r.read[n.Pos()] = true
-			prefix, handlers := on.prefix, n.Args
-			if len(handlers) > 0 {
-				if part, ok := r.stringOf(handlers[0], sc); ok {
-					prefix, handlers = prefix+part, handlers[1:]
-				}
-			}
-			r.events = append(r.events, event{use: true, app: on.app, path: prefix,
-				chain: r.names(handlers, sc), where: r.where(n.Pos())})
-		case routeVerbs[verb] != "":
-			r.read[n.Pos()] = true
-			if len(n.Args) < 2 {
-				r.problem(n.Pos(), "%s names no handler", types.ExprString(n))
-				return
-			}
-			part, ok := r.stringOf(n.Args[0], sc)
-			if !ok {
-				r.problem(n.Pos(), "the path of %s is not a string the reader can read", types.ExprString(n))
-				return
-			}
-			r.events = append(r.events, event{app: on.app, method: routeVerbs[verb], path: on.prefix + part,
-				chain: r.names(n.Args[1:len(n.Args)-1], sc), where: r.where(n.Pos())})
+		return
+	}
+	// Every router among the arguments goes where the reader follows it,
+	// or is named.
+	fun, _ := n.Fun.(*ast.Ident)
+	var callee *ast.FuncDecl
+	if fun != nil {
+		if _, shadowed := sc.values[fun.Name]; !shadowed {
+			callee = r.funcs[fun.Name]
 		}
 	}
+	handsRouter := false
+	for _, arg := range n.Args {
+		id, isName := arg.(*ast.Ident)
+		if _, ok := r.routerOf(sc, arg); !ok {
+			continue
+		}
+		handsRouter = true
+		if callee == nil && isName {
+			r.problem(n.Pos(), "the reader does not follow the router %s into %s", id.Name, types.ExprString(n))
+		}
+	}
+	switch {
+	case callee == nil:
+	case routerWrappers[fun.Name] != "":
+		// Read as the router it wraps, by routerOf.
+	case answersRouter(callee) && !r.read[n.Pos()]:
+		r.problem(n.Pos(), "the reader does not follow the router %s answers with", fun.Name)
+	case fun.Name == sdkTableMount:
+		inner := r.hand(n, callee, sc)
+		if handsRouter {
+			r.ran[fun.Name] = true
+			r.readSDKTable(n, inner)
+		}
+	default:
+		inner := r.hand(n, callee, sc)
+		if handsRouter {
+			r.run(callee, inner)
+		}
+	}
+
+	sel, ok := n.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return
+	}
+	on, ok := r.routerOf(sc, sel.X)
+	if !ok {
+		return
+	}
+	verb := sel.Sel.Name
+	switch {
+	case verb == "Use":
+		r.read[n.Pos()] = true
+		prefix, handlers := on.prefix, n.Args
+		if len(handlers) > 0 {
+			if part, ok := r.stringOf(handlers[0], sc); ok {
+				prefix, handlers = prefix+part, handlers[1:]
+			}
+		}
+		r.record(event{use: true, app: on.app, path: prefix,
+			chain: r.names(handlers, sc), where: r.where(n.Pos())})
+	case routeVerbs[verb] != "":
+		r.read[n.Pos()] = true
+		if len(n.Args) < 2 {
+			r.problem(n.Pos(), "%s names no handler", types.ExprString(n))
+			return
+		}
+		part, ok := r.stringOf(n.Args[0], sc)
+		if !ok {
+			r.problem(n.Pos(), "the path of %s is not a string the reader can read", types.ExprString(n))
+			return
+		}
+		r.record(event{app: on.app, method: routeVerbs[verb], path: on.prefix + part,
+			chain: r.names(n.Args[1:len(n.Args)-1], sc), where: r.where(n.Pos())})
+	case verb == "Group":
+		if !r.read[n.Pos()] {
+			r.read[n.Pos()] = true
+			r.problem(n.Pos(), "the reader does not follow a group that is not given a name of its own: %s", types.ExprString(n))
+		}
+	case !quietMethods[verb]:
+		r.read[n.Pos()] = true
+		r.problem(n.Pos(), "the reader does not know what %s registers", types.ExprString(n))
+	}
+}
+
+// hand gives the callee's parameters what the call's arguments are.
+func (r *reader) hand(n *ast.CallExpr, callee *ast.FuncDecl, sc *scope) *scope {
+	inner := newScope()
+	i := 0
+	for _, field := range callee.Type.Params.List {
+		for _, param := range field.Names {
+			if i < len(n.Args) {
+				if from, ok := r.routerOf(sc, n.Args[i]); ok {
+					inner.routers[param.Name] = from
+				} else {
+					inner.values[param.Name] = bound{expr: n.Args[i], in: sc}
+				}
+			}
+			i++
+		}
+	}
+	return inner
 }
 
 // readSDKTable reads what mountSDKAPIRoutes does with the table
@@ -445,13 +729,15 @@ func (r *reader) readSDKTable(n *ast.CallExpr, sc *scope) {
 			continue
 		}
 		if isBare {
-			r.events = append(r.events, event{app: app.app, method: method, path: base + path, chain: bare, where: r.where(row.Pos())})
+			r.record(event{app: app.app, method: method, path: base + path, chain: bare, where: r.where(row.Pos())})
 		} else {
 			grouped = append(grouped, event{app: app.app, method: method, path: base + path, where: r.where(row.Pos())})
 		}
 	}
-	r.events = append(r.events, event{use: true, app: app.app, path: base, chain: group, where: r.where(n.Pos())})
-	r.events = append(r.events, grouped...)
+	r.record(event{use: true, app: app.app, path: base, chain: group, where: r.where(n.Pos())})
+	for _, ev := range grouped {
+		r.record(ev)
+	}
 }
 
 // names returns what each expression of a chain builds its middleware with:
@@ -558,6 +844,10 @@ func (r *reader) stringOf(e ast.Expr, sc *scope) (string, bool) {
 	return "", false
 }
 
+// otherRegistering are the router methods that register a route and are not
+// named for the method it answers.
+var otherRegistering = map[string]bool{"Add": true, "Mount": true, "Route": true, "Static": true}
+
 // registrationCalls returns every call in fn that registers a route, a
 // group or a middleware: a call of one of those methods on a name that is a
 // router by its type or by what it was assigned, or with a path for its
@@ -568,15 +858,18 @@ func (r *reader) registrationCalls(fn *ast.FuncDecl) []*ast.CallExpr {
 	}
 	routers := map[string]bool{}
 	for _, field := range fn.Type.Params.List {
-		typ := types.ExprString(field.Type)
-		if strings.Contains(typ, "fiber.Router") || strings.Contains(typ, "fiber.App") ||
-			strings.Contains(typ, "fiber.Group") || typ == "agentBoundRouter" {
+		if isRouterType(field.Type) {
 			for _, name := range field.Names {
 				routers[name.Name] = true
 			}
 		}
 	}
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		if spec, ok := n.(*ast.ValueSpec); ok && isRouterType(spec.Type) {
+			for _, name := range spec.Names {
+				routers[name.Name] = true
+			}
+		}
 		assign, ok := n.(*ast.AssignStmt)
 		if !ok || len(assign.Lhs) != 1 || len(assign.Rhs) != 1 {
 			return true
@@ -592,7 +885,7 @@ func (r *reader) registrationCalls(fn *ast.FuncDecl) []*ast.CallExpr {
 				routers[lhs.Name] = true
 			}
 		case *ast.Ident:
-			if fun.Name == "bindAgentRoutes" || fun.Name == "holdAgentRoutes" {
+			if callee := r.funcs[fun.Name]; callee != nil && answersRouter(callee) {
 				routers[lhs.Name] = true
 			}
 		}
@@ -609,7 +902,7 @@ func (r *reader) registrationCalls(fn *ast.FuncDecl) []*ast.CallExpr {
 			return true
 		}
 		verb := sel.Sel.Name
-		if routeVerbs[verb] == "" && verb != "Use" && verb != "Group" && verb != "Add" {
+		if routeVerbs[verb] == "" && verb != "Use" && verb != "Group" && !otherRegistering[verb] {
 			return true
 		}
 		if isAppConstructor(call) {
@@ -628,7 +921,10 @@ func (r *reader) registrationCalls(fn *ast.FuncDecl) []*ast.CallExpr {
 				hasPath = true
 			}
 		}
-		if onRouter || (hasPath && verb != "Add") || strings.HasSuffix(types.ExprString(sel.X), ".group") {
+		if field, ok := sel.X.(*ast.SelectorExpr); ok && r.routerFields[field.Sel.Name] {
+			onRouter = true
+		}
+		if onRouter || (hasPath && !otherRegistering[verb]) {
 			calls = append(calls, call)
 		}
 		return true
@@ -661,6 +957,34 @@ func (r *reader) holdKnownCalls() {
 	}
 }
 
+// holdWrappers holds the wrappers the reader reads as the group they wrap to
+// what each returned when the reader was written.
+func (r *reader) holdWrappers() {
+	for _, name := range slices.Sorted(maps.Keys(routerWrappers)) {
+		fn := r.funcs[name]
+		if fn == nil || fn.Body == nil {
+			continue
+		}
+		var got []string
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			if ret, ok := n.(*ast.ReturnStmt); ok {
+				for _, result := range ret.Results {
+					var text strings.Builder
+					if err := printer.Fprint(&text, r.fset, result); err != nil {
+						r.problem(result.Pos(), "a return of %s cannot be printed: %v", name, err)
+					}
+					got = append(got, text.String())
+				}
+			}
+			return true
+		})
+		if want := routerWrappers[name]; strings.Join(got, "\n") != want {
+			r.problem(fn.Pos(), "%s no longer answers as the reader reads it; it returns\n\t%s\nand the reader knows\n\t%s",
+				name, strings.Join(got, "\n\t"), want)
+		}
+	}
+}
+
 // findUnread reports every registration call of the package the run did not
 // reach: a route mounted in a way the reader does not follow must fail the
 // test, not go unseen.
@@ -670,14 +994,32 @@ func (r *reader) findUnread() {
 		if fn.Recv != nil && len(fn.Recv.List) == 1 {
 			name = receiverName(fn.Recv.List[0].Type) + "." + name
 		}
-		if knownRegistrationCalls[name] != nil {
+		if knownRegistrationCalls[name] != nil || routerWrappers[name] != "" {
 			continue
+		}
+		if fn.Recv == nil && takesRouter(fn) && !r.ran[name] {
+			r.problem(fn.Pos(), "the reader did not reach a function that takes a router: %s", name)
 		}
 		for _, call := range r.registrationCalls(fn) {
 			if !r.read[call.Pos()] {
 				r.problem(call.Pos(), "the reader did not reach %s", types.ExprString(call))
 			}
 		}
+		if fn.Body == nil {
+			continue
+		}
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			for _, arg := range call.Args {
+				if field, ok := arg.(*ast.SelectorExpr); ok && r.routerFields[field.Sel.Name] {
+					r.problem(call.Pos(), "the reader does not follow the router in %s into %s", types.ExprString(arg), types.ExprString(call))
+				}
+			}
+			return true
+		})
 	}
 }
 
@@ -699,7 +1041,9 @@ func authenticates(chain []string) bool {
 // routes folds the events into one entry for each method and path. Fiber
 // runs a request through its handlers in the order they were registered, so
 // a middleware mounted on a prefix runs before a route only when it was
-// mounted first, whichever group variable either was written on.
+// mounted first, whichever group variable either was written on; and a
+// middleware mounted under a condition counts only for a route registered
+// under that condition, so that it is there whenever the route is.
 func (r *reader) routes() []registration {
 	byName := map[string]*registration{}
 	var order []string
@@ -709,7 +1053,8 @@ func (r *reader) routes() []registration {
 		}
 		authenticated := authenticates(ev.chain)
 		for _, earlier := range r.events[:i] {
-			if earlier.use && earlier.app == ev.app && covers(earlier.path, ev.path) && authenticates(earlier.chain) {
+			if earlier.use && earlier.app == ev.app && covers(earlier.path, ev.path) && authenticates(earlier.chain) &&
+				len(earlier.cond) <= len(ev.cond) && slices.Equal(earlier.cond, ev.cond[:len(earlier.cond)]) {
 				authenticated = true
 			}
 		}
