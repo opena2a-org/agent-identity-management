@@ -1,0 +1,147 @@
+# Write routes that ask for no role of manager or above, and one word for why.
+# TestWriteRoutesNameARole (write_routes_role_test.go) holds this list to the
+# routes the server registers: a POST, PUT, PATCH or DELETE route is either
+# held to manager or above by a role middleware, or it is here.
+#
+# One route to a line: METHOD /path word. The path is the one the router
+# reports, so a route registered as a group's "/" ends in a slash. The words:
+#
+#   public      reached before sign-in
+#   agent       called with an agent's or an SDK's credential, not a person's
+#               session
+#   self        changes only the caller's own record
+#   unreviewed  none of the three is plain from the code
+#
+# A new write route belongs behind middleware.ManagerMiddleware() (or
+# AdminMiddleware) unless one of the first three words is plainly true of it.
+# Moving a route behind such a gate means deleting its line here.
+
+# Reached with no session: sign-in, registration, password reset, token
+# exchange and the intake routes that take no credential. The three other
+# methods on /a2a/verify answer 405 to every caller.
+DELETE /api/v1/a2a/verify public
+PATCH /api/v1/a2a/verify public
+POST /api/v1/a2a/verify public
+PUT /api/v1/a2a/verify public
+POST /api/v1/auth/login/local public
+POST /api/v1/auth/logout public
+POST /api/v1/auth/oidc/:organizationId/login public
+POST /api/v1/auth/oidc/callback public
+POST /api/v1/auth/refresh public
+POST /api/v1/oauth/device/code public
+POST /api/v1/oauth/device/token public
+POST /api/v1/oauth/token public
+POST /api/v1/onboarding/bootstrap-tokens/exchange public
+POST /api/v1/public/change-password public
+POST /api/v1/public/forgot-password public
+POST /api/v1/public/login public
+POST /api/v1/public/register public
+POST /api/v1/public/request-access public
+POST /api/v1/public/reset-password public
+POST /api/v1/remediation/remediated public
+POST /api/v1/remediation/track public
+POST /api/v1/workload/enroll public
+
+# An agent's own signed report (AgentOnlyMiddleware refuses every user token),
+# and routes on a group that authenticates an agent's signature or that the
+# handler holds to one.
+POST /api/v1/detection/agents/:id/report agent
+POST /api/v1/mcp-servers/:id/attest agent
+POST /api/v1/sdk-api/agents/:id/detection/report agent
+POST /api/v1/sdk-api/agents/:id/heartbeat agent
+POST /api/v1/sdk-api/agents/:id/isolation agent
+POST /api/v1/sdk-api/agents/:id/isolation-attestation agent
+POST /api/v1/sdk-api/agents/:id/mcp-connections agent
+POST /api/v1/sdk-api/agents/:id/mcp-usage-report agent
+POST /api/v1/sdk-api/verifications agent
+POST /api/v1/secrets/resolve agent
+
+# The caller's own password, account, session and SDK tokens.
+POST /api/v1/auth/change-password self
+POST /api/v1/auth/delete-account self
+POST /api/v1/auth/reauth self
+POST /api/v1/auth/sdk/recover self
+POST /api/v1/oauth/device/approve self
+POST /api/v1/users/me/sdk-tokens/:id/revoke self
+POST /api/v1/users/me/sdk-tokens/revoke-all self
+
+# Unreviewed, and reached by every signed-in role, a viewer too. POST
+# /public/agents/register refuses a viewer and leaves a caller with no user
+# to its handler.
+POST /api/v1/a2a/delegations/verify unreviewed
+POST /api/v1/a2a/discovery/capable unreviewed
+POST /api/v1/a2a/discovery/route unreviewed
+POST /api/v1/a2a/policies/evaluate unreviewed
+PUT /api/v1/a2a/trust/:id unreviewed
+POST /api/v1/a2a/trust/:id/interaction unreviewed
+POST /api/v1/agents/:id/challenge unreviewed
+POST /api/v1/agents/:id/challenge/verify unreviewed
+POST /api/v1/agents/bulk-status unreviewed
+POST /api/v1/onboarding/events unreviewed
+POST /api/v1/public/agents/register unreviewed
+POST /api/v1/verifications/ unreviewed
+
+# Unreviewed, and held to member or above (MemberMiddleware,
+# MemberOrAgentMiddleware, MemberOrAPIKeyMiddleware): a member reaches each,
+# as a member reached the alert channel and webhook writes before they were
+# moved to manager.
+POST /api/v1/a2a/agents/:id/card unreviewed
+POST /api/v1/a2a/agents/:id/card/refresh unreviewed
+POST /api/v1/a2a/agents/:id/sign unreviewed
+POST /api/v1/a2a/attestations unreviewed
+POST /api/v1/a2a/cards unreviewed
+PUT /api/v1/a2a/cards/:id unreviewed
+POST /api/v1/a2a/cards/:id/attestation unreviewed
+POST /api/v1/a2a/consent unreviewed
+POST /api/v1/a2a/consent/:id/revoke unreviewed
+POST /api/v1/a2a/security/check unreviewed
+POST /api/v1/a2a/sign unreviewed
+POST /api/v1/a2a/skills unreviewed
+DELETE /api/v1/a2a/skills/:id unreviewed
+POST /api/v1/a2a/tasks unreviewed
+PUT /api/v1/a2a/tasks/:id/state unreviewed
+POST /api/v1/agents/ unreviewed
+PUT /api/v1/agents/:id unreviewed
+POST /api/v1/agents/:id/authorize unreviewed
+POST /api/v1/agents/:id/hybrid-mode unreviewed
+PUT /api/v1/agents/:id/keys unreviewed
+POST /api/v1/agents/:id/log-capability/:audit_id unreviewed
+PUT /api/v1/agents/:id/mcp-servers unreviewed
+DELETE /api/v1/agents/:id/mcp-servers/:mcp_id unreviewed
+POST /api/v1/agents/:id/mcp-servers/detect unreviewed
+POST /api/v1/agents/:id/pqc-key unreviewed
+PUT /api/v1/agents/:id/pqc-key unreviewed
+POST /api/v1/agents/:id/rotate-credentials unreviewed
+POST /api/v1/agents/:id/tags unreviewed
+DELETE /api/v1/agents/:id/tags/:tagId unreviewed
+POST /api/v1/agents/:id/verify-capability unreviewed
+POST /api/v1/agents/registration-challenges unreviewed
+POST /api/v1/api-keys/ unreviewed
+DELETE /api/v1/api-keys/:id unreviewed
+PATCH /api/v1/api-keys/:id/disable unreviewed
+POST /api/v1/credentials/verify unreviewed
+POST /api/v1/detection/agents/:id/capabilities/report unreviewed
+POST /api/v1/mcp-servers/ unreviewed
+PUT /api/v1/mcp-servers/:id unreviewed
+POST /api/v1/mcp-servers/:id/detect-capabilities unreviewed
+POST /api/v1/mcp-servers/:id/keys unreviewed
+POST /api/v1/mcp-servers/:id/manual-attest unreviewed
+POST /api/v1/mcp-servers/:id/tags unreviewed
+DELETE /api/v1/mcp-servers/:id/tags/:tagId unreviewed
+POST /api/v1/mcp-servers/:id/verify-capability unreviewed
+POST /api/v1/onboarding/bootstrap-tokens unreviewed
+POST /api/v1/onboarding/bootstrap-tokens/revoke unreviewed
+POST /api/v1/pam/approvals unreviewed
+POST /api/v1/sdk-api/agents/:id/capabilities/register unreviewed
+POST /api/v1/sdk-api/agents/:id/capability-requests unreviewed
+POST /api/v1/sdk-api/agents/:id/mcp-servers unreviewed
+POST /api/v1/sdk-api/verifications/:id/execution-status unreviewed
+POST /api/v1/sdk-api/verifications/:id/result unreviewed
+POST /api/v1/secrets/namespaces unreviewed
+DELETE /api/v1/secrets/namespaces/:id unreviewed
+POST /api/v1/secrets/namespaces/:id/credentials unreviewed
+POST /api/v1/secrets/namespaces/:id/rotate unreviewed
+POST /api/v1/tags/ unreviewed
+PUT /api/v1/tags/:id unreviewed
+POST /api/v1/trust-score/agents/:id/feedback unreviewed
+POST /api/v1/verification-events/ unreviewed
