@@ -80,9 +80,13 @@ show_output() {
 }
 
 # expect_lines <want-file> <label>: stdout holds exactly the lines of <want-file>,
-# in any order.
+# in any order. Each side is sorted into a file under $WORK and diff is given
+# the two files: a diff that is handed a pipe may copy it to a fixed temporary
+# folder first, whatever TMPDIR says, and fail where that folder is not writable.
 expect_lines() {
-  if diff <(sort "$1") <(sort "$WORK/out") > "$WORK/diff"; then
+  sort "$1" > "$WORK/want.sorted"
+  sort "$WORK/out" > "$WORK/out.sorted"
+  if diff "$WORK/want.sorted" "$WORK/out.sorted" > "$WORK/diff"; then
     pass "$2"
   else
     fail "$2"
