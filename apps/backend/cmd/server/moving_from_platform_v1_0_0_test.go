@@ -836,7 +836,7 @@ func TestMovingFrom100StatesTheHybridModeRefusal(t *testing.T) {
 func TestMovingFrom100StatesTheWebhookSecretRotationStep(t *testing.T) {
 	const handler = "apps/backend/internal/interfaces/http/handlers/webhook_handler.go"
 	require.Contains(t, aim03ReadRepoFile(t, "apps/backend/cmd/server/main.go"),
-		`webhooks.Post("/:id/rotate-secret", middleware.MemberMiddleware(), h.Webhook.RotateWebhookSecret)`)
+		`webhooks.Post("/:id/rotate-secret", middleware.ManagerMiddleware(), h.Webhook.RotateWebhookSecret)`)
 	source := aim03ReadRepoFile(t, handler)
 	require.Contains(t, source, "return c.JSON(WebhookSecretResponse{ID: webhookID, Secret: secret})")
 	require.Contains(t, source, "JSON(WebhookCreatedResponse{Webhook: webhook, Secret: webhook.Secret})")

@@ -63,7 +63,10 @@ func signatureVerifies(secret string, delivery recordedDelivery) bool {
 // bodies do not have are refused with 400 naming them. GET never returns the
 // secret. After POST /api/v1/webhooks/:id/rotate-secret, the next delivery
 // verifies with the new secret and not with the old one, and the rotation's
-// audit row does not carry the secret.
+// audit row does not carry the secret. A member of the organization reads the
+// webhooks and is answered 403 on create, update, delete, rotate-secret and
+// test; the manager's update, test and delete of a webhook are answered as
+// before, and each of their audit rows carries the manager's user id.
 //
 //	TEST_DATABASE_URL=postgres://... go test -tags=integration \
 //	  -run TestWebhookSecretRoundTrip ./cmd/server/
@@ -81,7 +84,7 @@ func TestWebhookSecretRoundTrip(t *testing.T) {
 	t.Setenv("JWT_SECRET", "webhook-integration-secret-of-at-least-32-chars")
 
 	ctx := context.Background()
-	org, user := uuid.New(), uuid.New()
+	org, user, member := uuid.New(), uuid.New(), uuid.New()
 	name := "webhook-secret-" + uuid.NewString()[:8]
 	email := name + "@example.invalid"
 
@@ -99,12 +102,17 @@ func TestWebhookSecretRoundTrip(t *testing.T) {
 		_, _ = db.ExecContext(ctx, `DELETE FROM alerts WHERE organization_id = $1`, org)
 		_, _ = db.ExecContext(ctx, `DELETE FROM audit_logs WHERE organization_id = $1`, org)
 		_, _ = db.ExecContext(ctx, `DELETE FROM agents WHERE organization_id = $1`, org)
-		_, _ = db.ExecContext(ctx, `DELETE FROM users WHERE id = $1`, user)
+		_, _ = db.ExecContext(ctx, `DELETE FROM users WHERE id IN ($1, $2)`, user, member)
 		_, _ = db.ExecContext(ctx, `DELETE FROM organizations WHERE id = $1`, org)
 	})
 	_, err = db.ExecContext(ctx, `INSERT INTO users (id, organization_id, email, name, provider, provider_id, role, password_hash, status)
 		VALUES ($1, $2, $3, 'webhook test user', 'local', $4, 'manager', 'x', 'active')`,
 		user, org, email, user.String())
+	require.NoError(t, err)
+	memberEmail := "member-" + email
+	_, err = db.ExecContext(ctx, `INSERT INTO users (id, organization_id, email, name, provider, provider_id, role, password_hash, status)
+		VALUES ($1, $2, $3, 'webhook test member', 'local', $4, 'member', 'x', 'active')`,
+		member, org, memberEmail, member.String())
 	require.NoError(t, err)
 
 	repos, _ := initRepositories(db)
@@ -190,7 +198,9 @@ func TestWebhookSecretRoundTrip(t *testing.T) {
 
 	manager, err := jwtService.GenerateAccessToken(user.String(), org.String(), email, string(domain.RoleManager))
 	require.NoError(t, err)
-	do := func(method, path, body string) (int, string) {
+	memberToken, err := jwtService.GenerateAccessToken(member.String(), org.String(), memberEmail, string(domain.RoleMember))
+	require.NoError(t, err)
+	doAs := func(token, method, path, body string) (int, string) {
 		t.Helper()
 		var reader io.Reader
 		if body != "" {
@@ -200,13 +210,17 @@ func TestWebhookSecretRoundTrip(t *testing.T) {
 		if body != "" {
 			req.Header.Set("Content-Type", "application/json")
 		}
-		req.Header.Set("Authorization", "Bearer "+manager)
+		req.Header.Set("Authorization", "Bearer "+token)
 		resp, err := app.Test(req, fiber.TestConfig{Timeout: 30 * time.Second, FailOnTimeout: true})
 		require.NoError(t, err)
 		defer resp.Body.Close()
 		answer, err := io.ReadAll(resp.Body)
 		require.NoError(t, err)
 		return resp.StatusCode, string(answer)
+	}
+	do := func(method, path, body string) (int, string) {
+		t.Helper()
+		return doAs(manager, method, path, body)
 	}
 	decode := func(body string) map[string]interface{} {
 		t.Helper()
@@ -283,6 +297,65 @@ func TestWebhookSecretRoundTrip(t *testing.T) {
 		assert.Contains(t, metadata, `"rotatedSecret": true`)
 		assert.NotContains(t, metadata, rotation["secret"].(string))
 	}
+
+	// A member reads the webhooks and is answered 403 on each of the five
+	// writes: no webhook is made, changed or removed, and no secret rotated.
+	status, body = do(fiber.MethodPost, "/api/v1/webhooks", `{"name":"`+name+`-managed","url":"`+hookURL+`","events":["api_key.revoked"]}`)
+	require.Equal(t, fiber.StatusCreated, status, body)
+	managedID := decode(body)["id"].(string)
+	managedBody := `{"name":"` + name + `-managed-renamed","url":"` + hookURL + `","events":["api_key.revoked"]}`
+	status, body = doAs(memberToken, fiber.MethodGet, "/api/v1/webhooks", "")
+	require.Equal(t, fiber.StatusOK, status, body)
+	assert.Contains(t, body, managedID)
+	status, body = doAs(memberToken, fiber.MethodGet, "/api/v1/webhooks/"+managedID, "")
+	assert.Equal(t, fiber.StatusOK, status, body)
+	for _, refused := range [][3]string{
+		{fiber.MethodPost, "/api/v1/webhooks", createBody(name+"-member", "")},
+		{fiber.MethodPut, "/api/v1/webhooks/" + managedID, managedBody},
+		{fiber.MethodPost, "/api/v1/webhooks/" + managedID + "/rotate-secret", ""},
+		{fiber.MethodPost, "/api/v1/webhooks/" + managedID + "/test", ""},
+		{fiber.MethodDelete, "/api/v1/webhooks/" + managedID, ""},
+	} {
+		status, body := doAs(memberToken, refused[0], refused[1], refused[2])
+		assert.Equal(t, fiber.StatusForbidden, status, "%s %s: %s", refused[0], refused[1], body)
+		assert.Contains(t, body, "Manager or admin access required", "%s %s", refused[0], refused[1])
+	}
+	status, body = do(fiber.MethodGet, "/api/v1/webhooks", "")
+	require.Equal(t, fiber.StatusOK, status, body)
+	assert.NotContains(t, body, name+"-member", "the member's create made no webhook")
+	assert.Contains(t, body, `"`+name+`-managed"`, "the member's update and delete left the webhook as it was")
+	var memberRows int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*) FROM audit_logs
+		WHERE organization_id = $1 AND resource_type = 'webhook' AND user_id = $2`, org, member).Scan(&memberRows))
+	assert.Zero(t, memberRows, "a refused write leaves no audit row")
+
+	// The manager's update, test and delete are answered as before, and each
+	// audit row of the webhook carries the manager's user id.
+	status, body = do(fiber.MethodPut, "/api/v1/webhooks/"+managedID, managedBody)
+	require.Equal(t, fiber.StatusOK, status, body)
+	assert.Equal(t, name+"-managed-renamed", decode(body)["name"])
+	status, body = do(fiber.MethodPost, "/api/v1/webhooks/"+managedID+"/test", "")
+	require.Equal(t, fiber.StatusOK, status, body)
+	assert.Equal(t, true, decode(body)["success"], body)
+	status, body = do(fiber.MethodDelete, "/api/v1/webhooks/"+managedID, "")
+	require.Equal(t, fiber.StatusNoContent, status, body)
+	status, body = do(fiber.MethodGet, "/api/v1/webhooks/"+managedID, "")
+	assert.Equal(t, fiber.StatusNotFound, status, body)
+	managedRows, err := db.QueryContext(ctx, `SELECT action, user_id FROM audit_logs
+		WHERE organization_id = $1 AND resource_type = 'webhook' AND resource_id = $2`, org, managedID)
+	require.NoError(t, err)
+	defer managedRows.Close()
+	var managedActions []string
+	for managedRows.Next() {
+		var action string
+		var userID sql.NullString
+		require.NoError(t, managedRows.Scan(&action, &userID))
+		managedActions = append(managedActions, action)
+		assert.Equal(t, user.String(), userID.String, "the %s row carries the manager's user id", action)
+	}
+	require.NoError(t, managedRows.Err())
+	assert.ElementsMatch(t, []string{"create", "update", "update", "delete"}, managedActions,
+		"the create, the update, the test (an update row) and the delete")
 
 	require.True(t, generatedHasSecret, "the create answer carries no secret, so no delivery can be verified")
 
