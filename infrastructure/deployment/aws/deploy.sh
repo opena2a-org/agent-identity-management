@@ -1,5 +1,5 @@
 #!/bin/bash
-
+# NOT READY: this script stops at its image build after it has created a paid database and Redis, and the server would not accept the settings it hands over. What works today: the compose install in docs/DEPLOYMENT.md.
 ################################################################################
 # AIM - AWS Deployment Script
 ################################################################################

@@ -1,6 +1,13 @@
 # ☁️ AIM - Cloud Deployment Guide
 
-Comprehensive guide for deploying AIM to Azure, Google Cloud Platform (GCP), and Amazon Web Services (AWS).
+> **Not ready.** The three scripts this page describes (`infrastructure/deployment/azure/deploy.sh`, `infrastructure/deployment/gcp/deploy.sh` and `infrastructure/deployment/aws/deploy.sh`) cannot bring a server up today: each stops at its image build after it has created a paid database and Redis, and the server would not accept the settings it hands over. What works today is the [compose install from this repository](../docs/DEPLOYMENT.md#install-from-this-repository).
+
+This page records what each script is written to do on Azure, Google Cloud Platform (GCP) and Amazon Web Services (AWS), what a run creates before it stops, and what those resources cost.
+
+Why a run stops:
+
+- Each script builds its two images inside `apps/backend` and `apps/web`, and neither folder holds a Dockerfile: the two the repository has are `infrastructure/docker/Dockerfile.backend` and `infrastructure/docker/Dockerfile.frontend`. The script ends at that step, which comes after the steps that create the database and Redis.
+- With an image in place the server would still refuse to start. The scripts hand it one database address in `DATABASE_URL`, which the server does not read: it requires `POSTGRES_HOST`, `POSTGRES_USER` and `POSTGRES_DB`. They do not hand over `KEYVAULT_MASTER_KEY` either.
 
 ---
 
@@ -17,13 +24,15 @@ Comprehensive guide for deploying AIM to Azure, Google Cloud Platform (GCP), and
 
 ## Overview
 
-AIM provides one-command deployment scripts for all major cloud providers:
+The repository holds one deployment script for each of three cloud providers. None of them finishes today (see the note at the top of this page). The table names the service each script is written for and what a run creates, in order, before it stops:
 
-| Cloud Provider | Service | Deployment Time | Cost (Monthly) |
-|----------------|---------|-----------------|----------------|
-| **Azure** | Container Apps | ~15 minutes | ~$50-100 |
-| **Google Cloud** | Cloud Run | ~20 minutes | ~$40-80 |
-| **AWS** | ECS Fargate | ~25 minutes | ~$60-120 |
+| Cloud Provider | Service the script is written for | What a run creates before it stops |
+|----------------|-----------------------------------|------------------------------------|
+| **Azure** | Container Apps | Resource group, Container Registry, PostgreSQL Flexible Server, Azure Cache for Redis |
+| **Google Cloud** | Cloud Run | Artifact Registry, Cloud SQL (PostgreSQL), Memorystore (Redis), VPC Access Connector |
+| **AWS** | ECS Fargate | VPC with 4 subnets, ECR repositories, RDS PostgreSQL, ElastiCache Redis |
+
+No run reaches the containers, so there is no time to a working deployment to give. The cost of the database and Redis starts when they exist: see [Cost Comparison](#-cost-comparison) for the estimates and each provider's Cleanup section for how to delete them.
 
 ## Docker Image Tags
 
@@ -71,16 +80,22 @@ az login
 # Set environment variables (optional)
 export AIM_RESOURCE_GROUP="aim-production"
 export AIM_LOCATION="eastus"
+```
 
+> **Not ready.** `infrastructure/deployment/azure/deploy.sh` cannot bring a server up today: it stops at its image build after it has created a paid database and Redis, and the server would not accept the settings it hands over. What works today is the [compose install from this repository](../docs/DEPLOYMENT.md#install-from-this-repository).
+
+```bash
 # Run deployment from the repository root
 ./infrastructure/deployment/azure/deploy.sh
 ```
 
 ### What Gets Deployed
 
+A run today creates the resource group, the container registry, the PostgreSQL server and the Redis cache, in that order, and stops at the image build. The Container Apps environment and the two Container Apps are not created. The list is what the script is written to create:
+
 - **Container Apps Environment**: Managed Kubernetes environment
 - **Azure Container Registry (ACR)**: Private Docker registry
-- **PostgreSQL Flexible Server**: Managed database (16GB storage)
+- **PostgreSQL Flexible Server**: Managed database (32GB storage)
 - **Azure Cache for Redis**: In-memory cache
 - **2 Container Apps**:
   - Backend (Go/Fiber) - 1 vCPU, 2GB RAM
@@ -109,6 +124,8 @@ export AIM_REDIS_NAME="aim-redis"
 ```
 
 ### Post-Deployment
+
+The first command lists what a run has created, and it is the one to use after a run that stopped. The commands after it, and the Custom Domain section, need the two Container Apps, which no run creates today.
 
 ```bash
 # View deployed resources
@@ -150,6 +167,8 @@ az containerapp hostname bind \
 
 ### Cleanup
 
+Run this after a run that stopped at the image build too: the registry, the PostgreSQL server and the Redis cache it created are billed until they are deleted.
+
 ```bash
 # Delete all resources
 az group delete --name $AIM_RESOURCE_GROUP --yes
@@ -185,12 +204,18 @@ gcloud config set project YOUR_PROJECT_ID
 # Set environment variables (optional)
 export GCP_PROJECT_ID="your-project-id"
 export GCP_REGION="us-central1"
+```
 
+> **Not ready.** `infrastructure/deployment/gcp/deploy.sh` cannot bring a server up today: it stops at its image build after it has created a paid database and Redis, and the server would not accept the settings it hands over. What works today is the [compose install from this repository](../docs/DEPLOYMENT.md#install-from-this-repository).
+
+```bash
 # Run deployment from the repository root
 ./infrastructure/deployment/gcp/deploy.sh
 ```
 
 ### What Gets Deployed
+
+A run today creates the Artifact Registry repository, the Cloud SQL instance, the Memorystore instance and the VPC Access Connector, in that order, and stops at the image build. The two Cloud Run services are not created. The list is what the script is written to create:
 
 - **Cloud Run Services**: Serverless containers
 - **Artifact Registry**: Private Docker registry
@@ -225,6 +250,8 @@ export AIM_VPC_CONNECTOR="aim-vpc-connector"
 
 ### Post-Deployment
 
+The commands in this section and in the Custom Domain section need the two Cloud Run services, which no run creates today.
+
 ```bash
 # View deployed services
 gcloud run services list --region $GCP_REGION
@@ -258,6 +285,8 @@ gcloud run domain-mappings create \
 ```
 
 ### Cleanup
+
+After a run that stopped at the image build there are no Cloud Run services to delete, so skip the first two commands. The Cloud SQL instance, the Redis instance, the VPC connector and the Artifact Registry repository exist and are billed until they are deleted.
 
 ```bash
 # Delete Cloud Run services
@@ -312,12 +341,18 @@ sudo apt-get install jq
 ```bash
 # Set environment variables (optional)
 export AWS_REGION="us-east-1"
+```
 
+> **Not ready.** `infrastructure/deployment/aws/deploy.sh` cannot bring a server up today: it stops at its image build after it has created a paid database and Redis, and the server would not accept the settings it hands over. What works today is the [compose install from this repository](../docs/DEPLOYMENT.md#install-from-this-repository).
+
+```bash
 # Run deployment from the repository root
 ./infrastructure/deployment/aws/deploy.sh
 ```
 
 ### What Gets Deployed
+
+A run today creates the VPC and its subnets, the two ECR repositories, the RDS instance and the ElastiCache cluster, in that order, and stops at the image build. The ECS cluster and the two ECS services are not created. The list is what the script is written to create:
 
 - **ECS Fargate Cluster**: Serverless containers
 - **ECR Repositories**: Private Docker registries
@@ -355,6 +390,8 @@ export AIM_VPC="aim-vpc"
 ```
 
 ### Post-Deployment
+
+The commands in this section, and the Application Load Balancer and Custom Domain sections, need the ECS cluster and its two services, which no run creates today.
 
 ```bash
 # View ECS services
@@ -416,6 +453,8 @@ aws route53 change-resource-record-sets \
 
 ### Cleanup
 
+After a run that stopped at the image build there are no ECS services and no ECS cluster to delete, so skip the first three commands. The RDS instance and the Redis cluster exist and are billed until they are deleted; the two ECR repositories and the VPC remain as well.
+
 ```bash
 # Delete ECS services
 aws ecs delete-service --cluster $AIM_CLUSTER --service aim-backend --force
@@ -441,6 +480,8 @@ aws elasticache delete-cache-cluster --cache-cluster-id $AIM_REDIS
 ## 💰 Cost Comparison
 
 ### Monthly Costs (Estimated)
+
+Each table prices everything its script is written to create, so each total is for a finished deployment, which no run reaches today. What a run that stops at the image build leaves behind, and bills, is the database row, the Redis row and the registry row of its table, with nothing serving requests. By these estimates the database and Redis come to about $36 a month on Azure, $45 on Google Cloud and $55 on AWS, before the registry and, on Google Cloud, the VPC Access Connector, which the table does not list. The two container rows of each table are not created.
 
 #### Azure Container Apps
 
@@ -482,6 +523,8 @@ aws elasticache delete-cache-cluster --cache-cluster-id $AIM_REDIS
 
 ## ⚡ Performance Comparison
 
+The figures in this section are estimates for a finished deployment on each service. The scripts do not reach one today, so use them for planning only and measure your own.
+
 ### Cold Start Times
 
 | Provider | Cold Start | Warm Start |
@@ -510,8 +553,10 @@ aws elasticache delete-cache-cluster --cache-cluster-id $AIM_REDIS
 
 ## 🎯 Recommendations
 
+These points compare the three cloud services. They do not make any of the three scripts ready: what works today is the [compose install from this repository](../docs/DEPLOYMENT.md#install-from-this-repository).
+
 ### Choose **Azure** if:
-- ✅ You need fast deployment and auto-scaling
+- ✅ You need auto-scaling
 - ✅ You're already using Microsoft services
 - ✅ You want integrated monitoring with Application Insights
 
