@@ -113,6 +113,7 @@ func TestPasswordResetTokenIsStoredAsADigest(t *testing.T) {
 
 // C2: the mailed token resets the password; the stored digest does not.
 func TestPasswordResetAcceptsTheMailedTokenAndRejectsTheStoredDigest(t *testing.T) {
+	t.Parallel()
 	svc, repo, mail := storageResetService(t)
 	require.NoError(t, svc.RequestPasswordReset(context.Background(), resetProbeAddress))
 	token := mailedResetToken(t, mail)

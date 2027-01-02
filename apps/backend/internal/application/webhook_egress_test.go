@@ -203,6 +203,7 @@ func TestWebhookDelivery_StoresAtMostOneKilobyteOfResponse(t *testing.T) {
 // Every client that sends to a tenant- or agent-supplied URL is built by the
 // egress constructor.
 func TestTenantURLClients_AreBuiltByTheEgressConstructor(t *testing.T) {
+	t.Parallel()
 	forbidden := regexp.MustCompile(`http\.Client\{|new\(http\.Client\)|http\.DefaultClient|http\.DefaultTransport|\bhttp\.(Get|Post|PostForm|Head)\(`)
 	for _, file := range []string{"webhook_service.go", "mcp_capability_service.go", "mcp_service.go", "a2a_service.go"} {
 		src, err := os.ReadFile(file)

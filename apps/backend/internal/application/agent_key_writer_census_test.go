@@ -610,6 +610,7 @@ func sortedKeys(m map[string]bool) []string {
 }
 
 func TestAgentKeyWriterCensus_WriterSetMatchesSource(t *testing.T) {
+	t.Parallel()
 	fset, files := backendSource(t)
 	sites := scanAgentKeyWriters(fset, files)
 
@@ -968,6 +969,7 @@ func TestAgentKeyWriterCensus_RoutesRolesAndRecordsMatchSource(t *testing.T) {
 // row; each route that reaches it carries its role gate and writes its audit
 // row, and no other route is mounted on its handlers.
 func TestAgentKeyWriterCensus_SignRoutesWriteNoKeyAndAreGatedAndRecorded(t *testing.T) {
+	t.Parallel()
 	fset, files := backendSource(t)
 
 	site := a2aSignerFile + ":" + a2aSignerFunction
@@ -1166,6 +1168,7 @@ func TestAgentKeyWriterCensus_TransitionColumnMatchesSource(t *testing.T) {
 }
 
 func TestAgentKeyWriterCensus_PlantedWriterIsReported(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		rel      string
@@ -1235,6 +1238,7 @@ func plantedAgent(key string) *domain.Agent {
 // A listed writer that stops writing is reported too, so a row cannot outlive
 // the path it describes.
 func TestAgentKeyWriterCensus_RemovedWriterIsReported(t *testing.T) {
+	t.Parallel()
 	fset, files := backendSource(t)
 	const removed = "internal/application/mcp_service.go"
 	var without []parsedGoFile
@@ -1254,6 +1258,7 @@ func TestAgentKeyWriterCensus_RemovedWriterIsReported(t *testing.T) {
 // caller that leaves the key fields as read, and SQL updating other agents
 // columns, are not reported.
 func TestAgentKeyWriterCensus_NonKeyWriteIsNotReported(t *testing.T) {
+	t.Parallel()
 	fset, files := backendSource(t)
 	src := "package application\n\n" +
 		"func (s *AgentService) PlantedTrustUpdate(agent *domain.Agent, score float64) error {\n" +

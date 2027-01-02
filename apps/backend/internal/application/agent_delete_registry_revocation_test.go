@@ -26,6 +26,7 @@ func deletableAgentService(id uuid.UUID, was domain.AgentStatus, err error) (*Ag
 // request asking the Registry to revoke the credentials it issued for it, as
 // RevokeAgent does, and sends none from memory.
 func TestDeleteAgentStoresTheRegistryRevocationRequest(t *testing.T) {
+	t.Parallel()
 	for _, was := range []domain.AgentStatus{domain.AgentStatusVerified, domain.AgentStatusPending, domain.AgentStatusSuspended} {
 		t.Run(string(was), func(t *testing.T) {
 			id := uuid.New()
@@ -47,6 +48,7 @@ func TestDeleteAgentStoresTheRegistryRevocationRequest(t *testing.T) {
 // With no store of requests wired, the request is handed to the Registry
 // client, once, with the agent's id and the reason of every list entry.
 func TestDeleteAgentAsksTheRegistryToRevokeTheAgentsCredentials(t *testing.T) {
+	t.Parallel()
 	id := uuid.New()
 	s, _ := deletableAgentService(id, domain.AgentStatusVerified, nil)
 	revoker := newFakeRegistryATCRevoker()
@@ -89,6 +91,7 @@ func TestDeleteAgentDoesNotWaitForTheRegistrysAnswer(t *testing.T) {
 // made at its revocation, for a delete that removed no row, or for a delete
 // that failed.
 func TestDeleteAgentMakesNoRegistryRevocationRequest(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		was     domain.AgentStatus
@@ -123,6 +126,7 @@ func TestDeleteAgentMakesNoRegistryRevocationRequest(t *testing.T) {
 
 // The same with no store wired: nothing is handed to the Registry client.
 func TestDeleteAgentOfARevokedAgentHandsTheRegistryClientNothing(t *testing.T) {
+	t.Parallel()
 	id := uuid.New()
 	s, _ := deletableAgentService(id, domain.AgentStatusRevoked, nil)
 	revoker := newFakeRegistryATCRevoker()

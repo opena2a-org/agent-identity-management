@@ -370,6 +370,7 @@ func TestRegistryATCRevocationsSendsFromMemoryARequestTheStoreRefuses(t *testing
 // The caller's cancellation does not end the statement that stores the
 // request: a request whose context is already cancelled is stored.
 func TestRegistryATCRevocationsStoresARequestWhoseContextIsCancelled(t *testing.T) {
+	t.Parallel()
 	store := &contextCheckingRegistryATCRevocationStore{memoryRegistryATCRevocationStore: newMemoryRegistryATCRevocationStore()}
 	revoker := newFakeRegistryATCRevoker()
 	q := testRegistryATCRevocations(store, revoker)
@@ -399,6 +400,7 @@ func (c *contextCheckingRegistryATCRevocationStore) Store(ctx context.Context, a
 // A store that cannot be read sends nothing, and the requests are sent once
 // it can be read again.
 func TestRegistryATCRevocationsSendsOnceTheStoreCanBeReadAgain(t *testing.T) {
+	t.Parallel()
 	store := newMemoryRegistryATCRevocationStore()
 	store.claimErr = errors.New("database unavailable")
 	revoker := newFakeRegistryATCRevoker()
@@ -421,6 +423,7 @@ func TestRegistryATCRevocationsSendsOnceTheStoreCanBeReadAgain(t *testing.T) {
 // RevokeAgent stores its request once the revocation is stored, through the
 // store the server wires, and sends nothing from memory.
 func TestRevokeAgentStoresTheRegistryRevocationRequest(t *testing.T) {
+	t.Parallel()
 	s, _, agent := revocableAgentService(t)
 	memory := newFakeRegistryATCRevoker()
 	s.SetRegistryATCRevoker(memory)
@@ -463,6 +466,7 @@ func TestRevokeAgentStoresNoRegistryRevocationRequestWhenTheRevocationIsNotStore
 // Issuance stores its second request for an agent revoked while the Registry
 // was issuing, through the store the server wires.
 func TestIssueForAgentStoresTheRevocationRequestForAnAgentRevokedDuringIssuance(t *testing.T) {
+	t.Parallel()
 	agent := verifiedAgentForIssuance()
 	reader := &revocableAgentReader{agent: agent}
 	client := &fakeRegistryClient{respond: func(req registry.ATCIssuanceRequest) *registry.AgentTrustCredential {

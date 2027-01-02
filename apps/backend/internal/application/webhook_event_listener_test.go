@@ -88,6 +88,7 @@ func nestedEventData() map[string]interface{} {
 // returns no error, and the listener hears agent.created exactly once, with
 // the organisation's id and the data of agentEventData.
 func TestWebhookEventListener_HearsOneAgentMadeOnce(t *testing.T) {
+	t.Parallel()
 	s, agents, _ := registeringAgentService(t)
 	agents.On("Update", mock.AnythingOfType("*domain.Agent")).Return(nil)
 
@@ -198,6 +199,7 @@ func deliveredEventData(t *testing.T, listener func(events.Event)) (sent json.Ra
 // webhook is sent: the data of the delivered body is what it is with no
 // listener, and the caller's data is left as it was.
 func TestWebhookEventListener_ChangingItsDataLeavesTheDeliveredBody(t *testing.T) {
+	t.Parallel()
 	withNone, _ := deliveredEventData(t, nil)
 
 	var told []events.Event

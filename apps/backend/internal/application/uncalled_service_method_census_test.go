@@ -579,6 +579,7 @@ func uncalledBackend(t *testing.T) (uncalledModule, string) {
 // exported service methods that nothing outside tests calls are exactly the
 // rows of the written list.
 func TestUncalledServiceMethodCensus_ListMatchesSource(t *testing.T) {
+	t.Parallel()
 	mod, listPath := uncalledBackend(t)
 	list, err := os.ReadFile(listPath)
 	require.NoError(t, err, "the written list of service methods that nothing calls must be beside this test")

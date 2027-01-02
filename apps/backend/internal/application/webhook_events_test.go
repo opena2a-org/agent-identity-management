@@ -92,6 +92,7 @@ func registrationRequest() *CreateAgentRequest {
 }
 
 func TestAgentService_CreateAgent_SendsCreatedAndVerified(t *testing.T) {
+	t.Parallel()
 	s, agents, dispatcher := registeringAgentService(t)
 	agents.On("Update", mock.AnythingOfType("*domain.Agent")).Return(nil)
 
@@ -117,6 +118,7 @@ func TestAgentService_CreateAgent_SendsCreatedAndVerified(t *testing.T) {
 }
 
 func TestAgentService_CreateAgent_SendsNoVerifiedWhenTheVerificationWasNotStored(t *testing.T) {
+	t.Parallel()
 	s, agents, dispatcher := registeringAgentService(t)
 	// The first Update stores the initial trust score, the second the
 	// verification, the third the trust score recalculated after it.
@@ -134,6 +136,7 @@ func TestAgentService_CreateAgent_SendsNoVerifiedWhenTheVerificationWasNotStored
 }
 
 func TestAgentService_CreateAgent_InStrictModeSendsNoVerified(t *testing.T) {
+	t.Parallel()
 	s, agents, dispatcher := registeringAgentService(t)
 	agents.On("Update", mock.AnythingOfType("*domain.Agent")).Return(nil)
 	orgID := uuid.New()
@@ -169,6 +172,7 @@ func lifecycleAgentService(agent *domain.Agent) (*AgentService, *MockAgentReposi
 }
 
 func TestAgentService_LifecycleActsSendTheirEvent(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name       string
 		from       domain.AgentStatus
@@ -226,6 +230,7 @@ func TestAgentService_LifecycleActsSendTheirEvent(t *testing.T) {
 }
 
 func TestAgentService_RefusedOrFailedActsSendNothing(t *testing.T) {
+	t.Parallel()
 	t.Run("verify a revoked agent", func(t *testing.T) {
 		agent := createTestAgentForService()
 		agent.Status = domain.AgentStatusRevoked
@@ -285,6 +290,7 @@ func trustScoreAgentService(agent *domain.Agent) (*AgentService, *MockAgentRepos
 }
 
 func TestAgentService_UpdateTrustScore_SendsTrustScoreEvents(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name         string
 		from, to     float64
@@ -329,6 +335,7 @@ func TestAgentService_UpdateTrustScore_SendsTrustScoreEvents(t *testing.T) {
 }
 
 func TestAgentService_RecalculateTrustScore_SendsTrustScoreChanged(t *testing.T) {
+	t.Parallel()
 	agent := createTestAgentForService()
 	agent.TrustScore = 0.85
 	s, _, dispatcher := lifecycleAgentService(agent)
@@ -346,6 +353,7 @@ func TestAgentService_RecalculateTrustScore_SendsTrustScoreChanged(t *testing.T)
 // service to announce it. The two scores are compared, and sent, at the two
 // decimal places agents.trust_score stores.
 func TestAgentService_NotifyTrustScoreChanged_ComparesAtTheStoredPrecision(t *testing.T) {
+	t.Parallel()
 	agent := createTestAgentForService()
 	dispatcher := newRecordingDispatcher()
 	s := &AgentService{webhooks: dispatcher}
@@ -374,6 +382,7 @@ func TestAgentService_NotifyTrustScoreChanged_WithoutAWebhookServiceSendsNothing
 // leaves is below the critical threshold the policy suspends the agent, and
 // each of the three changes is sent.
 func TestAgentService_VerifyCapability_ViolationSendsTrustScoreEvents(t *testing.T) {
+	t.Parallel()
 	mockAgentRepo := new(MockAgentRepository)
 	mockTrustScoreRepo := new(AgentServiceMockTrustScoreRepository)
 	mockAlertRepo := new(MockAlertRepository)
@@ -439,6 +448,7 @@ func TestAgentService_VerifyCapability_ViolationSendsTrustScoreEvents(t *testing
 }
 
 func TestAPIKeyService_SendsCreatedAndRevoked(t *testing.T) {
+	t.Parallel()
 	orgID := uuid.New()
 	agent := createTestAgentForAPIKey(orgID)
 
@@ -554,6 +564,7 @@ func TestSetWebhookService_NilSetsNoDispatcher(t *testing.T) {
 // real WebhookService against a recording endpoint: the delivered body is the
 // api_key.created payload, signed, and carries neither the key nor its hash.
 func TestAPIKeyService_GenerateAPIKey_DeliversOneSignedAPIKeyCreated(t *testing.T) {
+	t.Parallel()
 	type received struct {
 		header http.Header
 		body   []byte

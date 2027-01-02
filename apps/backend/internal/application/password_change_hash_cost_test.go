@@ -17,6 +17,7 @@ import (
 // ChangePassword writes the new password's hash at auth.BcryptCost, or at the
 // cost of the hasher SetPasswordHasher attached.
 func TestAuthService_ChangePassword_HashesAtBcryptCostUnlessAHasherIsAttached(t *testing.T) {
+	t.Parallel()
 	minCost, err := auth.NewPasswordHasherWithCost(bcrypt.MinCost)
 	require.NoError(t, err)
 	cases := []struct {

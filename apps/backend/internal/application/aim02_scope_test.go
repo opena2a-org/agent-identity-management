@@ -78,6 +78,7 @@ var verificationWrites = []*regexp.Regexp{
 }
 
 func TestAIM02_BoundedScope(t *testing.T) {
+	t.Parallel()
 	root := repoRoot(t)
 
 	t.Run("AIM-02.AC4 no backend source writes verified on an isolation attestation", func(t *testing.T) {

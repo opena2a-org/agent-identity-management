@@ -72,6 +72,7 @@ func privacyResetService(t *testing.T, mail *privacyEmailService) (*Registration
 
 // C1: no backend source builds a URL query that carries an email address.
 func TestNoBackendSourcePutsAnEmailAddressInAURLQuery(t *testing.T) {
+	t.Parallel()
 	root := repoRoot(t)
 	inQuery := regexp.MustCompile(`(?i)[?&]email=`)
 	readsQuery := regexp.MustCompile(`(?i)\.Query\(\s*"email"`)

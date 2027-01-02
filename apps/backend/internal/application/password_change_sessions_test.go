@@ -24,6 +24,7 @@ import (
 func TestAuthService_ChangePassword_RecordsTheChange(t *testing.T) {
 	users := new(MockUserRepository)
 	service := NewAuthService(users, new(MockOrganizationRepository), new(MockAPIKeyRepository), nil, nil, new(MockEmailService))
+	service.SetPasswordHasher(testPasswordHasher())
 	user := createTestUser("change@example.com")
 	user.ForcePasswordChange = true
 	var written *domain.User
@@ -58,6 +59,7 @@ func TestAuthService_ChangePassword_WrongCurrentPasswordRecordsNothing(t *testin
 
 // A reset with the mailed token is a password change too.
 func TestRegistrationService_ResetPassword_RecordsTheChange(t *testing.T) {
+	t.Parallel()
 	svc, repo, mail := storageResetService(t)
 	require.NoError(t, svc.RequestPasswordReset(context.Background(), resetProbeAddress))
 	token := mailedResetToken(t, mail)

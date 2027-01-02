@@ -963,6 +963,7 @@ var retentionReports = []struct {
 }
 
 func TestDataRetentionReports(t *testing.T) {
+	t.Parallel()
 	orgID := uuid.New()
 	dateOf := func(row *domain.AuditLog) string { return row.Timestamp.UTC().Format("2006-01-02") }
 
