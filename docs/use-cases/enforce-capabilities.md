@@ -13,73 +13,52 @@ Create `policy.yaml`:
 
 ```yaml
 version: "1.0"
-agent: my-agent
-capabilities:
-  allow:
-    - db:read
-    - api:call
-    - file:read
-  deny:
-    - db:write
-    - db:delete
-    - network:fetch
-    - file:execute
+defaultAction: deny
+rules:
+  - capability: db:read
+    action: allow
+  - capability: api:call
+    action: allow
+  - capability: file:read
+    action: allow
+  - capability: network:fetch
+    action: deny
 ```
 
-The policy uses a deny-by-default model: anything not explicitly listed in `allow` is denied. The `deny` list makes intent explicit and adds entries to the audit log when a denied action is attempted.
+The file is one mapping with the keys `version`, `defaultAction` and `rules`. Each rule names a `capability` and the `action` the policy takes on it, `allow` or `deny`.
+
+With `defaultAction: deny` a capability that no rule names is denied, so `db:write`, `db:delete`, `network:fetch` and `file:execute` need no rule; the `network:fetch` rule is there to show what an explicit deny rule looks like.
 
 ## Step 2: Load the Policy
 
+The file names no agent. The CLI loads it for the identity it keeps on this machine, the agent `my-agent` you made with `npx opena2a-cli identity create --name my-agent`:
+
 ```bash
-opena2a identity policy load --file policy.yaml
+npx opena2a-cli identity policy --file policy.yaml
 ```
 
-Expected output:
-
-```
-Policy loaded:
-  Agent:    my-agent (aim_7f3a9c2e)
-  Allowed:  4 capabilities (db:read, api:call, file:read)
-  Denied:   4 capabilities (db:write, db:delete, network:fetch, file:execute)
-  Stored:   ~/.opena2a/aim-core/policies/my-agent.yaml
-```
+The command says that the policy is loaded; a file that holds any key other than the ones above is refused whole.
 
 ## Step 3: Check an Allowed Capability
 
 ```bash
-opena2a identity check file:read
+npx opena2a-cli identity check file:read
 ```
 
-Expected output:
-
-```
-ALLOWED: file:read
-
-  Agent:   my-agent (aim_7f3a9c2e)
-  Policy:  explicitly allowed
-  Logged:  capability:check -> file:read (allowed)
-```
+The command says that `file:read` is allowed: the policy has a rule that allows it.
 
 ## Step 4: Check a Denied Capability
 
 ```bash
-opena2a identity check network:fetch
+npx opena2a-cli identity check network:fetch
 ```
 
-Expected output:
-
-```
-DENIED: network:fetch
-
-  Agent:   my-agent (aim_7f3a9c2e)
-  Policy:  explicitly denied
-  Logged:  capability:check -> network:fetch (denied)
-```
+The command says that `network:fetch` is denied: the policy has a rule that denies it.
 
 The check returns a non-zero exit code on denial, so you can use it in scripts:
 
 ```bash
-if opena2a identity check db:read; then
+if npx opena2a-cli identity check db:read; then
   echo "Proceeding with database read"
 else
   echo "Agent is not allowed to read the database"
@@ -91,24 +70,10 @@ fi
 Loading a policy improves your trust score:
 
 ```bash
-opena2a identity trust
+npx opena2a-cli identity trust
 ```
 
-Expected output:
-
-```
-Trust Score: 0.85 (strong)
-
-Factors:
-  Identity Strength:      10/15  (Ed25519 key present)
-  Capability Compliance:  15/15  (policy loaded, enforced)
-  Audit Completeness:     10/15  (log active, events present)
-  MCP Attestation:        10/10  (2 tools verified)
-  Policy Adherence:       10/10  (no violations)
-  Lifecycle Status:       10/10  (active)
-  Ownership Verification: 10/15  (key + tool attestation)
-  Behavioral Analysis:    10/10  (consistent behavior)
-```
+The command shows the trust score of `my-agent`, to compare with the score it had before you loaded the policy.
 
 ## Using the SDK
 
@@ -126,7 +91,7 @@ import { AIMCore } from '@opena2a/aim-core';
 const aim = new AIMCore({ agentName: 'my-agent' });
 aim.getIdentity();
 
-// Save policy (equivalent to the YAML policy file above)
+// Save a policy that allows and denies the same capabilities as the YAML policy file above
 aim.savePolicy({
   version: '1.0',
   defaultAction: 'deny',
@@ -159,13 +124,7 @@ const trust = aim.calculateTrust();
 console.log(`Trust: ${trust.overall}`);
 ```
 
-Expected output:
-
-```
-db:read is allowed
-network:fetch is denied by policy
-Trust: 0.72
-```
+The example prints that `db:read` is allowed and that `network:fetch` is denied by policy, then `Trust: ` and the agent's overall trust score.
 
 ### Python
 
@@ -182,7 +141,15 @@ pip install -e sdk/python/
 ```
 
 ```python
+import sqlite3
+
+import requests
+
 from aim_sdk import register_agent, AgentType
+
+# The database the example reads: one table, in memory
+db = sqlite3.connect(":memory:")
+db.execute("CREATE TABLE users (name TEXT)")
 
 # Register agent with allowed capabilities
 agent = register_agent(
@@ -194,7 +161,7 @@ agent = register_agent(
 # Use the decorator pattern to enforce capabilities at runtime
 @agent.perform_action("db:read", resource="users_table")
 def read_users():
-    return db.query("SELECT * FROM users")
+    return db.execute("SELECT * FROM users").fetchall()
 
 # In strict mode, an action not in the capabilities list is denied
 @agent.perform_action("network:fetch", resource="external-api")
@@ -215,12 +182,7 @@ except Exception:
     print("network:fetch is denied by policy")
 ```
 
-Expected output in strict mode:
-
-```
-db:read is allowed
-network:fetch is denied by policy
-```
+In strict mode `read_users()` runs, and `fetch_external()` raises `ActionDeniedError` before its body runs.
 
 In monitoring mode AIM allows `fetch_external()`, and its body runs.
 
@@ -231,18 +193,20 @@ mode AIM refuses a capability the agent was not granted.
 ## Policy Format Reference
 
 ```yaml
-version: "1.0"
-agent: my-agent
-capabilities:
-  allow:
-    - "db:read"           # exact match
-    - "api:*"             # wildcard: any api action
-    - "file:read"
-  deny:
-    - "db:write"
-    - "network:*"         # wildcard: all network actions
-    - "file:execute"
+version: "1.0"              # text or a number
+defaultAction: deny         # allow or deny; left out, it is deny
+rules:
+  - capability: "db:read"   # exact match
+    action: allow
+  - capability: "api:*"     # wildcard: any api action
+    action: allow
+  - capability: "network:*" # wildcard: all network actions
+    action: deny
+  - capability: "file:read"
+    action: allow
 ```
+
+The file's only keys are `version`, `defaultAction` and `rules`, and a rule's only keys are `capability`, `action`, `effect` and `plugins`; a file with any other key is refused. `effect` is read the same way as `action`: give one of the two. `plugins` is a list of at least one plugin name; a rule without it is for every plugin. The same policy written as JSON is accepted from a file whose name ends in `.json`.
 
 Wildcards (`*`) match any suffix after the colon. `api:*` allows `api:call`, `api:list`, `api:delete`, etc.
 
