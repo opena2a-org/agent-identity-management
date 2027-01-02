@@ -822,6 +822,17 @@ public class AIMClient implements AutoCloseable {
     }
 
     /**
+     * Refuses an agent's own report before anything is sent when this client has
+     * no key to sign it with. The server takes these reports from the agent only.
+     */
+    private void requireSigningKey() {
+        if (privateKey == null || publicKey == null || agentId == null) {
+            throw new AIMException("The report must be signed by the agent, and this client has no signing key. "
+                    + "No request was sent. The client must be made with AIMClient.secure(...).");
+        }
+    }
+
+    /**
      * POST request with Ed25519 signature.
      */
     String postWithSignature(String endpoint, String body) {
@@ -842,7 +853,8 @@ public class AIMClient implements AutoCloseable {
             try (Response response = httpClient.newCall(builder.build()).execute()) {
                 String responseBody = response.body() != null ? response.body().string() : "";
                 if (!response.isSuccessful()) {
-                    throw new AIMException("HTTP " + response.code() + ": " + responseBody);
+                    throw new AIMException("HTTP " + response.code() + ": " + responseBody,
+                            "HTTP_ERROR", response.code());
                 }
                 return responseBody;
             }
@@ -1725,15 +1737,19 @@ public class AIMClient implements AutoCloseable {
      * Record usage of an MCP tool.
      * Sends a usage report for one use of the tool to the backend's MCP supply chain
      * analytics, which also records that this agent is connected to the server.
+     * The report is signed with the agent's key, which a client made with
+     * {@code secure(...)} holds. Without that key no request is sent.
      *
      * @param serverId   MCP server ID (the UUID returned when the server was registered)
      * @param toolName   Name of the tool being used
      * @param mcpUrl     URL of the MCP server (not part of a usage report; not sent)
      * @param mcpName    Name of the MCP server (not part of a usage report; not sent)
-     * @return Map containing usage recording result
+     * @return Map containing usage recording result; on any failure {@code success} is false and
+     *         {@code error} says why
      */
     public Map<String, Object> useMcpTool(String serverId, String toolName, String mcpUrl, String mcpName) {
         try {
+            requireSigningKey();
             String agentId = getAgentId();
             String usedAt = java.time.Instant.now().toString();
 
@@ -1747,7 +1763,7 @@ public class AIMClient implements AutoCloseable {
             usage.put("lastUsed", usedAt);
             payload.put("reportedAt", usedAt);
 
-            String response = post("/api/v1/sdk-api/agents/" + agentId + "/mcp-usage-report", payload.toString());
+            String response = postWithSignature("/api/v1/sdk-api/agents/" + agentId + "/mcp-usage-report", payload.toString());
             logger.debug("Recorded MCP tool usage: server={}, tool={}", serverId, toolName);
             return objectMapper.readValue(response, new TypeReference<Map<String, Object>>() {});
         } catch (Exception e) {
@@ -1757,6 +1773,52 @@ public class AIMClient implements AutoCloseable {
             result.put("success", false);
             result.put("error", e.getMessage());
             return result;
+        }
+    }
+
+    /**
+     * Record one connection of this agent to an MCP server, made by using one of its tools.
+     * The report is signed with the agent's key, which a client made with
+     * {@code secure(...)} holds.
+     *
+     * @param serverId UUID of the MCP server being used
+     * @param toolName Name of the tool being used
+     * @param mcpUrl   URL of the MCP server, or null to leave it out
+     * @param mcpName  Name of the MCP server, or null to leave it out
+     * @return what AIM answered
+     * @throws IllegalArgumentException if {@code serverId} or {@code toolName} is empty
+     * @throws AIMException if this client was not made with {@code secure(...)} and so has no key to
+     *                      sign with (no request is sent), or if the server refuses the report
+     */
+    public Map<String, Object> recordMcpConnection(String serverId, String toolName, String mcpUrl, String mcpName) {
+        if (serverId == null || serverId.isBlank()) {
+            throw new IllegalArgumentException("serverId cannot be empty");
+        }
+        if (toolName == null || toolName.isBlank()) {
+            throw new IllegalArgumentException("toolName cannot be empty");
+        }
+        requireSigningKey();
+
+        try {
+            ObjectNode payload = objectMapper.createObjectNode();
+            payload.put("mcpServerId", serverId);
+            payload.put("toolName", toolName);
+            if (mcpUrl != null) {
+                payload.put("mcpUrl", mcpUrl);
+            }
+            if (mcpName != null) {
+                payload.put("mcpName", mcpName);
+            }
+            payload.put("connectionType", "attested");
+
+            String agentId = getAgentId();
+            String response = postWithSignature("/api/v1/sdk-api/agents/" + agentId + "/mcp-connections", payload.toString());
+            return objectMapper.readValue(response, new TypeReference<Map<String, Object>>() {});
+        } catch (AIMException e) {
+            throw new AIMException("Failed to record MCP connection: " + e.getMessage(),
+                    e.getErrorCode(), e.getStatusCode(), e);
+        } catch (Exception e) {
+            throw new AIMException("Failed to record MCP connection: " + e.getMessage(), e);
         }
     }
 
@@ -1838,12 +1900,16 @@ public class AIMClient implements AutoCloseable {
      * @param filesystem Filesystem isolation level
      * @param process    Process isolation level
      * @return Map containing attestation ID and computed isolation score
+     * @throws AIMException if this client was not made with {@code secure(...)} and so has no key to
+     *                      sign with (no request is sent), or if the server refuses the report
      */
     public Map<String, Object> attestIsolation(
             SandboxType sandbox,
             NetworkIsolation network,
             FilesystemIsolation filesystem,
             ProcessIsolation process) {
+        requireSigningKey();
+
         try {
             String agentId = getAgentId();
 
@@ -1855,9 +1921,12 @@ public class AIMClient implements AutoCloseable {
 
             String path = "/api/v1/sdk-api/agents/" + agentId + "/isolation-attestation";
             String jsonPayload = objectMapper.writeValueAsString(payload);
-            String response = post(path, jsonPayload);
+            String response = postWithSignature(path, jsonPayload);
             logger.info("Submitted isolation attestation for agent: {}", agentId);
             return objectMapper.readValue(response, new TypeReference<Map<String, Object>>() {});
+        } catch (AIMException e) {
+            throw new AIMException("Failed to submit isolation attestation: " + e.getMessage(),
+                    e.getErrorCode(), e.getStatusCode(), e);
         } catch (Exception e) {
             throw new AIMException("Failed to submit isolation attestation: " + e.getMessage(), e);
         }
@@ -2708,9 +2777,13 @@ public class AIMClient implements AutoCloseable {
      * @param platform     Platform/language (e.g., "java", "python", "go")
      * @param capabilities Optional list of SDK capabilities enabled
      * @return Map with success status and message
+     * @throws AIMException if this client was not made with {@code secure(...)} and so has no key to
+     *                      sign with (no request is sent), or if the server refuses the report
      */
     public Map<String, Object> reportSdkIntegration(String sdkVersion, String platform,
                                                      List<String> capabilities) {
+        requireSigningKey();
+
         try {
             ObjectNode detectionEvent = objectMapper.createObjectNode();
             detectionEvent.put("mcpServer", "aim-sdk-integration");
@@ -2735,8 +2808,11 @@ public class AIMClient implements AutoCloseable {
             detectionsArray.add(detectionEvent);
 
             String agentId = getAgentId();
-            String response = post("/api/v1/sdk-api/agents/" + agentId + "/detection/report", payload.toString());
+            String response = postWithSignature("/api/v1/sdk-api/agents/" + agentId + "/detection/report", payload.toString());
             return objectMapper.readValue(response, new TypeReference<Map<String, Object>>() {});
+        } catch (AIMException e) {
+            throw new AIMException("Failed to report SDK integration: " + e.getMessage(),
+                    e.getErrorCode(), e.getStatusCode(), e);
         } catch (Exception e) {
             throw new AIMException("Failed to report SDK integration: " + e.getMessage(), e);
         }
@@ -2752,6 +2828,8 @@ public class AIMClient implements AutoCloseable {
      *                   - confidence: Detection confidence (0-100)
      *                   - sdkVersion: SDK version
      * @return Map with detectionsProcessed count
+     * @throws AIMException if this client was not made with {@code secure(...)} and so has no key to
+     *                      sign with (no request is sent), or if the server refuses the report
      */
     public Map<String, Object> reportDetections(List<Map<String, Object>> detections) {
         if (detections == null || detections.isEmpty()) {
@@ -2759,6 +2837,7 @@ public class AIMClient implements AutoCloseable {
             result.put("detectionsProcessed", 0);
             return result;
         }
+        requireSigningKey();
 
         try {
             // Add timestamps if not present
@@ -2775,8 +2854,11 @@ public class AIMClient implements AutoCloseable {
             payload.set("detections", objectMapper.valueToTree(detections));
 
             String agentId = getAgentId();
-            String response = post("/api/v1/sdk-api/agents/" + agentId + "/detection/report", payload.toString());
+            String response = postWithSignature("/api/v1/sdk-api/agents/" + agentId + "/detection/report", payload.toString());
             return objectMapper.readValue(response, new TypeReference<Map<String, Object>>() {});
+        } catch (AIMException e) {
+            throw new AIMException("Failed to report detections: " + e.getMessage(),
+                    e.getErrorCode(), e.getStatusCode(), e);
         } catch (Exception e) {
             throw new AIMException("Failed to report detections: " + e.getMessage(), e);
         }

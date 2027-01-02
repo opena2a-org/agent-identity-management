@@ -17,10 +17,13 @@ import org.opena2a.aim.client.AIMClient;
 import org.opena2a.aim.exceptions.AIMException;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -47,7 +50,9 @@ import static org.mockito.Mockito.when;
  * binds and refuses to go without, and the members its handler answers with.
  *
  * The stand-in server answers those routes the way their handlers do and 404s
- * every other path, as the backend's router does.
+ * every other path, as the backend's router does. The connections route is an
+ * agent's own report: the stand-in refuses a request without the agent's
+ * signature, with the sentence of the server's agent-only gate.
  */
 class MCPIntegrationServerContractTest {
 
@@ -80,6 +85,7 @@ class MCPIntegrationServerContractTest {
     private Set<String> serverMembers;
     private Set<String> verifyMembers;
     private String memberGateRefusal;
+    private String agentOnlyRefusal;
     private volatile boolean actionAllowed = true;
     private volatile boolean belowMemberRole;
     private volatile String listAnswer;
@@ -99,6 +105,7 @@ class MCPIntegrationServerContractTest {
         memberGateRefusal = single(Pattern.compile("return c\\.Status\\(fiber\\.StatusForbidden\\)\\.JSON\\(fiber\\.Map\\{"
                 + "\\s*\"error\":\\s*\"([^\"]+)\","), block(read(ROLE_GATES), "func MemberMiddleware() fiber.Handler {"),
                 "the refusal of MemberMiddleware in " + ROLE_GATES);
+        agentOnlyRefusal = agentOnlyRefusal(sdkRoutes, read(ROLE_GATES), "RecordMCPConnection");
 
         String record = function(attestationHandler, "MCPAttestationHandler", "RecordMCPConnection");
         connectionFields = jsonFields(block(record, "type RecordConnectionRequest struct {"));
@@ -160,7 +167,7 @@ class MCPIntegrationServerContractTest {
     @DisplayName("recordToolUsage sends only members the handler binds, its required ones included")
     void recordToolUsage_sendsTheBoundMembers() throws Exception {
         Map<String, Object> result = MCPIntegration.recordToolUsage(
-                client(), SERVER_ID, "read_file", "http://localhost:3000", "filesystem-mcp");
+                registeredClient(), SERVER_ID, "read_file", "http://localhost:3000", "filesystem-mcp");
 
         assertEquals(Boolean.TRUE, result.get("success"), "answer: " + result);
         RecordedRequest request = only();
@@ -298,6 +305,9 @@ class MCPIntegrationServerContractTest {
     }
 
     private MockResponse recordConnection(RecordedRequest request) {
+        if (request.getHeader("X-Signature") == null) {
+            return json(403, "{\"error\":\"" + agentOnlyRefusal + "\"}");
+        }
         JsonNode body;
         try {
             // A clone, so the test can still read the body it recorded.
@@ -320,6 +330,28 @@ class MCPIntegrationServerContractTest {
         when(aim.getAgentId()).thenReturn(AGENT_ID);
         when(aim.getAccessToken()).thenReturn(ACCESS_TOKEN);
         return aim;
+    }
+
+    /** A client in the state registration leaves it in: agent ID, key pair and an access token. */
+    private AIMClient registeredClient() throws Exception {
+        String url = server.url("/").toString();
+        AIMClient aim = new AIMClient.Builder()
+                .agentName("contract-agent")
+                .agentId(AGENT_ID)
+                .aimUrl(url.substring(0, url.length() - 1))
+                .build();
+        setField(aim, "accessToken", ACCESS_TOKEN);
+        setField(aim, "tokenExpiry", Instant.now().plusSeconds(3600));
+        Method generateKeyPair = AIMClient.class.getDeclaredMethod("generateKeyPair");
+        generateKeyPair.setAccessible(true);
+        generateKeyPair.invoke(aim);
+        return aim;
+    }
+
+    private static void setField(AIMClient aim, String name, Object value) throws Exception {
+        Field field = AIMClient.class.getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(aim, value);
     }
 
     private RecordedRequest only() throws InterruptedException {
@@ -364,6 +396,22 @@ class MCPIntegrationServerContractTest {
                 ROUTES + " does not wire " + handler);
         return single(Pattern.compile("Method:\\s*http\\.Method" + method + ",\\s*Path:\\s*\"([^\"]+)\",\\s*Handler:\\s*h\\."
                 + handler + "\\b"), sdkRoutes, method + " route of " + handler + " in " + SDK_ROUTES);
+    }
+
+    /**
+     * The sentence a user token is refused with on the handler's SDK-API route,
+     * once the route table is found to put that route behind the agent-only gate.
+     */
+    private static String agentOnlyRefusal(String sdkRoutes, String roleGates, String handler) {
+        assertTrue(Pattern.compile("Handler:\\s*h\\." + handler + ",[^}]*\\bUser:\\s*sdkAPIUserRefused\\b")
+                .matcher(sdkRoutes).find(), SDK_ROUTES + " does not refuse a user token on the route of " + handler);
+        assertTrue(Pattern.compile("case sdkAPIUserRefused:\\s*return middleware\\.AgentOnlyMiddleware\\(\\)")
+                .matcher(sdkRoutes).find(), SDK_ROUTES + " does not gate sdkAPIUserRefused with AgentOnlyMiddleware");
+        String constant = single(Pattern.compile("return c\\.Status\\(fiber\\.StatusForbidden\\)\\.JSON\\(fiber\\.Map\\{"
+                + "\\s*\"error\":\\s*(\\w+),"), block(roleGates, "func AgentOnlyMiddleware() fiber.Handler {"),
+                "the refusal of AgentOnlyMiddleware in " + ROLE_GATES);
+        return single(Pattern.compile("const " + constant + " = \"([^\"]+)\""), roleGates,
+                constant + " in " + ROLE_GATES);
     }
 
     /**
