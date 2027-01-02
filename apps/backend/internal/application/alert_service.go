@@ -72,6 +72,12 @@ func IsNoGrantedCapabilitiesAlert(alert *domain.Alert) bool {
 	return strings.HasPrefix(alert.DedupeKey, noGrantedCapabilitiesAlertKind+":")
 }
 
+// NotifyModeDedupeKey identifies repeats of one action run through a grant in
+// notify mode: the same agent, capability and resource.
+func NotifyModeDedupeKey(agentID uuid.UUID, capability, resource string) string {
+	return capabilityAlertDedupeKey("notify_mode", agentID, capability, resource)
+}
+
 func capabilityAlertDedupeKey(kind string, agentID uuid.UUID, capability, resource string) string {
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%d:%s%s", len(capability), capability, resource)))
 	return kind + ":" + agentID.String() + ":" + hex.EncodeToString(sum[:])

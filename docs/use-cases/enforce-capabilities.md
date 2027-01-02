@@ -244,7 +244,20 @@ Set the execution mode when granting a capability via API:
 }
 ```
 
-When `review` mode is active, `VerifyAction` returns `isAuthorized: false` with `denialReason: "pending_human_review"`. A capability request is created for admin approval.
+The SDK verification route (`POST /api/v1/sdk-api/verifications`, and `POST /api/v1/verifications`) reads the mode of the grant that matches the call, after every other check has allowed it. A call that is denied stays denied, whatever the mode.
+
+| Mode     | Organization in strict mode | Organization in monitoring mode |
+|----------|-----------------------------|---------------------------------|
+| `auto`   | `approved` | `auto-approved` |
+| `notify` | `approved`, and an info alert | `auto-approved`, and an info alert |
+| `review` | `pending` until an admin approves or denies it | `auto-approved`; the audit entry carries `executionMode: "review"` |
+
+- A `pending` call waits in the same list as a call sent with `jit_access: true`. Its audit entry and verification event carry `serverReason`: `Approval needed: the agent's grant for this capability is in review mode, so an admin decides this call`.
+- An approval is for that one call. The next call with the same grant waits again.
+- When several grants match a call, the strictest mode holds: `review`, then `notify`, then `auto`.
+- A stored mode that is not `auto`, `notify` or `review` counts as `review`, and the audit entry carries `executionModeUnreadable: true`.
+- Repeats of a `notify` call by the same agent, for the same capability and resource, are counted on one open alert.
+- A grant's mode is set when it is given. To change it, revoke the grant and give it again.
 
 ## What You Now Have
 

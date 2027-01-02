@@ -477,7 +477,36 @@ const (
 	// that allowed it names no one. In strict mode, with the just-in-time
 	// flag, the request is pending and stores this reason.
 	automaticGrantReason = "Approval needed: the agent's grant for this capability was automatic (it names no one who gave it, as a capability the agent registers in monitoring mode is granted), so an admin decides this call"
+	// reviewModeReason: the decision allowed the request, and the grant that
+	// allowed it is in review mode. In strict mode the request is pending and
+	// stores this reason.
+	reviewModeReason = "Approval needed: the agent's grant for this capability is in review mode, so an admin decides this call"
+	// unreadableModeReason: as reviewModeReason, for a grant whose execution
+	// mode is not auto, notify or review.
+	unreadableModeReason = "Approval needed: the execution mode of the agent's grant for this capability could not be read and counts as review, so an admin decides this call"
 )
+
+// The members of the audit entry and the verification event that name the
+// execution mode of the grant, written when that mode is review.
+// executionModeUnreadableKey is set, to true, only when the stored mode could
+// not be read and counts as review.
+const (
+	executionModeKey           = "executionMode"
+	executionModeUnreadableKey = "executionModeUnreadable"
+)
+
+// executionModeMetadata is what the audit entry and the verification event
+// record of the execution mode: nothing unless it is review.
+func executionModeMetadata(mode string, readable bool) map[string]interface{} {
+	if mode != domain.ExecutionModeReview {
+		return nil
+	}
+	m := map[string]interface{}{executionModeKey: mode}
+	if !readable {
+		m[executionModeUnreadableKey] = true
+	}
+	return m
+}
 
 // pendingServerReasonKey is the member of a pending request's audit entry and
 // verification event that holds the reason the server did not allow the
@@ -522,7 +551,7 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 	// the engine, emits the tool call decision event, once the status is set.
 	decisionCtx, toolCall := telemetry.BeginToolCall(c.Context())
 	// Step 1 reports which kind of grant matched the call: one a person gave,
-	// or only grants that name no one.
+	// or only grants that name no one. It also reports their execution mode.
 	decisionCtx, grantReport := application.WithGrantReport(decisionCtx)
 	auditIDFromVerify := uuid.New()
 	var (
@@ -560,7 +589,8 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 	// the JSON boolean true sets it; a string, a number, null or no member
 	// leaves it unset. In strict mode it turns a denial into a pending request
 	// that an admin decides, and so it does an allowed call whose grant no
-	// person gave. It never turns a denial into an approval.
+	// person gave. It never turns a denial into an approval. A grant in review
+	// mode needs no flag.
 	isJITRequest := false
 	if jitAccess, ok := in.context["jit_access"].(bool); ok && jitAccess {
 		isJITRequest = true
@@ -588,9 +618,17 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 		denialReason = fgaResult.DeniedReason
 	}
 
+	// The execution mode of the grant that matched the call. review holds an
+	// allowed call for an admin in strict mode, as does a mode that could not be
+	// read; in monitoring mode the call runs and the records name the mode.
+	// notify runs the call and makes an info alert. The mode never turns a
+	// denial into an approval or a pending request.
+	executionMode, executionModeReadable := grantReport.ExecutionMode()
+
 	// SECURITY: Debug logging removed to prevent information leakage
 	var status string
-	automaticGrantPending := false
+	// approvalReason is why an allowed call is pending; empty for every other.
+	approvalReason := ""
 	if err != nil {
 		// Error during verification - deny by default for security
 		log.Printf("verification decision failed for agent %s: %v", agentID, err)
@@ -607,8 +645,17 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 		// A grant that names who gave it is approved below, whichever path
 		// set the name.
 		status = "pending"
-		automaticGrantPending = true
+		approvalReason = automaticGrantReason
 		telemetry.NoteToolCallDenied(decisionCtx, telemetry.RuleCapabilityGrant)
+	} else if allowed && !isMonitoringMode && executionMode == domain.ExecutionModeReview {
+		// Allowed, in strict mode, by a grant in review mode, whoever gave it
+		// and with or without the just-in-time flag: the same pending request.
+		status = "pending"
+		approvalReason = reviewModeReason
+		if !executionModeReadable {
+			approvalReason = unreadableModeReason
+		}
+		telemetry.NoteToolCallDenied(decisionCtx, telemetry.RuleCapabilityExecutionMode)
 	} else if allowed {
 		// Distinguish between manual approval and auto-approval in monitoring mode
 		if isMonitoringMode {
@@ -636,6 +683,10 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 			// A later step of the engine denied and monitoring mode let it run.
 			telemetry.NoteToolCallMonitored(decisionCtx, fgaResult.DeniedBy)
 		}
+		if executionMode == domain.ExecutionModeReview {
+			// Monitoring mode let a call run that strict mode holds.
+			telemetry.NoteToolCallMonitored(decisionCtx, telemetry.RuleCapabilityExecutionMode)
+		}
 	case "pending":
 		answer = telemetry.ToolCallPending
 	}
@@ -646,8 +697,8 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 
 	// A pending request keeps the reason the server did not allow it.
 	serverReason := ""
-	if automaticGrantPending {
-		serverReason = automaticGrantReason
+	if approvalReason != "" {
+		serverReason = approvalReason
 	} else if status == "pending" {
 		serverReason = denialReason
 		if serverReason == "" {
@@ -720,6 +771,9 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 		auditEntry.Metadata[k] = v
 	}
 	for k, v := range fgaDecisionMetadata(fgaResult) {
+		auditEntry.Metadata[k] = v
+	}
+	for k, v := range executionModeMetadata(executionMode, executionModeReadable) {
 		auditEntry.Metadata[k] = v
 	}
 
@@ -816,6 +870,30 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 		// Do NOT create a duplicate here - it was causing dashboard to show incorrect data
 	}
 
+	// A grant in notify mode: the call runs and makes an info alert. Repeats of
+	// the same agent, capability and resource are counted on one open alert. An
+	// alert that cannot be written is logged and does not block the request.
+	if executionMode == domain.ExecutionModeNotify && (status == "approved" || status == "auto-approved") {
+		if alertErr := h.getAgentService().CreateSecurityAlert(c.Context(), &domain.Alert{
+			ID:             uuid.New(),
+			OrganizationID: agent.OrganizationID,
+			AlertType:      domain.AlertUnusualActivity,
+			Severity:       domain.AlertSeverityInfo,
+			Title:          fmt.Sprintf("Capability used (notify mode): %s", in.capability),
+			Description: fmt.Sprintf("Agent '%s' was allowed capability '%s' on resource '%s' by a grant in notify mode",
+				agent.DisplayName, in.capability, in.resource),
+			ResourceType: "agent",
+			ResourceID:   agentID,
+			AuditID:      &auditEntry.ID,
+			AgentName:    agent.DisplayName,
+			SourceIP:     c.IP(),
+			CreatedAt:    time.Now(),
+			DedupeKey:    application.NotifyModeDedupeKey(agentID, in.capability, in.resource),
+		}); alertErr != nil {
+			log.Printf("notify mode alert not written for agent %s: %v", agentID, alertErr)
+		}
+	}
+
 	// ✅ Create verification event for dashboard visibility
 	startTime := time.Now()
 	verificationDurationMs := 10 // Estimate: signature verification + trust calculation
@@ -870,6 +948,9 @@ func (h *VerificationHandler) decideAndRecord(c fiber.Ctx, agent *domain.Agent, 
 		eventMetadata[k] = v
 	}
 	for k, v := range fgaDecisionMetadata(fgaResult) {
+		eventMetadata[k] = v
+	}
+	for k, v := range executionModeMetadata(executionMode, executionModeReadable) {
 		eventMetadata[k] = v
 	}
 

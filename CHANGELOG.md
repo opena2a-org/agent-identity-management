@@ -11,6 +11,20 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
 
 ## [Unreleased]
 
+### Security: a capability in review mode is held for an admin on the verification route
+
+- `POST /api/v1/sdk-api/verifications` and `POST /api/v1/verifications` read the execution mode of the grant that
+  matches a call; they did not read it before. In strict mode a call allowed by a grant in `review` mode is answered
+  `pending` and waits in the approvals list until an admin approves or denies it. A stored mode that is not `auto`,
+  `notify` or `review` counts as `review`. In monitoring mode the call runs, and its audit entry and verification event
+  carry `executionMode: "review"`.
+- A call allowed by a grant in `notify` mode runs and makes an info alert; repeats of the same agent, capability and
+  resource are counted on one open alert. `auto` is as before, and a call that is denied stays denied in every mode.
+- For an operator in strict mode: a capability granted with no mode named takes the mode of its risk level, `review` for
+  critical and `notify` for high, so existing grants of critical capabilities now wait for an admin on each call. To let
+  one run at once, revoke the grant and give it again with `"executionMode": "auto"`. See
+  [Execution modes](docs/use-cases/enforce-capabilities.md#execution-modes).
+
 ### Changed: the remediation routes require sign-in (breaking)
 
 - `POST /api/v1/remediation/track`, `POST /api/v1/remediation/remediated`, `GET /api/v1/remediation/stats` and

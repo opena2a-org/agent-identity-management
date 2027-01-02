@@ -42,6 +42,7 @@ type grantStore struct {
 	grants      []*domain.AgentCapability
 	violations  int
 	alerts      int
+	stored      []*domain.Alert // the alerts counted in alerts
 	trustWrites int
 }
 
@@ -134,17 +135,19 @@ type grantStoreAlerts struct {
 	store *grantStore
 }
 
-func (r grantStoreAlerts) Create(*domain.Alert) error {
+func (r grantStoreAlerts) Create(alert *domain.Alert) error {
 	r.store.mu.Lock()
 	defer r.store.mu.Unlock()
 	r.store.alerts++
+	r.store.stored = append(r.store.stored, alert)
 	return nil
 }
 
-func (r grantStoreAlerts) CreateCoalesced(*domain.Alert, time.Time, time.Time) (bool, error) {
+func (r grantStoreAlerts) CreateCoalesced(alert *domain.Alert, _, _ time.Time) (bool, error) {
 	r.store.mu.Lock()
 	defer r.store.mu.Unlock()
 	r.store.alerts++
+	r.store.stored = append(r.store.stored, alert)
 	return true, nil
 }
 

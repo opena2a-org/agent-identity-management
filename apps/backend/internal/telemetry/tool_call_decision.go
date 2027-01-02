@@ -33,6 +33,7 @@ const (
 	RuleAgentCompromised         = "agent_compromised"          // the agent is marked as compromised
 	RuleCapabilityGrant          = "capability_grant"           // whether the capability is granted to the agent
 	RuleCapabilityTrustThreshold = "capability_trust_threshold" // the capability's own minimum trust score
+	RuleCapabilityExecutionMode  = "capability_execution_mode"  // the grant is in review mode, so an admin decides
 	RuleTrustScorePolicy         = "trust_score_policy"
 	RuleDataExfiltrationPolicy   = "data_exfiltration_policy"
 	RuleUnusualActivityPolicy    = "unusual_activity_policy"
