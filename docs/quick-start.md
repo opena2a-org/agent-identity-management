@@ -13,7 +13,7 @@ By the end of this guide, you'll have:
 
 **Time required**: 5 minutes
 **Difficulty**: Beginner
-**Prerequisites**: Docker running, `openssl` and `curl`
+**Prerequisites**: Docker running with the Compose plugin, `openssl` and `curl`
 
 ---
 
@@ -21,10 +21,11 @@ By the end of this guide, you'll have:
 
 ```bash
 curl -sSLO https://raw.githubusercontent.com/opena2a-org/agent-identity-management/main/scripts/quickstart.sh
+# Optional: bash quickstart.sh --check
 bash quickstart.sh
 ```
 
-The script needs Docker running, `openssl` and `curl`. It writes the compose file and a `.env` of generated secrets to the `aim` folder it creates where it runs, and brings up `aim-server`, `aim-dashboard`, PostgreSQL and Redis.
+The script needs Docker running with the Compose plugin, `openssl` and `curl`. It writes the compose file and a `.env` of generated secrets to the `aim` folder it creates where it runs, and brings up `aim-server`, `aim-dashboard`, PostgreSQL and Redis.
 
 The script runs from `main` and starts the `aim-server` and `aim-dashboard` images at their `latest` tags; nothing on this path is pinned or verified, so read [the script](../scripts/quickstart.sh) and [the compose file](../docker-compose.quickstart.yml) first.
 
@@ -33,6 +34,25 @@ The script runs from `main` and starts the `aim-server` and `aim-dashboard` imag
 - 🔌 Backend API: http://localhost:8080
 
 Image tags, building from source, observability and the first administrator on other setups: [Deployment](./DEPLOYMENT.md#install-from-this-repository). Production on Azure, GCP or AWS: [infrastructure/DEPLOYMENT.md](../infrastructure/DEPLOYMENT.md).
+
+### Prerequisite check
+
+After downloading and inspecting the script, run `bash quickstart.sh --check`. The same prerequisite checks run during installation. Check mode verifies the required commands, connectivity to the selected Docker engine, and availability of the Docker Compose plugin, then exits. It returns zero when all checks pass and a nonzero status with a diagnostic when a check fails. It creates no installation directory, downloads no images or files, generates no credentials, and starts no containers.
+
+If the engine is unreachable, start your Docker runtime and inspect its selected context with `docker context ls`. Check any `DOCKER_HOST` or `DOCKER_CONTEXT` environment overrides before retrying. If Compose is unavailable, install or enable the Compose plugin for your Docker CLI and retry the check. A standalone `docker-compose` command alone is insufficient.
+
+### macOS example with Rancher Desktop
+
+1. Install [Rancher Desktop](https://rancherdesktop.io/) and open it. In Preferences, select Moby (dockerd) as the container engine. Kubernetes is optional for AIM's Compose stack. You can disable it if you have no Kubernetes workloads. Wait for the engine to finish starting.
+2. Open a terminal with Rancher Desktop's CLI tools on `PATH`. For Rancher Desktop 1.x, add its CLI directory to the current shell if necessary.
+
+   ```bash
+   export PATH="$HOME/.rd/bin:$PATH"
+   ```
+
+3. Download and inspect the quickstart script as shown above. Run `bash quickstart.sh --check` using your selected Docker context. If Rancher Desktop is your intended runtime, select its `rancher-desktop` context (or set `DOCKER_CONTEXT=rancher-desktop` for the check and subsequent install). The script respects your existing context and host overrides. Once the check passes, run `bash quickstart.sh`.
+
+Docker Desktop on macOS or Docker Engine with the Compose plugin on Linux also works with the same prerequisite check. See the [Rancher Desktop documentation](https://docs.rancherdesktop.io/) for runtime setup.
 
 ---
 
