@@ -31,10 +31,10 @@ With `defaultAction: deny` a capability that no rule names is denied, so `db:wri
 
 ## Step 2: Load the Policy
 
-The file names no agent. The CLI loads it for the identity it keeps on this machine, the agent `my-agent` you made with `opena2a identity create --name my-agent`:
+The file names no agent. The CLI loads it for the identity it keeps on this machine, the agent `my-agent` you made with `npx opena2a-cli identity create --name my-agent`:
 
 ```bash
-opena2a identity policy --file policy.yaml
+npx opena2a-cli identity policy --file policy.yaml
 ```
 
 The command says that the policy is loaded; a file that holds any key other than the ones above is refused whole.
@@ -42,7 +42,7 @@ The command says that the policy is loaded; a file that holds any key other than
 ## Step 3: Check an Allowed Capability
 
 ```bash
-opena2a identity check file:read
+npx opena2a-cli identity check file:read
 ```
 
 The command says that `file:read` is allowed: the policy has a rule that allows it.
@@ -50,7 +50,7 @@ The command says that `file:read` is allowed: the policy has a rule that allows 
 ## Step 4: Check a Denied Capability
 
 ```bash
-opena2a identity check network:fetch
+npx opena2a-cli identity check network:fetch
 ```
 
 The command says that `network:fetch` is denied: the policy has a rule that denies it.
@@ -58,7 +58,7 @@ The command says that `network:fetch` is denied: the policy has a rule that deni
 The check returns a non-zero exit code on denial, so you can use it in scripts:
 
 ```bash
-if opena2a identity check db:read; then
+if npx opena2a-cli identity check db:read; then
   echo "Proceeding with database read"
 else
   echo "Agent is not allowed to read the database"
@@ -70,7 +70,7 @@ fi
 Loading a policy improves your trust score:
 
 ```bash
-opena2a identity trust
+npx opena2a-cli identity trust
 ```
 
 The command shows the trust score of `my-agent`, to compare with the score it had before you loaded the policy.
@@ -91,7 +91,7 @@ import { AIMCore } from '@opena2a/aim-core';
 const aim = new AIMCore({ agentName: 'my-agent' });
 aim.getIdentity();
 
-// Save policy (equivalent to the YAML policy file above)
+// Save a policy that allows and denies the same capabilities as the YAML policy file above
 aim.savePolicy({
   version: '1.0',
   defaultAction: 'deny',
@@ -124,14 +124,7 @@ const trust = aim.calculateTrust();
 console.log(`Trust: ${trust.overall}`);
 ```
 
-Expected output:
-
-```
-db:read is allowed
-network:fetch is denied by policy
-```
-
-A third line follows them: `Trust: ` and the agent's overall trust score, a number from 0 to 1.
+The example prints that `db:read` is allowed and that `network:fetch` is denied by policy, then `Trust: ` and the agent's overall trust score.
 
 ### Python
 
@@ -148,7 +141,15 @@ pip install -e sdk/python/
 ```
 
 ```python
+import sqlite3
+
+import requests
+
 from aim_sdk import register_agent, AgentType
+
+# The database the example reads: one table, in memory
+db = sqlite3.connect(":memory:")
+db.execute("CREATE TABLE users (name TEXT)")
 
 # Register agent with allowed capabilities
 agent = register_agent(
@@ -160,7 +161,7 @@ agent = register_agent(
 # Use the decorator pattern to enforce capabilities at runtime
 @agent.perform_action("db:read", resource="users_table")
 def read_users():
-    return db.query("SELECT * FROM users")
+    return db.execute("SELECT * FROM users").fetchall()
 
 # In strict mode, an action not in the capabilities list is denied
 @agent.perform_action("network:fetch", resource="external-api")
@@ -181,12 +182,7 @@ except Exception:
     print("network:fetch is denied by policy")
 ```
 
-Expected output in strict mode:
-
-```
-db:read is allowed
-network:fetch is denied by policy
-```
+In strict mode `read_users()` runs, and `fetch_external()` raises `ActionDeniedError` before its body runs.
 
 In monitoring mode AIM allows `fetch_external()`, and its body runs.
 
@@ -208,8 +204,6 @@ rules:
     action: deny
   - capability: "file:read"
     action: allow
-    plugins:                # the rule is for these plugins only
-      - cli
 ```
 
 The file's only keys are `version`, `defaultAction` and `rules`, and a rule's only keys are `capability`, `action`, `effect` and `plugins`; a file with any other key is refused. `effect` is read the same way as `action`: give one of the two. `plugins` is a list of at least one plugin name; a rule without it is for every plugin. The same policy written as JSON is accepted from a file whose name ends in `.json`.

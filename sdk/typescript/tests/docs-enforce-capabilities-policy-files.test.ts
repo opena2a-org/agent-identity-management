@@ -20,12 +20,14 @@ import { load } from 'js-yaml';
  *   - `rules` is a list, and each rule is a mapping whose only keys are
  *     `capability`, `action`, `effect` and `plugins`;
  *   - `capability` is text that is not empty;
- *   - `action` is "allow" or "deny"; `effect` is read the same way, and a rule
- *     gives one of the two;
+ *   - `action` is "allow" or "deny"; `effect` is read the same way. The page
+ *     says to give one of the two, so a rule that gives both is a fault here,
+ *     as is a rule that gives neither;
  *   - `plugins`, when present, is a list of at least one plugin name.
  *
  * The test reads the page without changing it. It takes every fenced block
- * whose info string's first word is `yaml` or `yml`, parses it with js-yaml
+ * whose info string's first word is `yaml` or `yml` in any letter case
+ * (`YAML` and `Yml` are the same tag to a Markdown renderer), parses it with js-yaml
  * and holds it to the form. Every yaml block of this page is a policy file, so
  * none is left out. The CLI is not in this repository and is not run: the form
  * above is written here from its reader.
@@ -37,6 +39,7 @@ const PAGE = 'docs/use-cases/enforce-capabilities.md';
 const TOP_KEYS: readonly string[] = ['version', 'defaultAction', 'rules'];
 const RULE_KEYS: readonly string[] = ['capability', 'action', 'effect', 'plugins'];
 const ACTIONS: readonly string[] = ['allow', 'deny'];
+const YAML_TAGS: readonly string[] = ['yaml', 'yml'];
 
 interface YamlBlock {
   /** 1-based line of the block's first code line in the document, for messages only. */
@@ -45,7 +48,7 @@ interface YamlBlock {
   text: string;
 }
 
-/** The fenced code blocks of `markdown` whose info string's first word is `yaml` or `yml`. */
+/** The fenced code blocks of `markdown` whose info string's first word is `yaml` or `yml`, in any letter case. */
 function yamlBlocks(markdown: string): YamlBlock[] {
   const lines = markdown.split(/\r?\n/);
   const blocks: YamlBlock[] = [];
@@ -55,7 +58,7 @@ function yamlBlocks(markdown: string): YamlBlock[] {
     if (open) {
       const close = line.match(/^(\s*)(`{3,}|~{3,})\s*$/);
       if (close && close[2][0] === open.char && close[2].length >= open.length) {
-        if (open.tag === 'yaml' || open.tag === 'yml') {
+        if (YAML_TAGS.includes(open.tag.toLowerCase())) {
           const indent = open.indent;
           const text = lines
             .slice(open.start + 1, i)
@@ -122,6 +125,7 @@ function policyFaults(text: string): string[] {
       }
     }
     if (!('action' in rule) && !('effect' in rule)) faults.push(`${name} has neither action nor effect`);
+    if ('action' in rule && 'effect' in rule) faults.push(`${name} has both action and effect`);
     if ('plugins' in rule) {
       const plugins = rule.plugins;
       const named = Array.isArray(plugins) && plugins.length > 0 && plugins.every((p) => typeof p === 'string' && p !== '');
@@ -155,14 +159,19 @@ describe('the policy file checker', () => {
     const doc =
       md('a: 1') +
       md('b: 2', 'yml') +
-      md('c: 3', 'YAML') +
       md('d: 4', 'text') +
       md('e: 5', '') +
       md('{"f": 6}', 'json') +
       '\n- a list item\n\n  ```yaml\n  g:\n    - 7\n  ```\n' +
       '\n````markdown\n```yaml\nnested: 8\n```\n````\n' +
       '\n~~~yaml\nh: 9\n~~~\n';
-    expect(yamlBlocks(doc).map((b) => `${b.line} ${b.text}`)).toEqual(['6 a: 1', '13 b: 2', '47 g:\n  - 7', '58 h: 9']);
+    expect(yamlBlocks(doc).map((b) => `${b.line} ${b.text}`)).toEqual(['6 a: 1', '13 b: 2', '40 g:\n  - 7', '51 h: 9']);
+  });
+
+  it('reads a fence tag in any letter case', () => {
+    const doc = md('a: 1', 'YAML') + md('b: 2', 'YML') + md('c: 3', 'Yaml') + md('d: 4', 'yMl') + md('e: 5', 'YAMLISH');
+    expect(yamlBlocks(doc).map((b) => `${b.line} ${b.text}`)).toEqual(['6 a: 1', '13 b: 2', '20 c: 3', '27 d: 4']);
+    expect(pageFaults('made-up.md', md('agent: my-agent', 'YAML'))).toEqual(['made-up.md:6 the policy has the unknown key "agent"']);
   });
 
   it('finds no fault in a policy in the form the CLI loads', () => {
@@ -205,6 +214,10 @@ describe('the policy file checker', () => {
       'rule 1 has the effect "permit", neither allow nor deny',
     ]);
     expect(policyFaults(rules('{capability: "db:read"}'))).toEqual(['rule 1 has neither action nor effect']);
+    expect(policyFaults(rules('{capability: "db:read", action: allow}', '{capability: "db:write", action: deny, effect: deny}'))).toEqual([
+      'rule 2 has both action and effect',
+    ]);
+    expect(policyFaults(rules('{capability: "db:read", action: allow, effect: deny}'))).toEqual(['rule 1 has both action and effect']);
     expect(policyFaults(rules('{capability: "", action: allow}'))).toEqual([
       'rule 1 has the capability "", which is not text that is not empty',
     ]);

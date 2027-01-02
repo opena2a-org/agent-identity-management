@@ -101,7 +101,6 @@ interface Gap extends ShownLine {
 const AUTO_DETECTION = 'docs/sdk/auto-detection.md';
 const TRUST_SCORING = 'docs/sdk/trust-scoring.md';
 const EMBED = 'docs/use-cases/embed-in-my-app.md';
-const ENFORCE = 'docs/use-cases/enforce-capabilities.md';
 const FLEET = 'docs/use-cases/fleet-governance.md';
 const REGISTER = 'docs/use-cases/register-my-agent.md';
 
@@ -158,16 +157,6 @@ const KNOWN_GAPS: readonly Gap[] = [
   {
     file: EMBED,
     text: 'Delete operation blocked by policy',
-    reason: 'Written by the example\'s own print call in its except branch, not by the SDK, whose refusal reads `AIM denied ...`.',
-  },
-  {
-    file: ENFORCE,
-    text: 'db:read is allowed',
-    reason: 'Written by the example\'s own print call after read_users() returns, not by the SDK or the backend.',
-  },
-  {
-    file: ENFORCE,
-    text: 'network:fetch is denied by policy',
     reason: 'Written by the example\'s own print call in its except branch, not by the SDK, whose refusal reads `AIM denied ...`.',
   },
   {
