@@ -3,12 +3,13 @@
   "readme": "README.md",
   "section": "Quick start",
   "command": "python3 scripts/first-agent-walk.py",
-  "commit": "9bd3eb8d98a21f32f728db1bf767016fee0a05fb",
-  "quickStartSha256": "0b03a790a481f67359f5947d11c5a598b28910e0dccc20018f76931d08aa6ad0",
+  "commit": "5b30800981fabc2792a53cc763995517ab6b9515",
+  "quickStartSha256": "af1bee87ae729ff4b8adfe8cc20d05843e8fdf5b567ffb63067dc516cf37e4dc",
   "typedCommands": 9,
   "tripsOutOfTerminal": 4,
   "seconds": null,
   "commandsForTheHostedServiceOnly": 1,
+  "commandsInSectionsTheQuickStartSendsTo": 9,
   "walk": {
     "ran": false,
     "reason": "walk not run: no Docker daemon answers on this machine"
@@ -34,7 +35,12 @@
       "text": "Self-hosted: [install the SDK download in your dashboard] instead.",
       "step": "sdk-download",
       "request": "GET /api/v1/sdk/download?sdk=python",
-      "byHandToday": true
+      "byHandToday": true,
+      "sendsTo": {
+        "section": "docs/quick-start.md#sign-in-from-your-dashboard",
+        "commandsThere": 9,
+        "typedByTheWalk": false
+      }
     },
     {
       "kind": "command",
@@ -60,7 +66,7 @@
     {
       "kind": "trip",
       "line": 38,
-      "text": "`aim-sdk login` prints a code you approve on your dashboard's `/device` page; the PyPI release does not yet ([self-hosted sign-in], [#789]).",
+      "text": "`aim-sdk login` prints a code you approve on your dashboard's `/device` page; [releases before this sign-in] do not ([self-hosted sign-in], [#789]).",
       "step": "approve-device-code",
       "request": "POST /api/v1/oauth/device/approve",
       "byHandToday": true
