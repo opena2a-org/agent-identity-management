@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed: model calls awaited on the asynchronous OpenAI and Anthropic clients are recorded
+
+- The hooks `secure()` and `aim-sdk run` install record `chat.completions.create` with OpenAI and `messages.create` with
+  Anthropic, each on the synchronous and on the asynchronous client. Before, they recorded the synchronous client only: a
+  program that awaits its model calls got the `Auto-instrumented:` line and no record of any call.
+- An awaited call writes the event the synchronous call writes, in the same local security log, when it is awaited. The
+  call returns or raises what it did before, and a failure to write the event does not reach the program.
+- An existing program that awaits these calls starts to see them in that log after the upgrade, with no setting to turn
+  on. `secure(..., auto_hooks=False)` installs no hooks, as before.
+- No other method of the two clients is hooked, as before.
+- Tests: `tests/test_hooked_async_llm_call_is_recorded.py`.
+
 ### Fixed: an approval wait lasts `timeout_seconds` while the server answers
 
 - A call that waits for a person's approval ends at its `timeout_seconds` (300 by default, 3600 for
