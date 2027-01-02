@@ -22,8 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `jitTimeout` to `verifyCapability`, so the verification carries `"jit_access": true` and, when AIM answers that
   the request is pending, the method is held until an administrator decides. Before, the aspect read the two values
   for its log entry only and sent an ordinary verification. A denial on this path reaches the caller as
-  `ActionDeniedException`, and with no client set the method is refused with `ConfigurationException`. With
-  `jitAccess = false` the request is the one sent before.
+  `ActionDeniedException`, in AIM's first answer (HTTP 403 with the denied verification in the body) as in an
+  administrator's decision: for that first answer `verifyCapability` throws the `VerificationException` it threw
+  before, with the same message, and now with the `ActionDeniedException` as its cause. With no client set the
+  method is refused with `ConfigurationException`. With `jitAccess = false` the request is the one sent before,
+  and a denial is the `VerificationException` it was.
 
 ### Added
 

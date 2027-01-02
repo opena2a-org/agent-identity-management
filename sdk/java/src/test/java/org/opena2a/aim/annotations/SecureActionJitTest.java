@@ -40,6 +40,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -54,8 +55,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@code verification_handler.go} does: {@code approved} for a call the agent
  * is granted, {@code pending} for a call it is not granted that carries
  * {@code "jit_access": true} in an organization in strict mode, and
- * {@code denied} for any other. A read of the verification answers the
- * decision a test sets. Every other request is answered 404.</p>
+ * {@code denied} for any other. It answers with the handler's status lines
+ * too: 201 for a new verification that is approved or pending, 403 for one
+ * that is denied, with the verification in the body of each, and 200 for a
+ * read of the verification, which answers the decision a test sets. Every
+ * other request is answered 404.</p>
  *
  * <p>This build does not weave the aspect into classes, so each test calls
  * the aspect's advice with a join point for an annotated method of
@@ -116,6 +120,8 @@ class SecureActionJitTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final List<Received> received = new CopyOnWriteArrayList<>();
+    /** The status code of each answer the stand-in server gave, in order. */
+    private final List<Integer> answered = new CopyOnWriteArrayList<>();
     /** When each read of the decision arrived, by System.nanoTime(). */
     private final List<Long> readAt = new CopyOnWriteArrayList<>();
     private final Actions actions = new Actions();
@@ -144,14 +150,18 @@ class SecureActionJitTest {
                 String line = request.getMethod() + " " + request.getRequestUrl().encodedPath();
                 String body = request.getBody().readUtf8();
                 received.add(new Received(line, body));
+                MockResponse answer;
                 if (line.equals(CREATE)) {
-                    return createOverride != null ? createOverride : created(body);
-                }
-                if (line.equals(READ)) {
+                    answer = createOverride != null ? createOverride : created(body);
+                } else if (line.equals(READ)) {
                     readAt.add(System.nanoTime());
-                    return readOverride != null ? readOverride : verification(decision);
+                    answer = readOverride != null ? readOverride : verification(decision);
+                } else {
+                    answer = json(404, "{\"error\":\"Cannot " + line + "\"}");
                 }
-                return json(404, "{\"error\":\"Cannot " + line + "\"}");
+                // "HTTP/1.1 403 Client Error": the code is the second word.
+                answered.add(Integer.valueOf(answer.getStatus().split(" ")[1]));
+                return answer;
             }
         });
         server.start();
@@ -280,10 +290,14 @@ class SecureActionJitTest {
     void deniedAtTheFirstAnswerIsADenialAndTheMethodIsNotRun() {
         // In monitoring mode nothing waits for an administrator: the server
         // denies a call the agent is not granted, with the flag or without it.
+        // It answers that denial 403, with the verification in the body.
         strictMode = false;
 
-        assertThrows(ActionDeniedException.class, () -> invoke("deleteUser"));
+        ActionDeniedException denied = assertThrows(ActionDeniedException.class, () -> invoke("deleteUser"));
 
+        assertEquals(List.of(403), answered, "the status line of the denial");
+        assertTrue(denied.getMessage().contains("Agent does not have capability"), denied.getMessage());
+        assertEquals("users_table", denied.getResource());
         assertEquals(List.of(CREATE), lines());
         assertEquals(0, actions.runs.get(), "the method ran after a denial");
     }
@@ -322,6 +336,21 @@ class SecureActionJitTest {
         assertEquals(1, actions.runs.get());
     }
 
+    @Test
+    @DisplayName("jitAccess = false: a denial at the first answer is the VerificationException it was, and the method is not run")
+    void withoutJitAccessADenialAtTheFirstAnswerIsTheVerificationExceptionItWas() {
+        // The agent is not granted the call and sends no flag: the server
+        // denies it, 403, with the verification in the body.
+        VerificationException refused = assertThrows(VerificationException.class, () -> invoke("readUser"));
+
+        assertEquals(VerificationException.class, refused.getClass(), "the class a caller catches");
+        assertEquals(List.of(403), answered, "the status line of the denial");
+        assertTrue(refused.getMessage().startsWith("Verification failed: 403 - {"), refused.getMessage());
+        assertTrue(refused.getMessage().contains("Agent does not have capability"), refused.getMessage());
+        assertEquals(List.of(CREATE), lines());
+        assertEquals(0, actions.runs.get(), "the method ran after a denial");
+    }
+
     // ------------------------------------------------------------------------
     // (e) jitAccess = true with no client
     // ------------------------------------------------------------------------
@@ -341,6 +370,34 @@ class SecureActionJitTest {
     // ------------------------------------------------------------------------
     // Unknown is not a pass
     // ------------------------------------------------------------------------
+
+    @Test
+    @DisplayName("a refusal at the first answer that is not a denial of the verification is a VerificationException and the method is not run")
+    void aRefusalThatIsNotADenialIsAVerificationExceptionAndTheMethodIsNotRun() {
+        List<MockResponse> refusals = List.of(
+                // The handler's own refusals of a request it does not decide:
+                // a signature it does not accept, and an agent that may not ask.
+                json(401, "{\"error\":\"Signature verification failed\"}"),
+                json(403, "{\"error\":\"Agent status is suspended, cannot perform actions\"}"),
+                // A 403 that is not the handler's: it names no verification.
+                json(403, "{\"status\":\"denied\",\"message\":\"Request blocked\"}"),
+                new MockResponse().setResponseCode(403)
+                        .setHeader("Content-Type", "text/html").setBody("<html>Forbidden</html>"));
+
+        for (MockResponse refusal : refusals) {
+            createOverride = refusal;
+
+            VerificationException refused = assertThrows(VerificationException.class, () -> invoke("deleteUser"),
+                    refusal.getStatus() + " " + refusal.getBody().clone().readUtf8());
+
+            assertEquals(VerificationException.class, refused.getClass(), refused.getMessage());
+            assertNull(refused.getCause(), "a refusal that is no denial was handed over as one: " + refused);
+        }
+
+        assertEquals(List.of(401, 403, 403, 403), answered);
+        assertEquals(List.of(CREATE, CREATE, CREATE, CREATE), lines(), "a decision was read after a refusal");
+        assertEquals(0, actions.runs.get(), "the method ran after a refusal");
+    }
 
     @Test
     @DisplayName("no answer to the verification leaves the method not run")
@@ -368,7 +425,7 @@ class SecureActionJitTest {
     @Test
     @DisplayName("an answer with no known status leaves the method not run")
     void anAnswerWithoutAKnownStatusLeavesTheMethodNotRun() {
-        createOverride = json(200, "{\"id\":\"" + VERIFICATION_ID + "\"}");
+        createOverride = json(201, "{\"id\":\"" + VERIFICATION_ID + "\"}");
 
         assertThrows(ActionDeniedException.class, () -> invoke("deleteUser"));
 
@@ -378,7 +435,7 @@ class SecureActionJitTest {
     @Test
     @DisplayName("a server error on the verification leaves the method not run")
     void aServerErrorLeavesTheMethodNotRun() {
-        createOverride = json(500, "{\"error\":\"internal\"}");
+        createOverride = serverError();
 
         assertThrows(VerificationException.class, () -> invoke("deleteUser"));
 
@@ -388,7 +445,7 @@ class SecureActionJitTest {
     @Test
     @DisplayName("a decision that cannot be read until jitTimeout is a JITAccessTimeoutException and the method is not run")
     void anUnreadableDecisionLeavesTheMethodNotRun() {
-        readOverride = json(500, "{\"error\":\"internal\"}");
+        readOverride = serverError();
 
         assertThrows(JITAccessTimeoutException.class, () -> invoke("deleteUserWithinOneSecond"));
 
@@ -400,13 +457,22 @@ class SecureActionJitTest {
     // The stand-in server
     // ------------------------------------------------------------------------
 
-    /** The answer to a new verification, with the status the backend's handler chooses. */
+    /**
+     * The answer to a new verification, with the status and the status line
+     * the backend's handler chooses ({@code decideAndRecord} in
+     * {@code verification_handler.go}): 201, and 403 for a denial
+     * ({@code if status == "denied" { statusCode = fiber.StatusForbidden }}).
+     * The body is the handler's {@code VerificationResponse} in both.
+     */
     private MockResponse created(String requestBody) {
         boolean jitRequest;
+        String capability;
         try {
+            JsonNode request = objectMapper.readTree(requestBody);
             // Only the JSON boolean true sets the flag, as in the handler.
-            JsonNode flag = objectMapper.readTree(requestBody).path("context").path("jit_access");
+            JsonNode flag = request.path("context").path("jit_access");
             jitRequest = flag.isBoolean() && flag.asBoolean();
+            capability = request.path("capability").asText();
         } catch (IOException e) {
             return json(400, "{\"error\":\"Invalid request body\"}");
         }
@@ -418,14 +484,34 @@ class SecureActionJitTest {
         } else {
             status = "denied";
         }
-        return verification(status);
+        String member = "";
+        if ("denied".equals(status)) {
+            member = "\"denialReason\":\"Agent does not have capability " + capability + "\",";
+        } else if (!"pending".equals(status)) {
+            member = "\"approvedBy\":\"" + (strictMode ? "system" : "monitoring-mode") + "\",";
+        }
+        // The level is the one the server detects for the capability: high for a delete.
+        String level = capability.endsWith(":delete") ? "high" : "low";
+        return json("denied".equals(status) ? 403 : 201,
+                "{\"id\":\"" + VERIFICATION_ID + "\",\"status\":\"" + status + "\"," + member
+                        + "\"trustScore\":0.8,\"enforcementMode\":\"" + (strictMode ? "strict" : "monitoring") + "\","
+                        + "\"riskLevel\":\"" + level + "\",\"riskAutoDetected\":true}");
     }
 
+    /**
+     * The answer to a read of the verification: 200 with the decision, as
+     * {@code writeVerificationResponse} in the handler answers every decision.
+     */
     private MockResponse verification(String status) {
         String reason = "denied".equals(status) ? "\"denialReason\":\"Outside the change window\"," : "";
         return json(200, "{\"id\":\"" + VERIFICATION_ID + "\",\"status\":\"" + status + "\"," + reason
                 + "\"trustScore\":0.4,\"enforcementMode\":\"" + (strictMode ? "strict" : "monitoring") + "\","
                 + "\"riskLevel\":\"\",\"riskAutoDetected\":false}");
+    }
+
+    /** The answer of the server's error handler ({@code customErrorHandler} in {@code main.go}) to a failure of its own. */
+    private static MockResponse serverError() {
+        return json(500, "{\"error\":true,\"message\":\"Internal Server Error\",\"timestamp\":\"2027-01-01T00:00:00Z\"}");
     }
 
     private static MockResponse json(int code, String body) {

@@ -1284,6 +1284,9 @@ public class AIMClient implements AutoCloseable {
      * @param timeoutSeconds  Maximum time to wait for JIT approval
      * @param declaredPurpose The agent's own statement of what the call is for, or null
      * @return VerificationResult with verification status
+     * @throws VerificationException if AIM refuses the request or cannot be
+     *         reached. When AIM denies the verification, the exception's cause
+     *         is the {@link ActionDeniedException} with AIM's reason.
      */
     public VerificationResult verifyCapability(String capability, String resource,
                                                 RiskLevel riskLevel, Map<String, Object> context,
@@ -1353,6 +1356,16 @@ public class AIMClient implements AutoCloseable {
                                 .timestamp(Instant.now())
                                 .build();
                     }
+                    // AIM answers a verification it denies with 403 and the
+                    // verification in the body. The exception is the one thrown
+                    // for every other refusal, and it carries the denial as its
+                    // cause, as a denial read further down does.
+                    ActionDeniedException denial = deniedVerification(httpResponse.code(), errorBody, capability, resource);
+                    if (denial != null) {
+                        logger.warn("Capability '{}' denied: {}", capability, denial.getMessage());
+                        throw new VerificationException(
+                                "Verification failed: " + httpResponse.code() + " - " + errorBody, denial);
+                    }
                     throw new VerificationException("Verification failed: " + httpResponse.code() + " - " + errorBody);
                 }
 
@@ -1418,6 +1431,42 @@ public class AIMClient implements AutoCloseable {
             logger.error("Verification failed for {}: {}", capability, e.getMessage());
             throw new VerificationException("Failed to verify capability: " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * The denial AIM's refusal of a new verification states, or null when the
+     * refusal is not a denial of that verification.
+     *
+     * <p>Only the answer AIM gives a verification it denies counts: status
+     * 403 with a JSON object that holds the verification's {@code id} and the
+     * {@code status} "denied". Any other refusal (a signature AIM does not
+     * accept, an agent that may not ask, a 403 with another body) is not a
+     * decision about the verification, and is null here.</p>
+     */
+    private ActionDeniedException deniedVerification(int code, String body, String capability, String resource) {
+        if (code != 403) {
+            return null;
+        }
+        JsonNode answer;
+        try {
+            answer = objectMapper.readTree(body);
+        } catch (IOException e) {
+            return null;
+        }
+        if (answer == null || !answer.isObject()) {
+            return null;
+        }
+        JsonNode id = answer.get("id");
+        JsonNode status = answer.get("status");
+        if (id == null || !id.isTextual() || id.asText().isEmpty()
+                || status == null || !status.isTextual() || !"denied".equals(status.asText())) {
+            return null;
+        }
+        JsonNode denialReason = answer.get("denialReason");
+        String reason = denialReason != null && denialReason.isTextual() && !denialReason.asText().isEmpty()
+                ? denialReason.asText()
+                : "Action denied by policy";
+        return new ActionDeniedException("Action denied: " + reason, capability, resource);
     }
 
     /**

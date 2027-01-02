@@ -100,8 +100,13 @@ public class SecureActionAspect {
      * @throws org.opena2a.aim.exceptions.JITAccessTimeoutException if the
      *         annotation has {@code jitAccess = true} and the request is still
      *         undecided after {@code jitTimeout} seconds; the method is not run
-     * @throws ActionDeniedException if AIM did not approve the action; the method is not run
-     * @throws VerificationException if the verification could not be completed; the method is not run
+     * @throws ActionDeniedException if the annotation has {@code jitAccess = true}
+     *         and AIM denied the action, at once or by an administrator's
+     *         decision, or if AIM's answer is neither an approval nor a
+     *         denial; the method is not run
+     * @throws VerificationException if the verification could not be completed,
+     *         and, without {@code jitAccess = true}, if AIM denied the action:
+     *         the denial is then the exception's cause; the method is not run
      */
     @Around("@annotation(org.opena2a.aim.annotations.SecureAction)")
     public Object verifyAction(ProceedingJoinPoint joinPoint) throws Throwable {
@@ -176,8 +181,9 @@ public class SecureActionAspect {
                 );
             } catch (VerificationException e) {
                 // The client hands a denial over as the cause of a
-                // VerificationException. On the approval path the caller gets
-                // the denial itself.
+                // VerificationException, whether AIM denied in its first
+                // answer (403) or an administrator did. On the approval path
+                // the caller gets the denial itself.
                 if (jitAccess && e.getCause() instanceof ActionDeniedException) {
                     logger.warn("Action denied: {} on {} ({})", capability, resource, e.getCause().getMessage());
                     throw (ActionDeniedException) e.getCause();
