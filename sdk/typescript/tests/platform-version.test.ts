@@ -4,17 +4,18 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 
 /**
- * The root package.json, apps/web/package.json and the newest release section
- * of CHANGELOG.md name one platform version, and the tests of the check that
- * says so pass.
+ * The root package.json, apps/web/package.json, the package-lock.json beside
+ * each and the newest release section of CHANGELOG.md name one platform
+ * version, and the tests of the check that says so pass.
  *
  * The root package.json holds the platform's version. A platform release is
- * tagged platform-v<version> from a commit whose two manifests carry that
- * version and whose CHANGELOG.md has opened the version's section.
- * scripts/check-platform-version.mjs refuses a tree where the three disagree,
+ * tagged platform-v<version> from a commit whose two manifests and two lock
+ * files carry that version and whose CHANGELOG.md has opened the version's section.
+ * scripts/check-platform-version.mjs refuses a tree where these disagree,
  * and, given a tag, a tag that names another version. This suite runs in CI on
  * every pull request to main and every push to it, so a commit that opens a
- * release section without setting both manifests to its version fails here.
+ * release section without setting the manifests and the lock files to its
+ * version fails here.
  *
  * The check and its tests need only node.
  */
@@ -31,11 +32,11 @@ function node(args: string[]): { status: number | null; output: string } {
 }
 
 describe('platform version', () => {
-  it('scripts/check-platform-version.mjs finds the two manifests and the newest CHANGELOG.md release section at one version', () => {
+  it('scripts/check-platform-version.mjs finds the two manifests, the two lock files and the newest CHANGELOG.md release section at one version', () => {
     const { status, output } = node([CHECK]);
     expect(status, output).toBe(0);
     expect(output).toMatch(
-      /^check-platform-version: ok: package\.json, apps\/web\/package\.json and CHANGELOG\.md's newest release section read \S+$/m,
+      /^check-platform-version: ok: package\.json, apps\/web\/package\.json, their package-lock\.json files and CHANGELOG\.md's newest release section read \S+$/m,
     );
   });
 

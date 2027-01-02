@@ -3,9 +3,10 @@
 //
 //   node --test scripts/test-check-platform-version.mjs
 //
-// The first cell checks this repository. Every other cell writes the three
-// files the check reads, package.json, apps/web/package.json and
-// CHANGELOG.md, into a fresh temporary directory and points the check at it.
+// The first cell checks this repository. Every other cell writes the five
+// files the check reads, package.json, apps/web/package.json, the
+// package-lock.json beside each and CHANGELOG.md, into a fresh temporary
+// directory and points the check at it.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -35,7 +36,38 @@ function changelog(...releases) {
 
 const manifest = (name, version) => `${JSON.stringify({ name, version, private: true }, null, 2)}\n`;
 
-// A tree of the three files. `files` replaces a file's text, or removes the
+// The two lock files, with a dependency whose version is not the platform's.
+// `versions` holds the versions in the order they stand in the file.
+const DEPENDENCY = { 'node_modules/left-pad': { version: '9.9.9' } };
+const webLock = (...versions) =>
+  `${JSON.stringify(
+    {
+      name: '@aim/web',
+      version: versions[0],
+      lockfileVersion: 3,
+      packages: { '': { name: '@aim/web', version: versions[1] }, ...DEPENDENCY },
+    },
+    null,
+    2,
+  )}\n`;
+const rootLock = (...versions) =>
+  `${JSON.stringify(
+    {
+      name: 'agent-identity-management',
+      version: versions[0],
+      lockfileVersion: 3,
+      packages: {
+        '': { name: 'agent-identity-management', version: versions[1] },
+        'apps/web': { name: '@aim/web', version: versions[2] },
+        ...DEPENDENCY,
+      },
+    },
+    null,
+    2,
+  )}\n`;
+
+// A tree of the five files, the lock files at the root manifest's version.
+// `files` replaces a file's text, or removes the
 // file when its value is null.
 function tree({ root = '1.0.0', web = '1.0.0', releases = ['1.0.0'], files = {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'check-platform-version-'));
@@ -43,6 +75,8 @@ function tree({ root = '1.0.0', web = '1.0.0', releases = ['1.0.0'], files = {} 
   const texts = {
     'package.json': manifest('agent-identity-management', root),
     'apps/web/package.json': manifest('@aim/web', web),
+    'package-lock.json': rootLock(root, root, root),
+    'apps/web/package-lock.json': webLock(root, root),
     'CHANGELOG.md': changelog(...releases),
     ...files,
   };
@@ -69,7 +103,7 @@ test('this repository passes, with no tag and with the tag of its newest CHANGEL
   assert.equal(bare.status, 0, bare.stderr);
   assert.equal(
     bare.stdout,
-    `check-platform-version: ok: package.json, apps/web/package.json and CHANGELOG.md's newest release section read ${released}\n`,
+    `check-platform-version: ok: package.json, apps/web/package.json, their package-lock.json files and CHANGELOG.md's newest release section read ${released}\n`,
   );
 
   const tagged = cli([`platform-v${released}`]);
@@ -77,14 +111,14 @@ test('this repository passes, with no tag and with the tag of its newest CHANGEL
   assert.ok(tagged.stdout.startsWith(`check-platform-version: ok: platform-v${released}: `), tagged.stdout);
 });
 
-test('a tree whose two manifests and newest release section agree passes, with no tag and with its tag', () => {
+test('a tree whose two manifests, lock files and newest release section agree passes, with no tag and with its tag', () => {
   const dir = tree({ root: '1.1.0', web: '1.1.0', releases: ['1.1.0', '1.0.0'] });
 
   const bare = cli(['--root', dir]);
   assert.equal(bare.status, 0, bare.stderr);
   assert.equal(
     bare.stdout,
-    "check-platform-version: ok: package.json, apps/web/package.json and CHANGELOG.md's newest release section read 1.1.0\n",
+    "check-platform-version: ok: package.json, apps/web/package.json, their package-lock.json files and CHANGELOG.md's newest release section read 1.1.0\n",
   );
   assert.equal(bare.stderr, '');
 
@@ -92,7 +126,7 @@ test('a tree whose two manifests and newest release section agree passes, with n
   assert.equal(tagged.status, 0, tagged.stderr);
   assert.equal(
     tagged.stdout,
-    "check-platform-version: ok: platform-v1.1.0: package.json, apps/web/package.json and CHANGELOG.md's newest release section read 1.1.0\n",
+    "check-platform-version: ok: platform-v1.1.0: package.json, apps/web/package.json, their package-lock.json files and CHANGELOG.md's newest release section read 1.1.0\n",
   );
 });
 
@@ -116,6 +150,47 @@ test('an apps/web/package.json version other than the root package.json version 
   assert.deepEqual(refusals(r.stderr), [
     'check-platform-version: refused: apps/web/package.json reads 1.0.0 and package.json reads 1.1.0; set both to the platform version',
   ]);
+});
+
+test('an apps/web/package-lock.json left at the release before is refused, one line for each of its two versions', () => {
+  const dir = tree({
+    root: '2.0.0',
+    web: '2.0.0',
+    releases: ['2.0.0', '1.0.0'],
+    files: { 'apps/web/package-lock.json': webLock('1.0.0', '1.0.0') },
+  });
+
+  const r = cli(['--root', dir]);
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, '');
+  assert.deepEqual(refusals(r.stderr), [
+    'check-platform-version: refused: apps/web/package-lock.json "version" reads 1.0.0 and package.json reads 2.0.0; ' +
+      'set it to the platform version',
+    'check-platform-version: refused: apps/web/package-lock.json "packages" > "" > "version" reads 1.0.0 and ' +
+      'package.json reads 2.0.0; set it to the platform version',
+  ]);
+
+  const tagged = cli(['--root', dir, 'platform-v2.0.0']);
+  assert.equal(tagged.status, 1);
+  assert.deepEqual(refusals(tagged.stderr), refusals(r.stderr));
+});
+
+test('each of the five lock file versions is refused on its own, and named', () => {
+  const ok = '1.0.0';
+  const cases = [
+    ['apps/web/package-lock.json', webLock('1.1.0', ok), '"version"'],
+    ['apps/web/package-lock.json', webLock(ok, '1.1.0'), '"packages" > "" > "version"'],
+    ['package-lock.json', rootLock('1.1.0', ok, ok), '"version"'],
+    ['package-lock.json', rootLock(ok, '1.1.0', ok), '"packages" > "" > "version"'],
+    ['package-lock.json', rootLock(ok, ok, '1.1.0'), '"packages" > "apps/web" > "version"'],
+  ];
+  for (const [rel, text, place] of cases) {
+    const r = cli(['--root', tree({ files: { [rel]: text } })]);
+    assert.equal(r.status, 1, `${rel} ${place}: ${r.stderr}`);
+    assert.deepEqual(refusals(r.stderr), [
+      `check-platform-version: refused: ${rel} ${place} reads 1.1.0 and package.json reads 1.0.0; set it to the platform version`,
+    ]);
+  }
 });
 
 test('a tag naming another version than package.json is refused: platform-v1.1.0 on a tree at 1.0.0', () => {
@@ -196,7 +271,7 @@ test('the newest release section is the first heading after [Unreleased], outsid
   assert.equal(newestRelease('## [Unreleased]\n\n### [1.0.0]\n'), null);
 });
 
-test('a file that cannot be read or parsed, a manifest with no version, or a changelog with no release section exits 2', () => {
+test('a file that cannot be read or parsed, a manifest or lock file entry with no version, or a changelog with no release section exits 2', () => {
   const cases = [
     [{ 'apps/web/package.json': null }, /cannot read apps\/web\/package\.json: ENOENT/],
     [{ 'package.json': null }, /cannot read package\.json: ENOENT/],
@@ -206,6 +281,18 @@ test('a file that cannot be read or parsed, a manifest with no version, or a cha
     [{ 'apps/web/package.json': '{"version": 1}' }, /apps\/web\/package\.json carries no "version" string/],
     [{ 'apps/web/package.json': '{"version": ""}' }, /apps\/web\/package\.json carries no "version" string/],
     [{ 'package.json': 'null' }, /package\.json carries no "version" string/],
+    [{ 'package-lock.json': null }, /cannot read package-lock\.json: ENOENT/],
+    [{ 'apps/web/package-lock.json': null }, /cannot read apps\/web\/package-lock\.json: ENOENT/],
+    [{ 'apps/web/package-lock.json': '{' }, /apps\/web\/package-lock\.json is not JSON/],
+    [{ 'apps/web/package-lock.json': 'null' }, /apps\/web\/package-lock\.json "version" is not a version string/],
+    [
+      { 'apps/web/package-lock.json': '{"version": "1.0.0"}' },
+      /apps\/web\/package-lock\.json "packages" > "" > "version" is not a version string/,
+    ],
+    [
+      { 'package-lock.json': '{"version": "1.0.0", "packages": {"": {"version": "1.0.0"}}}' },
+      /: package-lock\.json "packages" > "apps\/web" > "version" is not a version string/,
+    ],
     [{ 'CHANGELOG.md': '# Changelog\n\n## [Unreleased]\n' }, /CHANGELOG\.md has no release section/],
   ];
   for (const [files, message] of cases) {

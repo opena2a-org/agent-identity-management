@@ -3,8 +3,8 @@
 //
 // The platform's version is the `version` of the root package.json. A
 // platform release is tagged platform-v<version> from a commit whose
-// apps/web/package.json carries the same version and whose newest
-// CHANGELOG.md release section is that version's (`## [1.1.0] - <date>`).
+// apps/web/package.json and two lock files carry the same version and whose
+// newest CHANGELOG.md release section is that version's (`## [1.1.0] - <date>`).
 // docker-publish.yml builds the images from the tag: the image's X.Y.Z tag
 // and the version the backend's /health/ready reports are the X.Y.Z the tag
 // carries, as written.
@@ -12,6 +12,10 @@
 // On a tree, the check refuses:
 //
 //   - an apps/web/package.json version other than the root package.json's;
+//   - a version in a lock file, for the platform or for apps/web, other than the
+//     root package.json's: the two of apps/web/package-lock.json, which the
+//     dashboard image is installed from, and the three of package-lock.json,
+//     whose third is its apps/web entry;
 //   - a newest release section of CHANGELOG.md, the first `## [<version>]`
 //     heading other than `## [Unreleased]` outside a fenced code block, for
 //     another version than the root package.json's.
@@ -30,8 +34,9 @@
 // Exit status:
 //   0  the versions agree
 //   1  one or more disagreements, one `refused:` line each
-//   2  a file could not be read or parsed, a manifest carries no version,
-//      CHANGELOG.md has no release section, or the arguments are unusable
+//   2  a file could not be read or parsed, a manifest or a lock file entry
+//      carries no version, CHANGELOG.md has no release section, or the
+//      arguments are unusable
 //
 // Node built-ins only, so no install step has to run before it.
 //
@@ -48,6 +53,17 @@ const USAGE = `usage: node scripts/${NAME}.mjs [--root <dir>] [platform-vX.Y.Z]`
 
 // The tag form the release guard of docker-publish.yml accepts.
 export const RELEASE_TAG = /^platform-v([0-9]+)\.([0-9]+)\.([0-9]+)$/;
+
+// The places in the lock files that state the platform's version, each as the
+// keys that lead to the object whose `version` is read. npm writes them from
+// the manifests, and `npm ci` installs without comparing them.
+const LOCK_VERSIONS = [
+  ['apps/web/package-lock.json', []],
+  ['apps/web/package-lock.json', ['packages', '']],
+  ['package-lock.json', []],
+  ['package-lock.json', ['packages', '']],
+  ['package-lock.json', ['packages', 'apps/web']],
+];
 
 const RELEASE_HEADING = /^## \[([^\]]+)\]/;
 const FENCE_OPEN = /^\s*(`{3,}|~{3,})/;
@@ -83,16 +99,22 @@ function readText(root, rel, errors) {
   }
 }
 
-function manifestVersion(root, rel, errors) {
+// The parsed JSON of a file, or undefined, with the reason in `errors`, when
+// it cannot be read or parsed.
+function readJson(root, rel, errors) {
   const text = readText(root, rel, errors);
-  if (text === null) return null;
-  let manifest;
+  if (text === null) return undefined;
   try {
-    manifest = JSON.parse(text);
+    return JSON.parse(text);
   } catch (e) {
     errors.push(`${rel} is not JSON: ${e.message}`);
-    return null;
+    return undefined;
   }
+}
+
+function manifestVersion(root, rel, errors) {
+  const manifest = readJson(root, rel, errors);
+  if (manifest === undefined) return null;
   const version = manifest !== null && typeof manifest === 'object' ? manifest.version : undefined;
   if (typeof version !== 'string' || version === '') {
     errors.push(`${rel} carries no "version" string`);
@@ -101,12 +123,33 @@ function manifestVersion(root, rel, errors) {
   return version;
 }
 
+// Each place of LOCK_VERSIONS with the version it holds, as
+// `{ where, version }`. A place that holds none is an error.
+function lockVersions(root, errors) {
+  const locks = new Map();
+  const found = [];
+  for (const [rel, keys] of LOCK_VERSIONS) {
+    if (!locks.has(rel)) locks.set(rel, readJson(root, rel, errors));
+    const lock = locks.get(rel);
+    if (lock === undefined) continue;
+    const where = `${rel} ${keys.map((key) => `${JSON.stringify(key)} > `).join('')}"version"`;
+    const version = [...keys, 'version'].reduce((value, key) => value?.[key], lock);
+    if (typeof version !== 'string' || version === '') {
+      errors.push(`${where} is not a version string`);
+      continue;
+    }
+    found.push({ where, version });
+  }
+  return found;
+}
+
 // Checks the tree at `root`, and `tag` when it is not null. Returns the exit
 // status and the lines to print on stdout and stderr.
 export function check({ root, tag = null }) {
   const errors = [];
   const version = manifestVersion(root, 'package.json', errors);
   const web = manifestVersion(root, 'apps/web/package.json', errors);
+  const locks = lockVersions(root, errors);
   const changelog = readText(root, 'CHANGELOG.md', errors);
   const released = changelog === null ? null : newestRelease(changelog);
   if (changelog !== null && released === null) {
@@ -122,6 +165,11 @@ export function check({ root, tag = null }) {
       `apps/web/package.json reads ${web} and package.json reads ${version}; ` +
         'set both to the platform version',
     );
+  }
+  for (const lock of locks) {
+    if (lock.version !== version) {
+      refusals.push(`${lock.where} reads ${lock.version} and package.json reads ${version}; set it to the platform version`);
+    }
   }
   if (released !== version) {
     refusals.push(
@@ -148,7 +196,7 @@ export function check({ root, tag = null }) {
   return {
     status: 0,
     stdout: [
-      `${NAME}: ok: ${subject}package.json, apps/web/package.json and CHANGELOG.md's newest release section read ${version}`,
+      `${NAME}: ok: ${subject}package.json, apps/web/package.json, their package-lock.json files and CHANGELOG.md's newest release section read ${version}`,
     ],
     stderr: [],
   };
