@@ -287,6 +287,8 @@ _OTHER_WRITERS = {
         "the cache of attestations the server issued for MCP servers",
     "capability_detection.py:save_capabilities_config":
         "the list of capabilities an agent declares, at a path the caller names",
+    "policy_command.py:_write":
+        "the approved policy: the names and classes of the tools a developer approved",
     "run_command.py:_run_child":
         "the agent's key, to the pipe from os.pipe() the started program inherits; no file is opened",
     "secure_storage.py:SecureCredentialStorage._get_cipher":

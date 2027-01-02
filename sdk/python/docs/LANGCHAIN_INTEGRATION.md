@@ -481,6 +481,101 @@ def drop_table(table_name: str) -> str:
 
 ---
 
+## Observing Tools and Approving the Proposed Policy
+
+The tools an application registers with LangChain are its author's own list of
+where it acts. One line reads that list at LangChain's tool boundary
+(`langchain_core.tools.BaseTool`), without a change to the tool code:
+
+```python
+from aim_sdk import observe_tools; observe_tools()
+```
+
+Run the agent once. No agent has to be registered, no server is asked and no
+call is blocked, delayed or changed. When the process ends the SDK writes
+`aim-proposed-policy.json` in the working directory: one entry for each
+registered tool with its `name`, `called`, `call_count`, its
+`capability_class`, the rule that gave it the class (`class_rule`) and a mark
+for the tools to look at first (`needs_review`). The document names what gave
+the classes, `"classifier": "rules"`: three exact-match rules on the tool's
+name, and no model.
+
+| `class_rule` | The tool's name is |
+|--------------|--------------------|
+| `capability_name` | a capability class itself (`send_email`) |
+| `action_name` | an action name the SDK maps (`read_file`, `query_database`) |
+| `known_tool` | a tool LangChain's own packages ship (`terminal`, `sql_db_query`) |
+| `none` | none of these: the class is `unclassified` |
+
+`needs_review` is true for a tool with no class and for a tool of a risky
+class, one that can change something or send something out: `execute_code`,
+`write_files`, `send_email`, `access_database`, `make_api_calls`,
+`access_cloud_services` and `web_automation`.
+
+### Approving the Proposal
+
+The proposal is approved with a command. It shows how the proposal differs
+from the approved policy (tools added, removed, and changed in class) and asks:
+
+```bash
+aim-sdk approve
+```
+
+```text
+Proposed policy: /srv/agent/aim-proposed-policy.json
+  written 2027-01-02T18:21:23.736310+00:00 by observe_tools(); classes given by: rules
+  sha256 3fdca2065d07fbc1169230c3cea4f5213f01c7c9e4338564f4df010b1d2797d9
+Approved policy: /srv/agent/aim-approved-policy.json
+  Nothing is approved yet: every tool of the proposal is new.
+
+Added (3):
+  + lookup_order  unclassified            rule: none                REVIEW: no class
+  + read_file     read_files              rule: action_name
+  + send_email    send_email              rule: capability_name     REVIEW: risky class
+Removed (0):
+Changed in class (0):
+Unchanged: 0
+
+Nothing is enforced yet: the approved policy is a record of what you approved, and no call is refused or changed from it.
+Approve this proposal as the policy? [y/N] y
+Approved: wrote /srv/agent/aim-approved-policy.json (3 tool(s)) from the proposal with sha256 3fdca2065d07fbc1169230c3cea4f5213f01c7c9e4338564f4df010b1d2797d9.
+Nothing is enforced yet.
+```
+
+On a `y` or `yes` the command writes `aim-approved-policy.json` beside the
+proposal, a file of its own kind (`aim.approved-policy`) with each tool's name
+and class, the time of the approval and the sha256 of the proposal it came
+from. Any other answer writes nothing. The proposal is never changed, and no
+file of the application is edited.
+
+- **A yes is for what was shown.** If the proposal, or the approved policy it
+  was compared with, changed between the showing and the answer, the approval
+  is refused and the files are shown again.
+- **Without a terminal nothing is written.** Where no one can answer (a CI job,
+  a pipe) the command shows the difference, writes nothing and exits with
+  status 1. There, `aim-sdk approve --yes` stands for the yes to what is shown.
+- **Other paths.** `aim-sdk approve --proposal policies/proposed.json` reads
+  the proposal from the path `observe_tools("policies/proposed.json")` wrote
+  it to, and `aim-sdk approve --approved policies/approved.json` compares with
+  and writes that file. A file at that path that is not an approved policy is
+  refused and kept.
+- **A file that cannot be used** (damaged, of another kind, of a later version)
+  is refused in one line that names it, with status 1.
+
+The exit status is 0 when the proposal was approved or does not differ from
+the approved policy, and 1 in every other case.
+
+**Nothing is enforced yet.** The approved policy is a record: no code in the
+SDK reads it when a tool is called, and a tool that is not in it runs as
+before. A proposal written by an earlier build (version 1, without
+`class_rule` and `needs_review`) is still read by the command and replaced by
+the next observed run.
+
+`aim-sdk approve` is in no release yet: it is in the source of this
+repository, and 3.0.0 and earlier answer it with `invalid choice: 'approve'`.
+
+---
+
 ## Next Steps
 
 1. **Install LangChain**: `pip install langchain langchain-core`

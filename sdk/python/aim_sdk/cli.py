@@ -8,6 +8,7 @@ Provides commands for authenticating and managing the SDK:
 - status: Check the SDK sign-in and list the agents saved on this machine
 - demo: Register a demo agent and run its actions
 - run: Run an agent program under the SDK with no code change
+- approve: Show how the policy observe_tools() proposed differs from the approved one, and approve it
 - version: Show SDK version
 - help: Show the command list
 
@@ -20,6 +21,7 @@ Usage:
     aim-sdk status                   # Check authentication status
     aim-sdk status --json            # ... as one JSON object, for scripts
     aim-sdk run -- python agent.py   # Register agent.py's agent, run it and report what it does
+    aim-sdk approve                  # Show the proposed policy against the approved one, and ask
     aim-sdk version --json           # {"version": "..."}
     aim-sdk help                     # Same as `aim-sdk` with no arguments
 
@@ -1701,6 +1703,13 @@ def run(args):
     return run_program(args.program, name=args.name, quiet=args.quiet)
 
 
+def approve(args):
+    """Show the proposed policy against the approved one and ask (see aim_sdk.policy_command)."""
+    from .policy_command import run as run_approve
+
+    return run_approve(proposal=args.proposal, approved=args.approved, yes=args.yes)
+
+
 def main():
     """Main CLI entry point."""
     parser = argparse.ArgumentParser(
@@ -1846,6 +1855,36 @@ def main():
         help='The program to run and its arguments, after --',
     )
     run_parser.set_defaults(func=run)
+
+    # Approve command
+    approve_parser = subparsers.add_parser(
+        'approve',
+        help=('Show how the policy observe_tools() proposed differs from the approved policy and, '
+              'on your yes, record it as approved. Nothing is enforced yet'),
+        description=('Show how the policy observe_tools() proposed differs from the approved policy: '
+                     'tools added, removed, and changed in class. On your yes the proposal is written as '
+                     'the approved policy, with the time and the sha256 of the proposal. '
+                     'Nothing is enforced yet: no call is refused or changed from either file.'),
+        epilog=('Exit status: 0 when the proposal was approved or does not differ from the approved policy; '
+                '1 when it was not approved, a file could not be used, or there is no terminal to answer at '
+                'and --yes was not given. Nothing is written unless the status is 0.'),
+    )
+    approve_parser.add_argument(
+        '--proposal',
+        default=None,
+        help="The proposed policy to read (default: the file observe_tools() writes, in the working directory)",
+    )
+    approve_parser.add_argument(
+        '--approved',
+        default=None,
+        help="The approved policy to compare with and to write (default: aim-approved-policy.json, beside the proposal)",
+    )
+    approve_parser.add_argument(
+        '--yes',
+        action='store_true',
+        help='Approve what is shown without asking; needed where there is no terminal to answer at',
+    )
+    approve_parser.set_defaults(func=approve)
 
     # What follows the first `--` of `aim-sdk run` is the program's and is kept
     # from argparse, whose treatment of `--` differs between Python versions.
