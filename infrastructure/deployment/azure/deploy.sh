@@ -1,5 +1,5 @@
 #!/bin/bash
-
+# NOT READY: the steps that create a paid database and a paid Redis stand before the step that builds the images; that step needs a Dockerfile that apps/backend and apps/web do not hold, so no run gets past it; the server does not accept the settings this script hands over; a run that stops can leave paid resources behind. What works today: the compose install in docs/DEPLOYMENT.md.
 ################################################################################
 # AIM - Azure Deployment Script
 ################################################################################
