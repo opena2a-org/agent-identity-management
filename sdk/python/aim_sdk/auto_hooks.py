@@ -206,9 +206,11 @@ def _hook_openai(client: 'AIMClient') -> bool:
             from .security_logging import security_logger, AgentEventType
 
             _original_create = openai.resources.chat.completions.Completions.create
+            # A version without the asynchronous class keeps its synchronous hook.
+            _async_cls = getattr(openai.resources.chat.completions, 'AsyncCompletions', None)
+            _original_async_create = getattr(_async_cls, 'create', None)
 
-            def _patched_create(self: Any, *args: Any, **kwargs: Any) -> Any:
-                model = kwargs.get('model', 'unknown')
+            def _record_call(model: Any) -> None:
                 try:
                     security_logger.log_agent_event(
                         AgentEventType.AGENT_ACTION,
@@ -221,9 +223,21 @@ def _hook_openai(client: 'AIMClient') -> bool:
                     )
                 except Exception:
                     pass  # Never block LLM calls due to logging failure
+
+            def _patched_create(self: Any, *args: Any, **kwargs: Any) -> Any:
+                _record_call(kwargs.get('model', 'unknown'))
                 return _original_create(self, *args, **kwargs)
 
             openai.resources.chat.completions.Completions.create = _patched_create  # type: ignore[assignment]
+
+            if _original_async_create is not None:
+                @functools.wraps(_original_async_create)
+                async def _patched_async_create(self: Any, *args: Any, **kwargs: Any) -> Any:
+                    _record_call(kwargs.get('model', 'unknown'))
+                    return await _original_async_create(self, *args, **kwargs)
+
+                _async_cls.create = _patched_async_create  # type: ignore[union-attr]
+
             openai._aim_hooked = True  # type: ignore[attr-defined]
         return True
     except (ImportError, AttributeError):
@@ -241,9 +255,11 @@ def _hook_anthropic(client: 'AIMClient') -> bool:
             from .security_logging import security_logger, AgentEventType
 
             _original_create = anthropic.resources.messages.Messages.create
+            # A version without the asynchronous class keeps its synchronous hook.
+            _async_cls = getattr(anthropic.resources.messages, 'AsyncMessages', None)
+            _original_async_create = getattr(_async_cls, 'create', None)
 
-            def _patched_create(self: Any, *args: Any, **kwargs: Any) -> Any:
-                model = kwargs.get('model', 'unknown')
+            def _record_call(model: Any) -> None:
                 try:
                     security_logger.log_agent_event(
                         AgentEventType.AGENT_ACTION,
@@ -256,9 +272,21 @@ def _hook_anthropic(client: 'AIMClient') -> bool:
                     )
                 except Exception:
                     pass  # Never block LLM calls due to logging failure
+
+            def _patched_create(self: Any, *args: Any, **kwargs: Any) -> Any:
+                _record_call(kwargs.get('model', 'unknown'))
                 return _original_create(self, *args, **kwargs)
 
             anthropic.resources.messages.Messages.create = _patched_create  # type: ignore[assignment]
+
+            if _original_async_create is not None:
+                @functools.wraps(_original_async_create)
+                async def _patched_async_create(self: Any, *args: Any, **kwargs: Any) -> Any:
+                    _record_call(kwargs.get('model', 'unknown'))
+                    return await _original_async_create(self, *args, **kwargs)
+
+                _async_cls.create = _patched_async_create  # type: ignore[union-attr]
+
             anthropic._aim_hooked = True  # type: ignore[attr-defined]
         return True
     except (ImportError, AttributeError):
