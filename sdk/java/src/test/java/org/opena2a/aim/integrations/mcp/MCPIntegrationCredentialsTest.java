@@ -13,7 +13,9 @@ import org.opena2a.aim.client.AIMClient;
 import org.opena2a.aim.exceptions.AIMException;
 
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
@@ -21,9 +23,11 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 /**
- * Every MCPIntegration request carries the AIM client's access token, none is
- * sent without one, and attestServer sends nothing, because this class cannot
- * sign with the agent's private key.
+ * registerServer, listServers and verifyAction send the AIM client's access
+ * token and send nothing without one. recordToolUsage is the agent's own
+ * report: it carries the agent's signature, and a client without a key sends
+ * nothing. attestServer sends nothing, because this class cannot sign with the
+ * agent's private key.
  */
 class MCPIntegrationCredentialsTest {
 
@@ -54,9 +58,6 @@ class MCPIntegrationCredentialsTest {
                 new Call("listServers", "/api/v1/sdk-api/agents/" + AGENT_ID + "/mcp-servers",
                         "{\"mcpServers\":[]}",
                         MCPIntegration::listServers),
-                new Call("recordToolUsage", "/api/v1/sdk-api/agents/" + AGENT_ID + "/mcp-connections",
-                        "{\"success\":true}",
-                        c -> MCPIntegration.recordToolUsage(c, SERVER_ID, "read_file")),
                 new Call("verifyAction", "/api/v1/mcp-servers/" + SERVER_ID + "/verify-capability",
                         "{\"allowed\":true}",
                         c -> MCPIntegration.verifyAction(c, SERVER_ID, "read_file"))
@@ -136,6 +137,42 @@ class MCPIntegrationCredentialsTest {
                         call.name() + " with token " + token);
             }
         }
+        assertEquals(0, mockServer.getRequestCount());
+    }
+
+    @Test
+    @DisplayName("recordToolUsage carries the agent's signature")
+    void recordToolUsageIsSignedByTheAgent() throws Exception {
+        Method generateKeyPair = AIMClient.class.getDeclaredMethod("generateKeyPair");
+        generateKeyPair.setAccessible(true);
+        generateKeyPair.invoke(client);
+        respond("{\"accessToken\":\"" + ACCESS_TOKEN + "\"}");
+        respond("{\"success\":true}");
+
+        Map<String, Object> result = MCPIntegration.recordToolUsage(client, SERVER_ID, "read_file");
+
+        assertEquals(Map.of("success", true), result);
+        RecordedRequest refresh = mockServer.takeRequest(1, TimeUnit.SECONDS);
+        assertNotNull(refresh, "the client fetches its access token first");
+        assertEquals("/api/v1/auth/refresh", refresh.getPath());
+        RecordedRequest request = mockServer.takeRequest(1, TimeUnit.SECONDS);
+        assertNotNull(request, "recordToolUsage sent no request");
+        assertEquals("/api/v1/sdk-api/agents/" + AGENT_ID + "/mcp-connections", request.getPath());
+        assertEquals(AGENT_ID, request.getHeader("X-Agent-ID"));
+        for (String header : List.of("X-Signature", "X-Timestamp", "X-Public-Key")) {
+            assertNotNull(request.getHeader(header), header);
+        }
+        assertEquals(2, mockServer.getRequestCount());
+    }
+
+    @Test
+    @DisplayName("recordToolUsage on a client made with the Builder alone sends nothing")
+    void recordToolUsageWithoutAKeySendsNothing() {
+        AIMException thrown = assertThrows(AIMException.class,
+                () -> MCPIntegration.recordToolUsage(client, SERVER_ID, "read_file"));
+
+        assertTrue(thrown.getMessage().contains("must be signed by the agent"), thrown.getMessage());
+        assertTrue(thrown.getMessage().contains("secure(...)"), thrown.getMessage());
         assertEquals(0, mockServer.getRequestCount());
     }
 

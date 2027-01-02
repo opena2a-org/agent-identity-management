@@ -16,6 +16,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -180,12 +181,12 @@ class AIMClientSdkRecoverRouteTest {
         heldAccessToken = jwtExpiringIn(30);
         String agentId = UUID.randomUUID().toString();
 
-        AIMClient client = new AIMClient.Builder()
+        AIMClient client = withSigningKey(new AIMClient.Builder()
                 .agentName("recover-route-agent")
                 .aimUrl(baseUrl())
                 .agentId(agentId)
                 .refreshToken(REFUSED_REFRESH_TOKEN)
-                .build();
+                .build());
 
         Map<String, Object> first;
         Map<String, Object> result;
@@ -292,12 +293,12 @@ class AIMClientSdkRecoverRouteTest {
         heldAccessToken = null;
         String agentId = UUID.randomUUID().toString();
 
-        AIMClient client = new AIMClient.Builder()
+        AIMClient client = withSigningKey(new AIMClient.Builder()
                 .agentName("recover-route-agent")
                 .aimUrl(baseUrl())
                 .agentId(agentId)
                 .refreshToken(REFUSED_REFRESH_TOKEN)
-                .build();
+                .build());
 
         Map<String, Object> result;
         try {
@@ -326,12 +327,12 @@ class AIMClientSdkRecoverRouteTest {
         heldAccessToken = jwtExpiringIn(1);
         String agentId = UUID.randomUUID().toString();
 
-        AIMClient client = new AIMClient.Builder()
+        AIMClient client = withSigningKey(new AIMClient.Builder()
                 .agentName("recover-route-agent")
                 .aimUrl(baseUrl())
                 .agentId(agentId)
                 .refreshToken(REFUSED_REFRESH_TOKEN)
-                .build();
+                .build());
 
         Map<String, Object> first;
         Map<String, Object> result;
@@ -376,6 +377,14 @@ class AIMClientSdkRecoverRouteTest {
                 "the authProtected /auth group no longer applies AuthMiddleware first in " + ROUTES);
         assertTrue(RECOVER_ROUTE.matcher(source).find(),
                 "POST /sdk/recover is no longer registered on the authProtected group in " + ROUTES);
+    }
+
+    /** Gives the client the key pair registration makes: useMcpTool signs its report with it. */
+    private static AIMClient withSigningKey(AIMClient client) throws Exception {
+        Method generateKeyPair = AIMClient.class.getDeclaredMethod("generateKeyPair");
+        generateKeyPair.setAccessible(true);
+        generateKeyPair.invoke(client);
+        return client;
     }
 
     private MockResponse recover(RecordedRequest request) {

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed: an agent's own reports are signed by the agent
+
+- `MCPIntegration.recordToolUsage` and `AIMClient.useMcpTool`, `attestIsolation`, `reportSdkIntegration` and
+  `reportDetections` sign their request with the agent's key. They sent a user's access token alone, and the server
+  answers that `403` on these routes, so nothing was recorded.
+- `recordToolUsage` now needs a client made with `AIMClient.secure(...)`, as the other four calls do: that client
+  holds the agent's key. A client made with `AIMClient.Builder` alone holds none, so these calls send nothing and throw
+  `AIMException` with a message that says so. `useMcpTool` returns `success` false with that message, as it does for
+  every failure.
+- `AIMClient.recordMcpConnection(serverId, toolName, mcpUrl, mcpName)` is new and records one connection of the agent to
+  an MCP server. `recordToolUsage` calls it.
+- When the server refuses one of these reports, the `AIMException` carries the server's answer in its message and the
+  HTTP status in `getStatusCode()`, which was 500 for `attestIsolation`, `reportSdkIntegration` and `reportDetections`.
+
 ### Added: `verifyCapability` can state what the call is for
 
 - A seven-argument `verifyCapability(capability, resource, riskLevel, context, jitAccess, timeoutSeconds,

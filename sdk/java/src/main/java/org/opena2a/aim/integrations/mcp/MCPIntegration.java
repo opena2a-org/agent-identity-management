@@ -1,6 +1,5 @@
 package org.opena2a.aim.integrations.mcp;
 
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -25,7 +24,8 @@ import java.util.regex.Pattern;
  * <p>This class provides methods for registering and managing MCP servers
  * with the AIM backend. MCP servers enable AI agents to interact with
  * external tools, resources, and prompts in a standardized way. Each request
- * carries the AIM client's access token.</p>
+ * carries the AIM client's access token. {@code recordToolUsage} is the agent's
+ * own report, so the AIM client also signs it with the agent's key.</p>
  *
  * <p>Example usage:</p>
  * <pre>{@code
@@ -269,10 +269,16 @@ public class MCPIntegration {
     /**
      * Record MCP tool usage for supply chain analytics.
      *
-     * @param client   AIMClient instance for authentication
+     * <p>The server takes this report from the agent only, so
+     * {@link AIMClient#recordMcpConnection} signs it with the agent's key.</p>
+     *
+     * @param client   AIMClient made with {@code AIMClient.secure(...)}, which holds the agent's key
      * @param serverId UUID of the MCP server being used
      * @param toolName Name of the tool being used
      * @return Map containing connection response
+     * @throws IllegalArgumentException if {@code serverId} or {@code toolName} is empty
+     * @throws AIMException if the client has no key to sign with (no request is sent), or if the
+     *                      server refuses the report
      */
     public static Map<String, Object> recordToolUsage(
             AIMClient client,
@@ -285,12 +291,18 @@ public class MCPIntegration {
     /**
      * Record MCP tool usage for supply chain analytics.
      *
-     * @param client   AIMClient instance for authentication
+     * <p>The server takes this report from the agent only, so
+     * {@link AIMClient#recordMcpConnection} signs it with the agent's key.</p>
+     *
+     * @param client   AIMClient made with {@code AIMClient.secure(...)}, which holds the agent's key
      * @param serverId UUID of the MCP server being used
      * @param toolName Name of the tool being used
      * @param mcpUrl   URL of the MCP server
      * @param mcpName  Name of the MCP server
      * @return Map containing connection response
+     * @throws IllegalArgumentException if {@code serverId} or {@code toolName} is empty
+     * @throws AIMException if the client has no key to sign with (no request is sent), or if the
+     *                      server refuses the report
      */
     public static Map<String, Object> recordToolUsage(
             AIMClient client,
@@ -299,32 +311,7 @@ public class MCPIntegration {
             String mcpUrl,
             String mcpName
     ) {
-        if (serverId == null || serverId.isBlank()) {
-            throw new IllegalArgumentException("serverId cannot be empty");
-        }
-
-        if (toolName == null || toolName.isBlank()) {
-            throw new IllegalArgumentException("toolName cannot be empty");
-        }
-
-        try {
-            ObjectNode payload = objectMapper.createObjectNode();
-            payload.put("mcpServerId", serverId);
-            payload.put("toolName", toolName);
-            if (mcpUrl != null) {
-                payload.put("mcpUrl", mcpUrl);
-            }
-            if (mcpName != null) {
-                payload.put("mcpName", mcpName);
-            }
-            payload.put("connectionType", "attested");
-
-            String response = post(client, "/api/v1/sdk-api/agents/" + client.getAgentId() + "/mcp-connections", payload.toString());
-            return objectMapper.readValue(response, new TypeReference<Map<String, Object>>() {});
-
-        } catch (IOException e) {
-            throw new AIMException("Failed to record MCP tool usage: " + e.getMessage(), e);
-        }
+        return client.recordMcpConnection(serverId, toolName, mcpUrl, mcpName);
     }
 
     /**

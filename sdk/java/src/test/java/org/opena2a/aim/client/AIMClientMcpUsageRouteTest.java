@@ -12,6 +12,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
@@ -70,12 +71,12 @@ class AIMClientMcpUsageRouteTest {
         String agentId = UUID.randomUUID().toString();
         String serverId = UUID.randomUUID().toString();
 
-        AIMClient client = new AIMClient.Builder()
+        AIMClient client = withSigningKey(new AIMClient.Builder()
                 .agentName("usage-route-agent")
                 .aimUrl(baseUrl())
                 .agentId(agentId)
                 .refreshToken("test-refresh-token")
-                .build();
+                .build());
 
         Map<String, Object> result;
         try {
@@ -121,6 +122,14 @@ class AIMClientMcpUsageRouteTest {
                 "POST /api/v1/sdk-api/agents/:id/mcp-usage-report was not found in " + SdkApiRouteTable.ROUTE_TABLE
                         + ". Registered routes:\n" + registeredRoutes.format());
         assertFalse(isRegistered("POST", "/api/v1/sdk-api/agents/" + UUID.randomUUID() + "/not-a-route"));
+    }
+
+    /** Gives the client the key pair registration makes: useMcpTool signs its report with it. */
+    private static AIMClient withSigningKey(AIMClient client) throws Exception {
+        Method generateKeyPair = AIMClient.class.getDeclaredMethod("generateKeyPair");
+        generateKeyPair.setAccessible(true);
+        generateKeyPair.invoke(client);
+        return client;
     }
 
     private RecordedRequest takeRequestAfterRefresh() throws InterruptedException {
