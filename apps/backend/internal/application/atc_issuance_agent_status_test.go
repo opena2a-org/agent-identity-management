@@ -54,6 +54,7 @@ var statusesNotPermittingACredential = map[string]domain.AgentStatus{
 // trust score is neither computed nor stored. It is not a revoked agent, so the
 // error is not ErrATCAgentRevoked and no revocation request is stored or sent.
 func TestIssueForAgentRefusesAnAgentWhoseStatusDoesNotPermitAuthentication(t *testing.T) {
+	t.Parallel()
 	for name, status := range statusesNotPermittingACredential {
 		t.Run(name, func(t *testing.T) {
 			agent := verifiedAgentForIssuance()
@@ -94,6 +95,7 @@ func TestIssueForAgentRefusesAnAgentWhoseStatusDoesNotPermitAuthentication(t *te
 // A verified agent and a pending agent are issued a credential: pending is the
 // status of an agent as registered, and the allow-list passes it.
 func TestIssueForAgentIssuesForAVerifiedAndAPendingAgent(t *testing.T) {
+	t.Parallel()
 	for name, status := range map[string]domain.AgentStatus{
 		"verified": domain.AgentStatusVerified,
 		"pending":  domain.AgentStatusPending,
@@ -124,6 +126,7 @@ func TestIssueForAgentIssuesForAVerifiedAndAPendingAgent(t *testing.T) {
 // on, whether the Registry issued it or its answer did not arrive. A suspension
 // is not a revocation, so no revocation request is stored and none is sent.
 func TestIssueForAgentHandsOnNoCredentialForAnAgentSuspendedDuringIssuance(t *testing.T) {
+	t.Parallel()
 	answers := map[string]error{
 		"the Registry issued the credential":   nil,
 		"the Registry's answer did not arrive": errors.New("registry: issuance request failed: context deadline exceeded"),
@@ -166,6 +169,7 @@ func TestIssueForAgentHandsOnNoCredentialForAnAgentSuspendedDuringIssuance(t *te
 // The same window with no store wired: the request sent from memory for a
 // revoked agent is not sent for a suspended one.
 func TestIssueForAgentSendsNoRevocationFromMemoryForAnAgentSuspendedDuringIssuance(t *testing.T) {
+	t.Parallel()
 	agent := verifiedAgentForIssuance()
 	reader := &statusChangingAgentReader{agent: agent}
 	client := &fakeRegistryClient{respond: func(req registry.ATCIssuanceRequest) *registry.AgentTrustCredential {

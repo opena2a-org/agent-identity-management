@@ -13,6 +13,7 @@ import (
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/auth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // ====================
@@ -244,9 +245,23 @@ func (m *MockEmailService) ValidateConnection() error {
 // Test Helper Functions
 // ====================
 
-// createTestUser creates a test user with default values
+// testPasswordHasher hashes at bcrypt's minimum cost. A hash at
+// auth.BcryptCost takes seconds under -race, and these tests assert what the
+// service does with a password, not what a hash costs: the cost ChangePassword
+// writes at is pinned in password_change_hash_cost_test.go.
+func testPasswordHasher() *auth.PasswordHasher {
+	hasher, err := auth.NewPasswordHasherWithCost(bcrypt.MinCost)
+	if err != nil {
+		panic(err)
+	}
+	return hasher
+}
+
+// createTestUser creates a test user with default values. The stored hash is
+// a fixture, so it is made at bcrypt's minimum cost; VerifyPassword reads the
+// cost from the hash.
 func createTestUser(email string) *domain.User {
-	passwordHasher := auth.NewPasswordHasher()
+	passwordHasher := testPasswordHasher()
 	hashedPassword, _ := passwordHasher.HashPassword("SecurePass123!")
 
 	return &domain.User{
@@ -920,6 +935,7 @@ func TestAuthService_ChangePassword_Success(t *testing.T) {
 	mockEmailService := new(MockEmailService)
 
 	service := NewAuthService(mockUserRepo, mockOrgRepo, mockAPIKeyRepo, nil, nil, mockEmailService)
+	service.SetPasswordHasher(testPasswordHasher())
 
 	user := createTestUser("test@example.com")
 	user.ForcePasswordChange = true
@@ -1041,6 +1057,7 @@ func TestAuthService_ChangePassword_UpdateFails(t *testing.T) {
 	mockEmailService := new(MockEmailService)
 
 	service := NewAuthService(mockUserRepo, mockOrgRepo, mockAPIKeyRepo, nil, nil, mockEmailService)
+	service.SetPasswordHasher(testPasswordHasher())
 
 	user := createTestUser("test@example.com")
 

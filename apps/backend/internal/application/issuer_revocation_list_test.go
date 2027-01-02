@@ -346,6 +346,7 @@ func TestIssuerRevocationListIsBuiltOnARevocationAndNearItsEndOnly(t *testing.T)
 // limits never finds it stale while the server is up, and that holds through
 // one whole CRLMaxStaleAge of failed builds.
 func TestIssuerRevocationListRhythmKeepsTheReadersListFresh(t *testing.T) {
+	t.Parallel()
 	assert.GreaterOrEqual(t, IssuerRevocationListValidity-IssuerRevocationListRefreshEvery, 2*infraatc.CRLMaxStaleAge)
 	assert.LessOrEqual(t, IssuerRevocationListRefreshEvery, infraatc.CRLMaxStaleAge)
 

@@ -150,6 +150,7 @@ func TestToolServerGenuineKeyIsStoredAndVerifiesAGenuineSignature(t *testing.T) 
 // A row stored before keys were checked may hold a key the helper refuses. The
 // server's verification under it verifies nothing, a forged signature included.
 func TestToolServerStoredKeyThatIsRefusedVerifiesNothing(t *testing.T) {
+	t.Parallel()
 	small := ed25519key.SmallOrderEncodings()
 	keys := append(small, ed25519keytest.OffCurve())
 	for _, key := range keys {

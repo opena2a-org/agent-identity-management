@@ -73,6 +73,7 @@ func verifiedAgentForIssuance() domain.Agent {
 // and the agent's trust score is neither computed nor stored. Nothing was
 // issued, so no revocation is sent either: RevokeAgent sent the agent's.
 func TestIssueForAgentRefusesARevokedAgent(t *testing.T) {
+	t.Parallel()
 	agent := verifiedAgentForIssuance()
 	agent.Status = domain.AgentStatusRevoked
 	grants := &fakeCapabilityReader{grants: []*domain.AgentCapability{grant("file:read")}}
@@ -135,6 +136,7 @@ func TestIssueForAgentHandsOnNoCredentialForAnAgentRevokedDuringIssuance(t *test
 // An agent that is not revoked when the Registry answers gets the credential,
 // and no revocation is sent.
 func TestIssueForAgentHandsOnTheCredentialOfAnAgentNotRevoked(t *testing.T) {
+	t.Parallel()
 	agent := verifiedAgentForIssuance()
 	client := &fakeRegistryClient{respond: conformingATC}
 	svc := NewATCIssuanceService(&revocableAgentReader{agent: agent}, &fakeCapabilityReader{}, nil, &countingScorer{score: &domain.TrustScore{Score: 0.8}}, client, testATCPublicOrigin)
@@ -153,6 +155,7 @@ func TestIssueForAgentHandsOnTheCredentialOfAnAgentNotRevoked(t *testing.T) {
 // revoked meanwhile is not known: the credential is not handed on, and no
 // revocation is sent for an agent that may not be revoked.
 func TestIssueForAgentHandsOnNoCredentialWhenTheAgentCannotBeReadAgain(t *testing.T) {
+	t.Parallel()
 	agent := verifiedAgentForIssuance()
 	client := &fakeRegistryClient{respond: conformingATC}
 	svc := NewATCIssuanceService(&revocableAgentReader{agent: agent, failFromRead: 2}, &fakeCapabilityReader{}, nil, &countingScorer{score: &domain.TrustScore{Score: 0.8}}, client, testATCPublicOrigin)

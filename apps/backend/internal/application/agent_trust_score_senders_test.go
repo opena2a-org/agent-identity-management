@@ -67,6 +67,7 @@ func assertRegisteredTrustScore(t *testing.T, event dispatchedEvent, agent *doma
 // sent whatever the score, 0.5 included, the score a new agent's row holds
 // until its first score is stored.
 func TestAgentService_CreateAgent_SendsTheStoredTrustScoreOnce(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name        string
 		mode        domain.EnforcementMode
@@ -208,6 +209,7 @@ func expectedEvents(own domain.WebhookEvent, sent bool) []domain.WebhookEvent {
 // once the recalculated score is stored, from the score the agent held to the
 // new one, both at the stored precision.
 func TestAgentService_RecalculationsSendTrustScoreChanged(t *testing.T) {
+	t.Parallel()
 	for _, tc := range recalculatingActs {
 		t.Run(tc.name, func(t *testing.T) {
 			agent := createTestAgentForService()
@@ -238,6 +240,7 @@ func TestAgentService_RecalculationsSendTrustScoreChanged(t *testing.T) {
 // recalculated score was written to neither the agent's row nor its history.
 // Each act still sends its own event.
 func TestAgentService_RecalculationsSendNothingForAnUnchangedOrUnstoredScore(t *testing.T) {
+	t.Parallel()
 	for _, tc := range recalculatingActs {
 		t.Run(tc.name+", unchanged", func(t *testing.T) {
 			agent := createTestAgentForService()
@@ -278,6 +281,7 @@ func TestAgentService_RecalculationsSendNothingForAnUnchangedOrUnstoredScore(t *
 // the trigger of migration 093. trust_score.changed is sent when one of them
 // stored a score that differs from the agent's at the stored precision.
 func TestAgentService_StoreRecalculatedTrustScore_SendsWhenAWriteStoredAChange(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name       string
 		recorded   bool

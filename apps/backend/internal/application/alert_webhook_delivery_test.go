@@ -145,6 +145,7 @@ func capabilityViolationAlert(orgID, agentID uuid.UUID, capability, resource str
 }
 
 func TestAlertService_CreateAlert_CoalescesRepeatsInsideTheWindow(t *testing.T) {
+	t.Parallel()
 	repo := newCoalescingAlertRepo()
 	dispatcher := newRecordingDispatcher()
 	service := NewAlertService(repo, nil, nil)
@@ -186,6 +187,7 @@ func TestAlertService_CreateAlert_CoalescesRepeatsInsideTheWindow(t *testing.T) 
 }
 
 func TestAlertService_CreateAlert_DistinctKeysAndAcknowledgedAlertsDoNotCoalesce(t *testing.T) {
+	t.Parallel()
 	repo := newCoalescingAlertRepo()
 	dispatcher := newRecordingDispatcher()
 	service := NewAlertService(repo, nil, nil)
@@ -237,6 +239,7 @@ func TestAlertService_CreateAlert_DeliveryContextDoesNotEndWithTheRequest(t *tes
 // already-cancelled context, and the webhook subscribes to alert.created as
 // its second event, so X-Webhook-Event cannot be satisfied by the first one.
 func TestAlertService_CreateAlert_DeliversOneSignedAlertCreated(t *testing.T) {
+	t.Parallel()
 	type received struct {
 		header http.Header
 		body   []byte

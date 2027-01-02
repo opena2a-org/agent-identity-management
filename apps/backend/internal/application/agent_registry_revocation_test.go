@@ -134,6 +134,7 @@ func TestRevokeAgentStandsWhenTheRegistryFails(t *testing.T) {
 
 // Nothing is sent for a revocation AIM refused or did not store.
 func TestRevokeAgentAsksTheRegistryNothingWhenTheRevocationIsNotStored(t *testing.T) {
+	t.Parallel()
 	t.Run("already revoked", func(t *testing.T) {
 		s, repo, agent := revocableAgentService(t)
 		agent.Status = domain.AgentStatusRevoked

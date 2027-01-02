@@ -41,6 +41,7 @@ func (r *sdkRowRevocations) RevokeAllForUser(userID uuid.UUID, reason string) er
 func TestAuthService_ChangePassword_RevokesTheUsersSDKTokenRows(t *testing.T) {
 	users := new(MockUserRepository)
 	service := NewAuthService(users, new(MockOrganizationRepository), new(MockAPIKeyRepository), nil, nil, new(MockEmailService))
+	service.SetPasswordHasher(testPasswordHasher())
 	user := createTestUser("change@example.com")
 	written := false
 	rows := &sdkRowRevocations{onRevoke: func() {
@@ -73,6 +74,7 @@ func TestAuthService_ChangePassword_RevokesNoRowWhenTheChangeIsNotWritten(t *tes
 	t.Run("the user row is not written", func(t *testing.T) {
 		users := new(MockUserRepository)
 		service := NewAuthService(users, new(MockOrganizationRepository), new(MockAPIKeyRepository), nil, nil, new(MockEmailService))
+		service.SetPasswordHasher(testPasswordHasher())
 		rows := &sdkRowRevocations{}
 		service.SetSDKTokenRepository(rows)
 		user := createTestUser("change@example.com")
@@ -93,6 +95,7 @@ func failedRevocationLine(userID uuid.UUID) string {
 func TestAuthService_ChangePassword_AFailedRevocationLeavesTheChangeStanding(t *testing.T) {
 	users := new(MockUserRepository)
 	service := NewAuthService(users, new(MockOrganizationRepository), new(MockAPIKeyRepository), nil, nil, new(MockEmailService))
+	service.SetPasswordHasher(testPasswordHasher())
 	rows := &sdkRowRevocations{err: errors.New("connection refused")}
 	service.SetSDKTokenRepository(rows)
 	user := createTestUser("change@example.com")
@@ -142,6 +145,7 @@ func resetWithRows(t *testing.T, failReset bool, rows *sdkRowRevocations) (*Regi
 }
 
 func TestRegistrationService_ResetPassword_RevokesTheUsersSDKTokenRows(t *testing.T) {
+	t.Parallel()
 	rows := &sdkRowRevocations{}
 	svc, repo, mail := resetWithRows(t, false, rows)
 	require.NoError(t, svc.RequestPasswordReset(context.Background(), resetProbeAddress))
@@ -159,6 +163,7 @@ func TestRegistrationService_ResetPassword_RevokesTheUsersSDKTokenRows(t *testin
 }
 
 func TestRegistrationService_ResetPassword_RevokesNoRowWhenTheResetIsNotWritten(t *testing.T) {
+	t.Parallel()
 	t.Run("the reset token is wrong", func(t *testing.T) {
 		rows := &sdkRowRevocations{}
 		svc, _, _ := resetWithRows(t, false, rows)

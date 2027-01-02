@@ -75,6 +75,7 @@ func scoringTrustCalculator(agent *domain.Agent) (*TrustCalculator, *TrustCalcMo
 // A calculation that stores a score other than the agent's is sent as
 // trust_score.changed, with both scores at the stored precision.
 func TestTrustCalculator_CalculateTrustScore_SendsTrustScoreChanged(t *testing.T) {
+	t.Parallel()
 	agent := calculatorAgent(0.01)
 	calculator, agents, scores, dispatcher := scoringTrustCalculator(agent)
 	scores.On("Create", mock.AnythingOfType("*domain.TrustScore")).Return(nil)
@@ -91,6 +92,7 @@ func TestTrustCalculator_CalculateTrustScore_SendsTrustScoreChanged(t *testing.T
 // A calculation that lands on the agent's stored score sends nothing, and so
 // does one whose score is not stored.
 func TestTrustCalculator_CalculateTrustScore_SendsNothingForAnUnchangedOrUnstoredScore(t *testing.T) {
+	t.Parallel()
 	t.Run("unchanged at the stored precision", func(t *testing.T) {
 		agent := calculatorAgent(0.01)
 		calculator, agents, scores, dispatcher := scoringTrustCalculator(agent)
@@ -144,6 +146,7 @@ func driftingAgent(score float64) *domain.Agent {
 // The penalty DetectDrift applies for an unregistered MCP server is sent as
 // trust_score.changed once it is stored.
 func TestDriftDetectionService_DriftPenalty_SendsTrustScoreChanged(t *testing.T) {
+	t.Parallel()
 	agent := driftingAgent(85.0)
 	agents := new(MockAgentRepository)
 	alerts := new(MockAlertRepository)
@@ -164,6 +167,7 @@ func TestDriftDetectionService_DriftPenalty_SendsTrustScoreChanged(t *testing.T)
 
 // A penalty that is not stored, and a check that finds no drift, send nothing.
 func TestDriftDetectionService_SendsNothingWithoutAStoredPenalty(t *testing.T) {
+	t.Parallel()
 	t.Run("penalty not stored", func(t *testing.T) {
 		agent := driftingAgent(85.0)
 		agents := new(MockAgentRepository)
@@ -226,6 +230,7 @@ func capabilityServiceWithMocks() (*CapabilityService, *MockAgentRepository, *Mo
 // An action outside the agent's capabilities lowers its stored score, and the
 // lowered score is sent as trust_score.changed at the stored precision.
 func TestCapabilityService_VerifyAction_ViolationSendsTrustScoreChanged(t *testing.T) {
+	t.Parallel()
 	agent := capabilityAgent(0.55)
 	service, agents, capabilities, audit, _, _, dispatcher := capabilityServiceWithMocks()
 	agents.On("GetByID", agent.ID).Return(agent, nil)
@@ -245,6 +250,7 @@ func TestCapabilityService_VerifyAction_ViolationSendsTrustScoreChanged(t *testi
 
 // A violation whose lowered score is not stored sends nothing.
 func TestCapabilityService_VerifyAction_UnstoredViolationSendsNothing(t *testing.T) {
+	t.Parallel()
 	agent := capabilityAgent(0.55)
 	service, agents, capabilities, _, _, _, dispatcher := capabilityServiceWithMocks()
 	agents.On("GetByID", agent.ID).Return(agent, nil)
@@ -260,6 +266,7 @@ func TestCapabilityService_VerifyAction_UnstoredViolationSendsNothing(t *testing
 // A grant and a revocation recalculate the agent's score, and a recalculated
 // score that differs from the stored one is sent as trust_score.changed.
 func TestCapabilityService_GrantAndRevoke_SendTrustScoreChanged(t *testing.T) {
+	t.Parallel()
 	t.Run("grant", func(t *testing.T) {
 		agent := capabilityAgent(0.60)
 		service, agents, capabilities, audit, calc, scores, dispatcher := capabilityServiceWithMocks()
@@ -304,6 +311,7 @@ func TestCapabilityService_GrantAndRevoke_SendTrustScoreChanged(t *testing.T) {
 // the trigger of migration 093. trust_score.changed is sent when one of them
 // stored a score that differs from the agent's at the stored precision.
 func TestCapabilityService_StoreRecalculatedTrustScore_SendsWhenAWriteStoredAChange(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name       string
 		recorded   bool

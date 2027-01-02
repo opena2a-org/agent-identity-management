@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/domain"
-	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/auth"
 )
 
 // Password sign-in, and the auth-failure and lock alerts it raises, log the
@@ -129,7 +128,7 @@ func requireSignInAlertLogNoAddress(t *testing.T, site, output string) {
 
 func TestPasswordSignInFailureAndAlertLogsCarryNoEmailAddress(t *testing.T) {
 	ctx := context.Background()
-	hash, err := auth.NewPasswordHasher().HashPassword(signInAlertLogProbeSecret)
+	hash, err := testPasswordHasher().HashPassword(signInAlertLogProbeSecret)
 	require.NoError(t, err)
 	member := &domain.User{
 		ID:             uuid.New(),
