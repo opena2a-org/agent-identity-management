@@ -5374,7 +5374,7 @@ def register_agent(
             an organization, so this flag is not sent. It is accepted so existing callers keep
             working.
         talks_to: DEPRECATED - Use mcp_servers instead (kept for backward compatibility)
-        auto_hooks: Install the framework instrumentation hooks for LangChain, CrewAI, OpenAI and Anthropic when those libraries are imported (default: True). Keyword-only. The hooks never raise and enforce nothing.
+        auto_hooks: Install the framework instrumentation hooks for LangChain, CrewAI, OpenAI and Anthropic (default: True): at this call for each library the program has imported, and for each other one at the end of its first import after the call, so the call works above the program's imports as below them. One import finder for the process does the second part. False installs no hook, now or later, and leaves the import system as it is. Keyword-only. The hooks never raise and enforce nothing.
 
     Security:
         Capability changes on re-registration depend on organization enforcement mode:
@@ -5629,8 +5629,10 @@ def register_agent(
 
                 # Auto-activate framework hooks (LangChain, CrewAI, OpenAI, Anthropic)
                 try:
-                    from .auto_hooks import activate_hooks
+                    from .auto_hooks import activate_hooks, hook_later_imports
                     hooked = activate_hooks(client, auto_hooks=auto_hooks)
+                    # A library the program imports after this call is hooked at that import.
+                    hook_later_imports(client, auto_hooks=auto_hooks)
                     if hooked:
                         console.info(f"Auto-instrumented: {', '.join(hooked)}")
                 except Exception:
@@ -5900,8 +5902,10 @@ def register_agent(
 
         # Auto-activate framework hooks (LangChain, CrewAI, OpenAI, Anthropic)
         try:
-            from .auto_hooks import activate_hooks
+            from .auto_hooks import activate_hooks, hook_later_imports
             hooked = activate_hooks(client, auto_hooks=auto_hooks)
+            # A library the program imports after this call is hooked at that import.
+            hook_later_imports(client, auto_hooks=auto_hooks)
             if hooked:
                 console.info(f"Auto-instrumented: {', '.join(hooked)}")
         except Exception:

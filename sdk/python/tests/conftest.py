@@ -540,3 +540,17 @@ def isolated_home(monkeypatch, tmp_path_factory):
 @pytest.fixture(autouse=True)
 def no_inline_sign_in(monkeypatch):
     monkeypatch.setenv("CI", "1")
+
+
+# secure() puts one finder first in the import system, which hooks a library
+# at its first import after the call and keeps the client it was given
+# (aim_sdk.auto_hooks.hook_later_imports). One stands in a process, so a finder
+# a test left behind would be the one every later test gets: each is taken out
+# when its test ends. Every other finder stays where it is.
+@pytest.fixture(autouse=True)
+def no_import_finder_left_by_a_test():
+    before = list(sys.meta_path)
+    yield
+    sys.meta_path[:] = [finder for finder in sys.meta_path
+                        if any(finder is known for known in before)
+                        or not getattr(finder, "_aim_hooks_on_import", False)]

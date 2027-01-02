@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed: `secure()` hooks a library the program imports after the call
+
+- One call of `secure()` covers LangChain, CrewAI, OpenAI and Anthropic wherever it stands in the program. A library that
+  is imported when the call is made is hooked at the call, as before; each other one is hooked at the end of its first
+  import after the call. Before, a call above the program's imports installed no hook and said nothing about it.
+- What changes for an existing program: a library it imports after `secure()` starts to be recorded, with no setting to
+  turn on. For OpenAI and Anthropic the record is an event in the local security log. For LangChain and CrewAI it is a
+  request to the AIM server: it carries the first 100 characters of a tool's input and the first 500 of its output
+  (LangChain), or the first 500 characters of a task's output (CrewAI).
+- `secure(..., auto_hooks=False)` installs no hook, at the call or later, and leaves the import system as it is.
+- The later hooks are installed by one import finder for the process, the one `aim-sdk run` uses. A second call of
+  `secure()`, or a call inside a program that `aim-sdk run` started, adds none, and the hooks keep the agent of the first.
+- A library whose first import comes from a module of the SDK, as with
+  `from aim_sdk.integrations.langchain import AIMCallbackHandler` above the program's other imports, is hooked too: its
+  hook is installed when the outermost module of the SDK that was loading has loaded, not inside the half-loaded one.
+- The import of a library is not changed: a hook that cannot be installed is left out with the warning the SDK logged
+  before, and the library is imported as it is. Nothing is printed at a later import; the `Auto-instrumented:` line names
+  what was hooked at the call.
+- Tests: `tests/test_secure_hooks_a_later_import.py`.
+
 ### Changed: `require_approval` runs the function only after a person approved the call (breaking in monitoring mode)
 
 - **Breaking for an organisation in monitoring mode.** A call through `@agent.require_approval` was run there before.
