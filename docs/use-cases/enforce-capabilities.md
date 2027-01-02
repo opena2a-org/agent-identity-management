@@ -73,21 +73,7 @@ Loading a policy improves your trust score:
 opena2a identity trust
 ```
 
-Expected output:
-
-```
-Trust Score: 0.85 (strong)
-
-Factors:
-  Identity Strength:      10/15  (Ed25519 key present)
-  Capability Compliance:  15/15  (policy loaded, enforced)
-  Audit Completeness:     10/15  (log active, events present)
-  MCP Attestation:        10/10  (2 tools verified)
-  Policy Adherence:       10/10  (no violations)
-  Lifecycle Status:       10/10  (active)
-  Ownership Verification: 10/15  (key + tool attestation)
-  Behavioral Analysis:    10/10  (consistent behavior)
-```
+The command shows the trust score of `my-agent`, to compare with the score it had before you loaded the policy.
 
 ## Using the SDK
 
@@ -143,8 +129,9 @@ Expected output:
 ```
 db:read is allowed
 network:fetch is denied by policy
-Trust: 0.72
 ```
+
+A third line follows them: `Trust: ` and the agent's overall trust score, a number from 0 to 1.
 
 ### Python
 
