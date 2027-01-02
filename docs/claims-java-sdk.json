@@ -242,387 +242,16 @@
     {
       "id": "AIM-JAVA-README-018",
       "page": "sdk/java/README.md",
-      "kind": "does",
-      "text": "`jitAccess = true` sends the verification with the just-in-time flag (`\"jit_access\": true` in its context).",
-      "proof": {
-        "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
-        "class": "SecureActionJitTest",
-        "name": "jitAccessSendsTheFlagAndRunsOnceAfterApproval",
-        "holds": "`jitAccess = true` sends the verification with the just-in-time flag (`\"jit_access\": true` in its context).",
-        "asserts": [
-          "JsonNode context = createBody().get(\"context\");",
-          "assertTrue(context.path(\"jit_access\").isBoolean() && context.path(\"jit_access\").asBoolean(),"
-        ]
-      }
-    },
-    {
-      "id": "AIM-JAVA-README-031",
-      "page": "sdk/java/README.md",
       "kind": "blocks",
-      "text": "In an organization in strict mode, a call AIM would deny becomes an approval request in the AIM dashboard, and the method is held until an administrator decides.",
-      "proof": {
-        "path": "apps/backend/internal/interfaces/http/handlers/verification_jit_flag_test.go",
-        "name": "TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason",
-        "holds": "In an organization in strict mode, a call AIM would deny becomes an approval request",
-        "asserts": [
-          "f := newJITFixture(t, jitOrganization(domain.EnforcementModeStrict, nil), jitDecision(false, jitStrictReason, nil))",
-          "requirePending(t, a, jitStrictReason)",
-          "assert.NotContains(t, a.raw, \"denialReason\", \"the answer of a pending request is as before\")"
-        ]
-      },
-      "furtherProofs": [
-        {
-          "path": "apps/backend/internal/interfaces/http/handlers/verification_jit_flag_test.go",
-          "name": "TestListPendingVerifications_APendingItemCarriesTheServersReason",
-          "holds": "becomes an approval request in the AIM dashboard",
-          "asserts": [
-            "item, _ := listedVerification(t, app, event.ID)",
-            "assert.Equal(t, \"pending\", item.Status)"
-          ]
-        },
-        {
-          "path": "apps/web/app/dashboard/admin/jit-requests/page.test.tsx",
-          "name": "renders both buttons on a pending row",
-          "holds": "an approval request in the AIM dashboard",
-          "asserts": [
-            "expect(within(card).getByRole(\"button\", { name: \"Approve\" })).toBeTruthy();",
-            "expect(within(card).getByRole(\"button\", { name: \"Deny\" })).toBeTruthy();"
-          ],
-          "searched": [
-            {
-              "of": "JIT Access Requests",
-              "under": "apps/web/app/dashboard/admin/jit-requests",
-              "in": {
-                "apps/web/app/dashboard/admin/jit-requests/page.tsx": 1
-              }
-            }
-          ]
-        },
-        {
-          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
-          "class": "SecureActionJitTest",
-          "name": "pendingPastJitTimeoutIsATimeoutAndTheMethodIsNotRun",
-          "holds": "and the method is held until an administrator decides",
-          "asserts": [
-            "decision = \"pending\";",
-            "assertEquals(0, actions.runs.get(), \"the method ran without an approval\");"
-          ]
-        },
-        {
-          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
-          "class": "SecureActionJitTest",
-          "name": "jitAccessSendsTheFlagAndRunsOnceAfterApproval",
-          "holds": "and the method is held until an administrator decides",
-          "asserts": [
-            "decision = \"approved\";",
-            "assertEquals(List.of(CREATE, READ), lines(), \"the method did not wait for the decision\");",
-            "assertEquals(1, actions.runs.get(), \"the method ran \" + actions.runs.get() + \" times\");"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "AIM-JAVA-README-032",
-      "page": "sdk/java/README.md",
-      "kind": "does",
-      "text": "A call AIM allows, because the agent is granted the capability, is approved at once and nobody is asked.",
-      "proof": {
-        "path": "apps/backend/internal/interfaces/http/handlers/verification_jit_flag_test.go",
-        "name": "TestJITFlag_AnAllowedRequestIsApprovedWithOrWithoutTheFlag",
-        "holds": "A call AIM allows",
-        "asserts": [
-          "f := newJITFixture(t, jitOrganization(tc.mode, nil), jitDecision(true, \"allowed\", nil))",
-          "assert.Equal(t, tc.status, a.body.Status)",
-          "assert.Equal(t, true, a.audit.Metadata[\"autoApproved\"])"
-        ]
-      },
-      "furtherProofs": [
-        {
-          "path": "apps/backend/internal/interfaces/http/handlers/capability_restriction_routes_test.go",
-          "name": "TestVerificationRoute_ACallOutsideTheGrantsIsDeniedOnceStrictModeIsOn",
-          "holds": "A call AIM allows, because the agent is granted the capability, is approved at once",
-          "asserts": [
-            "r.grant(t, granted)",
-            "assert.Equal(t, \"approved\", body[\"status\"])"
-          ]
-        },
-        {
-          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
-          "class": "SecureActionJitTest",
-          "name": "aGrantedCallIsApprovedAtOnceAndNobodyIsAsked",
-          "holds": "is approved at once and nobody is asked",
-          "asserts": [
-            "granted = true;",
-            "assertTrue(context.path(\"jit_access\").isBoolean() && context.path(\"jit_access\").asBoolean(),",
-            "assertEquals(List.of(CREATE), lines(), \"the method waited for a decision nobody was asked for\");",
-            "assertEquals(1, actions.runs.get(), \"the method ran \" + actions.runs.get() + \" times\");"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "AIM-JAVA-README-033",
-      "page": "sdk/java/README.md",
-      "kind": "does",
-      "text": "In an organization in monitoring mode nothing waits for an administrator, and the flag changes nothing.",
-      "proof": {
-        "path": "apps/backend/internal/interfaces/http/handlers/verification_jit_flag_test.go",
-        "name": "TestJITFlag_MonitoringModeDenialStaysDeniedWhateverItsReason",
-        "holds": "In an organization in monitoring mode nothing waits for an administrator, and the flag changes nothing",
-        "asserts": [
-          "f := newJITFixture(t, jitOrganization(domain.EnforcementModeMonitoring, nil), jitDecision(false, reason, nil))",
-          "requireDenied(t, withFlag, reason)",
-          "assert.Equal(t, decisionOf(withoutFlag), decisionOf(withFlag))"
-        ]
-      },
-      "furtherProofs": [
-        {
-          "path": "apps/backend/internal/interfaces/http/handlers/verification_jit_flag_test.go",
-          "name": "TestJITFlag_MonitoringModeDenialOfACompromisedAgentStaysDenied",
-          "holds": "the flag changes nothing",
-          "asserts": [
-            "assert.Equal(t, decisionOf(withoutFlag), decisionOf(withFlag), \"the flag changes nothing in monitoring mode\")"
-          ]
-        },
-        {
-          "path": "apps/backend/internal/interfaces/http/handlers/verification_jit_flag_test.go",
-          "name": "TestJITFlag_AnAllowedRequestIsApprovedWithOrWithoutTheFlag",
-          "holds": "In an organization in monitoring mode nothing waits for an administrator, and the flag changes nothing",
-          "asserts": [
-            "{domain.EnforcementModeMonitoring, \"auto-approved\", \"monitoring-mode\"},",
-            "for _, contextJSON := range []string{jitFlagSet, jitNoFlag} {",
-            "assert.Equal(t, tc.status, a.body.Status)"
-          ]
-        },
-        {
-          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
-          "class": "SecureActionJitTest",
-          "name": "deniedAtTheFirstAnswerIsADenialAndTheMethodIsNotRun",
-          "holds": "In an organization in monitoring mode nothing waits for an administrator",
-          "asserts": [
-            "strictMode = false;",
-            "assertThrows(ActionDeniedException.class, () -> invoke(\"deleteUser\"));",
-            "assertEquals(List.of(CREATE), lines());"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "AIM-JAVA-README-034",
-      "page": "sdk/java/README.md",
-      "kind": "blocks",
-      "text": "While the request is pending, the method runs only after an administrator approves.",
-      "proof": {
-        "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
-        "class": "SecureActionJitTest",
-        "name": "jitAccessSendsTheFlagAndRunsOnceAfterApproval",
-        "holds": "While the request is pending, the method runs only after an administrator approves",
-        "asserts": [
-          "decision = \"approved\";",
-          "assertEquals(List.of(CREATE, READ), lines(), \"the method did not wait for the decision\");",
-          "assertEquals(1, actions.runs.get(), \"the method ran \" + actions.runs.get() + \" times\");"
-        ]
-      },
-      "furtherProofs": [
-        {
-          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
-          "class": "SecureActionJitTest",
-          "name": "pendingPastJitTimeoutIsATimeoutAndTheMethodIsNotRun",
-          "holds": "While the request is pending",
-          "asserts": [
-            "decision = \"pending\";",
-            "assertEquals(0, actions.runs.get(), \"the method ran without an approval\");"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "AIM-JAVA-README-035",
-      "page": "sdk/java/README.md",
-      "kind": "blocks",
-      "text": "A denial throws `ActionDeniedException`.",
-      "proof": {
-        "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
-        "class": "SecureActionJitTest",
-        "name": "deniedByAnAdministratorIsADenialAndTheMethodIsNotRun",
-        "holds": "A denial throws `ActionDeniedException`.",
-        "asserts": [
-          "decision = \"denied\";",
-          "ActionDeniedException denied = assertThrows(ActionDeniedException.class, () -> invoke(\"deleteUser\"));"
-        ]
-      },
-      "furtherProofs": [
-        {
-          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
-          "class": "SecureActionJitTest",
-          "name": "deniedAtTheFirstAnswerIsADenialAndTheMethodIsNotRun",
-          "holds": "A denial throws `ActionDeniedException`.",
-          "asserts": [
-            "ActionDeniedException denied = assertThrows(ActionDeniedException.class, () -> invoke(\"deleteUser\"));",
-            "assertEquals(List.of(403), answered, \"the status line of the denial\");",
-            "assertTrue(denied.getMessage().contains(\"Agent does not have capability\"), denied.getMessage());"
-          ]
-        }
-      ]
+      "text": "`jitAccess = true` pauses execution and creates an approval request in the AIM dashboard.",
+      "proof": null
     },
     {
       "id": "AIM-JAVA-README-019",
       "page": "sdk/java/README.md",
       "kind": "blocks",
-      "text": "A request still undecided after `jitTimeout` seconds (60 unless the annotation sets it) throws `JITAccessTimeoutException`, a `VerificationException` that holds the verification ID and the timeout; the time is checked between reads of the decision, which are 2 to 10 seconds apart, so the exception can come that much later.",
-      "proof": {
-        "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
-        "class": "SecureActionJitTest",
-        "name": "pendingPastJitTimeoutIsATimeoutAndTheMethodIsNotRun",
-        "holds": "A request still undecided after `jitTimeout` seconds",
-        "asserts": [
-          "decision = \"pending\";",
-          "JITAccessTimeoutException timeout = assertThrows(JITAccessTimeoutException.class,",
-          "() -> invoke(\"deleteUserWithinOneSecond\"));"
-        ]
-      },
-      "furtherProofs": [
-        {
-          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
-          "class": "SecureActionJitTest",
-          "name": "jitTimeoutIsSixtySecondsUnlessTheAnnotationSetsIt",
-          "holds": "60 unless the annotation sets it",
-          "asserts": [
-            "assertEquals(60, unset.jitTimeout(), \"the timeout of a method that sets none\");",
-            "assertEquals(60, SecureAction.class.getMethod(\"jitTimeout\").getDefaultValue());",
-            "assertEquals(30, set.jitTimeout(), \"the timeout of a method that sets one\");"
-          ]
-        },
-        {
-          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
-          "class": "SecureActionJitTest",
-          "name": "pendingPastJitTimeoutIsATimeoutAndTheMethodIsNotRun",
-          "holds": "throws `JITAccessTimeoutException`, a `VerificationException` that holds the verification ID and the timeout",
-          "asserts": [
-            "assertEquals(VERIFICATION_ID, timeout.getVerificationId());",
-            "assertEquals(1, timeout.getTimeoutSeconds());",
-            "assertInstanceOf(VerificationException.class, timeout);"
-          ]
-        },
-        {
-          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
-          "class": "SecureActionJitTest",
-          "name": "theTimeoutIsCheckedBetweenReadsOfTheDecision",
-          "holds": "the time is checked between reads of the decision, which are 2 to 10 seconds apart, so the exception can come that much later",
-          "asserts": [
-            "assertEquals(2, readAt.size(), \"reads of the decision: \" + lines());",
-            "assertTrue(apartMs >= 1_950 && apartMs <= 10_000, \"the reads were \" + apartMs + \" ms apart\");",
-            "assertTrue(waitedMs >= 3_000 && waitedMs <= 13_000, \"the exception came after \" + waitedMs + \" ms\");"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "AIM-JAVA-README-036",
-      "page": "sdk/java/README.md",
-      "kind": "blocks",
-      "text": "When AIM cannot be reached or its answer cannot be read, the call throws `VerificationException`.",
-      "proof": {
-        "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
-        "class": "SecureActionJitTest",
-        "name": "aNetworkErrorLeavesTheMethodNotRun",
-        "holds": "When AIM cannot be reached",
-        "asserts": [
-          "createOverride = new MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST);",
-          "assertInstanceOf(IOException.class, failed.getCause(), \"not a network error: \" + failed);"
-        ]
-      },
-      "furtherProofs": [
-        {
-          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
-          "class": "SecureActionJitTest",
-          "name": "anUnreadableAnswerLeavesTheMethodNotRun",
-          "holds": "its answer cannot be read, the call throws `VerificationException`",
-          "asserts": [
-            ".setHeader(\"Content-Type\", \"text/html\").setBody(\"<html>gateway</html>\");",
-            "assertThrows(VerificationException.class, () -> invoke(\"deleteUser\"));"
-          ]
-        },
-        {
-          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
-          "class": "SecureActionJitTest",
-          "name": "aNetworkErrorLeavesTheMethodNotRun",
-          "holds": "the call throws `VerificationException`",
-          "asserts": [
-            "VerificationException failed = assertThrows(VerificationException.class, () -> invoke(\"deleteUser\"));"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "AIM-JAVA-README-037",
-      "page": "sdk/java/README.md",
-      "kind": "blocks",
-      "text": "With no client set by `SecureActionAspect.setClient`, a method with `jitAccess = true` throws `ConfigurationException`.",
-      "proof": {
-        "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
-        "class": "SecureActionJitTest",
-        "name": "jitAccessWithoutAClientIsRefused",
-        "holds": "With no client set by `SecureActionAspect.setClient`, a method with `jitAccess = true` throws `ConfigurationException`.",
-        "asserts": [
-          "SecureActionAspect.setClient(null);",
-          "ConfigurationException refused = assertThrows(ConfigurationException.class, () -> invoke(\"deleteUser\"));",
-          "assertEquals(List.of(), lines());"
-        ]
-      }
-    },
-    {
-      "id": "AIM-JAVA-README-038",
-      "page": "sdk/java/README.md",
-      "kind": "blocks",
-      "text": "In none of these cases is the method run.",
-      "proof": {
-        "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
-        "class": "SecureActionJitTest",
-        "name": "pendingPastJitTimeoutIsATimeoutAndTheMethodIsNotRun",
-        "holds": "In none of these cases is the method run.",
-        "asserts": [
-          "assertEquals(0, actions.runs.get(), \"the method ran without an approval\");"
-        ]
-      },
-      "furtherProofs": [
-        {
-          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
-          "class": "SecureActionJitTest",
-          "name": "deniedByAnAdministratorIsADenialAndTheMethodIsNotRun",
-          "holds": "In none of these cases is the method run.",
-          "asserts": [
-            "assertEquals(0, actions.runs.get(), \"the method ran after a denial\");"
-          ]
-        },
-        {
-          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
-          "class": "SecureActionJitTest",
-          "name": "aNetworkErrorLeavesTheMethodNotRun",
-          "holds": "In none of these cases is the method run.",
-          "asserts": [
-            "assertEquals(0, actions.runs.get(), \"the method ran without an answer\");"
-          ]
-        },
-        {
-          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
-          "class": "SecureActionJitTest",
-          "name": "anUnreadableAnswerLeavesTheMethodNotRun",
-          "holds": "In none of these cases is the method run.",
-          "asserts": [
-            "assertEquals(0, actions.runs.get(), \"the method ran on an answer that cannot be read\");"
-          ]
-        },
-        {
-          "path": "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java",
-          "class": "SecureActionJitTest",
-          "name": "jitAccessWithoutAClientIsRefused",
-          "holds": "In none of these cases is the method run.",
-          "asserts": [
-            "assertEquals(0, actions.runs.get(), \"the method ran with nobody asked for approval\");"
-          ]
-        }
-      ]
+      "text": "The method returns only after a human approves, or throws `JITAccessTimeoutException` after `jitTimeout` seconds.",
+      "proof": null
     },
     {
       "id": "AIM-JAVA-README-020",
@@ -2328,6 +1957,205 @@
           "under": "apps/backend/internal/domain",
           "in": {
             "apps/backend/internal/domain/risk_detector_test.go": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-018",
+      "missing": "contradicted: apps/backend/internal/interfaces/http/handlers/verification_handler.go:619 holds a call for an administrator only in an organization in strict mode, and there only a call that carries the flag and would be denied or is allowed by a grant no person gave, so jitAccess = true pauses execution and creates an approval request for those calls and for no other; SecureActionAspect passes the jitAccess of the annotation to verifyCapability, and SecureActionJitTest.jitAccessSendsTheFlagAndRunsOnceAfterApproval asserts that a method with jitAccess = true sends jit_access true, waits for the decision of a request that is pending and runs once after the approval, while SecureActionJitTest.aGrantedCallIsApprovedAtOnceAndNobodyIsAsked asserts that a call the agent is granted runs at once with no request to decide and SecureActionJitTest.deniedAtTheFirstAnswerIsADenialAndTheMethodIsNotRun that a call denied in the first answer, as in monitoring mode, throws ActionDeniedException with no request to decide, all three against a server of the test's own; on the server TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason asserts that a call strict mode would deny is held for approval when it is sent with the flag and TestJITFlag_AnAllowedRequestIsApprovedWithOrWithoutTheFlag that an allowed call is approved with or without the flag, neither naming a risk level; beside those two tests of verification_jit_flag_test.go, TestToolCallDecision_TheVerificationRoute of tool_call_decision_event_test.go asserts the same pending answer for a call strict mode refuses that is sent with jit_access true, verification_fga_engine_test.go sends jit_access false in a test of how the context of a request is read, verification_jit_automatic_grant_test.go sends values of jit_access that do not set the flag in its tests of a call allowed by a grant that names no one, and moving_from_platform_v1_0_0_test.go reads the words in a document",
+      "tests": [
+        {
+          "test": "SecureActionJitTest.jitAccessSendsTheFlagAndRunsOnceAfterApproval",
+          "lines": [
+            "decision = \"approved\";",
+            "assertTrue(context.path(\"jit_access\").isBoolean() && context.path(\"jit_access\").asBoolean(),",
+            "assertEquals(List.of(CREATE, READ), lines(), \"the method did not wait for the decision\");",
+            "assertEquals(1, actions.runs.get(), \"the method ran \" + actions.runs.get() + \" times\");"
+          ]
+        },
+        {
+          "test": "SecureActionJitTest.aGrantedCallIsApprovedAtOnceAndNobodyIsAsked",
+          "lines": [
+            "granted = true;",
+            "assertEquals(List.of(CREATE), lines(), \"the method waited for a decision nobody was asked for\");",
+            "assertEquals(1, actions.runs.get(), \"the method ran \" + actions.runs.get() + \" times\");"
+          ]
+        },
+        {
+          "test": "SecureActionJitTest.deniedAtTheFirstAnswerIsADenialAndTheMethodIsNotRun",
+          "lines": [
+            "strictMode = false;",
+            "ActionDeniedException denied = assertThrows(ActionDeniedException.class, () -> invoke(\"deleteUser\"));",
+            "assertEquals(List.of(CREATE), lines());",
+            "assertEquals(0, actions.runs.get(), \"the method ran after a denial\");"
+          ]
+        },
+        {
+          "test": "TestJITFlag_StrictModeDenialIsPendingAndKeepsTheServersReason",
+          "lines": [
+            "f := newJITFixture(t, jitOrganization(domain.EnforcementModeStrict, nil), jitDecision(false, jitStrictReason, nil))",
+            "requirePending(t, a, jitStrictReason)"
+          ]
+        },
+        {
+          "test": "TestJITFlag_AnAllowedRequestIsApprovedWithOrWithoutTheFlag",
+          "lines": [
+            "for _, contextJSON := range []string{jitFlagSet, jitNoFlag} {",
+            "assert.Equal(t, tc.status, a.body.Status)"
+          ]
+        },
+        {
+          "test": "TestToolCallDecision_TheVerificationRoute",
+          "lines": [
+            "jit := map[string]interface{}{\"jit_access\": true, \"argument\": toolCallMarker}",
+            "{name: \"an admin is asked\", app: fgaVerificationCase{mode: domain.EnforcementModeStrict, reason: refusal},",
+            "context: jit, answer: \"pending\", decision: names.Pending, rule: telemetry.RuleCapabilityCheck},"
+          ]
+        }
+      ],
+      "searched": [
+        {
+          "of": "jitAccess",
+          "under": "sdk/java/src/test",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java": 15
+          }
+        },
+        {
+          "of": "jit_access",
+          "under": "sdk/java/src/test",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java": 12
+          }
+        },
+        {
+          "of": "jit_access",
+          "under": "apps/backend",
+          "in": {
+            "apps/backend/cmd/server/moving_from_platform_v1_0_0_test.go": 2,
+            "apps/backend/internal/interfaces/http/handlers/tool_call_decision_event_test.go": 1,
+            "apps/backend/internal/interfaces/http/handlers/verification_fga_engine_test.go": 1,
+            "apps/backend/internal/interfaces/http/handlers/verification_handler.go": 2,
+            "apps/backend/internal/interfaces/http/handlers/verification_jit_automatic_grant_test.go": 4,
+            "apps/backend/internal/interfaces/http/handlers/verification_jit_flag_test.go": 7
+          }
+        }
+      ]
+    },
+    {
+      "id": "AIM-JAVA-README-019",
+      "missing": "contradicted: sdk/java/src/main/java/org/opena2a/aim/client/AIMClient.java:1411 waits for a decision only when the first answer of AIM is pending, so a method whose call AIM approves at once returns with no human asked, and a denial ends the wait with ActionDeniedException, which the sentence does not name; for a request that is pending the sentence holds: SecureActionAspect passes the jitTimeout of the annotation to verifyCapability and AIMClient.waitForApproval throws JITAccessTimeoutException when its time is over, SecureActionJitTest.jitAccessSendsTheFlagAndRunsOnceAfterApproval asserts that the method runs once after the approval is read, SecureActionJitTest.pendingPastJitTimeoutIsATimeoutAndTheMethodIsNotRun that a request still pending after a jitTimeout of 1 second throws JITAccessTimeoutException with the verification ID and the timeout and that the method is not run, SecureActionJitTest.theTimeoutIsCheckedBetweenReadsOfTheDecision that the exception comes after the timeout and up to one pause between reads of the decision later, and SecureActionJitTest.jitTimeoutIsSixtySecondsUnlessTheAnnotationSetsIt that jitTimeout is 60 seconds unless the annotation sets it; against the sentence SecureActionJitTest.aGrantedCallIsApprovedAtOnceAndNobodyIsAsked asserts that a call the agent is granted returns with nobody asked, and SecureActionJitTest.deniedByAnAdministratorIsADenialAndTheMethodIsNotRun that a denial throws ActionDeniedException; of the client alone, AIMClientRequestSigningTest.approvalPollSignsVerificationRead asserts that waitForApproval returns a verified result once the request is approved, AIMClientServerContractTest.deniedApprovalCarriesTheDenialReason and AIMClientServerContractTest.expiredApprovalEndsTheWait assert that it throws ActionDeniedException when the request is denied and when it has expired, AIMClientRequestSigningTest.approvalPollRefusesWithoutSigningKey and AIMClientRequestSigningTest.approvalPollRefusesShortenedVerificationId assert that it throws VerificationException for a missing signing key and a malformed ID",
+      "tests": [
+        {
+          "test": "SecureActionJitTest.jitAccessSendsTheFlagAndRunsOnceAfterApproval",
+          "lines": [
+            "decision = \"approved\";",
+            "assertEquals(List.of(CREATE, READ), lines(), \"the method did not wait for the decision\");",
+            "assertEquals(1, actions.runs.get(), \"the method ran \" + actions.runs.get() + \" times\");"
+          ]
+        },
+        {
+          "test": "SecureActionJitTest.pendingPastJitTimeoutIsATimeoutAndTheMethodIsNotRun",
+          "lines": [
+            "decision = \"pending\";",
+            "JITAccessTimeoutException timeout = assertThrows(JITAccessTimeoutException.class,",
+            "() -> invoke(\"deleteUserWithinOneSecond\"));",
+            "assertEquals(VERIFICATION_ID, timeout.getVerificationId());",
+            "assertEquals(1, timeout.getTimeoutSeconds());",
+            "assertEquals(0, actions.runs.get(), \"the method ran without an approval\");"
+          ]
+        },
+        {
+          "test": "SecureActionJitTest.theTimeoutIsCheckedBetweenReadsOfTheDecision",
+          "lines": [
+            "() -> invoke(\"deleteUserWithinThreeSeconds\"));",
+            "assertTrue(apartMs >= 1_950 && apartMs <= 10_000, \"the reads were \" + apartMs + \" ms apart\");",
+            "assertTrue(waitedMs >= 3_000 && waitedMs <= 13_000, \"the exception came after \" + waitedMs + \" ms\");"
+          ]
+        },
+        {
+          "test": "SecureActionJitTest.jitTimeoutIsSixtySecondsUnlessTheAnnotationSetsIt",
+          "lines": [
+            "assertEquals(60, unset.jitTimeout(), \"the timeout of a method that sets none\");",
+            "assertEquals(30, set.jitTimeout(), \"the timeout of a method that sets one\");"
+          ]
+        },
+        {
+          "test": "SecureActionJitTest.aGrantedCallIsApprovedAtOnceAndNobodyIsAsked",
+          "lines": [
+            "granted = true;",
+            "assertEquals(List.of(CREATE), lines(), \"the method waited for a decision nobody was asked for\");",
+            "assertEquals(1, actions.runs.get(), \"the method ran \" + actions.runs.get() + \" times\");"
+          ]
+        },
+        {
+          "test": "SecureActionJitTest.deniedByAnAdministratorIsADenialAndTheMethodIsNotRun",
+          "lines": [
+            "decision = \"denied\";",
+            "ActionDeniedException denied = assertThrows(ActionDeniedException.class, () -> invoke(\"deleteUser\"));",
+            "assertEquals(0, actions.runs.get(), \"the method ran after a denial\");"
+          ]
+        },
+        {
+          "test": "AIMClientRequestSigningTest.approvalPollSignsVerificationRead",
+          "lines": [
+            "VerificationResult result = client.waitForApproval(VERIFICATION_ID.toUpperCase(), 5);",
+            "assertTrue(result.isVerified());"
+          ]
+        },
+        {
+          "test": "AIMClientServerContractTest.deniedApprovalCarriesTheDenialReason",
+          "lines": [
+            "denied = assertThrows(ActionDeniedException.class, () -> client.waitForApproval(VERIFICATION_ID, 5));"
+          ]
+        },
+        {
+          "test": "AIMClientServerContractTest.expiredApprovalEndsTheWait",
+          "lines": [
+            "expired = assertThrows(ActionDeniedException.class, () -> client.waitForApproval(VERIFICATION_ID, 6));"
+          ]
+        },
+        {
+          "test": "AIMClientRequestSigningTest.approvalPollRefusesWithoutSigningKey",
+          "lines": [
+            "VerificationException error = assertThrows(VerificationException.class,",
+            "() -> client.waitForApproval(VERIFICATION_ID, 1));"
+          ]
+        },
+        {
+          "test": "AIMClientRequestSigningTest.approvalPollRefusesShortenedVerificationId",
+          "lines": [
+            "VerificationException error = assertThrows(VerificationException.class,",
+            "() -> client.waitForApproval(\"1-2-3-4-5\", 1));"
+          ]
+        }
+      ],
+      "searched": [
+        {
+          "of": "waitForApproval(",
+          "under": "sdk/java/src/test/java",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientRequestSigningTest.java": 3,
+            "sdk/java/src/test/java/org/opena2a/aim/client/AIMClientServerContractTest.java": 2
+          }
+        },
+        {
+          "of": "JITAccessTimeoutException",
+          "under": "sdk/java/src",
+          "in": {
+            "sdk/java/src/main/java/org/opena2a/aim/annotations/SecureAction.java": 2,
+            "sdk/java/src/main/java/org/opena2a/aim/annotations/SecureActionAspect.java": 1,
+            "sdk/java/src/main/java/org/opena2a/aim/client/AIMClient.java": 3,
+            "sdk/java/src/main/java/org/opena2a/aim/exceptions/JITAccessTimeoutException.java": 3,
+            "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java": 8
+          }
+        },
+        {
+          "of": "jitTimeout",
+          "under": "sdk/java/src/test",
+          "in": {
+            "sdk/java/src/test/java/org/opena2a/aim/annotations/SecureActionJitTest.java": 12
           }
         }
       ]

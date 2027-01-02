@@ -55,11 +55,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@code verification_handler.go} does: {@code approved} for a call the agent
  * is granted, {@code pending} for a call it is not granted that carries
  * {@code "jit_access": true} in an organization in strict mode, and
- * {@code denied} for any other. It answers with the handler's status lines
- * too: 201 for a new verification that is approved or pending, 403 for one
- * that is denied, with the verification in the body of each, and 200 for a
- * read of the verification, which answers the decision a test sets. Every
- * other request is answered 404.</p>
+ * {@code denied} for any other. A grant here is one a person gave: the
+ * handler also holds a flagged call in strict mode whose grant no person
+ * gave, which no test of this class sets up. It answers with the handler's
+ * status lines too: 201 for a new verification that is approved or pending,
+ * 403 for one that is denied, with the verification in the body of each, and
+ * 200 for a read of the verification, which answers the decision a test
+ * sets. Every other request is answered 404.</p>
  *
  * <p>This build does not weave the aspect into classes, so each test calls
  * the aspect's advice with a join point for an annotated method of

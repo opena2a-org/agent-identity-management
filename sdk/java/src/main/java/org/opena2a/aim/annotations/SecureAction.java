@@ -129,11 +129,13 @@ public @interface SecureAction {
      * ({@code "jit_access": true} in its context). What follows is AIM's
      * answer:</p>
      * <ul>
-     *   <li>a call AIM allows, because the agent is granted the capability,
-     *       is approved at once and the method runs; nobody is asked;</li>
-     *   <li>in an organization in strict mode, a call AIM would deny becomes
-     *       a pending request, and the method is held until an administrator
-     *       approves it, for at most {@link #jitTimeout()} seconds;</li>
+     *   <li>a call AIM allows, because a person granted the agent the
+     *       capability, is approved at once and the method runs; nobody is
+     *       asked;</li>
+     *   <li>in an organization in strict mode, a call AIM would deny, and a
+     *       call allowed only by a grant no person gave, becomes a pending
+     *       request, and the method is held until an administrator approves
+     *       it, for at most {@link #jitTimeout()} seconds;</li>
      *   <li>in an organization in monitoring mode nothing waits for an
      *       administrator, and the flag changes nothing.</li>
      * </ul>
