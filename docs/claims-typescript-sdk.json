@@ -2173,8 +2173,24 @@
       "page": "sdk/typescript/README.md",
       "kind": "does",
       "text": "**What the HTTP proxy scans.** `ARPProxy` inspects each request and response by the `protocol` of the upstream it matches.",
-      "proof": null,
-      "reason": "no test sends an mcp-http or a2a request through the proxy, so inspection by each protocol is not held"
+      "proof": {
+        "path": "sdk/typescript/tests/arp/proxy/mcp-request-scanning.test.ts",
+        "name": "reports a path traversal in a tools/call, naming the tool, and forwards the request"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/proxy/mcp-request-scanning.test.ts",
+          "name": "reports a detection in an %s request and forwards it"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/proxy/mcp-request-scanning.test.ts",
+          "name": "forwards a passthrough request unscanned under blockOnDetection"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/proxy/mcp-request-scanning.test.ts",
+          "name": "reports a key in an %s response (%s) and delivers it"
+        }
+      ]
     },
     {
       "id": "AIM-TS-README-160",
@@ -2189,8 +2205,20 @@
       "page": "sdk/typescript/README.md",
       "kind": "blocks",
       "text": "With `blockOnDetection: true`, a request whose scan detects something gets a 403 and is not forwarded; responses are scanned to report, never blocked.",
-      "proof": null,
-      "reason": "the 403 of a request is tested; no test has a response with a detection under blockOnDetection"
+      "proof": {
+        "path": "sdk/typescript/tests/arp/proxy/mcp-request-scanning.test.ts",
+        "name": "refuses a path traversal in a tools/call under blockOnDetection"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/proxy/mcp-request-scanning.test.ts",
+          "name": "refuses a detection in an %s request under blockOnDetection"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/proxy/mcp-request-scanning.test.ts",
+          "name": "reports a key in an %s response (%s) and delivers it"
+        }
+      ]
     },
     {
       "id": "AIM-TS-README-162",
@@ -2198,15 +2226,27 @@
       "kind": "does",
       "text": "| `openai-api` | `scanInput` on each message whose `role` is not `system`, `developer` or `assistant` (so `user`, `tool`, the legacy `function`, and any other role): a string `content`, and the `text` of each `type: 'text'` part of an array `content`, one at a time. Not scanned: `system` and `developer` messages (the operator's own instructions), `assistant` messages and their `tool_calls` (earlier model output), non-text parts (`image_url`, `input_audio`, `file`), and a JSON object with no `messages` key (an embeddings or legacy completions body) | `scanOutput` on each `choices[].message.content` that is a string |",
       "proof": null,
-      "reason": "the request half is tested; no test has the proxy scan the choices of an openai-api response"
+      "reason": "the request half is tested for most shapes and the response for a string content; no test sends the legacy `function` role, an `input_audio` part or a `file` part, or a response whose content is not a string"
     },
     {
       "id": "AIM-TS-README-163",
       "page": "sdk/typescript/README.md",
       "kind": "does",
       "text": "| `mcp-http` | `scanToolCall(name, arguments)` for a `tools/call` request; other methods are not scanned | `scanOutput` on each text part of `result.content`, or on `error.message` |",
-      "proof": null,
-      "reason": "no test sends an mcp-http request or response through the proxy"
+      "proof": {
+        "path": "sdk/typescript/tests/arp/proxy/mcp-request-scanning.test.ts",
+        "name": "reports a path traversal in a tools/call, naming the tool, and forwards the request"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/proxy/mcp-request-scanning.test.ts",
+          "name": "does not scan an mcp-http request of another method"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/proxy/mcp-request-scanning.test.ts",
+          "name": "reports a key in an %s response (%s) and delivers it"
+        }
+      ]
     },
     {
       "id": "AIM-TS-README-164",
@@ -2214,15 +2254,27 @@
       "kind": "does",
       "text": "| `a2a` | `scanMessage(from, to, content)`, with `content` taken from the first of `content`, the text parts of `params.message.parts`, `params.content`, `message`, `payload` (or its `task`, `content` or `message`), and `task`; with none of them, the whole body | `scanOutput` on `content` or `message` when it is a string |",
       "proof": null,
-      "reason": "no test sends an a2a request or response through the proxy"
+      "reason": "a request and a response with a string `content` are tested; no test sends the other places the content is taken from, or a response with `message`"
     },
     {
       "id": "AIM-TS-README-165",
       "page": "sdk/typescript/README.md",
       "kind": "does",
       "text": "| `passthrough` | nothing | `scanOutput` on the raw body, up to 100 KB |",
-      "proof": null,
-      "reason": "the response half is tested; no test asserts that a passthrough request is not scanned"
+      "proof": {
+        "path": "sdk/typescript/tests/arp/proxy/mcp-request-scanning.test.ts",
+        "name": "forwards a passthrough request unscanned under blockOnDetection"
+      },
+      "furtherProofs": [
+        {
+          "path": "sdk/typescript/tests/arp/proxy/response-scanning.test.ts",
+          "name": "detects API key leak in passthrough response body"
+        },
+        {
+          "path": "sdk/typescript/tests/arp/proxy/response-scanning.test.ts",
+          "name": "emits one over-size-limit event for a response body over 100KB, with no body text"
+        }
+      ]
     },
     {
       "id": "AIM-TS-README-166",

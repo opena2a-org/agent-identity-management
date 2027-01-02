@@ -7,6 +7,27 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed: `ARPProxy` scans the protocols of its upstreams without being handed an interceptor
+
+- `ARPProxy` built with an engine and no interceptors passed every request and response unscanned, `blockOnDetection`
+  included, and said nothing. At `start()` it now builds the interceptors the protocols of its upstreams need, on the
+  engine it was given, and starts them: the prompt interceptor for every upstream, and the MCP or A2A interceptor for
+  an `mcp-http` or `a2a` upstream.
+- **Behaviour change** for a proxy built without one of the interceptors its upstreams need, or with one that was not
+  started:
+  - Findings are now events on the engine, so its rules and handlers act on them. A body that is not JSON is one of
+    these findings on an `openai-api`, `mcp-http` or `a2a` upstream, in a request and in a response, a response sent
+    as an event stream included.
+  - With `blockOnDetection: true`, a request with a finding is now refused with a 403 and is not forwarded. Unset, the
+    proxy reports and refuses nothing, as before. Responses are never refused.
+- An interceptor that is handed in is used as it is, with its list of allowed tools or trusted agents, and reports on
+  the engine it was built on. If an upstream needs it and it is not running, the proxy starts it. An interceptor the
+  proxy builds has no such list.
+- `stop()` stops the interceptors the proxy started, those handed in included, and leaves the others running. To share
+  one interceptor between proxies, start it before them.
+- The request of a `passthrough` upstream is still not scanned; its response is.
+- Tests: `tests/arp/proxy/mcp-request-scanning.test.ts`.
+
 ### Added: `verifyAction` can state what the action is for
 
 - `client.verifyAction({ action, declaredPurpose, purposeRef })` sends the agent's own statement of the task the action
