@@ -123,11 +123,20 @@ python3 scripts/first-agent-walk.py       # --check compares the record with the
 ```
 
 Counts the acts of the README's Quick start from its text (commands typed,
-trips out of the terminal) and, where a Docker daemon answers and ports 8080
-and 3000 are free, starts `docker-compose.quickstart.yml`, does each act in the
-README's order and times it from the first command to the refused call. A
-dashboard step is done through the API the page calls and is listed as a step a
-person does by hand today. The record is `docs/captures/first-agent-walk.json`,
-with the commit it was measured at; without Docker it holds the counts and says
-the walk was not run. `sdk/python/tests/test_first_agent_walk_record.py` fails
-when the Quick start changes and the record was not measured again.
+trips out of the terminal). A dashboard step is listed with the API call the
+page makes, as a step a person does by hand today. Where a Docker daemon
+answers and ports 8080 and 3000 are free, it starts
+`docker-compose.quickstart.yml` itself, does each act in the README's order and
+times it from the first command, the SDK's install, to the refused call.
+
+The record is `docs/captures/first-agent-walk.json`, with the commit it was
+measured at. It holds a time only from such a run, and only while the Quick
+start's text, the section it sends a self-hosted reader to, the files the stack
+starts from, the script and the SDK version are those of that run; every other
+run, `--running-stack` on a stack that was already up among them, writes
+`"seconds": null` with the reason. The commands of the section the Quick start
+sends a self-hosted reader to for the dashboard's SDK download are counted from
+that section and named in the record as not typed by the walk.
+`sdk/python/tests/test_first_agent_walk_record.py` fails when the Quick start
+changes and the record was not measured again, and when a record holds a time
+no such run gave.
