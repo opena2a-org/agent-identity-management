@@ -380,12 +380,16 @@ func TestExtensionJobsAsksEachProviderOnceWithItsOwnFacade(t *testing.T) {
 
 // The planted fault is a tick that outlasts its interval. No two ticks of the
 // job run at once: each begins after the one before returned. A job beside it
-// keeps its own pace.
+// is not held back: it goes on ticking while the test holds the slow job in
+// its first tick.
 func TestExtensionJobsATickThatOutlastsItsIntervalDelaysTheNext(t *testing.T) {
 	const lasts = 10 * time.Millisecond
 	var atOnce, most atomic.Int32
 	var mu sync.Mutex
 	var began, ended []time.Time
+	held, release := make(chan struct{}), make(chan struct{})
+	letGo := sync.OnceFunc(func() { close(release) })
+	first := true
 	slow := extensionJob{extension: "slow", name: "outlasting", interval: time.Millisecond, run: func(context.Context) error {
 		now := atOnce.Add(1)
 		for {
@@ -396,7 +400,13 @@ func TestExtensionJobsATickThatOutlastsItsIntervalDelaysTheNext(t *testing.T) {
 		}
 		mu.Lock()
 		began = append(began, time.Now())
+		hold := first
+		first = false
 		mu.Unlock()
+		if hold {
+			close(held)
+			<-release
+		}
 		time.Sleep(lasts)
 		mu.Lock()
 		ended = append(ended, time.Now())
@@ -411,6 +421,15 @@ func TestExtensionJobsATickThatOutlastsItsIntervalDelaysTheNext(t *testing.T) {
 	}}
 
 	runner := runJobs(t, slow, quick)
+	// On a path that fails early too, the tick is let go before the runner's
+	// own cleanup waits for it.
+	t.Cleanup(letGo)
+	awaitTick(t, held)
+	before := beside.Load()
+	require.Eventually(t, func() bool { return beside.Load() >= before+5 }, 10*time.Second, time.Millisecond,
+		"the slow job does not hold back the job beside it")
+	letGo()
+
 	finished := func() int {
 		mu.Lock()
 		defer mu.Unlock()
@@ -424,7 +443,6 @@ func TestExtensionJobsATickThatOutlastsItsIntervalDelaysTheNext(t *testing.T) {
 	for i := 1; i < len(began); i++ {
 		assert.False(t, began[i].Before(ended[i-1]), "tick %d began before tick %d returned", i+1, i)
 	}
-	assert.Greater(t, beside.Load(), int64(len(began)), "the slow job does not hold back the job beside it")
 }
 
 // A job whose ticks are short starts one interval after the tick before
