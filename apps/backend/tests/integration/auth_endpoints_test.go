@@ -154,14 +154,14 @@ func TestAuthEndpoints(t *testing.T) {
 	t.Run("POST /api/v1/auth/change-password - Change password successfully", func(t *testing.T) {
 		// Create user
 		email := fmt.Sprintf("change-pass-%d@example.com", time.Now().Unix())
-		oldPassword := "OldPass123!"
+		oldPassword := "OldPass1234!"
 		token, err := tc.CreateTestUser(email, oldPassword)
 		require.NoError(t, err)
 
 		// Change password
 		changeBody := map[string]interface{}{
 			"currentPassword": oldPassword,
-			"newPassword":     "NewPass123!",
+			"newPassword":     "NewPass1234!",
 		}
 
 		tc.AssertStatusCode("POST", "/api/v1/auth/change-password", changeBody, token, 200)
@@ -175,7 +175,7 @@ func TestAuthEndpoints(t *testing.T) {
 		assert.NotEqual(t, 200, oldPwResp.StatusCode, "Old password should not work after change")
 
 		// Verify new password works
-		loginBody["password"] = "NewPass123!"
+		loginBody["password"] = "NewPass1234!"
 		tc.AssertStatusCode("POST", "/api/v1/public/login", loginBody, "", 200)
 	})
 
@@ -188,7 +188,7 @@ func TestAuthEndpoints(t *testing.T) {
 		// Try to change with wrong current password
 		changeBody := map[string]interface{}{
 			"currentPassword": "WrongPass123!",
-			"newPassword":     "NewPass123!",
+			"newPassword":     "NewPass1234!",
 		}
 
 		tc.AssertStatusCode("POST", "/api/v1/auth/change-password", changeBody, token, 400)

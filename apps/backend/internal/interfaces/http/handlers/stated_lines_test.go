@@ -68,7 +68,7 @@ func TestPasswordRefusalsNameTheMemberAndTheRule(t *testing.T) {
 		}, "currentPassword is incorrect"},
 		{"short new password", func() (string, bool) {
 			return changePasswordRule(auth.ErrPasswordTooShort, "currentPassword")
-		}, "newPassword must be at least 8 characters long"},
+		}, "newPassword must be at least 12 characters long"},
 		{"weak new password", func() (string, bool) {
 			return changePasswordRule(auth.ErrPasswordTooWeak, "oldPassword")
 		}, "newPassword must contain an uppercase letter, a lowercase letter, a number and a special character"},
@@ -100,7 +100,7 @@ func TestPasswordRefusalsNameTheMemberAndTheRule(t *testing.T) {
 
 	status, message := registrationErrorResponse(fmt.Errorf("password validation failed: %w", auth.ErrPasswordTooShort))
 	assert.Equal(t, fiber.StatusBadRequest, status)
-	assert.Equal(t, "password must be at least 8 characters long", message)
+	assert.Equal(t, "password must be at least 12 characters long", message)
 }
 
 func TestResolveRefusalsNameTheRuleOrRefuse(t *testing.T) {

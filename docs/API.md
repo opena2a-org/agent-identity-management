@@ -66,7 +66,7 @@ The server registers no single sign-on (OAuth provider) login routes. Users sign
 
 #### POST /api/v1/public/register
 
-Request a user account. The request waits for an administrator's approval; it does not sign the user in. `password` needs at least 8 characters, and `signupProfile` (`role`, `primaryUseCase`, `referralSource`) is optional.
+Request a user account. The request waits for an administrator's approval; it does not sign the user in. `password` needs at least 12 characters, and `signupProfile` (`role`, `primaryUseCase`, `referralSource`) is optional.
 
 **Request:**
 ```json

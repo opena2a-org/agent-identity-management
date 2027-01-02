@@ -4,13 +4,16 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 )
 
 const (
-	// MinPasswordLength is the minimum required password length
-	MinPasswordLength = 8
+	// MinPasswordLength is the number of characters a password needs when it
+	// is set or changed (ValidatePassword). VerifyPassword does not read it:
+	// a stored password set under a shorter minimum still signs in.
+	MinPasswordLength = 12
 
 	// BcryptCost is the cost factor for bcrypt hashing
 	BcryptCost = 12
@@ -18,7 +21,7 @@ const (
 
 var (
 	// ErrPasswordTooShort indicates password doesn't meet minimum length
-	ErrPasswordTooShort = errors.New("password must be at least 8 characters long")
+	ErrPasswordTooShort = fmt.Errorf("password must be at least %d characters long", MinPasswordLength)
 
 	// ErrPasswordTooWeak indicates password doesn't meet complexity requirements
 	ErrPasswordTooWeak = errors.New("password must contain uppercase, lowercase, number, and special character")
@@ -93,8 +96,9 @@ func (h *PasswordHasher) VerifyPassword(password, hash string) error {
 
 // ValidatePassword checks if password meets security requirements
 func (h *PasswordHasher) ValidatePassword(password string) error {
-	// Check minimum length
-	if len(password) < MinPasswordLength {
+	// Check minimum length, in characters: a character of several bytes
+	// counts once.
+	if utf8.RuneCountInString(password) < MinPasswordLength {
 		return ErrPasswordTooShort
 	}
 

@@ -143,10 +143,10 @@ function prepare(aim: FakeAim, options: { seededPassword?: string; attempts?: nu
 
 describe('intermediatePasswordFor', () => {
   // The server's rule (apps/backend/internal/infrastructure/auth/password.go):
-  // 8 or more bytes with an upper-case letter, a lower-case letter, a digit and
+  // 12 or more characters with an upper-case letter, a lower-case letter, a digit and
   // a special character; bcrypt then hashes at most 72 bytes.
   const satisfiesServerRule = (password: string) =>
-    password.length >= 8 &&
+    password.length >= 12 &&
     /[A-Z]/.test(password) &&
     /[a-z]/.test(password) &&
     /[0-9]/.test(password) &&

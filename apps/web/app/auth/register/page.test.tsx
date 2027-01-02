@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import type { ReactNode } from "react";
 import RegisterPage from "./page";
+import { api } from "@/lib/api";
 import { HIT_AREA_FLOOR_PX, countTextRuns, hitAreaPx, textBelowFloor } from "@/tests/readability";
 
 // Sign-up is read on a phone: no text on it renders below 14px at 375px, and each
@@ -25,7 +26,7 @@ afterEach(() => {
 describe("register page readability", () => {
   it("renders no text below 14px, before and after a submit with every field missing", () => {
     const { container } = render(<RegisterPage />);
-    expect(screen.getByText(/Must be 8\+ characters/)).toBeTruthy();
+    expect(screen.getByText(/Must be 12\+ characters/)).toBeTruthy();
     expect(countTextRuns(container)).toBeGreaterThan(20);
     expect(textBelowFloor(container)).toEqual([]);
 
@@ -53,5 +54,24 @@ describe("register page readability", () => {
     const hide = screen.getByRole("button", { name: "Hide password" });
     expect(hide).toBe(toggles[0]);
     expect(hitAreaPx(hide).height).toBeGreaterThanOrEqual(HIT_AREA_FLOOR_PX);
+  });
+});
+
+// A new password needs twelve characters: the form says so before it sends
+// one of eleven, and sends nothing.
+describe("register page password length", () => {
+  it("refuses eleven characters and not twelve", () => {
+    render(<RegisterPage />);
+    const password = document.getElementById("password") as HTMLInputElement;
+    expect(password.placeholder).toContain("Min. 12 characters");
+
+    fireEvent.change(password, { target: { value: "Fixture-1ab" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    expect(screen.getByText("Password must be at least 12 characters")).toBeTruthy();
+    expect(api.register).not.toHaveBeenCalled();
+
+    fireEvent.change(password, { target: { value: "Fixture-1abc" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    expect(screen.queryByText("Password must be at least 12 characters")).toBeNull();
   });
 });
