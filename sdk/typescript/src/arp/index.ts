@@ -343,6 +343,10 @@ export class AgentRuntimeProtection implements RuntimeDetectionSource {
   private gtinForwarder: GTINForwarder | null = null;
   /** The prompt interceptor, when `aiLayer.prompt.enabled` is set. */
   private promptInterceptor: PromptInterceptor | null = null;
+  /** The MCP interceptor, when `aiLayer.mcp.enabled` is set. The only one this instance builds. */
+  private mcpInterceptor: MCPProtocolInterceptor | null = null;
+  /** The A2A interceptor, when `aiLayer.a2a.enabled` is set. The only one this instance builds. */
+  private a2aInterceptor: A2AProtocolInterceptor | null = null;
   /**
    * Prompt-source detections by correlation ID, for an AIM client this
    * instance is attached to. Three values each; see `promptDetectionOf`.
@@ -471,10 +475,12 @@ export class AgentRuntimeProtection implements RuntimeDetectionSource {
       this.addMonitor('interceptor', this.promptInterceptor);
     }
     if (al?.mcp?.enabled) {
-      this.addMonitor('interceptor', new MCPProtocolInterceptor(this.engine, al.mcp.allowedTools));
+      this.mcpInterceptor = new MCPProtocolInterceptor(this.engine, al.mcp.allowedTools);
+      this.addMonitor('interceptor', this.mcpInterceptor);
     }
     if (al?.a2a?.enabled) {
-      this.addMonitor('interceptor', new A2AProtocolInterceptor(this.engine, al.a2a.trustedAgents));
+      this.a2aInterceptor = new A2AProtocolInterceptor(this.engine, al.a2a.trustedAgents);
+      this.addMonitor('interceptor', this.a2aInterceptor);
     }
 
     // The master opt-out (env / marker file / config) disables the three
@@ -742,6 +748,42 @@ export class AgentRuntimeProtection implements RuntimeDetectionSource {
       this.promptDetections.keep(correlationId, promptDetectionOf(result));
     }
     return result;
+  }
+
+  /**
+   * Scan one MCP tool call (the tool's name and the arguments about to be sent
+   * to it) with the MCP interceptor this instance built, as
+   * `MCPProtocolInterceptor.scanToolCall` does. The list of allowed tools is
+   * `aiLayer.mcp.allowedTools`. A finding is an event of this instance's
+   * engine, so it is appended to `events.jsonl` in the data folder.
+   *
+   * Needs `aiLayer.mcp.enabled` and a started instance. Without them nothing
+   * is scanned, no event is emitted and the result says so (`scanned: false`).
+   * The result reports; refusing the call is the caller's to do.
+   */
+  scanToolCall(toolName: string, args: Record<string, unknown>): ScanResult {
+    if (!this.mcpInterceptor) {
+      return { detected: false, matches: [], scanned: false, scope: { set: 'mcp', patternIds: [] } };
+    }
+    return this.mcpInterceptor.scanToolCall(toolName, args);
+  }
+
+  /**
+   * Scan one agent-to-agent message with the A2A interceptor this instance
+   * built, as `A2AProtocolInterceptor.scanMessage` does. The list of trusted
+   * agents is `aiLayer.a2a.trustedAgents`, checked against `from`. A finding is
+   * an event of this instance's engine, so it is appended to `events.jsonl` in
+   * the data folder.
+   *
+   * Needs `aiLayer.a2a.enabled` and a started instance. Without them nothing
+   * is scanned, no event is emitted and the result says so (`scanned: false`).
+   * The result reports; refusing the message is the caller's to do.
+   */
+  scanA2AMessage(from: string, to: string, content: string): ScanResult {
+    if (!this.a2aInterceptor) {
+      return { detected: false, matches: [], scanned: false, scope: { set: 'a2a', patternIds: [] } };
+    }
+    return this.a2aInterceptor.scanMessage(from, to, content);
   }
 
   /**
