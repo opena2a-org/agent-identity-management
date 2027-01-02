@@ -498,6 +498,15 @@ _HOOKED_PACKAGES = {
 }
 
 
+# The SDK's own package. One of its modules can be what imports a framework
+# first, and that module is half loaded at the end of the framework's import.
+_SDK_PACKAGE = __name__.rpartition(".")[0]
+
+
+def _is_of_the_sdk(fullname: str) -> bool:
+    return bool(_SDK_PACKAGE) and (fullname == _SDK_PACKAGE or fullname.startswith(_SDK_PACKAGE + "."))
+
+
 class _HookOnImport(importlib.abc.MetaPathFinder):
     """
     Installs a framework's hook at the end of the framework's import.
@@ -506,6 +515,15 @@ class _HookOnImport(importlib.abc.MetaPathFinder):
     has the loader they give install the hook after it has run the package.
     One stands in a process: it asks every other finder, so two of this kind
     would ask each other without end.
+
+    A hook imports modules of the SDK that import the framework themselves.
+    When the framework's first import comes from inside a module of the SDK
+    (``from aim_sdk.integrations.langchain import AIMCallbackHandler``), that
+    module is half loaded at the end of the framework's import, and a hook
+    installed there would not find the names it needs. So the finder also
+    counts the SDK's own modules while they load, and a hook whose framework
+    was imported inside one waits: it is installed when the outermost of them
+    has loaded, or has failed to.
     """
 
     # Read by name, so a finder of a copy of this module loaded again counts.
@@ -514,15 +532,22 @@ class _HookOnImport(importlib.abc.MetaPathFinder):
     def __init__(self, client: 'AIMClient', packages: Dict[str, str]):
         self._client = client
         self._packages = packages
+        # In each thread: how many of the SDK's modules are loading, and the hooks that wait for them.
+        self._loading = threading.local()
 
     def find_spec(self, fullname: str, path: Any = None, target: Any = None) -> Any:
-        if fullname not in self._packages:
+        own = _is_of_the_sdk(fullname)
+        # None of the SDK's modules is counted once every framework has its hook.
+        if fullname not in self._packages and not (own and self._packages):
             return None
         for finder in sys.meta_path:
             find = getattr(finder, "find_spec", None)
             spec = find(fullname, path, target) if find and finder is not self else None
             if spec is not None:
-                self._hook_after(fullname, spec.loader)
+                if own:
+                    self._count_while_loading(fullname, spec.loader)
+                else:
+                    self._hook_after(fullname, spec.loader)
                 return spec
         return None
 
@@ -531,17 +556,56 @@ class _HookOnImport(importlib.abc.MetaPathFinder):
 
         def exec_then_hook(module: Any) -> None:
             exec_module(module)
-            framework = self._packages.pop(fullname, None)
-            if framework:
-                # In the program's own thread, at its import of the framework.
-                with silent_in_this_thread():
-                    _install_hook(framework, self._client)
+            try:
+                framework = self._packages.pop(fullname, None)
+                if not framework:
+                    return
+                if getattr(self._loading, "modules", 0):
+                    # Imported from inside a module of the SDK: when that one has loaded.
+                    self._loading.hooks = getattr(self._loading, "hooks", []) + [framework]
+                else:
+                    self._install(framework)
+            except Exception:
+                pass  # The framework is imported; it runs without the hook.
 
         try:
             if exec_module:
                 loader.exec_module = exec_then_hook
         except (AttributeError, TypeError):
             pass  # A loader that takes no attribute: the framework runs without the hook.
+
+    def _count_while_loading(self, fullname: str, loader: Any) -> None:
+        exec_module = getattr(loader, "exec_module", None)
+
+        def exec_then_hook_what_waited(module: Any) -> None:
+            # A loader that serves several modules is given one of these for each.
+            if getattr(module, "__name__", None) != fullname:
+                return exec_module(module)
+            self._loading.modules = getattr(self._loading, "modules", 0) + 1
+            try:
+                exec_module(module)
+            finally:
+                # Also when the module raised, so a failed import leaves no count
+                # behind: the framework it imported stays imported, and is hooked.
+                self._loading.modules -= 1
+                if not self._loading.modules:
+                    waited, self._loading.hooks = getattr(self._loading, "hooks", []), []
+                    for framework in waited:
+                        self._install(framework)
+
+        try:
+            if exec_module:
+                loader.exec_module = exec_then_hook_what_waited
+        except (AttributeError, TypeError):
+            pass  # A loader that takes no attribute: the module loads uncounted.
+
+    def _install(self, framework: str) -> None:
+        try:
+            # In the program's own thread, at its import of the framework.
+            with silent_in_this_thread():
+                _install_hook(framework, self._client)
+        except Exception:
+            pass  # A hook never raises into the program's import.
 
 
 _one_finder = threading.Lock()

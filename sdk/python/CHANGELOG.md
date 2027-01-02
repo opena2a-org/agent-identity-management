@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `secure(..., auto_hooks=False)` installs no hook, at the call or later, and leaves the import system as it is.
 - The later hooks are installed by one import finder for the process, the one `aim-sdk run` uses. A second call of
   `secure()`, or a call inside a program that `aim-sdk run` started, adds none, and the hooks keep the agent of the first.
+- A library whose first import comes from a module of the SDK, as with
+  `from aim_sdk.integrations.langchain import AIMCallbackHandler` above the program's other imports, is hooked too: its
+  hook is installed when the outermost module of the SDK that was loading has loaded, not inside the half-loaded one.
 - The import of a library is not changed: a hook that cannot be installed is left out with the warning the SDK logged
   before, and the library is imported as it is. Nothing is printed at a later import; the `Auto-instrumented:` line names
   what was hooked at the call.
