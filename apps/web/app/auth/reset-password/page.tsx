@@ -7,6 +7,7 @@ import { AlertCircle, CheckCircle2, Eye, EyeOff, Lock, Shield, XCircle } from "l
 import { AimLogo } from "@/components/sidebar";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
+import { MIN_PASSWORD_LENGTH, hasMinimumPasswordLength } from "@/lib/password-rule";
 import { toast } from "sonner";
 
 function ResetPasswordPageContent() {
@@ -36,8 +37,8 @@ function ResetPasswordPageContent() {
 
     if (!formData.newPassword) {
       newErrors.newPassword = "Password is required";
-    } else if (formData.newPassword.length < 8) {
-      newErrors.newPassword = "Password must be at least 8 characters";
+    } else if (!hasMinimumPasswordLength(formData.newPassword)) {
+      newErrors.newPassword = `Password must be at least ${MIN_PASSWORD_LENGTH} characters`;
     } else if (!/(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?])/.test(formData.newPassword)) {
       // The same rule the backend enforces (infrastructure/auth/password.go ValidatePassword).
       newErrors.newPassword =
@@ -218,7 +219,7 @@ function ResetPasswordPageContent() {
         <div className="mb-6 flex flex-col items-center text-center">
           <AimLogo size={48} className="shadow-[0_10px_26px_rgba(56,189,248,0.35)]" />
           <h1 className="mt-4 text-2xl font-bold tracking-[-0.03em] text-ink">Choose a new password</h1>
-          <p className="mt-1 text-sm text-ink-secondary">At least 8 characters with an uppercase letter, a lowercase letter, a number and a special character.</p>
+          <p className="mt-1 text-sm text-ink-secondary">At least {MIN_PASSWORD_LENGTH} characters with an uppercase letter, a lowercase letter, a number and a special character.</p>
         </div>
 
         <div className="glass-chrome p-6 sm:p-8">

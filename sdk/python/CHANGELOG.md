@@ -24,6 +24,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   what was hooked at the call.
 - Tests: `tests/test_secure_hooks_a_later_import.py`.
 
+### Changed: `require_approval` runs the function only after a person approved the call (breaking in monitoring mode)
+
+- **Breaking for an organisation in monitoring mode.** A call through `@agent.require_approval` was run there before.
+  Now it is refused with `ActionDeniedError`: "this organisation is in monitoring mode, where no person decides a call;
+  require_approval runs nothing there. Set the organisation to strict mode to have an administrator decide." The reason:
+  the decorator promises that an administrator approved the call, and in monitoring mode the server allows a call
+  without asking anyone. `perform_action`, with or without `jit_access=True`, is as it was in both modes.
+- The decorator now sends `jit_access` as the boolean true in the context, the member the server reads to make a
+  pending request in strict mode. Before, it sent `requires_approval`, which the server does not read, so no call
+  through it waited for a person in either mode. It no longer sends `requires_approval` or the `warning` text.
+- The function runs on one answer only, the server's status `approved`: at once, by a grant that names who gave it, or
+  after an administrator approved the pending request within `timeout_seconds`. Denied, a wait that ended with no
+  decision, a server that could not be reached and an answer that was not understood are refused, in every mode and
+  whatever `AIM_STRICT_MODE` holds: `ActionDeniedError` for a denial, `VerificationUnavailableError` for the rest.
+  Before, the last two ran the function in monitoring mode, and an unreachable server ran it where the mode was unknown.
+- The console prints the waiting box only after the server answered that the request is pending, and "approved" only
+  after a person's approval. A refusal that is not a denial is printed as "not run" with the reason.
+- Tests: `tests/test_require_approval_waits_for_a_person.py`.
+
 ### Fixed: model calls awaited on the asynchronous OpenAI and Anthropic clients are recorded
 
 - The hooks `secure()` and `aim-sdk run` install record `chat.completions.create` with OpenAI and `messages.create` with

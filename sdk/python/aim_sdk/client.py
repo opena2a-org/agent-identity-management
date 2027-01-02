@@ -4,6 +4,7 @@ AIM Client - Core SDK functionality for automatic identity verification
 
 import atexit
 import base64
+import contextvars
 import functools
 import hashlib
 import json
@@ -43,7 +44,11 @@ from .decision import (
     parse_enforcement_mode,
     resolve_mode,
 )
-from .enforcement import PendingEnforcementChange, evaluate as _evaluate_enforcement
+from .enforcement import (
+    PendingEnforcementChange,
+    evaluate as _evaluate_enforcement,
+    evaluate_approval as _evaluate_approval,
+)
 from .strict_mode import strict_mode_override
 from .oauth import OAuthTokenManager, load_sdk_credentials
 from .capability_detection import auto_detect_capabilities
@@ -92,6 +97,37 @@ __version__ = _get_client_version()
 
 # Warn once per process that verify_capability's dict return goes away in 4.0.0.
 _WARNED_LEGACY_RETURN = False
+
+
+class _ApprovalWatch:
+    """
+    What `require_approval` reads of the one verification it asked for.
+
+    `verify_capability` returns a dict that holds no status, so an answer of
+    "approved" and one of "auto-approved" look the same to its caller. The
+    decorator has to tell them apart, and has to know when the server answered
+    "pending". While a watch is set for the calling thread, the verification
+    path writes the typed decision into it and calls `on_pending` once, at the
+    moment the server answered "pending" and before the wait starts. Nothing
+    else reads or sets it, so every other caller is as it was.
+    """
+
+    def __init__(self, on_pending: Optional[Callable[[], None]] = None):
+        self.on_pending = on_pending
+        self.decision: Optional[VerificationDecision] = None
+
+    def server_answered_pending(self) -> None:
+        if self.on_pending is not None:
+            try:
+                self.on_pending()
+            except Exception:
+                # A console that cannot print does not decide anything.
+                pass
+
+
+_approval_watch: "contextvars.ContextVar[Optional[_ApprovalWatch]]" = contextvars.ContextVar(
+    "aim_sdk_approval_watch", default=None
+)
 
 # A 429 is our OWN rate limiter declining to answer, not a decision. The
 # limiter short-circuits before the handler runs, so no verification event
@@ -1574,6 +1610,11 @@ class AIMClient:
             # If pending, poll for result (thread the telemetry context through so
             # a JIT approval/denial is captured the same way).
             if status == "pending":
+                # `require_approval` says "waiting" only now, when the server
+                # has said so.
+                watch = _approval_watch.get()
+                if watch is not None:
+                    watch.server_answered_pending()
                 # The server has answered the POST, so the first poll gets the
                 # whole deadline and not what the POST left of it.
                 return self._wait_for_approval(
@@ -1842,6 +1883,12 @@ class AIMClient:
             purpose_ref=purpose_ref,
         )
 
+        # The dict returned below holds no status. `require_approval` reads the
+        # server's own status from here.
+        watch = _approval_watch.get()
+        if watch is not None:
+            watch.decision = decision
+
         if decision.outcome is Outcome.ALLOW:
             self._warn_legacy_return_shape()
             return decision.to_legacy_dict()
@@ -1913,6 +1960,45 @@ class AIMClient:
         """
         label = what or f"'{capability}'"
 
+        decision = self._verification_decision(
+            capability=capability,
+            resource=resource,
+            context=context,
+            timeout_seconds=timeout_seconds,
+            telemetry=telemetry,
+            declared_purpose=declared_purpose,
+            purpose_ref=purpose_ref,
+        )
+
+        verdict = _evaluate_enforcement(
+            decision, strict_override=strict_mode_override(), what=label
+        )
+
+        if verdict.warning:
+            console.warning(verdict.warning)
+        if verdict.pending_change:
+            # One stream only: the typed warning (filterable, stderr). Printing
+            # the same sentence through console.warning as well made every
+            # unreachable-AIM verification say it twice, once per stream.
+            warnings.warn(verdict.pending_change, PendingEnforcementChange, stacklevel=3)
+
+        return verdict, decision
+
+    def _verification_decision(
+        self,
+        capability: str,
+        resource: Optional[str] = None,
+        context: Optional[Dict[str, Any]] = None,
+        timeout_seconds: int = 300,
+        telemetry: Optional[Dict[str, Any]] = None,
+        declared_purpose: Optional[str] = None,
+        purpose_ref: Optional[str] = None,
+    ) -> VerificationDecision:
+        """
+        Ask through the PUBLIC ``verify_capability`` and return the decision it
+        stood for, whether it returned or raised. No rule is applied here and
+        nothing is printed: the caller decides what the decision means.
+        """
         def _synthetic(outcome, reason, unknown_source=UnknownSource.NONE):
             # A caller (or a test stub) can raise ActionDeniedError without a
             # decision attached. Mode UNKNOWN, never MONITORING: an exception that
@@ -1977,19 +2063,7 @@ class AIMClient:
                     status="approved",
                 )
 
-        verdict = _evaluate_enforcement(
-            decision, strict_override=strict_mode_override(), what=label
-        )
-
-        if verdict.warning:
-            console.warning(verdict.warning)
-        if verdict.pending_change:
-            # One stream only: the typed warning (filterable, stderr). Printing
-            # the same sentence through console.warning as well made every
-            # unreachable-AIM verification say it twice, once per stream.
-            warnings.warn(verdict.pending_change, PendingEnforcementChange, stacklevel=3)
-
-        return verdict, decision
+        return decision
 
     def _log_unverified_execution(self, capability: str, resource: Optional[str],
                                   decision: "VerificationDecision") -> None:
@@ -2349,9 +2423,14 @@ class AIMClient:
         # decorators' blanket `except Exception` routed into the fail-open branch --
         # so an approval request that timed out executed the very action it was
         # waiting for a human to approve.
-        timed_out = self._undetermined(
-            f"Verification timeout after {timeout_seconds} seconds - no decision was made",
-            UnknownSource.SERVER_ANSWER,
+        # The status is the last one the server stated: the request was still
+        # pending when the wait ended.
+        timed_out = replace(
+            self._undetermined(
+                f"Verification timeout after {timeout_seconds} seconds - no decision was made",
+                UnknownSource.SERVER_ANSWER,
+            ),
+            status="pending",
         )
         if timed_out.mode is EnforcementMode.UNKNOWN and fallback_mode is not EnforcementMode.UNKNOWN:
             return replace(timed_out, mode=fallback_mode, mode_source=fallback_mode_source)
@@ -4331,10 +4410,19 @@ class AIMClient:
         timeout_seconds: int = 3600
     ):
         """
-        Decorator for actions requiring human approval before execution.
+        Decorator for actions that run only after a person approved them.
 
-        This decorator pauses execution until an admin approves the action
-        in the AIM dashboard. Use for high-risk or destructive operations.
+        The wrapped function runs only when AIM answered that the call is
+        approved by a person: at once, by a grant that names who gave it, or
+        after a pending request that an administrator approved within
+        ``timeout_seconds``. In every other case the function does not run and
+        the call raises: ``ActionDeniedError`` when the call was denied or the
+        organisation is in monitoring mode, ``VerificationUnavailableError``
+        when the wait ended with no decision, the server could not be reached
+        or its answer was not understood. In monitoring mode no person decides
+        a call, so this decorator runs nothing there; set the organisation to
+        strict mode to have an administrator decide. No environment variable
+        and no setting of the SDK changes this.
 
         Args:
             risk_level: Risk level ("high" or "critical")
@@ -4347,14 +4435,20 @@ class AIMClient:
             def delete_all_users():
                 database.execute("DELETE FROM users")
 
-            # Execution PAUSES here
-            # Admin receives alert: "Agent wants to delete all users"
-            # Function only executes if admin approves
+            # In strict mode the call waits here while the request is pending.
+            # An administrator approves or denies it in the dashboard.
+            # The function runs only after an approval; otherwise this raises.
             delete_all_users()
 
         Risk Levels:
             - "high": Sensitive operations requiring review
             - "critical": Destructive operations requiring urgent approval
+
+        Raises:
+            ActionDeniedError: the call was denied, or the organisation is in
+                monitoring mode
+            VerificationUnavailableError: no decision was obtained
+            AuthenticationError: the agent's credentials were rejected
         """
         # Validate risk level
         if risk_level not in ["high", "critical"]:
@@ -4369,13 +4463,13 @@ class AIMClient:
                 # Use function name if action_name not provided
                 action = action_name or func.__name__
 
-                # Build context with risk level and approval requirement
+                # `jit_access` as the JSON boolean true is the one member the
+                # server reads to mark a call as needing a person's approval.
                 context = {
+                    "jit_access": True,
                     "risk_level": risk_level,
-                    "requires_approval": True,
                     "function_name": func.__name__,
                     "module": func.__module__,
-                    "warning": " CRITICAL: This action requires human approval!"
                 }
 
                 # Add args/kwargs to context
@@ -4384,49 +4478,52 @@ class AIMClient:
                 if kwargs:
                     context["kwargs"] = str(kwargs)
 
-                # These three were `console.show_jit_awaiting` / `show_jit_denied`
-                # / `show_jit_approved`. No such methods exist on the console --
-                # the real names are `jit_waiting` / `jit_denied` / `jit_approved`
-                # -- so this decorator raised AttributeError on its FIRST line, on
-                # every call, including an approval. @require_approval has never
-                # executed a wrapped function. It was fail-closed by crash.
-                console.jit_waiting(action, risk_level, timeout_seconds,
-                                     dashboard_url=dashboard_url_for(self.aim_url) + JIT_APPROVALS_PAGE)
+                # The waiting box is printed by the verification path, and only
+                # when the server answered "pending". The wait itself is the
+                # one `perform_action(jit_access=True)` uses.
+                watch = _ApprovalWatch(
+                    on_pending=lambda: console.jit_waiting(
+                        action, risk_level, timeout_seconds,
+                        dashboard_url=dashboard_url_for(self.aim_url) + JIT_APPROVALS_PAGE,
+                    )
+                )
+                token = _approval_watch.set(watch)
+                try:
+                    asked = self._verification_decision(
+                        capability=action,
+                        resource=resource,
+                        context=context,
+                        timeout_seconds=timeout_seconds,
+                    )
+                finally:
+                    _approval_watch.reset(token)
 
-                # Request capability verification with extended timeout, then
-                # apply the one enforcement rule.
-                verdict, decision = self._verify_and_enforce(
-                    capability=action,
-                    resource=resource,
-                    context=context,
-                    timeout_seconds=timeout_seconds,
-                    what=f"'{action}'",
+                # The server's own status is on the decision the verification
+                # path recorded. `asked` was rebuilt from a dict that holds no
+                # status, so an allow that was not recorded (a replaced
+                # `verify_capability`) carries no status and is not run.
+                if watch.decision is not None:
+                    decision = watch.decision
+                elif asked.outcome is Outcome.ALLOW:
+                    decision = replace(asked, status=None)
+                else:
+                    decision = asked
+
+                # The rule of this decorator: run after a person's approval,
+                # refuse everything else. It reads no environment variable and
+                # no enforcement mode.
+                verdict = _evaluate_approval(
+                    decision, what=f"'{action}'", timeout_seconds=timeout_seconds
                 )
                 if verdict.blocked:
-                    console.jit_denied(action, decision.reason or str(verdict.error))
+                    if decision.outcome is Outcome.DENY:
+                        console.jit_denied(action, decision.reason)
+                    else:
+                        console.jit_not_run(action, verdict.reason)
                     self._report_blocked_execution(decision.verification_id, verdict.error)
                     raise verdict.error
 
-                # SECURITY: fixing the AttributeError crash above (the whole
-                # point of this release) exposed a second defect underneath it.
-                # `verdict.blocked is False` does not mean AIM approved anything
-                # -- it is also true when a monitoring-mode organization ran the
-                # action after a DENY or an UNKNOWN outcome, and when the
-                # unresolved-mode warning window let it through unverified. Only
-                # `Outcome.ALLOW` is an actual approval. Printing "approved -
-                # executing..." for the other cases is a false statement in a
-                # security tool's own output: AIM was not reached, nobody
-                # approved anything, and the box above already said so via
-                # verdict.warning / verdict.pending_change. Measured: with the
-                # backend unreachable and AIM_STRICT_MODE unset, the pre-fix
-                # code printed "transfer_money approved - executing..." and ran
-                # the body, immediately under a warning that said the opposite.
-                if decision.outcome is Outcome.ALLOW:
-                    console.jit_approved(action)
-                else:
-                    console.jit_unverified(action)
-                    # Running without a completed verification: record it.
-                    self._log_unverified_execution(action, resource, decision)
+                console.jit_approved(action)
 
                 try:
                     # Execute the function. No result is posted afterwards:

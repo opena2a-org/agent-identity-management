@@ -673,11 +673,12 @@ func (h *PublicRegistrationHandler) ChangePassword(c fiber.Ctx) error {
 		})
 	}
 
-	// Validate new password strength
-	if len(req.NewPassword) < 8 {
+	// A new password shorter than auth.MinPasswordLength is refused before
+	// the account is read, in the words the change itself refuses it with.
+	if rule, short := passwordTooShortRule(req.NewPassword, "newPassword"); short {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"success": false,
-			"error":   "New password must be at least 8 characters",
+			"error":   rule,
 		})
 	}
 
@@ -860,11 +861,12 @@ func (h *PublicRegistrationHandler) ResetPassword(c fiber.Ctx) error {
 		})
 	}
 
-	// Validate password length (minimum 8 characters)
-	if len(req.NewPassword) < 8 {
+	// A new password shorter than auth.MinPasswordLength is refused before
+	// the reset token is read, in the words the reset itself refuses it with.
+	if rule, short := passwordTooShortRule(req.NewPassword, "newPassword"); short {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"success": false,
-			"error":   "Password must be at least 8 characters long",
+			"error":   rule,
 		})
 	}
 
@@ -953,6 +955,17 @@ func passwordRule(err error, member string) (rule string, ok bool) {
 		return member + " must contain an uppercase letter, a lowercase letter, a number and a special character", true
 	}
 	return "", false
+}
+
+// passwordTooShortRule is passwordRule for a password that has fewer than
+// auth.MinPasswordLength characters; short is false for any other password,
+// which the service that sets it judges.
+func passwordTooShortRule(password, member string) (rule string, short bool) {
+	err := auth.NewPasswordHasher().ValidatePassword(password)
+	if !errors.Is(err, auth.ErrPasswordTooShort) {
+		return "", false
+	}
+	return passwordRule(err, member)
 }
 
 // changePasswordRule states why AuthService.ChangePassword refused the

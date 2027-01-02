@@ -237,7 +237,7 @@ class A2AIntegrationTest:
                     "email": "a2atest@example.com",
                     "firstName": "A2A",
                     "lastName": "TestUser",
-                    "password": "Test123!@#"
+                    "password": "Test12345!@#"
                 }
             )
             if resp.status_code in [200, 201]:
@@ -252,7 +252,7 @@ class A2AIntegrationTest:
             print(f"  {YELLOW}Registration failed ({resp.status_code}), trying test user login...{RESET}")
             resp = self.session.post(
                 f"{self.base_url}/api/v1/public/login",
-                json={"email": "a2atest@example.com", "password": "Test123!@#"}
+                json={"email": "a2atest@example.com", "password": "Test12345!@#"}
             )
             if resp.status_code == 200:
                 data = resp.json()

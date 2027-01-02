@@ -19,6 +19,8 @@ import (
 	"unicode"
 
 	"github.com/lib/pq"
+
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/auth"
 )
 
 // aimBackendScript is the library the SDK integration scripts source to start
@@ -189,7 +191,7 @@ func newSeededAdminServer(seededPassword string) *seededAdminServer {
 	return &seededAdminServer{password: seededPassword, forceChange: true, tokens: map[string]bool{}}
 }
 
-// satisfiesPasswordRule is PasswordHasher.ValidatePassword: at least 8
+// satisfiesPasswordRule is PasswordHasher.ValidatePassword: at least 12
 // characters with an upper-case letter, a lower-case letter, a digit and one
 // of the special characters it lists.
 func satisfiesPasswordRule(password string) bool {
@@ -206,7 +208,7 @@ func satisfiesPasswordRule(password string) bool {
 			special = true
 		}
 	}
-	return len(password) >= 8 && upper && lower && digit && special
+	return len([]rune(password)) >= auth.MinPasswordLength && upper && lower && digit && special
 }
 
 func (s *seededAdminServer) handler() http.Handler {
@@ -285,7 +287,7 @@ func (s *seededAdminServer) changePassword(w http.ResponseWriter, r *http.Reques
 	case req.CurrentPassword != s.password:
 		refuse(http.StatusBadRequest, "currentPassword is incorrect")
 	case !satisfiesPasswordRule(req.NewPassword):
-		refuse(http.StatusBadRequest, "newPassword must be at least 8 characters with an upper-case letter, a lower-case letter, a digit and a special character")
+		refuse(http.StatusBadRequest, fmt.Sprintf("newPassword must be at least %d characters with an upper-case letter, a lower-case letter, a digit and a special character", auth.MinPasswordLength))
 	default:
 		s.password = req.NewPassword
 		if !s.keepRequirement {

@@ -5,6 +5,9 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
+
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/auth"
 )
 
 // Pre-compiled regex patterns to avoid recompilation on every call
@@ -22,7 +25,7 @@ type PasswordValidationResult struct {
 // ValidatePassword checks password against enterprise security requirements
 // SECURITY: Enterprise-grade password policy for SOC 2 compliance
 // Requirements:
-// - Minimum 8 characters (configurable, recommend 12+)
+// - Minimum auth.MinPasswordLength characters (a longer minimum can be asked)
 // - At least one uppercase letter
 // - At least one lowercase letter
 // - At least one digit
@@ -31,12 +34,12 @@ type PasswordValidationResult struct {
 func ValidatePassword(password string, minLength int) PasswordValidationResult {
 	result := PasswordValidationResult{Valid: true, Messages: []string{}}
 
-	if minLength < 8 {
-		minLength = 8 // Minimum secure default
+	if minLength < auth.MinPasswordLength {
+		minLength = auth.MinPasswordLength // the minimum a new password needs
 	}
 
-	// Length check
-	if len(password) < minLength {
+	// Length check, in characters
+	if utf8.RuneCountInString(password) < minLength {
 		result.Valid = false
 		result.Messages = append(result.Messages, "Password must be at least "+strconv.Itoa(minLength)+" characters")
 	}
