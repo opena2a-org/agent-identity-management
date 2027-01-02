@@ -5,11 +5,12 @@ import type {
   ARPEvent,
   CapabilityManifest,
   ManifestRejectionLog,
+  Monitor,
 } from '../types.js';
 import type { EventEngine } from '../engine/event-engine.js';
-import type { PromptInterceptor } from '../interceptors/prompt.js';
-import type { MCPProtocolInterceptor } from '../interceptors/mcp-protocol.js';
-import type { A2AProtocolInterceptor } from '../interceptors/a2a-protocol.js';
+import { PromptInterceptor } from '../interceptors/prompt.js';
+import { MCPProtocolInterceptor } from '../interceptors/mcp-protocol.js';
+import { A2AProtocolInterceptor } from '../interceptors/a2a-protocol.js';
 import { emitTruncation } from '../interceptors/truncation.js';
 import type { IntelligenceCoordinator } from '../intelligence/coordinator.js';
 import {
@@ -34,8 +35,21 @@ export interface ARPProxyDeps {
    * `ProxyConfig.manifestPath` is set: without it `start()` rejects.
    */
   agentName?: string;
+  /**
+   * The interceptors the proxy scans with. Each is optional: at `start()` the
+   * proxy builds the ones the protocols of its upstreams need and that are
+   * missing here, on `engine` and with no list of allowed tools or trusted
+   * agents. One given here is used as it is, and reports on the engine it was
+   * built on; the proxy starts it if an upstream needs it and it is not
+   * running. `stop()` stops the ones the proxy started, and no other.
+   *
+   * `promptInterceptor` scans the requests of an `openai-api` upstream and the
+   * responses of every upstream.
+   */
   promptInterceptor?: PromptInterceptor;
+  /** Scans the requests of an `mcp-http` upstream. */
   mcpInterceptor?: MCPProtocolInterceptor;
+  /** Scans the requests of an `a2a` upstream. */
   a2aInterceptor?: A2AProtocolInterceptor;
   /**
    * Optional hook invoked when a capability manifest is rejected at proxy
@@ -217,6 +231,16 @@ export class ARPProxy {
    * single-shot warning in `maybeBuildAnnotator` is not repeated on retries.
    */
   private annotatorBuildFailed = false;
+  /**
+   * The interceptors in use, set by `startInterceptors()` before the server
+   * listens, so they are there for every request. Kept apart from `deps`,
+   * which is the caller's object.
+   */
+  private promptInterceptor!: PromptInterceptor;
+  private mcpInterceptor!: MCPProtocolInterceptor;
+  private a2aInterceptor!: A2AProtocolInterceptor;
+  /** The interceptors this proxy started, which are the ones `stop()` stops. */
+  private readonly startedInterceptors: Monitor[] = [];
 
   constructor(config: ProxyConfig, deps: ARPProxyDeps) {
     this.config = config;
@@ -275,6 +299,56 @@ export class ARPProxy {
       this.wireDetectionCoordinator();
     }
 
+    // A start() that fails stops what it started itself. What an earlier
+    // start() of this proxy started may still serve that listener.
+    const startedBefore = this.startedInterceptors.length;
+    try {
+      await this.startInterceptors();
+      await this.listen();
+    } catch (err) {
+      await this.stopInterceptors(startedBefore);
+      throw err;
+    }
+  }
+
+  /**
+   * Take the interceptors handed in, build the missing ones on the engine, and
+   * start those the protocols of the upstreams need and that are not running.
+   * One built by an earlier start() is used again.
+   */
+  private async startInterceptors(): Promise<void> {
+    const { engine } = this.deps;
+    this.promptInterceptor =
+      this.deps.promptInterceptor ?? this.promptInterceptor ?? new PromptInterceptor(engine);
+    this.mcpInterceptor =
+      this.deps.mcpInterceptor ?? this.mcpInterceptor ?? new MCPProtocolInterceptor(engine);
+    this.a2aInterceptor =
+      this.deps.a2aInterceptor ?? this.a2aInterceptor ?? new A2AProtocolInterceptor(engine);
+
+    const protocols = new Set(this.config.upstreams.map((u) => u.protocol));
+    const needed: Monitor[] = [];
+    // The responses of every protocol, passthrough included, are scanned with
+    // the prompt interceptor.
+    if (protocols.size > 0) needed.push(this.promptInterceptor);
+    if (protocols.has('mcp-http')) needed.push(this.mcpInterceptor);
+    if (protocols.has('a2a')) needed.push(this.a2aInterceptor);
+
+    for (const interceptor of needed) {
+      if (interceptor.isRunning()) continue;
+      await interceptor.start();
+      this.startedInterceptors.push(interceptor);
+    }
+  }
+
+  /**
+   * Stop the interceptors this proxy started, from the given position in the
+   * order they were started; the others keep running.
+   */
+  private async stopInterceptors(from = 0): Promise<void> {
+    for (const interceptor of this.startedInterceptors.splice(from)) await interceptor.stop();
+  }
+
+  private listen(): Promise<void> {
     return new Promise((resolve, reject) => {
       const server = http.createServer((req, res) => {
         this.handleRequest(req, res).catch((err) => {
@@ -492,13 +566,15 @@ export class ARPProxy {
   }
 
   async stop(): Promise<void> {
-    return new Promise((resolve) => {
+    await new Promise<void>((resolve) => {
       if (this.server) {
         this.server.close(() => resolve());
       } else {
         resolve();
       }
     });
+    // After the server has closed, so a request still in flight is scanned.
+    await this.stopInterceptors();
   }
 
   getPort(): number {
@@ -653,7 +729,6 @@ export class ARPProxy {
    * and emits one 'over-size-limit' truncation event for each body it skips.
    */
   private inspectRawResponseBody(bodyStr: string): boolean {
-    if (!this.deps.promptInterceptor) return false;
     if (!bodyStr) return false;
     const bodyBytes = Buffer.byteLength(bodyStr, 'utf-8');
     if (bodyBytes > ARPProxy.MAX_SCAN_BODY_BYTES) {
@@ -667,7 +742,7 @@ export class ARPProxy {
       return false;
     }
 
-    const result = this.deps.promptInterceptor.scanOutput(bodyStr);
+    const result = this.promptInterceptor.scanOutput(bodyStr);
     return result.detected;
   }
 
@@ -688,8 +763,6 @@ export class ARPProxy {
   ]);
 
   private inspectOpenAIRequest(bodyStr: string): boolean {
-    if (!this.deps.promptInterceptor) return false;
-
     let parsed: unknown;
     try {
       parsed = JSON.parse(bodyStr);
@@ -709,15 +782,13 @@ export class ARPProxy {
 
     let detected = false;
     for (const text of texts) {
-      const result = this.deps.promptInterceptor.scanInput(text);
+      const result = this.promptInterceptor.scanInput(text);
       if (result.detected) detected = true;
     }
     return detected;
   }
 
   private inspectOpenAIResponse(bodyStr: string): boolean {
-    if (!this.deps.promptInterceptor) return false;
-
     try {
       const parsed = JSON.parse(bodyStr);
       const choices = parsed.choices;
@@ -727,7 +798,7 @@ export class ARPProxy {
       for (const choice of choices) {
         const content = choice.message?.content;
         if (typeof content === 'string') {
-          const result = this.deps.promptInterceptor.scanOutput(content);
+          const result = this.promptInterceptor.scanOutput(content);
           if (result.detected) detected = true;
         }
       }
@@ -740,8 +811,6 @@ export class ARPProxy {
   }
 
   private inspectMCPRequest(bodyStr: string): boolean {
-    if (!this.deps.mcpInterceptor) return false;
-
     try {
       const parsed = JSON.parse(bodyStr);
 
@@ -750,7 +819,7 @@ export class ARPProxy {
         const toolName = parsed.params.name;
         const args = parsed.params.arguments ?? {};
         if (typeof toolName === 'string') {
-          const result = this.deps.mcpInterceptor.scanToolCall(toolName, args);
+          const result = this.mcpInterceptor.scanToolCall(toolName, args);
           return result.detected;
         }
       }
@@ -764,8 +833,6 @@ export class ARPProxy {
   }
 
   private inspectMCPResponse(bodyStr: string): boolean {
-    if (!this.deps.promptInterceptor) return false;
-
     try {
       const parsed = JSON.parse(bodyStr);
 
@@ -774,7 +841,7 @@ export class ARPProxy {
         let detected = false;
         for (const part of parsed.result.content) {
           if (part.type === 'text' && typeof part.text === 'string') {
-            const result = this.deps.promptInterceptor.scanOutput(part.text);
+            const result = this.promptInterceptor.scanOutput(part.text);
             if (result.detected) detected = true;
           }
         }
@@ -783,7 +850,7 @@ export class ARPProxy {
 
       // JSON-RPC error: { error: { message: "..." } }
       if (parsed.error?.message && typeof parsed.error.message === 'string') {
-        const result = this.deps.promptInterceptor.scanOutput(parsed.error.message);
+        const result = this.promptInterceptor.scanOutput(parsed.error.message);
         return result.detected;
       }
 
@@ -796,15 +863,13 @@ export class ARPProxy {
   }
 
   private inspectA2AResponse(bodyStr: string): boolean {
-    if (!this.deps.promptInterceptor) return false;
-
     try {
       const parsed = JSON.parse(bodyStr);
 
       // A2A response: { content: "..." } or { message: "..." }
       const content = parsed.content ?? parsed.message ?? '';
       if (typeof content === 'string' && content) {
-        const result = this.deps.promptInterceptor.scanOutput(content);
+        const result = this.promptInterceptor.scanOutput(content);
         return result.detected;
       }
 
@@ -817,8 +882,6 @@ export class ARPProxy {
   }
 
   private inspectA2ARequest(bodyStr: string): boolean {
-    if (!this.deps.a2aInterceptor) return false;
-
     try {
       const parsed = JSON.parse(bodyStr);
 
@@ -858,7 +921,7 @@ export class ARPProxy {
       }
 
       // Always scan if we have content or a sender identity to check
-      const result = this.deps.a2aInterceptor.scanMessage(from, to, content || bodyStr);
+      const result = this.a2aInterceptor.scanMessage(from, to, content || bodyStr);
       return result.detected;
     } catch {
       // CR-001: Parse failure = DENY
