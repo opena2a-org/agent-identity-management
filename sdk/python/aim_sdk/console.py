@@ -503,6 +503,22 @@ class AIMConsole:
         else:
             print(f"  ○ {capability} proceeding without a completed approval - see warning above")
 
+    def jit_not_run(self, capability: str, reason: Optional[str] = None):
+        """Display that a call marked for approval was not run, and why.
+
+        For every refusal that is not a denial: no decision came, or the
+        answer was not a person's approval. It does not say "denied", since
+        nobody denied anything.
+        """
+        if self.quiet:
+            return
+
+        reason_str = f" - {_strip_control_bytes(reason)}" if reason else ""
+        if RICH_AVAILABLE:
+            self.console.print(rf"  [bold red]\[FAIL][/] [cyan]{capability}[/] [red]not run[/]{reason_str}")
+        else:
+            print(f"  [FAIL] {capability} not run{reason_str}")
+
     def jit_denied(self, capability: str, reason: Optional[str] = None):
         """Display JIT access denied message."""
         if self.quiet:

@@ -2,7 +2,8 @@
 The JIT approval link points at the dashboard's JIT requests page.
 
 ``@perform_action(jit_access=True)`` and ``@require_approval`` print where an
-administrator approves the pending verification. The link was built on
+administrator approves the pending verification; ``@require_approval`` prints
+it only once the server has answered that the request is pending. The link was built on
 ``aim_url`` as ``{aim_url}/dashboard/admin/verifications``: the server
 registers no /dashboard route, and the dashboard has no
 /dashboard/admin/verifications page. Its "JIT requests" tab,
@@ -104,6 +105,25 @@ def _client(aim_url):
     return client
 
 
+def _pending_client(aim_url):
+    """A client whose server answers every verification request and poll "pending"."""
+    client = _client(aim_url)
+
+    class _Pending:
+        status_code = 200
+        text = ""
+        headers = {}
+
+        def json(self):
+            return {"id": "11111111-2222-3333-4444-555555555555", "status": "pending"}
+
+        def raise_for_status(self):
+            pass
+
+    client.session.request = lambda method, url, **kwargs: _Pending()
+    return client
+
+
 def _call(decorated):
     try:
         decorated()
@@ -137,11 +157,23 @@ def test_perform_action_with_jit_access_links_the_dashboard(links, aim_url, link
     (UNMAPPED_API, UNMAPPED_API + JIT_APPROVALS_PAGE),
 ])
 def test_require_approval_links_the_dashboard(links, aim_url, link):
-    client = _client(aim_url)
+    client = _pending_client(aim_url)
+
+    @client.require_approval(risk_level="high", action_name="transfer_money",
+                             timeout_seconds=1)
+    def transfer_money():
+        return "moved"
+
+    _call(transfer_money)
+    assert links == [link]
+
+
+def test_require_approval_prints_no_link_when_the_server_did_not_answer_pending(links):
+    client = _client("http://localhost:8080")
 
     @client.require_approval(risk_level="high", action_name="transfer_money")
     def transfer_money():
         return "moved"
 
     _call(transfer_money)
-    assert links == [link]
+    assert links == []

@@ -87,6 +87,12 @@ ENTRY_POINTS = [
     "langchain_aim_verify",
 ]
 
+# `require_approval` runs the body only after a person's approval, so it has no
+# lenient cell: where the entry points below run the body on an answer that
+# could not be had, it refuses. Its own cases are in
+# `test_require_approval_waits_for_a_person.py`.
+LENIENT_ENTRY_POINTS = [ep for ep in ENTRY_POINTS if ep != "require_approval"]
+
 
 class FakeResponse:
     def __init__(self, status_code, payload=None, headers=None):
@@ -528,7 +534,7 @@ def test_transport_failure_blocks_in_strict_mode(entry_point, case):
     assert raised == "VerificationUnavailableError"
 
 
-@pytest.mark.parametrize("entry_point", ENTRY_POINTS)
+@pytest.mark.parametrize("entry_point", LENIENT_ENTRY_POINTS)
 @pytest.mark.parametrize("case", TRANSPORT_FAILURES)
 def test_transport_failure_with_unresolved_mode_runs_and_warns(entry_point, case):
     """
@@ -546,6 +552,29 @@ def test_transport_failure_with_unresolved_mode_runs_and_warns(entry_point, case
         ran, raised = run_case(entry_point, case, warm=None)
     assert ran is True, f"{entry_point} blocked {case} during the 2.0.0 warning window"
     assert raised is None
+
+
+@pytest.mark.parametrize("warm, case", [
+    (None, NETWORK),
+    (None, TIMEOUT),
+    ("monitoring", HTTP_429),
+    ("monitoring", HTTP_500),
+    ("monitoring", HTTP_404),
+    ("monitoring", NETWORK),
+    ("monitoring", TIMEOUT),
+])
+def test_require_approval_refuses_in_every_lenient_cell(warm, case, recwarn):
+    """
+    The cells where the other entry points run the body with a warning. Nobody
+    approved the call in any of them, so `require_approval` does not run it,
+    and it does not announce a run that did not happen.
+    """
+    from aim_sdk.enforcement import PendingEnforcementChange
+
+    ran, raised = run_case("require_approval", case, warm=warm)
+    assert ran is False, f"require_approval ran the body on {case} with mode {warm}"
+    assert raised == "VerificationUnavailableError"
+    assert not [w for w in recwarn.list if issubclass(w.category, PendingEnforcementChange)]
 
 
 def test_the_permissive_class_is_reachable_only_from_a_transport_exception():
@@ -598,11 +627,16 @@ def test_all_entry_points_agree_on_direction(case, warm):
     sentinel dict, and require_approval crashed with AttributeError before it
     ever asked.
     """
-    results = {ep: run_case(ep, case, warm)[0] for ep in ENTRY_POINTS}
+    results = {ep: run_case(ep, case, warm)[0] for ep in LENIENT_ENTRY_POINTS}
     directions = set(results.values())
     assert len(directions) == 1, (
         f"direction disagreement on case={case} mode={warm}: {results}"
     )
+    # `require_approval` may refuse where the others run, never the reverse.
+    if run_case("require_approval", case, warm)[0]:
+        assert directions == {True}, (
+            f"require_approval ran where the others refused on case={case} mode={warm}"
+        )
 
 
 # ---------------------------------------------------------------------------
