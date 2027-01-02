@@ -31,6 +31,12 @@ These tests drive the REAL client and the REAL decorator, stubbing only
 `test_enforcement_matrix.py` holds itself to and for the same reason: a mock's
 call count can look right next to output that lies.
 
+Since `require_approval` runs the body only after a person's approval, the two
+lenient rows above no longer run at all: the decorator refuses them. The tests
+below keep both repros and now hold that the body does not run and that the
+output says neither "approved" nor "executing". The cases of the rule itself
+are in `test_require_approval_waits_for_a_person.py`.
+
 NOT marked `integration` (pytest.ini deselects those by default and this file
 must actually run in CI).
 """
@@ -125,8 +131,8 @@ def _run_decorated(client, capture_console):
 
 def test_transport_failure_with_unresolved_mode_does_not_claim_approval(monkeypatch):
     """The exact release-test repro: connection refused, cold cache, strict
-    mode unset. Body runs (that is the ruled 2.0.0 warning-window behaviour,
-    not a regression target here) -- but the output must not say "approved"."""
+    mode unset. Nobody approved the call, so the body does not run and the
+    output must not say "approved"."""
     from aim_sdk import console as console_module
 
     def stub(method, url, **kwargs):
@@ -135,17 +141,19 @@ def test_transport_failure_with_unresolved_mode_does_not_claim_approval(monkeypa
     client = _client(stub)
     body_ran, out = _run_decorated(client, console_module.console)
 
-    assert body_ran, "this case is supposed to run under the 2.0.0 warning window"
+    assert not body_ran, "AIM was never reached and nobody approved the call"
     assert "approved" not in out.lower(), (
         "AIM was never reached and nothing approved this action, but the "
         "console said it was approved. Full output:\n" + out
     )
+    assert "executing" not in out.lower(), out
 
 
 def test_unanswered_verification_under_monitoring_does_not_claim_approval():
     """
-    A verification AIM could not answer, run anyway because the organization is
-    in monitoring mode, is leniency -- not approval. Requires a warm cache
+    A verification AIM could not answer is not an approval, whatever the
+    organization's mode. Under monitoring mode the other entry points run it
+    with a warning; `require_approval` does not run it. Requires a warm cache
     carrying mode=monitoring, matching how test_enforcement_matrix.py establishes
     the monitoring rows.
 
@@ -176,11 +184,12 @@ def test_unanswered_verification_under_monitoring_does_not_claim_approval():
     client = _client(unanswered_stub)
     body_ran, out = _run_decorated(client, console_module.console)
 
-    assert body_ran, "monitoring mode is leniency on an UNANSWERED verification"
+    assert not body_ran, "AIM never returned a decision and nobody approved the call"
     assert "approved" not in out.lower(), (
-        "AIM never returned a decision; monitoring mode ran the action anyway, "
-        "which is not the same thing as approval. Full output:\n" + out
+        "AIM never returned a decision, which is not the same thing as "
+        "approval. Full output:\n" + out
     )
+    assert "executing" not in out.lower(), out
 
 
 def test_a_denial_under_monitoring_mode_never_reaches_the_console_at_all():

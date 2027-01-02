@@ -722,6 +722,8 @@ High-risk operations trigger approval workflows:
 5. Action executes (if approved)
 6. Audit trail updated
 
+A function under `@agent.require_approval` runs only after a person approved the call: at once, by a grant that names who gave it, or after an administrator approved the pending request within `timeout_seconds`. In every other case the function does not run and the call raises: `ActionDeniedError` when the call was denied, `VerificationUnavailableError` when the wait ended with no decision, the server could not be reached or its answer was not understood. In monitoring mode no person decides a call, so `require_approval` runs nothing there and raises `ActionDeniedError`; set the organisation to strict mode to have an administrator decide.
+
 ### 4. Complete Audit Trail
 
 Every database operation is logged:

@@ -383,25 +383,32 @@ def test_unreachable_check_is_not_denied_and_the_run_is_recorded(
     assert executed[0].action == "db:read"
 
 
-def test_unverified_require_approval_run_is_recorded(
+def test_require_approval_does_not_run_an_unreached_check_and_records_no_run(
     closed_port, security_events, capsys
 ):
+    # This test held that the unverified run of `require_approval` is recorded.
+    # The decorator no longer runs a call nobody approved, so there is no run
+    # to record: the check is recorded as unreached and nothing as executed.
+    from aim_sdk.exceptions import VerificationUnavailableError
+
     client = _api_key_client(f"http://127.0.0.1:{closed_port}")
+    ran = []
 
     @client.require_approval(risk_level="high")
     def sensitive():
+        ran.append(True)
         return "ran"
 
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        assert sensitive() == "ran"
+        warnings.simplefilter("error")
+        with pytest.raises(VerificationUnavailableError):
+            sensitive()
+    assert ran == []
 
+    checks = [e for e in security_events.events if e.event_type == "CAPABILITY_CHECK"]
+    assert any(e.result == "UNAVAILABLE" for e in checks)
     executed = [e for e in security_events.events if e.event_type == "ACTION_EXECUTED"]
-    assert executed, (
-        "the console.jit_unverified path must write a security event recording "
-        "that the action executed"
-    )
-    assert executed[0].action == "sensitive"
+    assert executed == [], "no action executed, so none is recorded as executed"
 
 
 # --------------------------------------------------------------------------- #

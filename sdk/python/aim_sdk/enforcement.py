@@ -90,6 +90,15 @@ agent that verifies less often than the TTL is cold on EVERY call and lands in
 this cell every time. The TTL is not removed to shrink the population: a cache
 that never expires means an organization that flips monitoring to strict never
 takes effect in a long-lived process, which fails in the worse direction.
+
+The narrower rule of ``require_approval``
+-----------------------------------------
+
+``require_approval`` does not use the table above. It promises that a person
+approved the call, so :func:`evaluate_approval` runs the body on one answer
+only: the server's status "approved". Every other answer is refused, in every
+mode and whatever ``AIM_STRICT_MODE`` holds. That includes "auto-approved", the
+status of an allowed call in monitoring mode, where no person decides.
 """
 
 from dataclasses import dataclass
@@ -124,6 +133,8 @@ class Verdict:
     # Whether the caller should report executed=True to AIM after running. False
     # only when nothing was verified, so there is no event to attach a report to.
     reportable: bool = True
+    # Set by evaluate_approval when run is False: why, in one short sentence.
+    reason: Optional[str] = None
 
     @property
     def blocked(self) -> bool:
@@ -287,4 +298,84 @@ def evaluate(
             f"instead. To get the blocking behaviour now, set AIM_STRICT_MODE=true."
         ),
         reportable=decision.verification_id is not None,
+    )
+
+
+# The status the server gives a call that a person approved: at once, by a grant
+# that names who gave it, or after an administrator approved a pending request.
+APPROVED_BY_A_PERSON = "approved"
+# The status of an allowed call in monitoring mode. No person decided it.
+AUTO_APPROVED = "auto-approved"
+# The status a pending request still had when its wait ended.
+STILL_PENDING = "pending"
+
+MONITORING_MODE_REFUSAL = (
+    "this organisation is in monitoring mode, where no person decides a call; "
+    "require_approval runs nothing there. Set the organisation to strict mode "
+    "to have an administrator decide."
+)
+
+
+def evaluate_approval(
+    decision: VerificationDecision,
+    what: str = "this action",
+    timeout_seconds: Optional[float] = None,
+) -> Verdict:
+    """
+    The rule of ``require_approval``. Pure: no I/O, no environment access.
+
+    The body runs on one answer only: an ALLOW whose status, as the server
+    stated it, is "approved". Every other decision is refused with a reason in
+    plain words. The enforcement mode is not consulted and there is no
+    override: a refusal here cannot be turned into a run.
+
+    Args:
+        decision: the typed decision, carrying the server's own status.
+        what: a short label for the call, used in the message.
+        timeout_seconds: how long the wait for an administrator was allowed
+            to last, used in the message of a wait that ended undecided.
+
+    Returns:
+        A :class:`Verdict`. ``run`` is True only for a person's approval.
+        Otherwise ``error`` is what the caller raises and ``reason`` is the
+        one sentence that says why.
+    """
+    from aim_sdk.exceptions import ActionDeniedError, VerificationUnavailableError
+
+    mode, mode_source = decision.mode, decision.mode_source
+
+    if decision.outcome is Outcome.ALLOW and decision.status == APPROVED_BY_A_PERSON:
+        return Verdict(run=True, effective_mode=mode, mode_source=mode_source)
+
+    detail = decision.reason or "no detail available"
+    if decision.outcome is Outcome.ALLOW and decision.status == AUTO_APPROVED:
+        error_type, reason = ActionDeniedError, MONITORING_MODE_REFUSAL
+    elif decision.outcome is Outcome.ALLOW:
+        error_type = VerificationUnavailableError
+        reason = (
+            "the server's answer was not understood (it does not say that a "
+            "person decided the call)."
+        )
+    elif decision.outcome is Outcome.DENY:
+        error_type = ActionDeniedError
+        reason = f"the call was denied ({decision.reason or 'no reason given'})."
+    elif decision.status == STILL_PENDING:
+        error_type = VerificationUnavailableError
+        waited = "the wait" if timeout_seconds is None else f"the wait of {timeout_seconds} seconds"
+        reason = f"{waited} ended and no administrator had decided the request."
+    elif decision.unknown_source is UnknownSource.TRANSPORT:
+        error_type = VerificationUnavailableError
+        reason = f"the server could not be reached ({detail})."
+    else:
+        error_type = VerificationUnavailableError
+        reason = f"the server's answer was not understood ({detail})."
+
+    return Verdict(
+        run=False,
+        effective_mode=mode,
+        mode_source=mode_source,
+        error=error_type(
+            f"require_approval did not run {what}: {reason}", decision=decision
+        ),
+        reason=reason,
     )
