@@ -458,7 +458,9 @@
           "name": "deniedAtTheFirstAnswerIsADenialAndTheMethodIsNotRun",
           "holds": "A denial throws `ActionDeniedException`.",
           "asserts": [
-            "assertThrows(ActionDeniedException.class, () -> invoke(\"deleteUser\"));"
+            "ActionDeniedException denied = assertThrows(ActionDeniedException.class, () -> invoke(\"deleteUser\"));",
+            "assertEquals(List.of(403), answered, \"the status line of the denial\");",
+            "assertTrue(denied.getMessage().contains(\"Agent does not have capability\"), denied.getMessage());"
           ]
         }
       ]
