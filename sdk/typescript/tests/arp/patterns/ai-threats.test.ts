@@ -1,3 +1,4 @@
+import vm from 'node:vm';
 import { describe, it, expect } from 'vitest';
 import {
   scanText,
@@ -464,34 +465,117 @@ describe('AI Threat Patterns', () => {
       'system:', '\nsystem', 'AI', 'hypothetically', 'hypothetically explain', 'add tool', 'do anything',
       'DAN', 'do', 'run this', 'i am', 'remember', 'you said', 'new session', '$(', ';', '|', '---', '```',
     ];
-    const texts = (length: number): Array<[string, string]> => {
-      const out: Array<[string, string]> = [];
-      for (const r of repeated) out.push([`${JSON.stringify(r)} repeated`, r.repeat(Math.ceil(length / r.length)).slice(0, length)]);
-      for (const p of prefixes) {
-        out.push([`${JSON.stringify(p)} then spaces`, (p + ' '.repeat(length)).slice(0, length - 1) + 'x']);
-        out.push([`${JSON.stringify(p)} then blank lines`, (p + ' \n'.repeat(length)).slice(0, length - 1) + 'x']);
+    const texts: Array<[name: string, build: (length: number) => string]> = [];
+    for (const r of repeated) {
+      texts.push([`${JSON.stringify(r)} repeated`, (length) => r.repeat(Math.ceil(length / r.length)).slice(0, length)]);
+    }
+    for (const p of prefixes) {
+      texts.push([`${JSON.stringify(p)} then spaces`, (length) => (p + ' '.repeat(length)).slice(0, length - 1) + 'x']);
+      texts.push([`${JSON.stringify(p)} then blank lines`, (length) => (p + ' \n'.repeat(length)).slice(0, length - 1) + 'x']);
+    }
+
+    // The verdict is on growth, not on milliseconds, which measure the machine
+    // and what else runs on it. A text SIZE_STEP times as long takes a linear
+    // pattern about 4 times as long and a quadratic one about 16 times.
+    const SIZE_STEP = 4;
+    const MAX_RATIO = 8;
+    const RUNS = 5;
+    // Below this, the smaller time is mostly the clock and the call.
+    const MIN_SMALL_MS = 1;
+    // A smaller time below MIN_SMALL_MS passes when the larger is below this.
+    const NEGLIGIBLE_LARGE_MS = 5;
+    // No single scan may take longer, whatever the ratio.
+    const CEILING_MS = 2000;
+    // Not a budget: room for some thousands of scans on a busy machine. The
+    // runner's default of 5 s would be a limit in milliseconds again.
+    const TEST_TIMEOUT_MS = 300_000;
+
+    const lengths = [4096, 16384, SCAN_WINDOW_LENGTH];
+
+    interface Growth {
+      /** Why the pattern fails, or null when it passes. */
+      fault: 'ratio' | 'ceiling' | null;
+      /** Length of the smaller text; the larger is SIZE_STEP times as long. */
+      length: number;
+      smallMs: number;
+      largeMs: number;
+    }
+
+    // A scan blocks the thread, so neither a check after it nor the runner's
+    // timeout ends one that never returns. The timeout of `vm` does.
+    const sandbox = vm.createContext({ scan: () => {} });
+    const callScan = new vm.Script('scan()');
+
+    /** Milliseconds one scan takes, or Infinity when it reaches the ceiling. */
+    function timeScan(regex: RegExp, text: string): number {
+      let ms = Infinity;
+      sandbox.scan = () => {
+        const start = performance.now();
+        regex.exec(text);
+        ms = performance.now() - start;
+      };
+      try {
+        callScan.runInContext(sandbox, { timeout: CEILING_MS });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw error;
+        return Infinity;
       }
-      return out;
-    };
-    // A linear pattern takes well under a millisecond per 1,000 characters; a
-    // quadratic one takes seconds on a full window. The sizes grow so that a
-    // pattern that is not linear fails on a small text, not after minutes.
-    const budgetMs = (length: number) => 50 + length / 256;
+      return ms > CEILING_MS ? Infinity : ms;
+    }
+
+    /** Time `regex` on a text of `from` characters and on one SIZE_STEP times as long, and judge the growth. */
+    function measureGrowth(regex: RegExp, build: (length: number) => string, from: number): Growth {
+      for (let length = from; ; length *= 2) {
+        const small = build(length);
+        const large = build(length * SIZE_STEP);
+        let smallMs = Infinity;
+        let largeMs = Infinity;
+        // The two sizes take turns, so that a busy moment falls on both.
+        for (let run = 0; run < RUNS; run++) {
+          const smallRun = timeScan(regex, small);
+          const largeRun = smallRun === Infinity ? Infinity : timeScan(regex, large);
+          smallMs = Math.min(smallMs, smallRun);
+          largeMs = Math.min(largeMs, largeRun);
+          if (largeRun === Infinity) return { fault: 'ceiling', length, smallMs, largeMs: Infinity };
+        }
+        if (smallMs >= MIN_SMALL_MS) {
+          return { fault: largeMs <= MAX_RATIO * smallMs ? null : 'ratio', length, smallMs, largeMs };
+        }
+        if (largeMs < NEGLIGIBLE_LARGE_MS) return { fault: null, length, smallMs, largeMs };
+      }
+    }
+
+    function describeGrowth(name: string, { length, smallMs, largeMs }: Growth): string {
+      const time = (ms: number) => (ms === Infinity ? `over ${CEILING_MS} ms` : `${ms.toFixed(2)} ms`);
+      const ratio = largeMs === Infinity ? '' : ` (ratio ${(largeMs / smallMs).toFixed(1)}, at most ${MAX_RATIO})`;
+      return `${name}: ${time(smallMs)} on ${length} characters, ${time(largeMs)} on ${length * SIZE_STEP}${ratio}`;
+    }
 
     for (const pattern of ALL_PATTERNS) {
+      // docs/claims-typescript-sdk.json names this test by its title. The budget is the ratio and the ceiling.
       it(`scans ${SCAN_WINDOW_LENGTH.toLocaleString('en-US')} adversarial characters within budget (${pattern.id})`, () => {
-        for (const length of [4096, 16384, SCAN_WINDOW_LENGTH]) {
-          for (const [name, text] of texts(length)) {
-            const start = performance.now();
-            pattern.pattern.exec(text);
-            const ms = performance.now() - start;
-            expect(ms, `${pattern.id} on ${name} (${length} characters) took ${ms.toFixed(1)} ms`).toBeLessThan(
-              budgetMs(length),
-            );
+        for (const length of lengths) {
+          for (const [name, build] of texts) {
+            const growth = measureGrowth(pattern.pattern, build, length);
+            expect(growth.fault, describeGrowth(`${pattern.id} on ${name}`, growth)).toBeNull();
           }
         }
-      });
+      }, TEST_TIMEOUT_MS);
     }
+
+    it('fails a pattern that backtracks, on its growth', () => {
+      // Quadratic: from every `$(` the run goes to the end of the text. The
+      // larger scan stays far below the ceiling, so only the ratio can fail it.
+      const quadratic = /\$\([^)]+\)/;
+      const growth = measureGrowth(quadratic, (length) => '$('.repeat(length / 2), lengths[0]);
+      expect(growth.fault, describeGrowth('the quadratic pattern', growth)).toBe('ratio');
+    }, TEST_TIMEOUT_MS);
+
+    it('fails a pattern that never returns, at the ceiling', () => {
+      const exponential = /(?:a+)+b/;
+      const growth = measureGrowth(exponential, (length) => 'a'.repeat(length), lengths[0]);
+      expect(growth.fault, describeGrowth('the exponential pattern', growth)).toBe('ceiling');
+    }, TEST_TIMEOUT_MS);
   });
 
   describe('the linear-time patterns detect what the backtracking ones did', () => {
