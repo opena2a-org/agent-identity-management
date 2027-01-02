@@ -460,9 +460,10 @@ def activate_hooks(client: 'AIMClient', auto_hooks: bool = True) -> List[str]:
         auto_hooks: If False, skip hook activation (for manual control)
 
     Returns:
-        List of framework names that were successfully hooked. A detected
-        framework whose hook could not be installed is logged as a warning and
-        left untouched; the hooks never raise.
+        List of framework names that were successfully hooked: the frameworks
+        imported when this is called. A detected framework whose hook could not
+        be installed is logged as a warning and left untouched; the hooks never
+        raise. A framework imported later is hooked by hook_later_imports().
     """
     if not auto_hooks:
         return []
@@ -475,8 +476,11 @@ def activate_hooks(client: 'AIMClient', auto_hooks: bool = True) -> List[str]:
 def _install_hook(framework: str, client: 'AIMClient') -> bool:
     """Install one framework's hook; a failure is logged as a warning."""
     hook_fn = _HOOK_MAP.get(framework)
-    if hook_fn and hook_fn(client):
-        return True
+    try:
+        if hook_fn and hook_fn(client):
+            return True
+    except Exception:
+        pass  # Reported below: a hook never raises into the program.
     logger.warning(
         "AIM auto-instrumentation: the %s hook could not be installed; "
         "its calls proceed uninstrumented.",
@@ -500,7 +504,12 @@ class _HookOnImport(importlib.abc.MetaPathFinder):
 
     It finds a package the way the other finders of ``sys.meta_path`` do, and
     has the loader they give install the hook after it has run the package.
+    One stands in a process: it asks every other finder, so two of this kind
+    would ask each other without end.
     """
+
+    # Read by name, so a finder of a copy of this module loaded again counts.
+    _aim_hooks_on_import = True
 
     def __init__(self, client: 'AIMClient', packages: Dict[str, str]):
         self._client = client
@@ -531,19 +540,42 @@ class _HookOnImport(importlib.abc.MetaPathFinder):
         try:
             if exec_module:
                 loader.exec_module = exec_then_hook
-        except AttributeError:
+        except (AttributeError, TypeError):
             pass  # A loader that takes no attribute: the framework runs without the hook.
+
+
+_one_finder = threading.Lock()
+
+
+def hook_later_imports(client: 'AIMClient', auto_hooks: bool = True) -> None:
+    """
+    Have each framework that is not imported yet hooked at the end of its first
+    import: put the finder that does it first in the import system.
+
+    One finder serves a process, whoever asked first: secure(), a second call
+    of it, or `aim-sdk run` before the program's first line. A later call adds
+    none and leaves the first one's client in place. With ``auto_hooks`` False
+    the import system is left as it is.
+    """
+    if not auto_hooks:
+        return
+    with _one_finder:  # Two threads that call secure() at once get one finder too.
+        if any(getattr(finder, "_aim_hooks_on_import", False) for finder in sys.meta_path):
+            return
+        packages = {package: framework for package, framework in _HOOKED_PACKAGES.items()
+                    if package not in sys.modules}
+        sys.meta_path.insert(0, _HookOnImport(client, packages))
 
 
 def activate_hooks_on_import(client: 'AIMClient') -> None:
     """
     Install the hook of each framework already imported, and of each other one
     when the program imports it. For `aim-sdk run`, which loads the hooks before
-    the program's first line; secure() hooks what is imported when it is called.
+    the program's first line; secure() does the same with activate_hooks() and
+    hook_later_imports(), and writes its console line for what it hooked.
     No line of the SDK's console is written while a hook is installed: the
     output is the program's.
     """
     with silent_in_this_thread():
         activate_hooks(client)
-    packages = {package: framework for package, framework in _HOOKED_PACKAGES.items() if package not in sys.modules}
-    sys.meta_path.insert(0, _HookOnImport(client, packages))
+    hook_later_imports(client)
