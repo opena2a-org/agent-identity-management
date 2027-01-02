@@ -84,8 +84,8 @@ const QUOTED: readonly Quoted[] = [
   { doc: TS_AUTH, message: 'Refresh: denylist write failed for jti ' },
   { doc: TS_AUTH, message: 'the presented refresh token was returned unchanged' },
 
-  // docs/use-cases/: the review refusal and the workload enrolment refusals.
-  { doc: UC_ENFORCE, message: 'pending_human_review' },
+  // docs/use-cases/: the reason of a call held for review and the workload enrolment refusals.
+  { doc: UC_ENFORCE, message: "Approval needed: the agent's grant for this capability is in review mode, so an admin decides this call" },
   { doc: UC_ENROL, message: 'enrolment refused' },
   { doc: UC_ENROL, message: 'token_invalid' },
   { doc: UC_ENROL, message: 'no_rule' },

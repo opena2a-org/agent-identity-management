@@ -55,6 +55,7 @@ var notToolCallAnswers = map[string]string{
 	"internal/application/agent_has_capability_no_alert.go AgentService.HasCapabilityNoAlert": partOfDecision + "decideAndRecord, which asks it whether to raise an alert",
 	"internal/application/agent_service.go AgentService.HasCapability":                        partOfDecision + "FGAEngine.Authorize",
 	"internal/application/agent_service.go AgentService.VerifyCapability":                     partOfDecision + "AgentHandler.VerifyCapability or decideAndRecord",
+	"internal/application/capability_grant_kind.go AgentService.executionModeFor":             partOfDecision + "decideAndRecord, which reads the mode from the grant report",
 	"internal/application/fga_engine.go FGAEngine.checkCapability":                            partOfDecision + "FGAEngine.Authorize",
 	"internal/interfaces/http/handlers/authorize_handler.go AuthorizeHandler.Authorize":       partOfDecision + "FGAEngine.Authorize, whose answer it returns unchanged",
 

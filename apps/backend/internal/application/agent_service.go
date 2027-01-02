@@ -1392,8 +1392,13 @@ func (s *AgentService) checkAndCreateTrustScoreDropAlert(ctx context.Context, ag
 	s.alertRepo.Create(alert)
 }
 
-// CreateSecurityAlert creates a security alert in the database
+// CreateSecurityAlert creates a security alert in the database. An alert with a
+// DedupeKey is coalesced, as AlertService.CreateAlert does.
 func (s *AgentService) CreateSecurityAlert(ctx context.Context, alert *domain.Alert) error {
+	if alert.DedupeKey != "" {
+		_, err := coalesceAlert(s.alertRepo, alert, time.Now())
+		return err
+	}
 	return s.alertRepo.Create(alert)
 }
 
@@ -1521,8 +1526,9 @@ func (s *AgentService) verificationEnforcementMode(orgRepo domain.OrganizationRe
 // This is the core defense mechanism that prevented CVE-2025-32711 (EchoLeak) attack
 //
 // Under a context made by WithGrantReport it also reports which kind of grant
-// matched the call (GrantKind): the verification route asks an admin about an
-// approval-marked call whose grant no person gave.
+// matched the call (GrantKind) and the execution mode of the matching grants:
+// the verification route asks an admin about an approval-marked call whose
+// grant no person gave, and about a call whose grant is in review mode.
 func (s *AgentService) VerifyCapability(
 	ctx context.Context,
 	agentID uuid.UUID,
@@ -1556,6 +1562,14 @@ func (s *AgentService) VerifyCapability(
 	if capFetchErr == nil {
 		s.detectHoneytoken(agent, activeCapabilities, capability, resource, sourceIP)
 	}
+
+	// The execution mode of the grants that match the call, for a caller that
+	// asked with WithGrantReport: the verification route holds a call in review
+	// mode for an admin and makes the alert of notify mode. Reported before the
+	// early returns below, so the route's records name the mode on each of
+	// them. The decision here does not depend on it.
+	executionMode, modeReadable := s.executionModeFor(activeCapabilities, capFetchErr, capability, resource)
+	ReportExecutionMode(ctx, executionMode, modeReadable)
 
 	// 2. Check agent status - MUST be verified (unless MONITORING mode).
 	// A status that does not permit authentication (suspended, revoked, an
