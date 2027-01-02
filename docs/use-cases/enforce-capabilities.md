@@ -13,36 +13,31 @@ Create `policy.yaml`:
 
 ```yaml
 version: "1.0"
-agent: my-agent
-capabilities:
-  allow:
-    - db:read
-    - api:call
-    - file:read
-  deny:
-    - db:write
-    - db:delete
-    - network:fetch
-    - file:execute
+defaultAction: deny
+rules:
+  - capability: db:read
+    action: allow
+  - capability: api:call
+    action: allow
+  - capability: file:read
+    action: allow
+  - capability: network:fetch
+    action: deny
 ```
 
-The policy uses a deny-by-default model: anything not explicitly listed in `allow` is denied. The `deny` list makes intent explicit and adds entries to the audit log when a denied action is attempted.
+The file is one mapping with the keys `version`, `defaultAction` and `rules`. Each rule names a `capability` and the `action` the policy takes on it, `allow` or `deny`.
+
+With `defaultAction: deny` a capability that no rule names is denied, so `db:write`, `db:delete`, `network:fetch` and `file:execute` need no rule; the `network:fetch` rule is there to show what an explicit deny rule looks like.
 
 ## Step 2: Load the Policy
 
+The file names no agent. The CLI loads it for the identity it keeps on this machine, the agent `my-agent` you made with `opena2a identity create --name my-agent`:
+
 ```bash
-opena2a identity policy load --file policy.yaml
+opena2a identity policy --file policy.yaml
 ```
 
-Expected output:
-
-```
-Policy loaded:
-  Agent:    my-agent (aim_7f3a9c2e)
-  Allowed:  4 capabilities (db:read, api:call, file:read)
-  Denied:   4 capabilities (db:write, db:delete, network:fetch, file:execute)
-  Stored:   ~/.opena2a/aim-core/policies/my-agent.yaml
-```
+The command says that the policy is loaded; a file that holds any key other than the ones above is refused whole.
 
 ## Step 3: Check an Allowed Capability
 
@@ -50,15 +45,7 @@ Policy loaded:
 opena2a identity check file:read
 ```
 
-Expected output:
-
-```
-ALLOWED: file:read
-
-  Agent:   my-agent (aim_7f3a9c2e)
-  Policy:  explicitly allowed
-  Logged:  capability:check -> file:read (allowed)
-```
+The command says that `file:read` is allowed: the policy has a rule that allows it.
 
 ## Step 4: Check a Denied Capability
 
@@ -66,15 +53,7 @@ ALLOWED: file:read
 opena2a identity check network:fetch
 ```
 
-Expected output:
-
-```
-DENIED: network:fetch
-
-  Agent:   my-agent (aim_7f3a9c2e)
-  Policy:  explicitly denied
-  Logged:  capability:check -> network:fetch (denied)
-```
+The command says that `network:fetch` is denied: the policy has a rule that denies it.
 
 The check returns a non-zero exit code on denial, so you can use it in scripts:
 
@@ -231,18 +210,22 @@ mode AIM refuses a capability the agent was not granted.
 ## Policy Format Reference
 
 ```yaml
-version: "1.0"
-agent: my-agent
-capabilities:
-  allow:
-    - "db:read"           # exact match
-    - "api:*"             # wildcard: any api action
-    - "file:read"
-  deny:
-    - "db:write"
-    - "network:*"         # wildcard: all network actions
-    - "file:execute"
+version: "1.0"              # text or a number
+defaultAction: deny         # allow or deny; left out, it is deny
+rules:
+  - capability: "db:read"   # exact match
+    action: allow
+  - capability: "api:*"     # wildcard: any api action
+    action: allow
+  - capability: "network:*" # wildcard: all network actions
+    action: deny
+  - capability: "file:read"
+    action: allow
+    plugins:                # the rule is for these plugins only
+      - cli
 ```
+
+The file's only keys are `version`, `defaultAction` and `rules`, and a rule's only keys are `capability`, `action`, `effect` and `plugins`; a file with any other key is refused. `effect` is read the same way as `action`: give one of the two. `plugins` is a list of at least one plugin name; a rule without it is for every plugin. The same policy written as JSON is accepted from a file whose name ends in `.json`.
 
 Wildcards (`*`) match any suffix after the colon. `api:*` allows `api:call`, `api:list`, `api:delete`, etc.
 
