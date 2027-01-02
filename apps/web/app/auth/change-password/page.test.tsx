@@ -69,3 +69,18 @@ describe("change password page tap targets", () => {
     expect(hitAreaPx(hide).height).toBeGreaterThanOrEqual(HIT_AREA_FLOOR_PX);
   });
 });
+
+// A new password needs twelve characters: the requirement list names the
+// length for eleven and not for twelve.
+describe("change password page password length", () => {
+  it("lists the length for eleven characters and not for twelve", () => {
+    render(<ChangePasswordPage />);
+    expect(screen.getByText(/At least 12 characters with an uppercase letter/)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "Fixture-1ab" } });
+    expect(screen.getByText("At least 12 characters")).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "Fixture-1abc" } });
+    expect(screen.queryByText("At least 12 characters")).toBeNull();
+  });
+});

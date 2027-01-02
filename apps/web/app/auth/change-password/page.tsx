@@ -7,6 +7,7 @@ import { AlertCircle, CheckCircle2, Eye, EyeOff, Lock, Shield } from "lucide-rea
 import { AimLogo } from "@/components/sidebar";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
+import { MIN_PASSWORD_LENGTH, hasMinimumPasswordLength } from "@/lib/password-rule";
 import { toast } from "sonner";
 
 export default function ChangePasswordPage() {
@@ -36,8 +37,8 @@ export default function ChangePasswordPage() {
 
   const validatePassword = (password: string): string[] => {
     const issues: string[] = [];
-    if (password.length < 8) {
-      issues.push("At least 8 characters");
+    if (!hasMinimumPasswordLength(password)) {
+      issues.push(`At least ${MIN_PASSWORD_LENGTH} characters`);
     }
     if (!/[A-Z]/.test(password)) {
       issues.push("One uppercase letter");
@@ -224,7 +225,7 @@ export default function ChangePasswordPage() {
           <div className="mt-5 flex gap-3 rounded-inset bg-brand-soft p-3.5">
             <Shield className="mt-0.5 h-4 w-4 flex-shrink-0 text-brand-text" aria-hidden="true" />
             <p className="text-sm leading-relaxed text-ink-body">
-              At least 8 characters with an uppercase letter, a lowercase letter, a number and a special character, and different from the current one.
+              At least {MIN_PASSWORD_LENGTH} characters with an uppercase letter, a lowercase letter, a number and a special character, and different from the current one.
             </p>
           </div>
 

@@ -1,11 +1,14 @@
 package handlers
 
 import (
+	"fmt"
+	"io"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/opena2a-org/agent-identity-management/apps/backend/internal/infrastructure/auth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -664,4 +667,64 @@ func TestResetPasswordResponse_Struct(t *testing.T) {
 
 	assert.True(t, resp.Success)
 	assert.Equal(t, "Password reset successfully", resp.Message)
+}
+
+// ===========================
+// The minimum length of a new password
+// ===========================
+
+// The forced change and the reset refuse a new password of eleven characters
+// before they read an account or a token, so a handler with no service behind
+// it answers, in the words the services refuse it with.
+func TestPublicRegistrationHandler_ElevenCharacterNewPasswordIsRefused(t *testing.T) {
+	const eleven = "Fixture-1ab"
+	require.Len(t, eleven, 11)
+	handler := &PublicRegistrationHandler{}
+	app := fiber.New()
+	app.Post("/public/change-password", handler.ChangePassword)
+	app.Post("/public/reset-password", handler.ResetPassword)
+
+	for path, body := range map[string]string{
+		"/public/change-password": `{"email":"test@example.com","oldPassword":"Old-Fixture-1abc","newPassword":"` + eleven + `"}`,
+		"/public/reset-password":  `{"resetToken":"fixture-token","newPassword":"` + eleven + `","confirmPassword":"` + eleven + `"}`,
+	} {
+		req := httptest.NewRequest("POST", path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		require.NoError(t, err, path)
+		answer, err := io.ReadAll(resp.Body)
+		require.NoError(t, err, path)
+		_ = resp.Body.Close()
+
+		assert.Equal(t, fiber.StatusBadRequest, resp.StatusCode, path)
+		assert.JSONEq(t, `{"success":false,"error":"newPassword must be at least 12 characters long"}`, string(answer), path)
+		assert.NotContains(t, string(answer), eleven, path)
+	}
+}
+
+// passwordTooShortRule refuses on the length alone: twelve characters pass
+// it, and a password that breaks another rule is left to the service.
+func TestPasswordTooShortRule_ElevenRefusedTwelvePassed(t *testing.T) {
+	rule, short := passwordTooShortRule("Fixture-1ab", "newPassword")
+	assert.True(t, short)
+	assert.Equal(t, "newPassword must be at least 12 characters long", rule)
+
+	for _, password := range []string{"Fixture-1abc", "twelve chars"} {
+		rule, short = passwordTooShortRule(password, "newPassword")
+		assert.False(t, short, password)
+		assert.Empty(t, rule, password)
+	}
+}
+
+// A registration with a password of eleven characters is answered 400 with
+// the rule; the message is built from auth.MinPasswordLength.
+func TestRegistrationErrorResponse_ElevenCharacterPassword(t *testing.T) {
+	err := auth.NewPasswordHasher().ValidatePassword("Fixture-1ab")
+	require.ErrorIs(t, err, auth.ErrPasswordTooShort)
+	status, message := registrationErrorResponse(fmt.Errorf("password validation failed: %w", err))
+	assert.Equal(t, fiber.StatusBadRequest, status)
+	assert.Equal(t, "password must be at least 12 characters long", message)
+	assert.Equal(t, auth.ErrPasswordTooShort.Error(), message)
+
+	assert.NoError(t, auth.NewPasswordHasher().ValidatePassword("Fixture-1abc"))
 }

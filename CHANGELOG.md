@@ -24,6 +24,24 @@ forward the platform follows [Semantic Versioning](https://semver.org/spec/v2.0.
   critical and `notify` for high, so existing grants of critical capabilities now wait for an admin on each call. To let
   one run at once, revoke the grant and give it again with `"executionMode": "auto"`. See
   [Execution modes](docs/use-cases/enforce-capabilities.md#execution-modes).
+### Security: a new password needs twelve characters (breaking)
+
+- A password that is set or changed needs at least 12 characters; the server accepted 8. This holds at
+  `POST /api/v1/public/register`, `POST /api/v1/auth/change-password`, `POST /api/v1/public/change-password`,
+  `POST /api/v1/public/reset-password`, for `aim-bootstrap` (`--admin-password` and `DEFAULT_ADMIN_PASSWORD`) and for the
+  `ADMIN_PASSWORD` the first start seeds an administrator from. A shorter one is refused with `400` and
+  `<member> must be at least 12 characters long`, or for the two commands with
+  `password must be at least 12 characters long`, which is the line `docs/guides/BOOTSTRAP_GUIDE.md` quotes. The other
+  rules (an upper-case letter, a lower-case letter, a digit, a special character) are as before.
+- The length is counted in characters, so a character of several bytes counts once; it was counted in bytes.
+- No account is changed and no sign-in is refused: a password stored under the earlier minimum still signs in, and is
+  held to the new minimum only when its owner next changes it.
+- The sign-up, password change and password reset pages of the dashboard state 12 characters and ask for them before
+  they send the form. The three messages that named 8 characters in words of their own are now built from the server's
+  one constant.
+- For an operator, one step, only for a deployment that has no administrator yet: give `ADMIN_PASSWORD` or
+  `DEFAULT_ADMIN_PASSWORD` at least 12 characters. The passwords `scripts/quickstart.sh` and
+  `scripts/gen-dev-secrets.sh` generate are 32 characters and need no change.
 
 ### Changed: the remediation routes require sign-in (breaking)
 

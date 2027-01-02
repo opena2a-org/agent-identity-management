@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { api } from "@/lib/api";
+import { MIN_PASSWORD_LENGTH, hasMinimumPasswordLength } from "@/lib/password-rule";
 import { toast } from "sonner";
 
 // Values must match the backend vocabulary in domain/signup_profile.go
@@ -72,8 +73,8 @@ export default function RegisterPage() {
 
     if (!formData.password) {
       newErrors.password = "Password is required";
-    } else if (formData.password.length < 8) {
-      newErrors.password = "Password must be at least 8 characters";
+    } else if (!hasMinimumPasswordLength(formData.password)) {
+      newErrors.password = `Password must be at least ${MIN_PASSWORD_LENGTH} characters`;
     } else if (
       !/(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?])/.test(
         formData.password
@@ -274,7 +275,7 @@ export default function RegisterPage() {
                   className={`w-full pl-10 pr-12 py-2 rounded-inset border bg-glass-inset text-ink placeholder:text-ink-tertiary focus:outline-none focus:ring-2 focus:ring-ring ${
                     errors.password ? "border-danger" : "border-stroke"
                   }`}
-                  placeholder="Min. 8 characters, uppercase, lowercase, number, special char"
+                  placeholder={`Min. ${MIN_PASSWORD_LENGTH} characters, uppercase, lowercase, number, special char`}
                 />
                 <button
                   type="button"
@@ -297,7 +298,7 @@ export default function RegisterPage() {
               )}
               {!errors.password && (
                 <p className="mt-1 text-sm text-ink-tertiary">
-                  Must be 8+ characters with uppercase, lowercase, number &
+                  Must be {MIN_PASSWORD_LENGTH}+ characters with uppercase, lowercase, number &
                   special character
                 </p>
               )}

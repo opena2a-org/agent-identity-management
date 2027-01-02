@@ -55,7 +55,7 @@ export function seededAdminFromEnv(): SeededAdmin {
   };
 }
 
-// The server's rule asks for 8 or more characters with an upper-case letter, a
+// The server's rule asks for 12 or more characters with an upper-case letter, a
 // lower-case letter, a digit and a special character, and bcrypt hashes at most
 // 72 bytes (a longer new password is answered 500). The intermediate password is
 // 24 ASCII characters whatever the seeded password's length: "Aa1-" for the four

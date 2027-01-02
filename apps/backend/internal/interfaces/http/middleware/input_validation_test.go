@@ -26,10 +26,19 @@ func TestValidatePassword_TooShort(t *testing.T) {
 }
 
 func TestValidatePassword_MinLengthEnforced(t *testing.T) {
-	// Even if minLength is set to 4, it should enforce minimum 8
+	// Even if minLength is set to 4, it should enforce the minimum of 12
 	result := ValidatePassword("Ab1@567", 4)
 
 	assert.False(t, result.Valid)
+}
+
+func TestValidatePassword_ElevenCharactersRefusedTwelveAccepted(t *testing.T) {
+	// A caller that asks for 8 gets the minimum a new password needs.
+	result := ValidatePassword("Fixture-1ab", 8)
+	assert.False(t, result.Valid)
+	assert.Equal(t, []string{"Password must be at least 12 characters"}, result.Messages)
+
+	assert.True(t, ValidatePassword("Fixture-1abc", 8).Valid)
 }
 
 func TestValidatePassword_NoUppercase(t *testing.T) {
@@ -90,11 +99,11 @@ func TestValidatePassword_CommonWeakPassword(t *testing.T) {
 
 func TestValidatePassword_AllRequirementsMet(t *testing.T) {
 	passwords := []string{
-		"MyP@ssw0rd!",
+		"MyP@ssw0rd!x",
 		"Complex#Pass1",
 		"Str0ng$ecret",
 		"Valid123!Pass",
-		"N0tW3ak@Key",
+		"N0tW3ak@Keys",
 	}
 
 	for _, pwd := range passwords {

@@ -280,7 +280,7 @@ export const apiDocumentation: EndpointCategory[] = [
             },
             newPassword: {
               type: "string",
-              description: "New password (min 8 chars)",
+              description: "New password (min 12 chars)",
               required: true,
             },
           },
@@ -332,7 +332,7 @@ export const apiDocumentation: EndpointCategory[] = [
             },
             newPassword: {
               type: "string",
-              description: "New password (min 8 chars)",
+              description: "New password (min 12 chars)",
               required: true,
             },
             confirmPassword: {
@@ -376,7 +376,7 @@ export const apiDocumentation: EndpointCategory[] = [
             },
             password: {
               type: "string",
-              description: "User password (min 8 chars)",
+              description: "User password (min 12 chars)",
               required: true,
             },
             name: { type: "string", description: "Full name", required: true },

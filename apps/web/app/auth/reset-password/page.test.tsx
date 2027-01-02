@@ -43,7 +43,7 @@ afterEach(() => {
 
 describe("reset password page", () => {
   it("posts the token and the new password, nothing else from the link", async () => {
-    const newPassword = "Aa1!aaaa";
+    const newPassword = "Aa1!aaaaaaaa";
     render(<ResetPasswordPage />);
     fireEvent.change(screen.getByLabelText("New password"), { target: { value: newPassword } });
     fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: newPassword } });
@@ -65,6 +65,26 @@ describe("reset password page", () => {
   });
 });
 
+// A new password needs twelve characters: the form says so before it sends
+// one of eleven, and sends nothing.
+describe("reset password page password length", () => {
+  it("refuses eleven characters and sends twelve", async () => {
+    render(<ResetPasswordPage />);
+    expect(screen.getByText(/At least 12 characters with an uppercase letter/)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "Fixture-1ab" } });
+    fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "Fixture-1ab" } });
+    fireEvent.click(screen.getByRole("button", { name: "Set new password" }));
+    expect(screen.getByText("Password must be at least 12 characters")).toBeTruthy();
+    expect(api.resetPassword).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "Fixture-1abc" } });
+    fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "Fixture-1abc" } });
+    fireEvent.click(screen.getByRole("button", { name: "Set new password" }));
+    await waitFor(() => expect(api.resetPassword).toHaveBeenCalledTimes(1));
+  });
+});
+
 // The reset page is opened from an email, usually on a phone: no text in any of
 // its three states renders below 14px at 375px, and each "Show password" control
 // is a 44 by 44 hit area around an unchanged icon.
@@ -82,8 +102,8 @@ describe("reset password page readability", () => {
 
   it("renders no text below 14px once the password is updated", async () => {
     const { container } = render(<ResetPasswordPage />);
-    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "Aa1!aaaa" } });
-    fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "Aa1!aaaa" } });
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "Aa1!aaaaaaaa" } });
+    fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "Aa1!aaaaaaaa" } });
     fireEvent.click(screen.getByRole("button", { name: "Set new password" }));
 
     expect(await screen.findByText("Taking you to sign in in a few seconds.")).toBeTruthy();
@@ -93,8 +113,8 @@ describe("reset password page readability", () => {
   it("renders no text below 14px when the link no longer works", async () => {
     (api.resetPassword as Mock).mockRejectedValue({ message: "Reset token is invalid or expired" });
     const { container } = render(<ResetPasswordPage />);
-    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "Aa1!aaaa" } });
-    fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "Aa1!aaaa" } });
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "Aa1!aaaaaaaa" } });
+    fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "Aa1!aaaaaaaa" } });
     fireEvent.click(screen.getByRole("button", { name: "Set new password" }));
 
     expect(await screen.findByText("This reset link no longer works")).toBeTruthy();

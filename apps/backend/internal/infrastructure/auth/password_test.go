@@ -21,12 +21,67 @@ func TestPasswordHasher_ValidatePassword_TooShort(t *testing.T) {
 		"a",
 		"Ab1!",
 		"Abc123!",
+		"Aa1!aaaa",
+		"Password1!",
+		"Str0ng!Pass",
 	}
 
 	for _, password := range tests {
 		err := hasher.ValidatePassword(password)
 		assert.ErrorIs(t, err, ErrPasswordTooShort)
 	}
+}
+
+// The minimum is twelve characters, and the refusal names that number.
+func TestPasswordHasher_ValidatePassword_ElevenCharactersRefusedTwelveAccepted(t *testing.T) {
+	hasher := NewPasswordHasher()
+	const eleven, twelve = "Fixture-1ab", "Fixture-1abc"
+	require.Len(t, eleven, 11)
+	require.Len(t, twelve, 12)
+
+	assert.Equal(t, 12, MinPasswordLength)
+	err := hasher.ValidatePassword(eleven)
+	require.ErrorIs(t, err, ErrPasswordTooShort)
+	assert.Equal(t, "password must be at least 12 characters long", err.Error())
+	assert.NotContains(t, err.Error(), eleven)
+	assert.NoError(t, hasher.ValidatePassword(twelve))
+
+	_, err = hasher.HashPassword(eleven)
+	assert.ErrorIs(t, err, ErrPasswordTooShort, "a password the rule refuses is not hashed")
+	hash, err := fastHasher(t).HashPassword(twelve)
+	require.NoError(t, err)
+	assert.NoError(t, hasher.VerifyPassword(twelve, hash))
+}
+
+// The minimum counts characters: a character of several bytes counts once.
+func TestPasswordHasher_ValidatePassword_CountsCharactersNotBytes(t *testing.T) {
+	hasher := NewPasswordHasher()
+	const elevenCharacters = "Pässwörd1!x" // 13 bytes
+	require.Len(t, []rune(elevenCharacters), 11)
+	require.Greater(t, len(elevenCharacters), 12)
+
+	assert.ErrorIs(t, hasher.ValidatePassword(elevenCharacters), ErrPasswordTooShort)
+	assert.NoError(t, hasher.ValidatePassword(elevenCharacters+"y"))
+}
+
+// VerifyPassword asks nothing of the length: a hash stored when the minimum
+// was eight characters still verifies, and a wrong password still does not.
+func TestPasswordHasher_VerifyPassword_AStoredEightCharacterPasswordVerifies(t *testing.T) {
+	hasher := NewPasswordHasher()
+	const stored = "Aa1!aaaa"
+	require.ErrorIs(t, hasher.ValidatePassword(stored), ErrPasswordTooShort)
+	hash, err := bcrypt.GenerateFromPassword([]byte(stored), bcrypt.MinCost)
+	require.NoError(t, err)
+
+	assert.NoError(t, hasher.VerifyPassword(stored, string(hash)))
+	assert.ErrorIs(t, hasher.VerifyPassword("Aa1!aaab", string(hash)), ErrInvalidPassword)
+}
+
+func fastHasher(t *testing.T) *PasswordHasher {
+	t.Helper()
+	hasher, err := NewPasswordHasherWithCost(bcrypt.MinCost)
+	require.NoError(t, err)
+	return hasher
 }
 
 func TestPasswordHasher_ValidatePassword_TooWeak(t *testing.T) {
@@ -38,8 +93,8 @@ func TestPasswordHasher_ValidatePassword_TooWeak(t *testing.T) {
 	}{
 		{"no uppercase", "password123!"},
 		{"no lowercase", "PASSWORD123!"},
-		{"no digit", "Password!!!"},
-		{"no special", "Password123"},
+		{"no digit", "Password!!!!"},
+		{"no special", "Password1234"},
 		{"only letters", "PasswordOnly"},
 		{"only digits", "12345678901234"},
 		{"only special", "!@#$%^&*()_+"},
@@ -57,11 +112,11 @@ func TestPasswordHasher_ValidatePassword_Valid(t *testing.T) {
 	hasher := NewPasswordHasher()
 
 	validPasswords := []string{
-		"Password1!",
+		"Password123!",
 		"MySecure@Pass123",
 		"Test#Password99",
-		"Str0ng!Pass",
-		"Aa1!aaaa",
+		"Str0ng!Passw",
+		"Aa1!aaaaaaaa",
 		"Complex$Password123",
 	}
 
@@ -224,30 +279,30 @@ func TestPasswordHasher_SpecialCharacters(t *testing.T) {
 	hasher := NewPasswordHasher()
 
 	specialPasswords := []string{
-		"Pass@word1",
-		"Pass#word1",
-		"Pass$word1",
-		"Pass%word1",
-		"Pass^word1",
-		"Pass&word1",
-		"Pass*word1",
-		"Pass(word1)",
-		"Pass_word1",
-		"Pass+word1",
-		"Pass=word1",
-		"Pass[word1]",
-		"Pass{word1}",
-		"Pass|word1",
-		"Pass\\word1",
-		"Pass:word1",
-		"Pass;word1",
-		"Pass'word1",
-		"Pass\"word1",
-		"Pass<word1>",
-		"Pass,word1",
-		"Pass.word1",
-		"Pass?word1",
-		"Pass/word1",
+		"Pass@word123",
+		"Pass#word123",
+		"Pass$word123",
+		"Pass%word123",
+		"Pass^word123",
+		"Pass&word123",
+		"Pass*word123",
+		"Pass(word123)",
+		"Pass_word123",
+		"Pass+word123",
+		"Pass=word123",
+		"Pass[word123]",
+		"Pass{word123}",
+		"Pass|word123",
+		"Pass\\word123",
+		"Pass:word123",
+		"Pass;word123",
+		"Pass'word123",
+		"Pass\"word123",
+		"Pass<word123>",
+		"Pass,word123",
+		"Pass.word123",
+		"Pass?word123",
+		"Pass/word123",
 	}
 
 	for _, password := range specialPasswords {
@@ -268,7 +323,7 @@ func TestPasswordHasher_UnicodePasswords(t *testing.T) {
 	hasher := NewPasswordHasher()
 
 	// Password with unicode characters
-	password := "Pässwörd1!"
+	password := "Pässwörd123!"
 	err := hasher.ValidatePassword(password)
 	assert.NoError(t, err)
 
