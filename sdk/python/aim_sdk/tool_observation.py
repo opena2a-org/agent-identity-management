@@ -11,12 +11,15 @@ and how often each one was called. It consults no policy, asks no server and
 never refuses or changes a call.
 
 When the run ends the SDK writes a proposed capability policy: one entry for
-each registered tool with its name, whether it was called, how many times, and
-the capability class ``capability_detection.classify_tool`` gives it. A tool
-that cannot be placed is listed as ``"unclassified"``.
+each registered tool with its name, whether it was called, how many times, the
+capability class ``capability_detection.classify_tool`` gives it, the rule that
+placed it there (``class_rule``) and whether a person should look at it before
+approving (``needs_review``: the class is a risky one, or there is none). A
+tool that cannot be placed is listed as ``"unclassified"``.
 
-The file is a proposal. No code in the SDK reads it, and nothing is enforced
-from it.
+The file is a proposal. The command ``aim-sdk approve`` reads it
+(``policy_command.py``): it shows how the proposal differs from the approved
+policy and, on a yes, records it as approved. Nothing is enforced from it.
 """
 
 import atexit
@@ -29,11 +32,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
-from .capability_detection import classify_tool
+from .capability_detection import classify_tool_with_rule, needs_review
 
 __all__ = [
     "DEFAULT_PROPOSED_POLICY_FILE",
+    "PROPOSED_POLICY_CLASSIFIER",
     "PROPOSED_POLICY_KIND",
+    "PROPOSED_POLICY_VERSION",
     "ToolObservation",
     "observe_tools",
 ]
@@ -44,7 +49,14 @@ DEFAULT_PROPOSED_POLICY_FILE = "aim-proposed-policy.json"
 # The ``kind`` of the document. A file with this kind was written by the SDK
 # and is replaced by the next run; any other file at the path is left alone.
 PROPOSED_POLICY_KIND = "aim.proposed-policy"
-PROPOSED_POLICY_VERSION = 1
+# Version 2 added ``classifier`` to the document and ``class_rule`` and
+# ``needs_review`` to each tool. A version 1 file is still a proposal: the next
+# run replaces it, and ``aim-sdk approve`` reads it.
+PROPOSED_POLICY_VERSION = 2
+
+# What gave the tools their classes: the three exact-match rules of
+# ``capability_detection.classify_tool``. No model is asked.
+PROPOSED_POLICY_CLASSIFIER = "rules"
 
 # The names of the tools being called in the current context. A tool that
 # wraps another tool of the same name (AIMToolWrapper) crosses the boundary
@@ -117,15 +129,18 @@ class ToolObservation:
         """One entry for each registered tool, ordered by name."""
         with self._lock:
             calls = dict(self._calls)
-        return [
-            {
+        entries = []
+        for name in sorted(calls):
+            capability_class, rule = classify_tool_with_rule(name)
+            entries.append({
                 "name": name,
                 "called": calls[name] > 0,
                 "call_count": calls[name],
-                "capability_class": classify_tool(name),
-            }
-            for name in sorted(calls)
-        ]
+                "capability_class": capability_class,
+                "class_rule": rule,
+                "needs_review": needs_review(capability_class),
+            })
+        return entries
 
     def proposed_policy(self) -> Dict[str, Any]:
         """The document ``write()`` writes."""
@@ -136,8 +151,10 @@ class ToolObservation:
             "enforced": False,
             "note": (
                 "Written by aim_sdk.observe_tools() from one observed run. "
-                "A proposal: nothing reads this file and nothing is enforced from it."
+                "A proposal: the command `aim-sdk approve` reads this file, "
+                "and nothing is enforced from it."
             ),
+            "classifier": PROPOSED_POLICY_CLASSIFIER,
             "frameworks": list(self.frameworks),
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "tools": self.entries(),

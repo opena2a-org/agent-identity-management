@@ -25,6 +25,8 @@ __all__ = [
     "auto_detect_agent_type",
     "auto_detect_capabilities",
     "classify_tool",
+    "classify_tool_with_rule",
+    "needs_review",
     "save_capabilities_config",
 ]
 
@@ -503,6 +505,69 @@ KNOWN_TOOL_CAPABILITIES = {
 }
 
 
+# The capability classes marked for review in a proposed policy: a tool of one
+# of these can change something or send something out, so a wrong call costs
+# more than a wrong answer. The classes that only read or compute (read_files,
+# read_email, web_scraping, data_processing, ai_model_access,
+# ai_agent_framework) are not in the list.
+RISKY_CAPABILITY_CLASSES = (
+    # Runs commands or code on the machine, with everything the process may do.
+    "execute_code",
+    # Changes, moves and deletes files; what was there before is gone.
+    "write_files",
+    # Sends a message out under the owner's name; what is sent cannot be recalled.
+    "send_email",
+    # The class does not tell a query from a write: records can be changed or deleted.
+    "access_database",
+    # Sends requests to other systems: it can change things there and carry data out.
+    "make_api_calls",
+    # Acts on a cloud account: resources can be created, changed and deleted, at a cost.
+    "access_cloud_services",
+    # Drives a browser: it can submit forms and act as whoever is signed in there.
+    "web_automation",
+)
+
+# Which rule of classify_tool placed a tool. The proposed policy records it
+# for each tool as ``class_rule``.
+RULE_CAPABILITY_NAME = "capability_name"  # the name is a capability class itself
+RULE_ACTION_NAME = "action_name"          # an action name the decorator scan maps
+RULE_KNOWN_TOOL = "known_tool"            # a name in KNOWN_TOOL_CAPABILITIES
+RULE_NONE = "none"                        # no rule placed it: unclassified
+
+
+def classify_tool_with_rule(name: str) -> Tuple[str, str]:
+    """
+    Return the capability class of a tool and the rule that placed it.
+
+    The class is what :func:`classify_tool` returns. The rule is
+    ``"capability_name"``, ``"action_name"`` or ``"known_tool"``, the three
+    rules in the order they are tried, or ``"none"`` for a tool that is
+    ``"unclassified"``.
+
+    Example:
+        >>> classify_tool_with_rule("read_file")
+        ('read_files', 'action_name')
+        >>> classify_tool_with_rule("lookup_order")
+        ('unclassified', 'none')
+    """
+    if not isinstance(name, str):
+        return UNCLASSIFIED, RULE_NONE
+    key = name.strip().lower().replace("-", "_").replace(" ", "_")
+    if not key:
+        return UNCLASSIFIED, RULE_NONE
+
+    detector = CapabilityDetector()
+    classes = set(detector.import_to_capability.values())
+    classes.update(detector.action_to_capability.values())
+    if key in classes:
+        return key, RULE_CAPABILITY_NAME
+    if key in detector.action_to_capability:
+        return detector.action_to_capability[key], RULE_ACTION_NAME
+    if key in KNOWN_TOOL_CAPABILITIES:
+        return KNOWN_TOOL_CAPABILITIES[key], RULE_KNOWN_TOOL
+    return UNCLASSIFIED, RULE_NONE
+
+
 def classify_tool(name: str) -> str:
     """
     Return the capability class of a tool, read from its registered name.
@@ -522,20 +587,15 @@ def classify_tool(name: str) -> str:
         >>> classify_tool("lookup_order")
         'unclassified'
     """
-    if not isinstance(name, str):
-        return UNCLASSIFIED
-    key = name.strip().lower().replace("-", "_").replace(" ", "_")
-    if not key:
-        return UNCLASSIFIED
+    return classify_tool_with_rule(name)[0]
 
-    detector = CapabilityDetector()
-    classes = set(detector.import_to_capability.values())
-    classes.update(detector.action_to_capability.values())
-    if key in classes:
-        return key
-    if key in detector.action_to_capability:
-        return detector.action_to_capability[key]
-    return KNOWN_TOOL_CAPABILITIES.get(key, UNCLASSIFIED)
+
+def needs_review(capability_class: str) -> bool:
+    """
+    True for a class a person should look at before approving it: one of
+    ``RISKY_CAPABILITY_CLASSES``, or no class at all (``"unclassified"``).
+    """
+    return capability_class == UNCLASSIFIED or capability_class in RISKY_CAPABILITY_CLASSES
 
 
 def save_capabilities_config(capabilities: List[str]) -> None:

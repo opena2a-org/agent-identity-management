@@ -18,6 +18,7 @@ import importlib
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -104,9 +105,12 @@ def run_agent(tools):
 _EXPECTED_RESULTS = ["contents of a.txt", "order 17 is shipped", "contents of b.txt"]
 
 _EXPECTED_TOOLS = [
-    {"name": "lookup_order", "called": True, "call_count": 1, "capability_class": "unclassified"},
-    {"name": "read_file", "called": True, "call_count": 2, "capability_class": "read_files"},
-    {"name": "send_email", "called": False, "call_count": 0, "capability_class": "send_email"},
+    {"name": "lookup_order", "called": True, "call_count": 1, "capability_class": "unclassified",
+     "class_rule": "none", "needs_review": True},
+    {"name": "read_file", "called": True, "call_count": 2, "capability_class": "read_files",
+     "class_rule": "action_name", "needs_review": False},
+    {"name": "send_email", "called": False, "call_count": 0, "capability_class": "send_email",
+     "class_rule": "capability_name", "needs_review": True},
 ]
 
 
@@ -220,7 +224,8 @@ def test_a_tool_error_reaches_the_caller_unchanged_and_is_counted(app, tmp_path)
     with pytest.raises(RuntimeError, match="the tool's own error: disk"):
         tool.invoke({"reason": "disk"})
     assert observation.entries() == [
-        {"name": "fails", "called": True, "call_count": 1, "capability_class": "unclassified"},
+        {"name": "fails", "called": True, "call_count": 1, "capability_class": "unclassified",
+         "class_rule": "none", "needs_review": True},
     ]
 
 
@@ -333,11 +338,34 @@ def test_classes_come_from_capability_detection_and_nothing_is_guessed():
 
 
 def test_no_sdk_module_reads_the_proposal():
-    """The proposal is not an input: only the module that writes it names it."""
+    """The proposal has one writer and one reader, the module of `aim-sdk approve`:
+    only those two name it."""
     naming = sorted(
         path.relative_to(SDK_ROOT).as_posix()
         for path in (SDK_ROOT / "aim_sdk").rglob("*.py")
         if "aim-proposed-policy" in path.read_text(encoding="utf-8")
         or "aim.proposed-policy" in path.read_text(encoding="utf-8")
     )
-    assert naming == ["aim_sdk/tool_observation.py"]
+    assert naming == ["aim_sdk/policy_command.py", "aim_sdk/tool_observation.py"]
+
+
+# Every way a module could come to the proposal or to the approved policy: the
+# two file names, the two kinds, the constants and readers of the two modules
+# that hold them, and an import of either module.
+_POLICY_FILE_NAMES = (
+    "aim-proposed-policy", "aim.proposed-policy", "aim-approved-policy", "aim.approved-policy",
+    "policy_command", "PROPOSED_POLICY", "APPROVED_POLICY", "load_proposal", "load_approved",
+)
+_IMPORTS_A_POLICY_MODULE = re.compile(
+    r"^\s*(?:from|import)\s+\S*(?:tool_observation|policy_command)\b", re.MULTILINE)
+
+
+@pytest.mark.parametrize("module", [
+    "enforcement.py", "decision.py", "strict_mode.py", "decorators.py", "auto_hooks.py",
+])
+def test_no_module_that_decides_a_call_reads_either_policy_file(module):
+    """Nothing is enforced yet: the modules a call passes through read neither
+    the proposal nor the approved policy."""
+    source = (SDK_ROOT / "aim_sdk" / module).read_text(encoding="utf-8")
+    assert [name for name in _POLICY_FILE_NAMES if name in source] == []
+    assert _IMPORTS_A_POLICY_MODULE.findall(source) == []

@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added: `aim-sdk approve` shows the proposed policy against the approved one and records a yes
+
+- `aim-sdk approve` reads the proposal `observe_tools()` wrote and shows how it differs from the approved policy: tools
+  added, removed, and changed in class. With nothing approved yet it says so. On a `y` or `yes` it writes
+  `aim-approved-policy.json` beside the proposal, a file of its own kind (`aim.approved-policy`) with the time of the
+  approval and the sha256 of the proposal. Without a yes nothing is written.
+- Where no one can answer (standard input or output is not a terminal) it writes nothing and exits 1, unless `--yes`
+  is given. A yes is for what was shown: if either file changed between the showing and the answer, the approval is
+  refused and the files are shown again. A damaged file is refused in one line that names it.
+- Nothing is enforced yet: no code in the SDK reads the approved policy, and no call is refused or changed from it.
+- The proposal is now version 2. Each tool also has `class_rule` (`capability_name`, `action_name`, `known_tool` or
+  `none`: the rule of `classify_tool` that placed it) and `needs_review` (true for a class in the new
+  `capability_detection.RISKY_CAPABILITY_CLASSES` and for `unclassified`), and the document has
+  `"classifier": "rules"`. Its `note` names the command that reads it. A version 1 file is still read by the command
+  and still replaced by the next run. A program that compares a tool's entry with an exact object sees the two new
+  members.
+- The code is `aim_sdk/policy_command.py`; the tests are `tests/test_approve_records_the_proposed_policy.py`. Guide:
+  `docs/LANGCHAIN_INTEGRATION.md`, "Observing Tools and Approving the Proposed Policy".
+
 ### Changed: `require_approval` runs the function only after a person approved the call (breaking in monitoring mode)
 
 - **Breaking for an organisation in monitoring mode.** A call through `@agent.require_approval` was run there before.

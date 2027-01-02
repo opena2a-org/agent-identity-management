@@ -72,6 +72,7 @@ DOES_NOT_READ_THE_FILE = {
     "init": "registers an agent with a bootstrap token and saves it in a file of its own",
     "version": "prints the version",
     "help": "prints the command list",
+    "approve": "reads the proposed and the approved policy of the working directory, and no sign-in",
 }
 
 

@@ -159,26 +159,35 @@ AIM: wrote a proposed capability policy to /srv/agent/aim-proposed-policy.json (
 ```json
 {
   "kind": "aim.proposed-policy",
-  "version": 1,
+  "version": 2,
   "status": "proposed",
   "enforced": false,
-  "note": "Written by aim_sdk.observe_tools() from one observed run. A proposal: nothing reads this file and nothing is enforced from it.",
+  "note": "Written by aim_sdk.observe_tools() from one observed run. A proposal: the command `aim-sdk approve` reads this file, and nothing is enforced from it.",
+  "classifier": "rules",
   "frameworks": ["langchain"],
   "generated_at": "2026-12-25T06:20:00+00:00",
   "tools": [
-    {"name": "lookup_order", "called": true, "call_count": 1, "capability_class": "unclassified"},
-    {"name": "read_file", "called": true, "call_count": 2, "capability_class": "read_files"},
-    {"name": "send_email", "called": false, "call_count": 0, "capability_class": "send_email"}
+    {"name": "lookup_order", "called": true, "call_count": 1, "capability_class": "unclassified", "class_rule": "none", "needs_review": true},
+    {"name": "read_file", "called": true, "call_count": 2, "capability_class": "read_files", "class_rule": "action_name", "needs_review": false},
+    {"name": "send_email", "called": false, "call_count": 0, "capability_class": "send_email", "class_rule": "capability_name", "needs_review": true}
   ]
 }
 ```
 
 There is one entry for each tool the application registered, called or not,
 ordered by name. Two tool objects with the same name are one entry.
+`class_rule` says which rule gave the tool its class (see Capability Classes
+below; `none` for an unclassified tool), and `needs_review` is true when the
+class is a risky one or there is none. Version 1 of the file, which 3.0.0
+writes, has neither of the two nor `classifier`.
 
-**The file is a proposal.** No code in the SDK reads it, and this release has no
-way to enforce from it. With the line removed the application runs exactly as
-before.
+**The file is a proposal.** In a source build of this repository the command
+`aim-sdk approve` reads it, shows how it differs from the approved policy and,
+on a yes, records it as approved: see "Observing Tools and Approving the
+Proposed Policy" in
+[the LangChain guide](../../sdk/python/docs/LANGCHAIN_INTEGRATION.md). Nothing
+is enforced yet, from the proposal or from the approved policy. With the line
+removed the application runs exactly as before.
 
 ### What Is Observed
 
