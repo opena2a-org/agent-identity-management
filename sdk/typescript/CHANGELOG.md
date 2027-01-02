@@ -7,6 +7,28 @@ and this package adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added: `AgentRuntimeProtection.scanToolCall` and `scanA2AMessage` reach the interceptors that `aiLayer.mcp` and `aiLayer.a2a` build
+
+- With `aiLayer.mcp.enabled` or `aiLayer.a2a.enabled` set, `AgentRuntimeProtection` built the MCP or A2A interceptor,
+  started it and listed it in `getStatus()`, and gave a program no way to pass it a tool call or a message. The switch
+  scanned nothing. Two methods on the class now do that:
+  - `arp.scanToolCall(toolName, args)` passes one MCP tool call, `toolName: string` and `args: Record<string, unknown>`,
+    to the MCP interceptor, as `MCPProtocolInterceptor.scanToolCall(toolName, args)` does. The list of allowed tools is
+    `aiLayer.mcp.allowedTools`.
+  - `arp.scanA2AMessage(from, to, content)` passes one agent-to-agent message, three strings, to the A2A interceptor,
+    as `A2AProtocolInterceptor.scanMessage(from, to, content)` does. The list of trusted agents is
+    `aiLayer.a2a.trustedAgents`, checked against `from`.
+- Each returns the interceptor's `ScanResult`. A finding is an event on the instance's engine, so it reaches
+  `onEvent` handlers, the rules and `events.jsonl` in the data folder. The result reports; refusing the call or the
+  message is the caller's to do.
+- With the switch unset, before `start()` or after `stop()`, each scans nothing, emits no event, does not throw and
+  answers `scanned: false`, as `scanPromptSource` does.
+- The instance holds one interceptor of each kind, the one `start()`, `stop()` and `getStatus()` already handle. The
+  methods build none.
+- No default changes: every `aiLayer` switch stays unset, and a program that calls neither method behaves as before.
+  The program still makes the call; nothing scans a tool call it does not pass.
+- Tests: `tests/arp/scan-tool-call.test.ts`.
+
 ### Fixed: `ARPProxy` scans the protocols of its upstreams without being handed an interceptor
 
 - `ARPProxy` built with an engine and no interceptors passed every request and response unscanned, `blockOnDetection`
